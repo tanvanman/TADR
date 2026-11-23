@@ -197,6 +197,21 @@
 #endif
 
 //
+// Faster simulation in big battles: engine functions replaced by ones that give
+// the same results, purely faster, so a peer with them and one without stay in
+// sync. One switch for all of them:
+//   * TargetCandidates.h -- the enemies-in-range search (0x40AD80).
+// Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no
+// fallback here).
+//
+#ifndef FAST_SIMULATION_ENABLE
+#error "config_*.h must define FAST_SIMULATION_ENABLE"
+#endif
+#if FAST_SIMULATION_ENABLE != 0 && FAST_SIMULATION_ENABLE != 1
+#error "FAST_SIMULATION_ENABLE must be 0 or 1"
+#endif
+
+//
 // BuildWeaponSlotGuard -- fixes the stockpile ("Nanolathing") build-percent
 // divide-by-zero crash. Real cause (corrected 2026-09-14, PR #26 review): a
 // unit-identity divergence can make a legitimately-issued order reference a weapon

@@ -360,6 +360,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="SelfHealRate.cpp" />
     <ClCompile Include="CobDispatchTable.cpp" />
     <ClCompile Include="ArenaCapacityFix.cpp" />
+    <ClCompile Include="FunctionPatch.cpp" />
+    <ClCompile Include="TargetCandidates.cpp" />
     <ClCompile Include="BuildWeaponSlotGuard.cpp" />
     <ClCompile Include="DebugPipeServer.cpp" />
     <ClCompile Include="VoteDialog.cpp" />
@@ -414,6 +416,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="SelfHealRate.h" />
     <ClInclude Include="CobDispatchTable.h" />
     <ClInclude Include="ArenaCapacityFix.h" />
+    <ClInclude Include="FunctionPatch.h" />
+    <ClInclude Include="TargetCandidates.h" />
     <ClInclude Include="BuildWeaponSlotGuard.h" />
     <ClInclude Include="TransportedExplosions.h" />
     <ClInclude Include="AreaDamageOverflow.h" />
