@@ -200,7 +200,8 @@
 // Faster simulation in big battles: engine functions replaced by ones that give
 // the same results, purely faster, so a peer with them and one without stay in
 // sync. One switch for all of them:
-//   * TargetCandidates.h -- the enemies-in-range search (0x40AD80).
+//   * TargetCandidates.h -- the enemies-in-range search (0x40AD80);
+//   * ParticleWalk.h -- the particle layers' tick (0x471EB0) in one pass.
 // Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no
 // fallback here).
 //

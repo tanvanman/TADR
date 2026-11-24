@@ -64,6 +64,7 @@ using namespace std;
 #include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
 #include "TargetCandidates.h"
+#include "ParticleWalk.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -329,6 +330,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();
+		ParticleWalk::Install();
 #endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
@@ -408,6 +410,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Shutdown();
+		ParticleWalk::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();

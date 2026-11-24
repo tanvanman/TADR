@@ -40,6 +40,7 @@ struct SmokeListNode;
 struct ParticleSystemStruct;
 struct SmokeListNode;
 struct ParticleBase;
+struct ParticleLayerStruct;
 struct SmokeGraphics;
 struct RadarPicStruct;
 struct DSoundStruct;
@@ -640,7 +641,9 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x404];          // 0x38C53..0x39057
+	char data_33_pre[0x124];          // 0x38C53..0x38D77
+	ParticleLayerStruct *ParticleLayers; // 0x38D77: the ten particle layers the walker at 0x471EB0 ticks
+	char data_33_pre_b[0x2DC];        // 0x38D7B..0x39057
 	unsigned int finishedgame_state;  // 0x39057..0x3905B
 	char data_33_post_a[0x154];       // 0x3905B..0x391AF
 	unsigned int ScoreDisplay_WinFlag;// 0x391AF..0x391B3
@@ -1215,6 +1218,15 @@ struct ParticleBase{
 	int maxParticles; //? 1000
 	int curParticles;			//antalet aktiva i arrayen men de 鋜 inte n鰀v鋘digtvis i ordning
 };
+
+// One particle layer (smoke, trails, debris): a vector of object pointers. TAdynmemStruct::ParticleLayers
+// points at ten of them; 0x471EB0 walks each from begin to end once a tick.
+struct ParticleLayerStruct{
+	unsigned int unused;
+	void** begin;
+	void** end;
+	void** capacity;
+};//0x10
 
 struct SmokeGraphics{
 	FXGafStruct* gaf;
@@ -2035,6 +2047,8 @@ static_assert(offsetof(TAdynmemStruct, SortGridCols)          == 0x142A3, "sort 
 static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-map bucket");
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
+static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
+static_assert(sizeof(ParticleLayerStruct)                     == 0x10,    "particle layer stride");
 
 #pragma pack()
 
