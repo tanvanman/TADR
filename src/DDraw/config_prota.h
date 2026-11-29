@@ -183,3 +183,6 @@
 // A unit under construction gives no sight, mapping or death eye until it completes (simulation
 // change: automatic targeting reads the owner's sight); see NanoframeNoLos.h.
 #define NANOFRAME_NO_LOS_ENABLE 0
+
+// Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
+#define UNIT_ID_RECYCLE_OWNER_FIX 1
