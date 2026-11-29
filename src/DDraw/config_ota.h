@@ -163,6 +163,11 @@
 #define PATROL_RECLAIM_THRESHOLD_ENABLE 0
 #define PATROL_RECLAIM_AIR_GATE_ENABLE 0
 
+// Feature reclaim assist: constructors of one player on the same feature (wreck, rock, tree) share one
+// reclaim counter, each at the vanilla rate whatever its build power; one alone is exactly vanilla. A
+// balance change, so off until the mod chooses it. See ReclaimAssist.h.
+#define RECLAIM_ASSIST_ENABLE 0
+
 // Fair split of the auto-share among allies, and +givemetal / +giveenergy; see ShareSplit.h and GiveCommands.h.
 // Off here as a staged rollout (verified against Escalation's TotalA.exe only), not because the addresses differ.
 #define SHARE_SPLIT_ENABLE 0

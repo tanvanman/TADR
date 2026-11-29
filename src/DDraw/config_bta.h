@@ -96,6 +96,11 @@
 #define OFFMAP_AIRCRAFT_TARGETABLE_MARGIN_TILES 1
 
 
+// Feature reclaim assist: constructors of one player on the same feature (wreck, rock, tree) share one
+// reclaim counter, each at the vanilla rate whatever its build power; one alone is exactly vanilla. A
+// balance change, so off until the mod chooses it. See ReclaimAssist.h.
+#define RECLAIM_ASSIST_ENABLE 0
+
 //
 // Environment / sim sync
 //

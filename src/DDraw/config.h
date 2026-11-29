@@ -408,6 +408,16 @@
 #endif
 
 //
+// ReclaimAssist (ReclaimAssist.h): a balance change, so every config_*.h chooses it explicitly.
+//
+#ifndef RECLAIM_ASSIST_ENABLE
+#error "config_*.h must define RECLAIM_ASSIST_ENABLE"
+#endif
+#if RECLAIM_ASSIST_ENABLE != 0 && RECLAIM_ASSIST_ENABLE != 1
+#error "RECLAIM_ASSIST_ENABLE must be 0 or 1"
+#endif
+
+//
 // ShareSplit: the auto-share (the 2-second resource pulse of Share_AutoAllyResourcesAndMap) divides the surplus among
 // every eligible ally with free storage -- mutual allies that are less full than the sender -- in equal shares capped at
 // each ally's free storage, instead of sending all of it to the last qualifying slot. Local decision state: the amount
