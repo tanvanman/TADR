@@ -174,4 +174,4 @@
 #define NANOFRAME_NO_LOS_ENABLE 0
 
 // Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
-#define UNIT_ID_RECYCLE_OWNER_FIX 0
+#define UNIT_ID_RECYCLE_OWNER_FIX 1
