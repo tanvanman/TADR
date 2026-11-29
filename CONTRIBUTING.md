@@ -14,7 +14,7 @@ Changes under `src/Recorder` are reviewed but never merged automatically.
 
 Keep each pull request to one feature or fix, or a small handful of closely related ones: they change the same behaviour, or one can't work without the other. Put unrelated changes in separate pull requests, even small ones, and even if they touch the same files or are all for the same mod. "All for Escalation" doesn't make changes related.
 
-Each merged pull request gets its own release, so a problem can be traced to one change, and one change never waits on another's review. A pull request that bundles unrelated changes is sent back to be split. Supporting work a change needs, such as a new `tamem.h` field or a refactor of the code it touches, belongs with it.
+Each merged pull request gets its own release, so a problem can be traced to one change, and one change never waits on another's review. A pull request that bundles unrelated changes is sent back to be split, and its code isn't reviewed until it is. Supporting work a change needs, such as a new `tamem.h` field or a refactor of the code it touches, belongs with it.
 
 ## Don't edit these
 
