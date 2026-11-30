@@ -595,8 +595,9 @@ void FullScreenMinimap::Blit(LPDIRECTDRAWSURFACE DestSurf)
 				PROFILE_SCOPE("MM.BlitTAGameArea");
 				GameDrawer->BlitTAGameArea ( DestSurf);
 			}
-			if (DrawMegamapTAStuff||DrawSelectAndOrder)
 			{
+				// The compositor reuses this overlay lock for allied cursors,
+				// and skips it when neither native overlays nor cursors need it.
 				PROFILE_SCOPE("MM.BlitTAGameStuff");
 				TAStuff->BlitTAGameStuff (DestSurf, DrawMegamapTAStuff, DrawSelectAndOrder);
 			}

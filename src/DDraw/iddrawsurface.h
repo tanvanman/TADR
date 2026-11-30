@@ -138,6 +138,7 @@ private:
 	bool FrontSurf;
 	bool Windowed;
 	LPVOID SurfaceMemory;
+	DWORD LockedPixelBitCount = 0;
 	int lPitch;
 	int dwWidth;
 	int dwHeight;

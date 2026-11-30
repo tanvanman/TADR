@@ -26,6 +26,10 @@ using namespace std;
 #include "dialog.h"
 #include "VoteDialog.h"
 #include "tahook.h"
+#include "DrawnMove.h"
+#include "PrependOrders.h"
+#include "AlliedCursors.h"
+#include "AlliedCursorDraw.h"
 #include "commanderwarp.h"
 #include "maprect.h"
 
@@ -477,6 +481,7 @@ HRESULT __stdcall IDDrawSurface::Lock(LPRECT arg1, LPDDSURFACEDESC arg2, DWORD a
 	else
 		SurfaceMemory = NULL;
 
+	LockedPixelBitCount = result == DD_OK ? arg2->ddpfPixelFormat.dwRGBBitCount : 0;
 	lPitch = arg2->lPitch;
 	dwHeight= arg2->dwHeight;
 	dwWidth= arg2->dwWidth;
@@ -699,6 +704,21 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				}
 #endif
 
+#if ALLIED_CURSORS_ENABLE
+                {
+                    PROFILE_SCOPE("Unlock.AlliedCursors");
+                    TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+                    Position_Dword point = {};
+                    const bool valid = AlliedCursorDraw::Sample(ta, point);
+                    AlliedCursors::UpdateLocal(&point, valid);
+                    // TA already owns the backbuffer lock here. The megamap
+                    // draws on its own later composition pass instead.
+                    if (LockedPixelBitCount == 8 && ta && DataShare && DataShare->TAProgress == TAInGame)
+                        AlliedCursorDraw::Draw(static_cast<char*>(SurfaceMemory), dwWidth, dwHeight, lPitch,
+                            *ta, AlliedCursors::Snapshot(ta), AlliedCursorDraw::Pass::Battlefield);
+                }
+#endif
+
 				// Direct-pixel overlays must write while lpBack is still locked
 				// (i.e. before the lpBack->Unlock below).  Subsequent DDraw blits
 				// (Income, dialogs, TAHook) deliberately paint on top.
@@ -741,6 +761,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			}
 
 #endif
+
 
 			{ PROFILE_SCOPE("Unlock.SetClipScreen"); lpDDClipper->SetClipList(ScreenRegion,0); }
 			if (GameingState_P && ResourceBarsGameState(GameingState_P->State))
@@ -839,6 +860,21 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				}
 #endif
 
+#if ALLIED_CURSORS_ENABLE
+                {
+                    PROFILE_SCOPE("Unlock.AlliedCursors");
+                    TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+                    Position_Dword point = {};
+                    const bool valid = AlliedCursorDraw::Sample(ta, point);
+                    AlliedCursors::UpdateLocal(&point, valid);
+                    // TA already owns the backbuffer lock here. The megamap
+                    // draws on its own later composition pass instead.
+                    if (LockedPixelBitCount == 8 && ta && DataShare && DataShare->TAProgress == TAInGame)
+                        AlliedCursorDraw::Draw(static_cast<char*>(SurfaceMemory), dwWidth, dwHeight, lPitch,
+                            *ta, AlliedCursors::Snapshot(ta), AlliedCursorDraw::Pass::Battlefield);
+                }
+#endif
+
 				// Direct-pixel overlays must write while lpBack is still locked
 				// (i.e. before the lpBack->Unlock below).  Subsequent DDraw blits
 				// (Income, dialogs, TAHook) deliberately paint on top.
@@ -882,6 +918,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				GUIExpander->myMinimap->Blit ( lpBack);
 			}
 #endif
+
 
 			{ PROFILE_SCOPE("Unlock.SetClipScreen"); lpDDClipper->SetClipList(ScreenRegion,0); }
 
@@ -1272,6 +1309,20 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
     __try
 	{
 		UpdateTAProcess ( );
+#if TA_HOOK_ENABLE
+		// The owner of a build press must see release/cancellation before
+		// dialogs or the whiteboard can consume the matching input.
+		if (LocalShare->TAHook
+			&& static_cast<CTAHook*>(LocalShare->TAHook)->OwnsRectangleInput()
+			&& static_cast<CTAHook*>(LocalShare->TAHook)->RectangleGestureMessage(WinProcWnd, Msg, wParam, lParam))
+			return 0;
+#endif
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+        // A pending gesture must see release/cancellation even over a dialog,
+        // whiteboard or other overlay that consumes ordinary input.
+        if (DrawnMove::OwnsInput() && DrawnMove::Message(WinProcWnd, Msg, wParam, lParam, false))
+            return 0;
+#endif
 		if (NULL!=FixTABug)
 		{
 			FixTABug->AntiCheat ( );
@@ -1326,6 +1377,10 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 			&&(((AlliesWhiteboard*)LocalShare->Whiteboard)->Message(WinProcWnd, Msg, wParam, lParam)))
 			return 0;
 
+#if PREPEND_ORDERS_ENABLE
+        if (PrependOrders::KeyMessage(Msg, wParam)) return 0;
+#endif
+
 		if((NULL!=LocalShare->Income)
 			&&(((CIncome*)LocalShare->Income)->Message(WinProcWnd, Msg, wParam, lParam)))
 			return 0;  //message handled by the income class
@@ -1379,6 +1434,9 @@ LRESULT CALLBACK WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam
 {
 #ifdef SYNCHRONISE_THREADS
     std::lock_guard<std::recursive_mutex> lock(WinProcMutex);
+#endif
+#if PREPEND_ORDERS_ENABLE
+    PrependOrders::Batch prependBatch(PrependOrders::CommandMessage(Msg) && PrependOrders::ModifierDown());
 #endif
     return _WinProc(WinProcWnd, Msg, wParam, lParam);
 }

@@ -12,6 +12,8 @@
 #include "fullscreenminimap.h"
 #include "unitrotate.h"
 #include "AlliedBuildQueueSync.h"
+#include "UnitStatsPanel.h"
+#include "AlliedCursorDraw.h"
 
 
 #include "MegamapControl.h"
@@ -293,6 +295,7 @@ void MegamapTAStuff::LockBlit_TA (LPVOID lpSurfaceMem, int dwWidth, int dwHeight
 			memcpy ( &((LPBYTE)lpSurfaceMem)[Line], &ScreenBuf[Line], BackupWidth);
 		}
 	}
+	UnitStatsPanel::Draw(&OffScreen);
 }
 
 
@@ -313,29 +316,61 @@ void MegamapTAStuff::LockBlit_MEGA (LPVOID lpSurfaceMem, int dwWidth, int dwHeig
 
 void MegamapTAStuff::BlitTAGameStuff(LPDIRECTDRAWSURFACE DestSurf, BOOL DrawTAStuff, BOOL DrawOrder)
 {
-	if (DrawTAStuff || DrawOrder)
-	{
-		DDSURFACEDESC ddsd;
-		DDRAW_INIT_STRUCT(ddsd);
+#if ALLIED_CURSORS_ENABLE
+    TAdynmemStruct* cursorWorld = *TAmainStruct_PtrPtr;
+    std::array<AlliedCursorView, 10> cursors = {};
+    bool drawCursors = false;
+    if (!DrawTAStuff && !DrawOrder && cursorWorld && DataShare && DataShare->TAProgress == TAInGame)
+    {
+        cursors = AlliedCursors::Snapshot(cursorWorld);
+        for (const auto& cursor : cursors) drawCursors = drawCursors || cursor.visible;
+    }
+#else
+    const bool drawCursors = false;
+#endif
+    if (DrawTAStuff || DrawOrder || drawCursors)
+    {
+        DDSURFACEDESC ddsd;
+        DDRAW_INIT_STRUCT(ddsd);
 
-		if (DD_OK != DestSurf->IsLost())
-		{
-			DestSurf->Restore();
-		}
+        if (DD_OK != DestSurf->IsLost())
+        {
+            DestSurf->Restore();
+        }
 
-		if (DD_OK == DestSurf->Lock(NULL, &ddsd, DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT, NULL))
-		{
-			if (DrawTAStuff)
-			{
-				LockBlit_TA(ddsd.lpSurface, ddsd.dwWidth, ddsd.dwHeight, ddsd.lPitch);
-			}
-			if (DrawOrder)
-			{
-				LockBlit_MEGA(ddsd.lpSurface, ddsd.dwWidth, ddsd.dwHeight, ddsd.lPitch);
-			}
-			DestSurf->Unlock(NULL);
-		}
-	}
+        // Reuse the native overlay lock. If those overlays are disabled, a
+        // cosmetic cursor must skip a busy frame rather than wait for it.
+        const DWORD lockFlags = DDLOCK_SURFACEMEMORYPTR
+            | ((DrawTAStuff || DrawOrder) ? DDLOCK_WAIT : 0);
+        if (DD_OK == DestSurf->Lock(NULL, &ddsd, lockFlags, NULL))
+        {
+            if (DrawTAStuff)
+            {
+                LockBlit_TA(ddsd.lpSurface, ddsd.dwWidth, ddsd.dwHeight, ddsd.lPitch);
+            }
+            if (DrawOrder)
+            {
+                LockBlit_MEGA(ddsd.lpSurface, ddsd.dwWidth, ddsd.dwHeight, ddsd.lPitch);
+            }
+#if ALLIED_CURSORS_ENABLE
+            // A native overlay lock may yield across a game/menu transition.
+            TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+            if (ta && ta == cursorWorld && DataShare
+                && DataShare->TAProgress == TAInGame && ddsd.ddpfPixelFormat.dwRGBBitCount == 8)
+            {
+                // Receive/expiry/alliance changes may have happened while the
+                // native surface lock waited. Draw only the current snapshot.
+                cursors = AlliedCursors::Snapshot(ta);
+                drawCursors = false;
+                for (const auto& cursor : cursors) drawCursors = drawCursors || cursor.visible;
+                if (drawCursors)
+                    AlliedCursorDraw::Draw(static_cast<char*>(ddsd.lpSurface), ddsd.dwWidth,
+                        ddsd.dwHeight, ddsd.lPitch, *ta, cursors, AlliedCursorDraw::Pass::Megamap);
+            }
+#endif
+            DestSurf->Unlock(NULL);
+        }
+    }
 }
 
 void MegamapTAStuff::InitSurface ( LPDIRECTDRAW TADD, BOOL VidMem)
