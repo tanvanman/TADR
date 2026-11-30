@@ -4,7 +4,8 @@
 //
 // Vanilla feature reclaim keeps its progress on the order: order+0x36 starts at 15 + (E+M)/2 (ground) or
 // 30 + (E+M)/2 (air), every callback subtracts 2 (add ecx,-2 at 0x404C7F / 0x414961) and sets the next callback
-// 2 ticks later; at <= 0 the order moves on and its next callback pays. Two constructors on one feature each
+// 2 ticks later; at <= 0 the order moves on and pays (the stock ground handler after one more countdown, see
+// below). Two constructors on one feature each
 // count their own copy, so the second adds nothing.
 //
 // Here the reclaimers of one player that work the same feature (same root tile, same FeatureDef) count down one
@@ -16,6 +17,12 @@
 // the job already completed (its own next callback, or a newcomer) ends its order instead of storing the shared
 // value, so its synced counter can never finish a next-stage feature (featurereclamate, or a heap a weapon made
 // of the wreck) or pay twice.
+//
+// An order whose own counter is already <= 0 has finished its countdown and runs as vanilla, touching no slot.
+// Only the completer (or a unit outside the table) can hold such a counter: helpers store a counter > 0 or are
+// ended. The stock ground handler (v3.1, Mayhem, OTA, ProTA, Twilight) runs one extra countdown in state 4 after
+// state 3 reaches <= 0, before state 5 pays; that pass must reach the payout. Escalation's handler has no such
+// pass (its state 3 sets state 4 first), so there this never triggers.
 //
 // Each unit takes at most one step off a shared counter per kMinStepTicks (the engine's own cadence, 2 ticks):
 // otherwise a unit given a new order every tick could step faster than one unit can. A step that comes too soon
@@ -81,7 +88,8 @@ namespace ReclaimAssistCore
 	}
 
 	// One tick callback of a reclaiming unit owned by player `owner`, on the feature of type `def` whose root tile
-	// packs to `tileKey`. `current` is the order's counter before this callback (> 0 in the tick state), `now` the
+	// packs to `tileKey`. `current` is the order's counter before this callback (<= 0 only on the stock ground
+	// handler's post-completion pass), `now` the
 	// GameTime. Only this unit's owner's slots are read or written. `unitLast` is this unit's step record (see
 	// StepAllowed), updated on every step; nullptr = no rate limit (tests of the job logic alone).
 	inline Decision Decide(Table& t, unsigned owner, uint32_t tileKey, uint32_t def, int32_t current, int32_t now,
@@ -89,8 +97,8 @@ namespace ReclaimAssistCore
 	{
 		Decision d = { kVanilla, current - kDecrement };
 		const uint32_t key = tileKey + 1u;
-		if (owner >= static_cast<unsigned>(kPlayers) || key == 0)
-			return d;
+		if (current <= 0 || owner >= static_cast<unsigned>(kPlayers) || key == 0)
+			return d;               // current <= 0: this order already finished its countdown (see the header)
 
 		Slot* part = t.slot[owner];
 		const uint32_t first = Bucket(key);
