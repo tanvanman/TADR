@@ -43,6 +43,9 @@
     <ClCompile Include="Guiexport.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="GuiMouseWheel.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="MappedMAP.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -247,6 +250,9 @@
     <ClCompile Include="HealthBarColors.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="NanoframeNoLos.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="RepairHealthSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -313,7 +319,13 @@
     <ClCompile Include="RepairRateFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="SelfHealRate.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CobDispatchTable.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ArenaCapacityFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="BuildWeaponSlotGuard.cpp">
@@ -448,6 +460,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GUIExpand.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GuiMouseWheel.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="hook\etc.h">
@@ -654,6 +669,9 @@
     <ClInclude Include="HealthBarColors.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="NanoframeNoLos.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="UnitStatusCounters.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -714,7 +732,13 @@
     <ClInclude Include="RepairRateFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="SelfHealRate.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="CobDispatchTable.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ArenaCapacityFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="BuildWeaponSlotGuard.h">

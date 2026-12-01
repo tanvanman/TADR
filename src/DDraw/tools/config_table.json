@@ -28,10 +28,14 @@
     {"label": "wrecks of aircraft killed over land fall to the ground", "macros": ["AIR_CORPSE_FALL_ENABLE"], "kind": "bool"},
     {"label": "stockpile build-percent / weapon-slot crash guard  [4]", "macros": ["BUILD_WEAPON_SLOT_GUARD_ENABLE"], "kind": "bool"},
     {"label": "COB opcode jump table (speed only, same behaviour)  [4]", "macros": ["COB_DISPATCH_TABLE_ENABLE"], "kind": "bool"},
+    {"label": "unit-picture cache sized from RAM above 2 GB  [4]", "macros": ["ARENA_CAPACITY_FIX_ENABLE"], "kind": "bool"},
     {"label": "allied queued-build overlays", "macros": ["ALLIED_BUILD_QUEUE_ENABLE"], "kind": "bool"},
     {"label": "enhanced allied resource bars and replay totals", "macros": ["MODERN_ALLY_RESOURCE_UI_ENABLE"], "kind": "bool"},
     {"label": "five-colour unit health bar", "macros": ["HEALTH_BAR_COLORS_ENABLE"], "kind": "bool"},
-    {"label": "display-only construction and repair health sync", "macros": ["REPAIR_HEALTH_SYNC_ENABLE"], "kind": "bool"}
+    {"label": "units under construction give no sight", "macros": ["NANOFRAME_NO_LOS_ENABLE"], "kind": "bool"},
+    {"label": "Passive self-heal costs no energy", "macros": ["SELFHEAL_FREE_ENERGY"], "kind": "bool"},
+    {"label": "HealTime sets self-heal HP per second (SelfHealRate)", "macros": ["SELFHEAL_RATE_ENABLE"], "kind": "bool"},
+    {"label": "FBI key read as self-heal HP per second", "macros": ["SELFHEAL_RATE_FBI_KEY"], "kind": "value"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

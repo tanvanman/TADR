@@ -59,6 +59,15 @@
 #error "AI_COMMANDER_KEEPS_ORDERS_ENABLE must be 0 or 1"
 #endif
 
+// Fix UnitIdFreeList recycling to use UnitStruct::cOwnerID (+0xFF) instead of
+// OwnerIndex (+0xFC), with inRing duplicate tracking and 16-bit index handling.
+#ifndef UNIT_ID_RECYCLE_OWNER_FIX
+#error "config_*.h must define UNIT_ID_RECYCLE_OWNER_FIX"
+#endif
+#if UNIT_ID_RECYCLE_OWNER_FIX != 0 && UNIT_ID_RECYCLE_OWNER_FIX != 1
+#error "UNIT_ID_RECYCLE_OWNER_FIX must be 0 or 1"
+#endif
+
 // ProCast-inspired economy panels. Mods explicitly opt in in config_*.h.
 // Opted-in builds offer a local Classic/New choice and replay totals settings.
 #ifndef MODERN_ALLY_RESOURCE_UI_ENABLE
@@ -178,6 +187,16 @@
 #endif
 
 //
+// ArenaCapacityFix -- the unit-picture arena is sized from dwTotalPhys through a signed shift, so a PC with 2 GB or more
+// of RAM gets the smallest arena (1920x1080: 5.14 MB instead of 25.7 MB) and thrashes on big models. 13-byte splice at
+// 0x42D41E, specific to Escalation's TotalA.exe (the original bytes are verified first). Every config_*.h must define it
+// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+//
+#ifndef ARENA_CAPACITY_FIX_ENABLE
+#error "ARENA_CAPACITY_FIX_ENABLE must be defined as 0 or 1 in the selected config_*.h"
+#endif
+
+//
 // BuildWeaponSlotGuard -- fixes the stockpile ("Nanolathing") build-percent
 // divide-by-zero crash. Real cause (corrected 2026-09-14, PR #26 review): a
 // unit-identity divergence can make a legitimately-issued order reference a weapon
@@ -290,6 +309,30 @@
 #if !REPAIR_RATE_FIX_ENABLE && \
     (REPAIR_RATE_FIX_REPAIR_MULTIPLIER != 1 || REPAIR_RATE_FIX_SELFHEAL_MULTIPLIER != 1)
 #error "REPAIR_RATE_FIX_REPAIR_MULTIPLIER / SELFHEAL_MULTIPLIER require REPAIR_RATE_FIX_ENABLE 1 -- they scale RepairRateFix's accumulator, which is not installed in this config."
+#endif
+
+//
+// Self-heal energy and SelfHealRate -- see config_escalation.h. Both defined
+// explicitly in every config_*.h, no fallback.
+//
+#ifndef SELFHEAL_FREE_ENERGY
+#error "config_*.h must define SELFHEAL_FREE_ENERGY explicitly (0 or 1)"
+#endif
+#ifndef SELFHEAL_RATE_ENABLE
+#error "config_*.h must define SELFHEAL_RATE_ENABLE explicitly (0 or 1)"
+#endif
+// The energy cost is removed inside RepairRateFix's hook: without it the flag
+// would do nothing.
+#if SELFHEAL_FREE_ENERGY && !REPAIR_RATE_FIX_ENABLE
+#error "SELFHEAL_FREE_ENERGY requires REPAIR_RATE_FIX_ENABLE 1"
+#endif
+// SelfHealRate reproduces RepairRateFix's HealTime formula (exact accumulator,
+// SELFHEAL multiplier) with no energy cost for units without the key.
+#if SELFHEAL_RATE_ENABLE && !(REPAIR_RATE_FIX_ENABLE && SELFHEAL_FREE_ENERGY)
+#error "SELFHEAL_RATE_ENABLE requires REPAIR_RATE_FIX_ENABLE 1 and SELFHEAL_FREE_ENERGY 1"
+#endif
+#ifndef SELFHEAL_RATE_FBI_KEY
+#error "config_*.h must define SELFHEAL_RATE_FBI_KEY explicitly (the FBI key SelfHealRate reads, e.g. \"HealTime\")"
 #endif
 
 //
@@ -411,6 +454,15 @@
 #define HEALTH_BAR_COLORS_ENABLE 0
 #endif
 
+// NanoframeNoLos: a unit under construction gives no sight until it completes. Changes who automatic
+// targeting can see, so every mod chooses it explicitly. See NanoframeNoLos.h.
+#ifndef NANOFRAME_NO_LOS_ENABLE
+#error "config_*.h must define NANOFRAME_NO_LOS_ENABLE"
+#endif
+#if NANOFRAME_NO_LOS_ENABLE != 0 && NANOFRAME_NO_LOS_ENABLE != 1
+#error "NANOFRAME_NO_LOS_ENABLE must be 0 or 1"
+#endif
+
 //
 // RepairHealthSync: display-only synchronization of remote construction, completion,
 // and repair health displays without mutating remote unit simulation state. Opt-in per
@@ -418,5 +470,8 @@
 // before installation and fail closed on mismatch. See RepairHealthSync.h.
 //
 #ifndef REPAIR_HEALTH_SYNC_ENABLE
-#error "REPAIR_HEALTH_SYNC_ENABLE must be defined in each config_*.h"
+#error "config_*.h must define REPAIR_HEALTH_SYNC_ENABLE"
+#endif
+#if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
+#error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif

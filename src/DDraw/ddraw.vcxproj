@@ -315,6 +315,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="DialogBase.cpp" />
     <ClCompile Include="GameTickHook.cpp" />
     <ClCompile Include="Guiexport.cpp" />
+    <ClCompile Include="GuiMouseWheel.cpp" />
     <ClCompile Include="HexDump.cpp" />
     <ClCompile Include="HmacSha256.cpp" />
     <ClCompile Include="MappedMAP.cpp" />
@@ -329,6 +330,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="Profiler.cpp" />
     <ClCompile Include="ReloadBars.cpp" />
     <ClCompile Include="HealthBarColors.cpp" />
+    <ClCompile Include="NanoframeNoLos.cpp" />
     <ClCompile Include="UnitStatusCounters.cpp" />
     <ClCompile Include="RepairHealthSync.cpp" />
     <ClCompile Include="AlliedBuildQueueSync.cpp" />
@@ -355,7 +357,9 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="ZeroDamageMapWeapons.cpp" />
     <ClCompile Include="TeamColorNanolathe.cpp" />
     <ClCompile Include="RepairRateFix.cpp" />
+    <ClCompile Include="SelfHealRate.cpp" />
     <ClCompile Include="CobDispatchTable.cpp" />
+    <ClCompile Include="ArenaCapacityFix.cpp" />
     <ClCompile Include="BuildWeaponSlotGuard.cpp" />
     <ClCompile Include="DebugPipeServer.cpp" />
     <ClCompile Include="VoteDialog.cpp" />
@@ -384,6 +388,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="PacketChatRouter.h" />
     <ClInclude Include="ReloadBars.h" />
     <ClInclude Include="HealthBarColors.h" />
+    <ClInclude Include="NanoframeNoLos.h" />
     <ClInclude Include="UnitStatusCounters.h" />
     <ClInclude Include="RepairHealthSync.h" />
     <ClInclude Include="RepairHealthSyncState.h" />
@@ -406,7 +411,9 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="ZeroDamageMapWeapons.h" />
     <ClInclude Include="TeamColorNanolathe.h" />
     <ClInclude Include="RepairRateFix.h" />
+    <ClInclude Include="SelfHealRate.h" />
     <ClInclude Include="CobDispatchTable.h" />
+    <ClInclude Include="ArenaCapacityFix.h" />
     <ClInclude Include="BuildWeaponSlotGuard.h" />
     <ClInclude Include="TransportedExplosions.h" />
     <ClInclude Include="AreaDamageOverflow.h" />
@@ -591,6 +598,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="Gaf.h" />
     <ClInclude Include="gameredrawer.h" />
     <ClInclude Include="GUIExpand.h" />
+    <ClInclude Include="GuiMouseWheel.h" />
     <ClInclude Include="hook\etc.h" />
     <ClInclude Include="font.h" />
     <ClInclude Include="hook\hook.h" />

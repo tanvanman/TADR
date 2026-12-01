@@ -60,6 +60,7 @@ CIncome::CIncome(BOOL VidMem):
 {
 #if MODERN_ALLY_RESOURCE_UI_ENABLE
 	m_economyPanels.reset(new EconomyPanels());
+	TenPlayerReplay_EnsureEconomyPacketHook();
 #endif
 	std::memset(&m_weatherCacheKey, 0, sizeof(m_weatherCacheKey));
 	std::memset(MinimiseWidgetBoxMin, 0, sizeof(MinimiseWidgetBoxMin));
@@ -98,6 +99,11 @@ CIncome::CIncome(BOOL VidMem):
 
 CIncome::~CIncome()
 {
+	// The window procedure dispatches to LocalShare->Income; leaving it set made it call Message() on this freed object
+	// (use-after-free) until the next CIncome was created. Clear it only if it still points here.
+	if (LocalShare->Income == this)
+		LocalShare->Income = NULL;
+
 	if(lpIncomeSurf)
 		lpIncomeSurf->Release();
 

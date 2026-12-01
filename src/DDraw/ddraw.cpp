@@ -53,13 +53,16 @@ using namespace std;
 #include "UnitIdentity.h"
 #include "ReloadBars.h"
 #include "HealthBarColors.h"
+#include "NanoframeNoLos.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
 #include "ZeroDamageMapWeapons.h"
 #include "TeamColorNanolathe.h"
 #include "RepairRateFix.h"
+#include "SelfHealRate.h"
 #include "CobDispatchTable.h"
+#include "ArenaCapacityFix.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -310,12 +313,21 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if REPAIR_RATE_FIX_ENABLE
 		RepairRateFix::Install();
 #endif
+#if SELFHEAL_RATE_ENABLE
+		SelfHealRate::Install();             // own bytes only: 6-byte jmp at 0x48AF37 (regen block); RepairRateFix owns 0x41BD10
+#endif
 #if COB_DISPATCH_TABLE_ENABLE
 		CobDispatchTable::Install();
+#endif
+#if ARENA_CAPACITY_FIX_ENABLE
+		ArenaCapacityFix::Install();
 #endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
 		VtolRepairBeamFix::Install();
+#if NANOFRAME_NO_LOS_ENABLE
+		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -335,6 +347,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ChatPosition::Shutdown();
 #if HEALTH_BAR_COLORS_ENABLE
 		HealthBarColors::Shutdown();
+#endif
+#if NANOFRAME_NO_LOS_ENABLE
+		NanoframeNoLos::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();
@@ -371,8 +386,14 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if REPAIR_RATE_FIX_ENABLE
 		RepairRateFix::Shutdown();
 #endif
+#if SELFHEAL_RATE_ENABLE
+		SelfHealRate::Shutdown();
+#endif
 #if COB_DISPATCH_TABLE_ENABLE
 		CobDispatchTable::Shutdown();
+#endif
+#if ARENA_CAPACITY_FIX_ENABLE
+		ArenaCapacityFix::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();

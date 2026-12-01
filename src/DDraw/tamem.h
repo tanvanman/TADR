@@ -123,7 +123,7 @@ struct PlayerStruct
 	int field_10;
 	__int16 nPing;            // 0x14
 	__int16 field_16;         // 0x16
-	unsigned int Last2cGameTime; // 0x18: GameTime of the last 0x2C sent/received
+	int LastUnitStateTick;    // 0x18: sender's GameTime from 0x2C (written by SendUnitStates @0x48b710 / ReceiveUnitStates @0x48b920)
 	int LastMsgTimeStamp;     // 0x1C: written by Packet_Dispatcher on every received packet (IDA/Ghidra wrongly splits as dw+field_1E dw)
 	char MultiLoadProgress;   // 0x20
 	__int16 field_21;         // 0x21
@@ -287,12 +287,12 @@ typedef struct _GUIInfo
 	int field_58;
 	int field_5C;
 	int UIChange_f;  // index into TheActive_GUIMEM->ControlsAry that was fiddled, or -1
-	int field_64;
+	int PressedGadgetIndex; // Native GUI mouse capture, or -1.
 	int field_68;
 	int field_6C;
 	int field_70;
 	int field_74;
-	int field_78;
+	int SliderThumbDragging;
 	char field_7C[60];
 	char  field_B8[2042];
 	unsigned char RadarObjecColor[16];
@@ -1040,8 +1040,11 @@ struct UnitStruct {
   unsigned short YPos ;
   short XGridPos;
   short YGridPos;
-  short XLargeGridPos;
-  short YLargeGridPos;
+  // 0x7A/0x7C: the unit's cached sight cell (32-unit LOS grid), written only by the
+  // LOS functions 0x4816A0..0x482C16, zeroed at spawn (0x485C0A) and saved/loaded with
+  // games. Formerly named XLargeGridPos/YLargeGridPos.
+  short LosCacheCellX;
+  short LosCacheCellZ;
   // 0x7E/0x80 (Ghidra: SizeFootX / SizeFootZ). Footprint in TILES, baked from
   // UNITINFO.FootX/FootZ, used by Unit_ClaimFootprintCells @0047c790,
   // Unit_LinkToSpatialGrid @0047cc30 and Unit_ClearFootprintFromMap @0047d0e0 as the
@@ -1078,10 +1081,13 @@ struct UnitStruct {
   unsigned char LastDamageType; // 0xF5: 1=normal, 2=paralyze, 3=SD/resign, 10=heal, 11=net-pkt
   char HealthPerA;  //health in percent
   char HealthPerB;  //health in percent, changes slower (?)
-  char data19[2];
+  // 0xF8: LOS frame byte paired with LosCacheCellX/Z: the GAF circle frame in circular
+  // LOS, the cached eye height in true LOS. Zeroed at spawn (0x485D04).
+  unsigned char LosSightFrameIdx;
+  char data19;                 //0xF9
   unsigned char RecentDamage;  //0xFA
-  unsigned char Height;		//0xfb
-  short int  OwnerIndex ;	//0xfc
+  unsigned char Height;		//0xfb: byte 0 of a 4-byte transfer-cooldown timer (UNITS_GiveUnit sets +0xfb=0x96, +0xfc/+0xfe=0)
+  short int  OwnerIndex ;	//0xfc: NOT owner slot (always 0 except transfer timer); use cOwnerID (+0xff)
   char data28;				//0xfe
   // 0xff: the slot of the player who OWNS this unit (Ghidra: cOwnerID). This is
   // what UNITS_KillAllForPlayer is passed on a commander death. Formerly named
@@ -1440,10 +1446,14 @@ typedef struct _GUI2IDControl
 	char help[128];
 	char field_B3[7];
 	__int16 selected_i;
-	char field_BC[22];
+	__int16 top_i;
+	__int16 field_BE;
+	__int16 count;
+	char field_C2[16];
 	int unk_3;
 	int unk_0;
-	int itemheight;
+	__int16 itemheight;
+	char field_DC[2];
 	int unk_1;
 	char field_E2[98];
 	int unk_proc;
@@ -1486,7 +1496,8 @@ typedef struct _GUI3_4IDControl
 	_PosProc pos_proc;
 	__int16 field_148;
 	int TAMainPtr;
-	char field_14E[13];
+	char field_14E[9];
+	int scrollbarDisabled;
 }GUI3_4IDControl;
 
 
@@ -1953,19 +1964,25 @@ static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map ti
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
+static_assert(offsetof(PlayerStruct, LastUnitStateTick)       == 0x18,   "PlayerStruct.LastUnitStateTick");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
 static_assert(offsetof(UnitStruct, ZPos__)                    == 0x6E,   "UnitStruct.Pos.y (altitude)");
 static_assert(offsetof(UnitStruct, YPos__)                    == 0x72,   "UnitStruct.Pos.z (map depth)");
 static_assert(offsetof(UnitStruct, XGridPos)                  == 0x76,   "UnitStruct.XZGridPos");
+static_assert(offsetof(UnitStruct, LosCacheCellX)             == 0x7A,   "UnitStruct LOS cache cell x");
+static_assert(offsetof(UnitStruct, LosCacheCellZ)             == 0x7C,   "UnitStruct LOS cache cell z");
+static_assert(offsetof(UnitStruct, UnitID)                    == 0xA6,   "UnitStruct.UnitID (type index)");
+static_assert(offsetof(UnitStruct, LosSightFrameIdx)          == 0xF8,   "UnitStruct LOS frame byte");
+static_assert(offsetof(UnitStruct, Nanoframe)                 == 0x104,  "UnitStruct build fraction remaining");
 static_assert(offsetof(UnitStruct, SizeFootX)                 == 0x7E,   "UnitStruct.SizeFootX");
 static_assert(offsetof(UnitStruct, SizeFootZ)                 == 0x80,   "UnitStruct.SizeFootZ");
 static_assert(offsetof(UnitStruct, pSortBucket)               == 0x82,   "UnitStruct.pSortBucket");
 static_assert(offsetof(UnitStruct, pNextUnitInSortBucket)     == 0x8E,   "UnitStruct sort-bucket link");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
+static_assert(offsetof(UnitStruct, cOwnerID)                  == 0xFF,   "UnitStruct.cOwnerID");
 static_assert(offsetof(UnitStruct, cIsCloaked)                == 0x10E,  "UnitStruct.nShortUnitStateMask");
 static_assert(offsetof(UnitStruct, UnitSelected)              == 0x110,  "UnitStruct.UnitStateMask");
-static_assert(offsetof(PlayerStruct, Last2cGameTime)          == 0x18,   "PlayerStruct last 0x2C GameTime");
 static_assert(offsetof(PlayerStruct, LOS_MEMORY_p)            == 0x7C,   "PlayerStruct LOS buffer");
 static_assert(offsetof(PlayerStruct, LOS_Tilewidth)           == 0x80,   "PlayerStruct LOS width");
 static_assert(offsetof(PlayerStruct, LOS_Tileheight)          == 0x84,   "PlayerStruct LOS height");

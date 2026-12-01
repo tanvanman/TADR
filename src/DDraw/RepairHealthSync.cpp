@@ -97,8 +97,8 @@ namespace
 		"Object3doStruct.ThisUnit");
 	static_assert(offsetof(UnitDefStruct, CANBUILD_ptr) == 0x156,
 		"UnitDefStruct.CANBUILD_ptr");
-	static_assert(offsetof(PlayerStruct, Last2cGameTime) == 0x18,
-		"PlayerStruct.Last2cGameTime");
+	static_assert(offsetof(PlayerStruct, LastUnitStateTick) == 0x18,
+		"PlayerStruct.LastUnitStateTick");
 
 	struct RepairTarget
 	{
@@ -176,15 +176,19 @@ namespace
 	bool EnsureTables(TAdynmemStruct* ta)
 	{
 		if (!ta || !ta->BeginUnitsArray_p || !ta->EndOfUnitsArray_p
-			|| ta->EndOfUnitsArray_p <= ta->BeginUnitsArray_p)
+			|| ta->EndOfUnitsArray_p < ta->BeginUnitsArray_p)
 		{
 			return false;
 		}
 
+		// InitInGameUnitArray (0x4854A0) sets EndOfUnitsArray_p to the last
+		// valid unit slot (inclusive), not one past the end.
 		const uintptr_t bytes = reinterpret_cast<uintptr_t>(ta->EndOfUnitsArray_p)
 			- reinterpret_cast<uintptr_t>(ta->BeginUnitsArray_p);
-		const size_t count = bytes / sizeof(UnitStruct);
-		if (bytes % sizeof(UnitStruct) != 0 || count == 0 || count > 65536)
+		if (bytes % sizeof(UnitStruct) != 0)
+			return false;
+		const size_t count = bytes / sizeof(UnitStruct) + 1;
+		if (count == 0 || count > 65536)
 			return false;
 
 		const size_t unitCount = static_cast<size_t>(count);
@@ -232,7 +236,7 @@ namespace
 		const uintptr_t addr = reinterpret_cast<uintptr_t>(unit);
 		const uintptr_t base = reinterpret_cast<uintptr_t>(ta->BeginUnitsArray_p);
 		const uintptr_t end = reinterpret_cast<uintptr_t>(ta->EndOfUnitsArray_p);
-		if (addr < base || addr >= end || (addr - base) % sizeof(UnitStruct) != 0)
+		if (addr < base || addr > end || (addr - base) % sizeof(UnitStruct) != 0)
 			return false;
 		const size_t idx = (addr - base) / sizeof(UnitStruct);
 		if (idx == 0 || idx >= g_repairTargets.size())
@@ -255,6 +259,20 @@ namespace
 	{
 		return unit && player.LOS_MEMORY_p && CheckUnitInPlayerLOS(
 			const_cast<PlayerStruct*>(&player), const_cast<UnitStruct*>(unit)) != 0;
+	}
+
+	int ViewPlayerSlot(const TAdynmemStruct* ta)
+	{
+		if (!ta)
+			return -1;
+		// Match the engine's EMIT-SFX (0x480ECB) and bottom-panel LOS gate on
+		// LOS_Sight_PlayerID (+0x2A43) so watchers and replay viewers follow
+		// the currently viewed player's LOS.
+		const int sightSlot = static_cast<int>(static_cast<unsigned char>(ta->LOS_Sight_PlayerID));
+		if (sightSlot >= 0 && sightSlot < 10)
+			return sightSlot;
+		const int localSlot = ta->LocalHumanPlayer_PlayerID;
+		return (localSlot >= 0 && localSlot < 10) ? localSlot : -1;
 	}
 
 	unsigned short EncodeNanoframe(float nanoframe)
@@ -501,8 +519,9 @@ namespace
 			return 0;
 
 		const bool isHeal = (damageType == kHealDamageType);
-		const int signedDamage = isHeal ? 0 : static_cast<int>(static_cast<short>(rawAmount));
-		if (!isHeal && signedDamage <= 0)
+		// Engine subtracts raw 16-bit unsigned amount (`sub word [esi+0x108], ax` at 0x489EB5).
+		const int damageAmount = isHeal ? 0 : static_cast<int>(rawAmount);
+		if (!isHeal && damageAmount == 0)
 			return 0;
 
 		const int curHp = static_cast<int>(unit->Health);
@@ -529,7 +548,7 @@ namespace
 			}
 			else
 			{
-				netChange = -signedDamage;
+				netChange = -damageAmount;
 			}
 
 			if (returnAddress == kApplyDamageNetworkReturnAddress)
@@ -550,7 +569,7 @@ namespace
 				if (!target.completed && unit->Nanoframe > 0.0f)
 				{
 					int clampedLocal = netChange;
-					if (!isHeal && curHp > 0 && signedDamage > curHp)
+					if (!isHeal && curHp > 0 && damageAmount > curHp)
 						clampedLocal = -curHp;
 					target.nonBuildLocalDeltaDuringConstruction = ClampSignedDelta(
 						static_cast<int>(target.nonBuildLocalDeltaDuringConstruction) + clampedLocal);
@@ -587,7 +606,7 @@ namespace
 			{
 				// Keep unclamped so a repair delta arriving after a low-HP hit
 				// reproduces exact HP: (200 - 350) + 400 == 250.
-				correction.rawDisplayHealth -= signedDamage;
+				correction.rawDisplayHealth -= damageAmount;
 				correction.lastUpdateTick = ta->GameTime;
 				RequestHoveredBottomStateRefresh(ta, unitIndex);
 			}
@@ -597,9 +616,9 @@ namespace
 				// overshoot so both 0x10 completion and subsequent repair deltas
 				// start from the true unclamped baseline.
 				const int stockHp = curHp > 0 ? curHp : 0;
-				if (signedDamage > stockHp)
+				if (damageAmount > stockHp)
 				{
-					const int lostToClamp = signedDamage - stockHp;
+					const int lostToClamp = damageAmount - stockHp;
 					correction.unclampedClampLoss = (std::min)(
 						kMaxTrackedClampLoss,
 						correction.unclampedClampLoss + lostToClamp);
@@ -759,7 +778,8 @@ namespace
 		if (ownerSlot >= 0 && ownerSlot < 10)
 		{
 			correction.ownerSlot = static_cast<unsigned char>(ownerSlot);
-			correction.last2cOwnerTick = ta->Players[ownerSlot].Last2cGameTime;
+			correction.last2cOwnerTick =
+				static_cast<unsigned int>(ta->Players[ownerSlot].LastUnitStateTick);
 			correction.hasLast2cOwnerTick = true;
 			if (keepDamageClock)
 			{
@@ -781,7 +801,7 @@ namespace
 		const uintptr_t end = reinterpret_cast<uintptr_t>(ta->EndOfUnitsArray_p);
 		const uintptr_t first = reinterpret_cast<uintptr_t>(local.Units);
 		const uintptr_t last = reinterpret_cast<uintptr_t>(local.UnitsAry_End);
-		if (first < base || last < first || last >= end
+		if (first < base || last < first || last > end
 			|| (first - base) % sizeof(UnitStruct) || (last - base) % sizeof(UnitStruct))
 		{
 			return;
@@ -897,13 +917,14 @@ namespace
 
 		const int senderSlot = sender->PlayerAryIndex;
 		const int localSlot = ta->LocalHumanPlayer_PlayerID;
+		const int viewSlot = ViewPlayerSlot(ta);
 		if (senderSlot < 0 || senderSlot >= 10 || localSlot < 0 || localSlot >= 10
-			|| senderSlot == localSlot)
+			|| viewSlot < 0 || senderSlot == localSlot)
 		{
 			return;
 		}
 
-		PlayerStruct& local = ta->Players[localSlot];
+		PlayerStruct& viewer = ta->Players[viewSlot];
 		const unsigned int nowMs = GetTickCount();
 		const bool playingDemo = (DataShare->PlayingDemo != 0);
 		unsigned int accepted = 0;
@@ -915,7 +936,7 @@ namespace
 			if (!unit || !IsDisplayableUnitSlot(unit, record.unitIndex)
 				|| unit->cOwnerID != senderSlot
 				|| static_cast<unsigned short>(unit->UnitID) != record.unitType
-				|| !PositionInPlayerLos(unit, local))
+				|| !PositionInPlayerLos(unit, viewer))
 			{
 				continue;
 			}
@@ -1038,9 +1059,9 @@ namespace
 		}
 
 		HealthCorrection& correction = g_corrections[unitIndex];
-		const int localSlot = ta->LocalHumanPlayer_PlayerID;
+		const int viewSlot = ViewPlayerSlot(ta);
 		if ((!correction.hasHealthCorrection && !correction.hasNanoframeCorrection)
-			|| localSlot < 0 || localSlot >= 10
+			|| viewSlot < 0
 			|| !IsDisplayableUnitSlot(unit, static_cast<size_t>(unitIndex))
 			|| correction.identity != unit->Object3do
 			|| correction.ownerSlot != unit->cOwnerID
@@ -1053,7 +1074,7 @@ namespace
 
 		// Never expose health or construction outside native LOS, but preserve
 		// the delta state across temporary LOS loss so re-scouting stays accurate.
-		if (!PositionInPlayerLos(unit, ta->Players[localSlot]))
+		if (!PositionInPlayerLos(unit, ta->Players[viewSlot]))
 			return nullptr;
 
 		return &correction;
@@ -1089,7 +1110,7 @@ namespace
 			const uintptr_t address = reinterpret_cast<uintptr_t>(unit);
 			const uintptr_t base = reinterpret_cast<uintptr_t>(ta->BeginUnitsArray_p);
 			const uintptr_t end = reinterpret_cast<uintptr_t>(ta->EndOfUnitsArray_p);
-			if (address >= base && address < end
+			if (address >= base && address <= end
 				&& (address - base) % sizeof(UnitStruct) == 0
 				&& unit->Object3do == object)
 			{

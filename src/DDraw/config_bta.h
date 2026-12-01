@@ -56,6 +56,10 @@
 // compile time) -- must be 1/1 here since the fix itself is off.
 #define REPAIR_RATE_FIX_REPAIR_MULTIPLIER 1
 #define REPAIR_RATE_FIX_SELFHEAL_MULTIPLIER 1
+// Self-heal energy / SelfHealRate: Escalation-only (see config_escalation.h).
+#define SELFHEAL_FREE_ENERGY 0
+#define SELFHEAL_RATE_ENABLE 0
+#define SELFHEAL_RATE_FBI_KEY "HealTime"
 
 //
 // COB script VM -- opcode dispatch
@@ -65,6 +69,9 @@
 // so this stays off here unless someone re-verifies it against this config's
 // own exe.  See ai-reference/simulation-performance/COB_DISPATCH_PROJECT.md.
 #define COB_DISPATCH_TABLE_ENABLE 0
+
+// Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
+#define ARENA_CAPACITY_FIX_ENABLE 0
 
 //
 // BuildWeaponSlotGuard -- stockpile-weapon divide-by-zero fix + weapon-slot bounds
@@ -173,6 +180,13 @@
 
 // Five-colour unit health bar; see HealthBarColors.h.
 #define HEALTH_BAR_COLORS_ENABLE 0
+
+// A unit under construction gives no sight, mapping or death eye until it completes (simulation
+// change: automatic targeting reads the owner's sight); see NanoframeNoLos.h.
+#define NANOFRAME_NO_LOS_ENABLE 0
+
+// Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
+#define UNIT_ID_RECYCLE_OWNER_FIX 1
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
