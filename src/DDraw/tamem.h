@@ -404,6 +404,19 @@ struct Model3DONode
 	int            unknown2_3c;
 };
 
+struct TopResourceBarCache
+{
+	char  PlayerAryIndex;
+	float fCurrentEnergy;
+	float fEnergyProduction;
+	float fEnergyExpense;
+	float fCurrentMetal;
+	float fMetalProduction;
+	float fMetalExpense;
+	float fMaxEnergyStorage;
+	float fMaxMetalStorage;
+};
+
 struct TAdynmemStruct{
 	char data1[12];				// 0x0000
 	_TAProgramStruct * TAProgramStruct_Ptr;	// 0x000c
@@ -566,7 +579,8 @@ struct TAdynmemStruct{
 	RECT GameSreen_Rect;					//0x37E27
 	unsigned int  GameScreenWidth;			//0x37e37
 	unsigned int  GameScreenHeight;			//0x37e3b
-	char data30[0x5d];						//0x37e3f
+	TopResourceBarCache TopResBar;			//0x37e3f: cached native top resource HUD values (FUN_00468cf0)
+	char data30[0x3c];						//0x37e60
 	unsigned short ShowRangeUnitIndex;		//0x37e9c
 	unsigned short  field_37E9E;			//0x37e9e
 	char CurtUnitGUIName[0x1e];				//0x37ea0
@@ -1965,6 +1979,17 @@ static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile a
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
 static_assert(offsetof(PlayerStruct, LastUnitStateTick)       == 0x18,   "PlayerStruct.LastUnitStateTick");
+static_assert(offsetof(PlayerStruct, PlayerRes)               == 0x8C,   "PlayerStruct.PlayerRes");
+static_assert(offsetof(PlayerStruct, DisplayTimer)            == 0xF8,   "PlayerStruct.DisplayTimer");
+static_assert(offsetof(PlayerStruct, WholeUnitsCounters)      == 0x140,  "PlayerStruct.WholeUnitsCounters");
+static_assert(offsetof(PlayerStruct, UnitsNumber)             == 0x144,  "PlayerStruct.UnitsNumber");
+static_assert(offsetof(PlayerStruct, PlayerAryIndex)          == 0x146,  "PlayerStruct.PlayerAryIndex");
+static_assert(sizeof(TopResourceBarCache)                     == 0x21,   "TopResourceBarCache size");
+static_assert(offsetof(TopResourceBarCache, fEnergyProduction)== 0x05,   "TopResourceBarCache.fEnergyProduction");
+static_assert(offsetof(TopResourceBarCache, fEnergyExpense)   == 0x09,   "TopResourceBarCache.fEnergyExpense");
+static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopResourceBarCache.fMetalProduction");
+static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
+static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
 static_assert(offsetof(UnitStruct, ZPos__)                    == 0x6E,   "UnitStruct.Pos.y (altitude)");
 static_assert(offsetof(UnitStruct, YPos__)                    == 0x72,   "UnitStruct.Pos.z (map depth)");
