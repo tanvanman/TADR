@@ -119,6 +119,9 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.2
+
+
 *2026.11.30
 - Enhanced resource bars show correct income and usage rates in sped-up replays, and round values the same way as the
   classic bars (thanks TAG_Venom)
