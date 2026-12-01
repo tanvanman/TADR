@@ -72,6 +72,7 @@ using namespace std;
 #include "PatrolReclaimThreshold.h"
 #include "ShareSplit.h"
 #include "GiveCommands.h"
+#include "ReclaimAssist.h"
 #ifdef TADR_DEBUG_PIPE
 #include "DebugPipeServer.h"
 #endif
@@ -298,6 +299,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if GIVE_COMMANDS_ENABLE
 		GiveCommands::Install();             // own bytes only: registration site at 0x4195C9 (disjoint from PatrolReclaimThreshold and AutoTeam); receive guard: 8 bytes each at 0x4558C2 / 0x4558E0
 #endif
+#if RECLAIM_ASSIST_ENABLE
+		ReclaimAssist::Install();            // own bytes only: 5 bytes each at the reclaim counter stores 0x404C82 / 0x414964 (disjoint from PatrolReclaimThreshold's patrol-handler entries and the recorder's nanolathe splices at 0x404D35 / 0x414A1A)
+#endif
 #if TDRAW_EXTENDED_WEAPON_IDS
 		WeaponIdOverflow::Install();
 		WeaponFiredExt::Install();
@@ -369,6 +373,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if GIVE_COMMANDS_ENABLE
 		GiveCommands::Shutdown();
+#endif
+#if RECLAIM_ASSIST_ENABLE
+		ReclaimAssist::Shutdown();
 #endif
 		ShareUnitSettings::Shutdown();
 		UnitIdentity::Shutdown();

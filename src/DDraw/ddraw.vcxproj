@@ -421,6 +421,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="PatrolReclaimThreshold.h" />
     <ClInclude Include="ShareSplit.h" />
     <ClInclude Include="GiveCommands.h" />
+    <ClInclude Include="ReclaimAssist.h" />
+    <ClInclude Include="ReclaimAssistCore.h" />
     <ClInclude Include="config.h" />
     <ClInclude Include="config_prota.h" />
     <ClInclude Include="config_ota.h" />
@@ -452,6 +454,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="PatrolReclaimThreshold.cpp" />
     <ClCompile Include="ShareSplit.cpp" />
     <ClCompile Include="GiveCommands.cpp" />
+    <ClCompile Include="ReclaimAssist.cpp" />
     <ClCompile Include="TenPlayerReplay.cpp" />
     <ClCompile Include="TPacket.cpp" />
     <ClCompile Include="UnitIcon.cpp" />
