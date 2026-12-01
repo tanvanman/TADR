@@ -10,6 +10,7 @@
 #include <vector>
 
 struct Model3DONode;
+struct _OFFSCREEN;
 
 class SingleHook;
 
@@ -96,6 +97,12 @@ public:
     //   "Press <key> to rotate" tip above the build rectangle. The line-build
     //   caller passes false (tip shown only at the cursor, not at each slot).
     void RenderGhostAtCurrentBuildSpot(bool showNag = false);
+
+#if MEX_UPGRADE_ENABLE
+    // Read-only hover preview. Uses an already locked/clipped native surface;
+    // never changes the selected build type, build spot or prepared order.
+    void RenderMexUpgradePreview(_OFFSCREEN* surface, bool megamap = false);
+#endif
 
     // Flag the rotate-build key as "discovered" — called by CUnitRotate on the
     // first successful cycle. Suppresses the tutorial nag permanently (persists

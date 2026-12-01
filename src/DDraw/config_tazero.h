@@ -2,6 +2,9 @@
 
 #define TDRAW_CONFIG_NAME "tazero"
 
+// Automated extractor reclaim/build placement; selected per mod.
+#define MEX_UPGRADE_ENABLE 0
+
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 1
 

@@ -12,6 +12,10 @@
 #include "fullscreenminimap.h"
 #include "unitrotate.h"
 #include "AlliedBuildQueueSync.h"
+#if MEX_UPGRADE_ENABLE
+#include "MexUpgrade.h"
+#include "buildghost.h"
+#endif
 
 
 #include "MegamapControl.h"
@@ -313,7 +317,15 @@ void MegamapTAStuff::LockBlit_MEGA (LPVOID lpSurfaceMem, int dwWidth, int dwHeig
 
 void MegamapTAStuff::BlitTAGameStuff(LPDIRECTDRAWSURFACE DestSurf, BOOL DrawTAStuff, BOOL DrawOrder)
 {
-	if (DrawTAStuff || DrawOrder)
+#if MEX_UPGRADE_ENABLE
+    TAdynmemStruct* upgradeWorld = *TAmainStruct_PtrPtr;
+    MexUpgrade::Preview upgradePreview;
+    const bool drawUpgrade = !DrawTAStuff && !DrawOrder && upgradeWorld && DataShare
+        && DataShare->TAProgress == TAInGame && MexUpgrade::GetPreview(upgradeWorld, upgradePreview);
+#else
+    const bool drawUpgrade = false;
+#endif
+	if (DrawTAStuff || DrawOrder || drawUpgrade)
 	{
 		DDSURFACEDESC ddsd;
 		DDRAW_INIT_STRUCT(ddsd);
@@ -323,7 +335,11 @@ void MegamapTAStuff::BlitTAGameStuff(LPDIRECTDRAWSURFACE DestSurf, BOOL DrawTASt
 			DestSurf->Restore();
 		}
 
-		if (DD_OK == DestSurf->Lock(NULL, &ddsd, DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT, NULL))
+        // Reuse the native overlay lock. A preview-only pass skips a busy
+        // surface instead of making the game wait for a cosmetic update.
+        const DWORD lockFlags = DDLOCK_SURFACEMEMORYPTR
+            | ((DrawTAStuff || DrawOrder) ? DDLOCK_WAIT : 0);
+		if (DD_OK == DestSurf->Lock(NULL, &ddsd, lockFlags, NULL))
 		{
 			if (DrawTAStuff)
 			{
@@ -333,6 +349,21 @@ void MegamapTAStuff::BlitTAGameStuff(LPDIRECTDRAWSURFACE DestSurf, BOOL DrawTASt
 			{
 				LockBlit_MEGA(ddsd.lpSurface, ddsd.dwWidth, ddsd.dwHeight, ddsd.lPitch);
 			}
+#if MEX_UPGRADE_ENABLE
+            TAdynmemStruct* upgradeTa = *TAmainStruct_PtrPtr;
+            if (upgradeTa && upgradeTa == upgradeWorld && DataShare
+                && DataShare->TAProgress == TAInGame && ddsd.ddpfPixelFormat.dwRGBBitCount == 8)
+            {
+                OFFSCREEN upgradeSurface = {};
+                upgradeSurface.Width = ddsd.dwWidth;
+                upgradeSurface.Height = ddsd.dwHeight;
+                upgradeSurface.lPitch = ddsd.lPitch;
+                upgradeSurface.lpSurface = ddsd.lpSurface;
+                upgradeSurface.ScreenRect = {0, 0, static_cast<long>(ddsd.dwWidth) - 1,
+                    static_cast<long>(ddsd.dwHeight) - 1};
+                CBuildGhost::GetInstance()->RenderMexUpgradePreview(&upgradeSurface, true);
+            }
+#endif
 			DestSurf->Unlock(NULL);
 		}
 	}

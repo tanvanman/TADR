@@ -296,7 +296,9 @@ typedef struct _GUIInfo
 	char field_7C[60];
 	char  field_B8[2042];
 	unsigned char RadarObjecColor[16];
-	char field_8C2[1032];
+	char field_8C2[244]; // 0x8C2..0x9B6
+	char BuildMenuDirectory[256]; // 0x9B6: native per-mod GUI path
+	char field_AB6[532]; // 0xAB6..0xCCA
 	int GUIUpdated_b;
 }GUIInfo;
 typedef struct _RaceSideData
@@ -2010,6 +2012,11 @@ static_assert(offsetof(TAdynmemStruct, SortGridCols)          == 0x142A3, "sort 
 static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-map bucket");
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
+
+static_assert(offsetof(GUIInfo, BuildMenuDirectory) == 0x9B6, "Native build-menu directory moved");
+static_assert(offsetof(GUIInfo, GUIUpdated_b) == 0xCCA, "Native GUI redraw flag moved");
+static_assert(sizeof(GUIInfo) == 0xCCE, "Native GUI context size changed");
+static_assert(offsetof(UnitDefStruct, Side) == 0xA0, "Native constructor faction moved");
 
 #pragma pack()
 

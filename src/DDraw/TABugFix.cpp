@@ -19,6 +19,9 @@
 #include "IncreaseCompositeSize.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
+#if MEX_UPGRADE_ENABLE
+#include "MexUpgrade.h"
+#endif
 
 #include "ddraw.h"
 #include "Profiler.h"
@@ -173,10 +176,43 @@ namespace
     // Margin clicks must not turn the clamped height-resolver point into orders.
     void __fastcall DispatchSmallMapCommand(void* context, void*, int* message)
     {
-        const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+        TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         if (HasSmallMap(ta) && (ta->BuildSpotState & 3) == 0) return;
+#if MEX_UPGRADE_ENABLE
+        if (MexUpgrade::TryCommand(ta, reinterpret_cast<const MOUSEEVENT*>(message))) return;
+#endif
         reinterpret_cast<void (__thiscall*)(void*, int*)>(0x00498F70u)(context, message);
     }
+
+#if MEX_UPGRADE_ENABLE
+    void __fastcall DispatchRightCommand(void* context, void*, MOUSEEVENT* message)
+    {
+        if (MexUpgrade::TryCommand(*TAmainStruct_PtrPtr, message)) return;
+        reinterpret_cast<void (__thiscall*)(void*, MOUSEEVENT*)>(0x00499100u)(context, message);
+    }
+
+    int __stdcall ProbePreparedExtractorBuild(UnitDefStruct* definition, unsigned packed,
+        int ignoredSlot, PlayerStruct* owner)
+    {
+        bool valid = false;
+        if (MexUpgrade::ProbePreparedBuild(*TAmainStruct_PtrPtr, definition,
+            packed, ignoredSlot, owner, valid)) return valid ? 1 : 0;
+        return reinterpret_cast<int (__stdcall*)(UnitDefStruct*, unsigned, int, PlayerStruct*)>(
+            0x0047D2E0u)(definition, packed, ignoredSlot, owner);
+    }
+
+    void __stdcall DispatchPreparedExtractorBuild(const void* message)
+    {
+        if (!message) return;
+        // Row/click-snap callers supply only three DWORDs. Only the keys at
+        // +8 are shared with MOUSEEVENT; its message field need not exist.
+        static_assert(offsetof(MOUSEEVENT, fwKeys) == 8, "Native build keys ABI");
+        unsigned keys = 0;
+        std::memcpy(&keys, static_cast<const BYTE*>(message) + 8, sizeof(keys));
+        if (MexUpgrade::TryPreparedBuild(*TAmainStruct_PtrPtr, keys)) return;
+        reinterpret_cast<void (__stdcall*)(const void*)>(0x00419670u)(message);
+    }
+#endif
 
     struct SmallMapCall
     {
@@ -196,6 +232,17 @@ namespace
         {0x00498EF9u, {0xE8,0x52,0xBC,0xFE,0xFF}, reinterpret_cast<void*>(&ProjectSmallMapPointer)},
         {0x004995B3u, {0xE8,0xB8,0xF9,0xFF,0xFF}, reinterpret_cast<void*>(&DispatchSmallMapCommand)}
     };
+#if MEX_UPGRADE_ENABLE
+    SmallMapCall MexUpgradeRightClick = {
+        0x004993ACu, {0xE8,0x4F,0xFD,0xFF,0xFF}, reinterpret_cast<void*>(&DispatchRightCommand)
+    };
+    SmallMapCall MexPreparedPreview = {
+        0x004198C6u, {0xE8,0x15,0x3A,0x06,0x00}, reinterpret_cast<void*>(&ProbePreparedExtractorBuild)
+    };
+    SmallMapCall MexPreparedCommand = {
+        0x00498F98u, {0xE8,0xD3,0x06,0xF8,0xFF}, reinterpret_cast<void*>(&DispatchPreparedExtractorBuild)
+    };
+#endif
     // Map-selection preview fix by TAG_Venom.
     const DWORD MapPreviewCopyCallAddr = 0x004666C0u;
     // PUSH 0, PUSH 0, LEA EDX,[ESP+68], PUSH EDI, PUSH EDX, CALL DrawFrame.
@@ -2730,6 +2777,48 @@ TABugFixing::TABugFixing ()
             }
         }
     }
+
+#if MEX_UPGRADE_ENABLE
+    MexUpgrade::SetHooksReady(false);
+    if (MexUpgrade::Configured())
+    {
+        const auto installCall = [this](SmallMapCall& site) {
+            const auto* address = reinterpret_cast<const void*>(site.address);
+            if (memcmp(address, site.expected, sizeof(site.expected)) != 0) return false;
+            site.patch[0] = 0xE8;
+            const DWORD displacement = reinterpret_cast<DWORD>(site.replacement) - (site.address + 5);
+            memcpy(site.patch + 1, &displacement, sizeof(displacement));
+            m_hooks.push_back(std::make_unique<SingleHook>(site.address, sizeof(site.patch),
+                INLINE_UNPROTECTEVINMENT, site.patch));
+            FlushInstructionCache(GetCurrentProcess(), address, sizeof(site.patch));
+            if (memcmp(address, site.patch, sizeof(site.patch)) == 0) return true;
+            m_hooks.pop_back();
+            FlushInstructionCache(GetCurrentProcess(), address, sizeof(site.patch));
+            return false;
+        };
+        const bool right = installCall(MexUpgradeRightClick);
+        // Both halves are required: never show an upgrade-valid native
+        // build preview without the matching reclaim/build dispatcher.
+        const size_t firstPreparedHook = m_hooks.size();
+        const bool prepared =
+            memcmp(reinterpret_cast<const void*>(MexPreparedPreview.address),
+                MexPreparedPreview.expected, sizeof(MexPreparedPreview.expected)) == 0
+            && memcmp(reinterpret_cast<const void*>(MexPreparedCommand.address),
+                MexPreparedCommand.expected, sizeof(MexPreparedCommand.expected)) == 0
+            && installCall(MexPreparedPreview) && installCall(MexPreparedCommand);
+        if (!prepared)
+        {
+            m_hooks.resize(firstPreparedHook);
+            FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+        }
+        const bool ready = SmallMapHooksInstalled && right && prepared;
+        MexUpgrade::SetHooksReady(ready);
+        IDDrawSurface::OutptFmtTxt("[MexUpgrade] hooks left=%d right=%d prepared=%d",
+            SmallMapHooksInstalled, right, prepared);
+        if (!ready)
+            IDDrawSurface::OutptTxt("[MexUpgrade] disabled: required native input hooks unavailable");
+    }
+#endif
 
     if (memcmp(reinterpret_cast<const void*>(MapPreviewCopyCallAddr - 10u),
         MapPreviewCopyContext, sizeof(MapPreviewCopyContext)) == 0)

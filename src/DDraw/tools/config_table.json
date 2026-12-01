@@ -6,6 +6,7 @@
     {"label": "construction units stay put while guarding a factory", "macros": ["FIXED_POSN_GUARDING_CONS_ENABLE"], "kind": "bool"},
     {"label": "construction units reclaim-only / assist-only on patrol", "macros": ["PATROLING_CONS_RECLAIM_OR_ASSIST_ENABLE"], "kind": "bool"},
     {"label": "auto kickout of construction units blocking a builder", "macros": ["CONSTRUCTION_KICKOUT_ENABLE"], "kind": "bool"},
+    {"label": "automatic extractor upgrades", "macros": ["MEX_UPGRADE_ENABLE"], "kind": "bool"},
     {"label": "patrol reclaim thresholds, +setreclaimmetal/energy  [1]", "macros": ["PATROL_RECLAIM_THRESHOLD_ENABLE", "PATROL_RECLAIM_AIR_GATE_ENABLE"], "kind": "bool"},
     {"label": "percentage share thresholds, +setsharemetal 50%", "macros": ["SHARE_PERCENT_ENABLE"], "kind": "bool"},
     {"label": "auto-share surplus split among all allies", "macros": ["SHARE_SPLIT_ENABLE"], "kind": "bool"},
