@@ -15,6 +15,7 @@
 #include "hook\etc.h"
 #include "hook\hook.h"
 #include "tahook.h"
+#include "DrawnMove.h"
 #include "TAConfig.h"
 #include "unitrotate.h"
 #include "buildghost.h"
@@ -399,6 +400,18 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 						ta->EyeBallMapXPos, ta->EyeBallMapYPos, ta->MapSizeX, ta->MapSizeY, x, y))
 					return false;
 			}
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+            // Only presses can start a formation. The building-line key and queued-order
+            // dragging keep priority.
+            const bool press = Msg == WM_LBUTTONDOWN || Msg == WM_RBUTTONDOWN
+                || Msg == WM_LBUTTONDBLCLK || Msg == WM_RBUTTONDBLCLK;
+            const bool allowFormation = press && (GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
+                && DraggingUnitOrdersState == DraggingOrderStateEnum::IDLE
+                && !(Msg == WM_LBUTTONDOWN && (wParam & MK_SHIFT)
+                    && !DrawnMove::WantsPress()
+                    && TAdynmem->PrepareOrder_Type == ordertype::STOP && FindUnitOrdersUnderMouse());
+            if (DrawnMove::Message(WinProcWnd, Msg, wParam, lParam, allowFormation)) return true;
+#endif
 			switch(Msg)
 			{
 			case WM_KEYDOWN:
@@ -940,6 +953,9 @@ void CTAHook::WriteShareMacro()
 void CTAHook::Blit(LPDIRECTDRAWSURFACE DestSurf)
 {
 	VisualizeWreckSnapPreview(DestSurf);
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+	DrawnMove::Draw(DestSurf);
+#endif
 
 	/*if(QueueStatus == ScrolledDTLine)
 	{

@@ -2,6 +2,9 @@
 
 #define TDRAW_CONFIG_NAME "twilight"
 
+// Alt-drawn unit formations (DrawnMove.cpp). Needs TA_HOOK_ENABLE 1.
+#define DRAWN_MOVE_FORMATIONS_ENABLE 0
+
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 0
 

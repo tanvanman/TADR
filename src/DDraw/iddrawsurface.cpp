@@ -26,6 +26,7 @@ using namespace std;
 #include "dialog.h"
 #include "VoteDialog.h"
 #include "tahook.h"
+#include "DrawnMove.h"
 #include "commanderwarp.h"
 #include "maprect.h"
 
@@ -1272,6 +1273,11 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
     __try
 	{
 		UpdateTAProcess ( );
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+        // An active formation drag gets input before any overlay can consume it.
+        if (DrawnMove::OwnsInput() && DrawnMove::Message(WinProcWnd, Msg, wParam, lParam, false))
+            return 0;
+#endif
 		if (NULL!=FixTABug)
 		{
 			FixTABug->AntiCheat ( );

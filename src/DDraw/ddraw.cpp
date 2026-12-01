@@ -52,6 +52,7 @@ using namespace std;
 #include "WeaponFiredExt.h"
 #include "UnitIdentity.h"
 #include "ReloadBars.h"
+#include "DrawnMove.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
 #include "UnitStatusCounters.h"
@@ -193,6 +194,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 	if(reason==DLL_PROCESS_ATTACH)
 	{
 		IDDrawSurface::OutptTxt("Process Attached.  config=" TDRAW_CONFIG_NAME);
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+		DrawnMove::LogBuild();
+#endif
 
 		/* 
 			dplayx.dll TA Patch loader - https://github.com/FunkyFr3sh/Total-Annihilation-Patch-Loader 

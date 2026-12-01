@@ -1,6 +1,11 @@
+#include "../config.h"
 #include "VirtualKeyField.h"
 #include "../DialogBase.h"
 #include "../hook/etc.h"	// vtkToStr
+
+#ifndef DRAWN_MOVE_FORMATIONS_ENABLE
+#error "VirtualKeyField requires config.h to define DRAWN_MOVE_FORMATIONS_ENABLE"
+#endif
 
 VirtualKeyField::VirtualKeyField(int x, int y, int width, int height, int vk_value, const std::string &registryKey) :
 	Widget(x, y, width, height),
@@ -10,6 +15,14 @@ VirtualKeyField::VirtualKeyField(int x, int y, int width, int height, int vk_val
 
 bool VirtualKeyField::DoMessage(DialogBase* dialog, HWND winProchWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+	// Alt, the Formation Key's default, arrives as WM_SYSKEYDOWN.
+	if (m_focused && msg == WM_SYSKEYDOWN && wParam == VK_MENU)
+	{
+		m_vk = wParam;
+		return true;
+	}
+#endif
 	if (m_focused && msg == WM_KEYDOWN)
 	{
 		m_vk = wParam;

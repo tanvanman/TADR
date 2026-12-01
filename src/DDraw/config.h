@@ -462,3 +462,14 @@
 #if NANOFRAME_NO_LOS_ENABLE != 0 && NANOFRAME_NO_LOS_ENABLE != 1
 #error "NANOFRAME_NO_LOS_ENABLE must be 0 or 1"
 #endif
+
+// Alt-drawn unit formations (DrawnMove.cpp), using the TA hook's input and overlay.
+#ifndef DRAWN_MOVE_FORMATIONS_ENABLE
+#error "config_*.h must define DRAWN_MOVE_FORMATIONS_ENABLE"
+#endif
+#if DRAWN_MOVE_FORMATIONS_ENABLE != 0 && DRAWN_MOVE_FORMATIONS_ENABLE != 1
+#error "DRAWN_MOVE_FORMATIONS_ENABLE must be 0 or 1"
+#endif
+#if DRAWN_MOVE_FORMATIONS_ENABLE && !TA_HOOK_ENABLE
+#error "DRAWN_MOVE_FORMATIONS_ENABLE requires TA_HOOK_ENABLE 1"
+#endif
