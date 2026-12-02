@@ -124,6 +124,11 @@
 // up, so it is scoped to this config.
 #define AIR_CORPSE_FALL_ENABLE 1
 
+// Feature reclaim assist: constructors of one player on the same feature (wreck, rock, tree) share one
+// reclaim counter, each at the vanilla rate whatever its build power; one alone is exactly vanilla. A
+// balance change, so off until the mod chooses it. See ReclaimAssist.h.
+#define RECLAIM_ASSIST_ENABLE 0
+
 //
 // COB script VM -- opcode dispatch
 //
@@ -267,3 +272,6 @@
 
 // Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
 #define UNIT_ID_RECYCLE_OWNER_FIX 1
+
+// Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
+#define REPAIR_HEALTH_SYNC_ENABLE 0

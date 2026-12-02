@@ -256,6 +256,9 @@
     <ClCompile Include="NanoframeNoLos.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="RepairHealthSync.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="AlliedBuildQueueSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -356,6 +359,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="GiveCommands.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ReclaimAssist.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="LagSwitchGuard.cpp">
@@ -681,6 +687,12 @@
     <ClInclude Include="UnitStatusCounters.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="RepairHealthSync.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RepairHealthSyncState.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="AlliedBuildQueueSync.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -769,6 +781,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GiveCommands.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ReclaimAssist.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ReclaimAssistCore.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="tafstatusexporter.h">

@@ -65,6 +65,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   units under construction give no sight                      n     y     n      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
+  Display-only remote repair/build health sync                y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -118,6 +119,17 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.2.3
+- Other players' units now show up-to-date health bars, build progress and damage smoke while they are repaired, healed or
+  built (display only; thanks TAG_Venom)
+
+*2026.12.2.2
+- New mod option: constructors reclaiming the same feature (wreck, rock, tree) work together; one alone takes as long as
+  before (thanks RDKL; see NEW FEATURES IN DETAIL)
+
+*2026.12.2
+
 
 *2026.11.30
 - Enhanced resource bars show correct income and usage rates in sped-up replays, and round values the same way as the
@@ -407,6 +419,14 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Reclaim assist
+  Where a mod enables it, a player's constructors reclaiming the same feature
+  (wreck, rock, tree) share one reclaim counter, each at the normal rate
+  whatever its build power. N constructors take about 1/N of the time, and
+  ground and air constructors can work together. The feature pays once; the
+  other helpers stop with "Reclamation failed". One constructor alone takes as
+  long as before. Indestructible features are not shared.
 
 - HealTime as HP per second
   Passive self-heal (HealTime) no longer costs energy and keeps working when

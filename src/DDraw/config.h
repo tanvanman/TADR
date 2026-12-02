@@ -408,6 +408,16 @@
 #endif
 
 //
+// ReclaimAssist (ReclaimAssist.h): a balance change, so every config_*.h chooses it explicitly.
+//
+#ifndef RECLAIM_ASSIST_ENABLE
+#error "config_*.h must define RECLAIM_ASSIST_ENABLE"
+#endif
+#if RECLAIM_ASSIST_ENABLE != 0 && RECLAIM_ASSIST_ENABLE != 1
+#error "RECLAIM_ASSIST_ENABLE must be 0 or 1"
+#endif
+
+//
 // ShareSplit: the auto-share (the 2-second resource pulse of Share_AutoAllyResourcesAndMap) divides the surplus among
 // every eligible ally with free storage -- mutual allies that are less full than the sender -- in equal shares capped at
 // each ally's free storage, instead of sending all of it to the last qualifying slot. Local decision state: the amount
@@ -461,6 +471,19 @@
 #endif
 #if NANOFRAME_NO_LOS_ENABLE != 0 && NANOFRAME_NO_LOS_ENABLE != 1
 #error "NANOFRAME_NO_LOS_ENABLE must be 0 or 1"
+#endif
+
+//
+// RepairHealthSync: display-only synchronization of remote construction, completion,
+// and repair health displays without mutating remote unit simulation state. Opt-in per
+// build configuration (no totala.ini switch). All 10 hook sites are verified byte-for-byte
+// before installation and fail closed on mismatch. See RepairHealthSync.h.
+//
+#ifndef REPAIR_HEALTH_SYNC_ENABLE
+#error "config_*.h must define REPAIR_HEALTH_SYNC_ENABLE"
+#endif
+#if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
+#error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif
 
 // Alt-drawn unit formations (DrawnMove.cpp), using the TA hook's input and overlay.
