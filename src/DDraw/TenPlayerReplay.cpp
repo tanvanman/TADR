@@ -1,5 +1,6 @@
 #include "config.h"
 #include "TenPlayerReplay.h"
+#include "ReplayEconomyRates.h"
 #include "ReplayFunnelInfo.h"
 #include "HexDump.h"
 #if MODERN_ALLY_RESOURCE_UI_ENABLE
@@ -458,139 +459,123 @@ int __stdcall PermSonarLosProc(PInlineX86StackBuffer X86StrackBuffer)
 }
 
 // ===========================================================================
-// Funnel-player income / expense display (10-player replay)
+// Replay POV income / expense display (all recorded players + 10p funnel)
 // ---------------------------------------------------------------------------
-// One demo player is funneled to the watcher's slot (its 0x28 packets get fromDpid
-// rewritten to LOCAL_HUMAN_PLAYER), so its cumulative produced/consumed totals land
-// in LOCAL_HUMAN_PLAYER->PlayerRes. But the income/expense arrows read the per-tick
-// fMetalProduction/fEnergyProducton/f*Expense fields, which only the local economy
-// sim writes -- and that sim is skipped for the funnel slot (it's type 3,
-// Player_RemoteHuman), so the arrows stay frozen on the spectator commander.
-// Fix: sample the totals at each 0x28, derive per-second rates, write the arrow
-// fields. Legacy-safe (no valid sample -> fields untouched, never worse). Assumes a
-// single funnel player (true today); multiple would interleave the totals series.
-struct FunnelEconomy
+// Remote players (type 3/4, including the 10-player replay funnel slot) receive
+// cumulative produced/consumed totals via 0x28 (Receive_PacketPlayerRes @0x457540)
+// and never run the local economy sim (UNITS_GenerateResources @0x401360), so their
+// per-second fMetalProduction/fEnergyProducton/f*Expense fields stay 0 forever.
+// During replay playback, sample each slot's 0x28 totals against the sender's own
+// 0x2C simulation tick (LastUnitStateTick, with 120-tick single-period snapping)
+// and populate those 4 HUD rate fields so TA's native top resource bar updates for
+// any player POV. Strictly replay-only (does nothing in live games, including a
+// live game played later in the same process).
+static ReplayEconomyTracker g_replayEcon;
+
+static bool IsActiveReplaySession(const TAdynmemStruct* ta)
 {
-	bool   haveSample = false;
-	bool   prevRemoteClock = false;
-	int    dpid = 0;
-	double prevMetalProduced = 0.0, prevEnergyProduced = 0.0;
-	double prevMetalConsumed = 0.0, prevEnergyConsumed = 0.0;
-	int    prevSampleTick = 0;
-	int    prevLocalGameTime = 0;
-	// Last good per-second rates; only updated when a sample passes every guard.
-	bool   haveRates = false;
-	float  metalProduction = 0.f, energyProduction = 0.f;
-	float  metalExpense = 0.f, energyExpense = 0.f;
-};
-static FunnelEconomy g_funnelEcon;
+	return DataShare && DataShare->PlayingDemo &&
+		DataShare->TAProgress == TAInGame &&
+		ta && ta->GameingState_Ptr &&
+		ta->GameingState_Ptr->State == gameingstate::MULTI;
+}
+
+static bool ResolvePlayerSlot(const TAdynmemStruct* ta, const PlayerStruct* player, int& slot)
+{
+	if (!ta || !player) return false;
+	const int idx = static_cast<int>(player - ta->Players);
+	if (idx < 0 || idx >= ReplayEconomyTracker::kSlotCount || &ta->Players[idx] != player)
+		return false;
+	slot = idx;
+	return true;
+}
+
+static void ZeroPlayerRateFields(PlayerStruct* player)
+{
+	player->PlayerRes.fMetalProduction  = 0.f;
+	player->PlayerRes.fEnergyProducton  = 0.f;
+	player->PlayerRes.fMetalExpense     = 0.f;
+	player->PlayerRes.fEnergyExpense    = 0.f;
+}
 
 bool TenPlayerReplay_HasFunnelEconomySample(const PlayerStruct* player)
 {
-	if (!DataShare->PlayingDemo || DataShare->TAProgress != TAInGame) return false;
-	if (g_funnelEcon.haveSample && (*TAmainStruct_PtrPtr)->GameTime < g_funnelEcon.prevLocalGameTime)
-		g_funnelEcon = FunnelEconomy();
-	return player && player == LOCAL_HUMAN_PLAYER && g_funnelEcon.haveSample &&
-		player->DirectPlayID == g_funnelEcon.dpid;
+	TAdynmemStruct* ta = TAmainStruct_PtrPtr ? *TAmainStruct_PtrPtr : nullptr;
+	if (!IsActiveReplaySession(ta))
+	{
+		g_replayEcon.Reset();
+		return false;
+	}
+	int slot = -1;
+	if (!player || player != LOCAL_HUMAN_PLAYER || !ResolvePlayerSlot(ta, player, slot))
+		return false;
+	return g_replayEcon.HasFunnelSample(slot, player->DirectPlayID, ta->GameTime);
 }
 
-// 0x28 packet float offsets (see Receive_PacketPlayerRes @0x457540):
-//   +0x22 fTotalEnergyProduced, +0x26 fTotalEnergyConsumed,
-//   +0x2e fTotalMetalProduced,  +0x32 fTotalMetalConsumed.
-static void SampleFunnelEconomy(const std::uint8_t* payload, PlayerStruct* player)
+static void SampleReplayEconomy(const ResourcePacket28* pkt, PlayerStruct* player)
 {
-	if (!DataShare || !DataShare->PlayingDemo || !HACK_ON || player == NULL || player != LOCAL_HUMAN_PLAYER || payload == NULL)
-		return;
-
-	TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
-	const int gameTime = taPtr->GameTime;
-	const bool remoteClock = player->LastUnitStateTick > 0;
-	const int sampleTick = remoteClock ? player->LastUnitStateTick : gameTime;
-	const unsigned char flag = payload[1];
-
-	double mProd = *(const float*)(payload + 0x2e);
-	double eProd = *(const float*)(payload + 0x22);
-	double mCons = *(const float*)(payload + 0x32);
-	double eCons = *(const float*)(payload + 0x26);
-	if (!std::isfinite(mProd) || !std::isfinite(eProd) || !std::isfinite(mCons) || !std::isfinite(eCons))
-		return;
-
-	const bool reset = !g_funnelEcon.haveSample ||
-		g_funnelEcon.dpid != player->DirectPlayID ||
-		gameTime < g_funnelEcon.prevLocalGameTime ||
-		g_funnelEcon.prevRemoteClock != remoteClock ||
-		sampleTick < g_funnelEcon.prevSampleTick ||
-		mProd < g_funnelEcon.prevMetalProduced ||
-		eProd < g_funnelEcon.prevEnergyProduced ||
-		mCons < g_funnelEcon.prevMetalConsumed ||
-		eCons < g_funnelEcon.prevEnergyConsumed;
-	if (reset)
+	TAdynmemStruct* taPtr = TAmainStruct_PtrPtr ? *TAmainStruct_PtrPtr : nullptr;
+	if (!IsActiveReplaySession(taPtr))
 	{
-		g_funnelEcon = FunnelEconomy();
-		if (flag == 0)
+		g_replayEcon.Reset();
+		return;
+	}
+	int slot = -1;
+	if (!pkt || !ResolvePlayerSlot(taPtr, player, slot))
+		return;
+	if (!player->Name[0] || player->My_PlayerType == Player_none)
+		return;
+	// Receive_PacketPlayerRes returns early without updating PlayerRes when player+0x22 != 0.
+	static_assert(offsetof(PlayerStruct, field_21) == 0x21 && sizeof(PlayerStruct::field_21) == 2,
+		"PlayerStruct::field_21 moved (the byte read at +0x22 is its high byte)");
+	if ((static_cast<unsigned short>(player->field_21) >> 8) != 0)
+		return;
+
+	const bool isFunnel = HACK_ON && (player == LOCAL_HUMAN_PLAYER);
+	if (!isFunnel)
+	{
+		if (player->My_PlayerType != Player_RemoteHuman &&
+			player->My_PlayerType != Player_RemoteAI)
+			return;
+		// Do not let a non-funnel packet overwrite an active 10p funnel slot.
+		if (g_replayEcon.HasFunnelSample(slot, player->DirectPlayID, taPtr->GameTime))
+			return;
+	}
+
+	const ReplayEconomyTracker::PacketResult res = g_replayEcon.RecordPacket(
+		slot,
+		player->DirectPlayID,
+		player->Name,
+		taPtr->GameTime,
+		player->LastUnitStateTick,
+		pkt->fTotalMetalProduced,
+		pkt->fTotalEnergyProduced,
+		pkt->fTotalMetalConsumed,
+		pkt->fTotalEnergyConsumed,
+		pkt->flag,
+		isFunnel);
+
+	if (res.updatedRates)
+	{
+		if (isFunnel && res.firstRatesForSlot)
 		{
-			g_funnelEcon.prevMetalProduced = mProd;
-			g_funnelEcon.prevEnergyProduced = eProd;
-			g_funnelEcon.prevMetalConsumed = mCons;
-			g_funnelEcon.prevEnergyConsumed = eCons;
-			g_funnelEcon.prevSampleTick = sampleTick;
-			g_funnelEcon.prevLocalGameTime = gameTime;
-			g_funnelEcon.prevRemoteClock = remoteClock;
-			g_funnelEcon.haveSample = true;
-			g_funnelEcon.dpid = player->DirectPlayID;
+			IDDrawSurface::OutptFmtTxt(
+				"[TenPlayerReplay] funnel econ first sample: prod M+%.1f E+%.1f / use M-%.1f E-%.1f (dt=%d)",
+				res.rates.metalProduction, res.rates.energyProduction,
+				res.rates.metalExpense, res.rates.energyExpense, res.rawDt);
 		}
-		return;
+		if (!player->PlayerActive || (player->WholeUnitsCounters > 0 && player->UnitsNumber <= 0))
+		{
+			ZeroPlayerRateFields(player);
+		}
+		else
+		{
+			player->PlayerRes.fMetalProduction  = res.rates.metalProduction;
+			player->PlayerRes.fEnergyProducton  = res.rates.energyProduction;
+			player->PlayerRes.fMetalExpense     = res.rates.metalExpense;
+			player->PlayerRes.fEnergyExpense    = res.rates.energyExpense;
+		}
 	}
-
-	if (flag != 0)
-		return;
-
-	int dt = sampleTick - g_funnelEcon.prevSampleTick;
-	if (dt < 30)
-		return;
-	const int effectiveDt = dt < 180 ? 120 : dt;
-
-	double dmp = mProd - g_funnelEcon.prevMetalProduced;
-	double dep = eProd - g_funnelEcon.prevEnergyProduced;
-	double dmc = mCons - g_funnelEcon.prevMetalConsumed;
-	double dec = eCons - g_funnelEcon.prevEnergyConsumed;
-	// fMetalProduction is the per-resource-tick increment of the cumulative total, and
-	// the resource tick runs ~once per game-second. Convert our per-game-tick delta to
-	// that scale using the sender's own 0x2C simulation tick (snapping single-period
-	// jitter < 180 ticks to the 120-tick broadcast interval, matching Recorder/classic
-	// bars) so replay speedup cannot inflate rates against the viewer's GameTime.
-	const float TICKS_PER_RESOURCE_UPDATE = 30.0f;
-	float mp = (float)(dmp / effectiveDt) * TICKS_PER_RESOURCE_UPDATE;
-	float ep = (float)(dep / effectiveDt) * TICKS_PER_RESOURCE_UPDATE;
-	float me = (float)(dmc / effectiveDt) * TICKS_PER_RESOURCE_UPDATE;
-	float ee = (float)(dec / effectiveDt) * TICKS_PER_RESOURCE_UPDATE;
-	const float LIM = 1.0e7f;   // reject absurd rates (and, implicitly, non-finite)
-	if (mp < LIM && ep < LIM && me < LIM && ee < LIM)
-	{
-		g_funnelEcon.metalProduction  = mp;
-		g_funnelEcon.energyProduction = ep;
-		g_funnelEcon.metalExpense     = me;
-		g_funnelEcon.energyExpense    = ee;
-		if (!g_funnelEcon.haveRates)
-			IDDrawSurface::OutptFmtTxt("[TenPlayerReplay] funnel econ first sample: prod M+%.1f E+%.1f / use M-%.1f E-%.1f (dt=%d)", mp, ep, me, ee, dt);
-		g_funnelEcon.haveRates = true;
-
-		// Write the arrow fields directly (player == LOCAL_HUMAN_PLAYER here): the
-		// funnel slot is type 3, so UNITS_GenerateResources never runs for it and won't
-		// overwrite these -- they persist until the next 0x28. (0x401bae override is a
-		// backup for any type-1/2 path where the sim does run.)
-		player->PlayerRes.fMetalProduction  = mp;
-		player->PlayerRes.fEnergyProducton  = ep;
-		player->PlayerRes.fMetalExpense     = me;
-		player->PlayerRes.fEnergyExpense    = ee;
-	}
-
-	g_funnelEcon.prevMetalProduced = mProd;
-	g_funnelEcon.prevEnergyProduced = eProd;
-	g_funnelEcon.prevMetalConsumed = mCons;
-	g_funnelEcon.prevEnergyConsumed = eCons;
-	g_funnelEcon.prevSampleTick = sampleTick;
-	g_funnelEcon.prevLocalGameTime = gameTime;
 }
 
 // Entry hook on Receive_PacketPlayerRes (0x457540, __stdcall(packet, player)).
@@ -601,19 +586,19 @@ static bool g_econPacketHookAttempted = false;
 
 int __stdcall FunnelEconSampleProc(PInlineX86StackBuffer X86StrackBuffer)
 {
-	const std::uint8_t* payload = *(const std::uint8_t**)(X86StrackBuffer->Esp + 4);
+	const auto* pkt = *(const ResourcePacket28**)(X86StrackBuffer->Esp + 4);
 	PlayerStruct* player = *(PlayerStruct**)(X86StrackBuffer->Esp + 8);
-	SampleFunnelEconomy(payload, player);
+	SampleReplayEconomy(pkt, player);
 #if MODERN_ALLY_RESOURCE_UI_ENABLE
-	if (payload && player)
+	if (pkt && player)
 	{
 		EconomyPanels::RecordEconomyPacket(
 			player,
-			*(const float*)(payload + 0x2e),
-			*(const float*)(payload + 0x22),
-			*(const float*)(payload + 0x32),
-			*(const float*)(payload + 0x26),
-			payload[1]);
+			pkt->fTotalMetalProduced,
+			pkt->fTotalEnergyProduced,
+			pkt->fTotalMetalConsumed,
+			pkt->fTotalEnergyConsumed,
+			pkt->flag);
 	}
 #endif
 	return 0;
@@ -638,17 +623,22 @@ void TenPlayerReplay_OverrideFunnelIncome(PlayerStruct* player)
 	// Backup path (economy-sim tail @0x401bae) for a type-1/2 slot where the sim runs;
 	// the funnel slot is type 3, so this normally never fires. Don't gate on HACK_ON
 	// (a per-packet flag, already reset by the time the sim runs) -- gate on the
-	// persistent replay state + haveRates; PlayingDemo keeps us off a live game.
-	if (player == NULL || player != LOCAL_HUMAN_PLAYER || !g_funnelEcon.haveRates)
+	// persistent replay state + haveRates; IsActiveReplaySession keeps us off live games.
+	TAdynmemStruct* ta = TAmainStruct_PtrPtr ? *TAmainStruct_PtrPtr : nullptr;
+	if (!IsActiveReplaySession(ta))
 		return;
-	if (!DataShare->PlayingDemo || TAInGame != DataShare->TAProgress)
+	int slot = -1;
+	if (!player || player != LOCAL_HUMAN_PLAYER || !ResolvePlayerSlot(ta, player, slot))
+		return;
+	ReplayEconomyRates rates;
+	if (!g_replayEcon.TryGetFunnelRates(slot, player->DirectPlayID, ta->GameTime, rates))
 		return;
 	static bool loggedOverride = false;
 	if (!loggedOverride) { loggedOverride = true; IDDrawSurface::OutptTxt("[TenPlayerReplay] funnel income override applied to LOCAL_HUMAN_PLAYER"); }
-	player->PlayerRes.fMetalProduction  = g_funnelEcon.metalProduction;
-	player->PlayerRes.fEnergyProducton  = g_funnelEcon.energyProduction;
-	player->PlayerRes.fMetalExpense     = g_funnelEcon.metalExpense;
-	player->PlayerRes.fEnergyExpense    = g_funnelEcon.energyExpense;
+	player->PlayerRes.fMetalProduction  = rates.metalProduction;
+	player->PlayerRes.fEnergyProducton  = rates.energyProduction;
+	player->PlayerRes.fMetalExpense     = rates.metalExpense;
+	player->PlayerRes.fEnergyExpense    = rates.energyExpense;
 }
 
 bool TenPlayerReplay_IsFunnelPlayer(const PlayerStruct* player)
@@ -685,8 +675,46 @@ static bool HideOriginalCameraResourceHud()
 
 static int __stdcall OriginalCameraHudCacheProc(PInlineX86StackBuffer stack)
 {
+	auto* res = reinterpret_cast<TopResourceBarCache*>(stack->Esp + 0x78);
 	if (HideOriginalCameraResourceHud())
-		*(unsigned char*)(stack->Esp + 0x78) = 0xff;
+	{
+		res->PlayerAryIndex = static_cast<char>(0xff);
+		return 0;
+	}
+	TAdynmemStruct* ta = TAmainStruct_PtrPtr ? *TAmainStruct_PtrPtr : nullptr;
+	if (!IsActiveReplaySession(ta))
+	{
+		g_replayEcon.Reset();
+		return 0;
+	}
+	// At 0x468fc6 (right after the DisplayTimer +0xf8 gate and right before the
+	// 33-byte memcmp against ta->TopResBar), Ebp holds &ta->Players[LOS_Sight_PlayerID].
+	PlayerStruct* viewed = reinterpret_cast<PlayerStruct*>(stack->Ebp);
+	int slot = -1;
+	if (!ResolvePlayerSlot(ta, viewed, slot))
+		return 0;
+
+	const bool remoteOrFunnel =
+		viewed->My_PlayerType == Player_RemoteHuman ||
+		viewed->My_PlayerType == Player_RemoteAI ||
+		(viewed == LOCAL_HUMAN_PLAYER &&
+			g_replayEcon.HasFunnelSample(slot, viewed->DirectPlayID, ta->GameTime));
+	if (remoteOrFunnel && g_replayEcon.ShouldZeroRatesForHud(
+		slot, viewed->DirectPlayID, viewed->Name, ta->GameTime,
+		viewed->PlayerActive != 0, viewed->WholeUnitsCounters, viewed->UnitsNumber))
+	{
+		ZeroPlayerRateFields(viewed);
+	}
+
+	// Mirror the viewed player's 4 rate fields directly into the pending HUD cache
+	// so POV switches while paused (or at GameTime == 0), fresh 0x28 packets, and
+	// defeated-player zeroes appear immediately rather than waiting on DisplayTimer.
+	// The native memcmp right after 0x468fc6 still skips DrawResourcePanel when
+	// nothing has changed.
+	res->fEnergyProduction = viewed->PlayerRes.fEnergyProducton;
+	res->fEnergyExpense    = viewed->PlayerRes.fEnergyExpense;
+	res->fMetalProduction  = viewed->PlayerRes.fMetalProduction;
+	res->fMetalExpense     = viewed->PlayerRes.fMetalExpense;
 	return 0;
 }
 
@@ -791,6 +819,10 @@ TenPlayerReplay::TenPlayerReplay()
 	{
 		m_hooks.push_back(std::make_unique<InlineSingleHook>(0x468fc6, 6, INLINE_5BYTESLAGGERJMP, OriginalCameraHudCacheProc));
 		m_hooks.push_back(std::make_unique<InlineSingleHook>(0x46909f, 5, INLINE_5BYTESLAGGERJMP, OriginalCameraHudPaintProc));
+	}
+	else
+	{
+		IDDrawSurface::OutptTxt("[TenPlayerReplay] top resource HUD @0x468fc6/0x46909f/0x469610 bytes mismatch; HUD hooks disabled");
 	}
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(GetLocalPlayerDpidHackAddr, 5, INLINE_5BYTESLAGGERJMP, GetLocalPlayerDpidHackProc));
 	//m_hooks.push_back(std::make_unique<InlineSingleHook>(LocalPlayerCheckHack1Addr, 5, INLINE_5BYTESLAGGERJMP, LocalPlayerCheckHack1Proc));
