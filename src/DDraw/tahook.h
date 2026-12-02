@@ -49,6 +49,21 @@ class CTAHook
     //void SendQueued();
     void WriteDTLine();
     void CalculateLine();
+#if GRID_BUILDING_ENABLE
+    // Grid building: with Alt held, the line tool lays a filled grid instead of a row.
+    bool LineKeyIsAlt() const;
+    bool GridRequested() const;
+    void CalculateGrid();
+    void PlaceGrid();
+    bool GridKeyMessage(UINT Msg, WPARAM wParam);
+    bool GridButtonReleased(LPARAM lParam);
+    void EndLineTool();
+    void EndLineToolIfBuildModeLost(UINT Msg, WPARAM wParam);
+    bool GridShape;     // XMatrix currently holds a grid
+    bool GridButtonDown; // the press that set the first corner has not been released
+    bool LinePressOwned; // the row, grid or ring tool took this press; its button-up is consumed too
+    int GridPressX, GridPressY;
+#endif
     void OptimizeDTRows();
     void VisualizeRow();
     void WriteScrollDTLine();

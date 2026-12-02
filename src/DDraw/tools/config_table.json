@@ -33,6 +33,7 @@
     {"label": "enhanced allied resource bars and replay totals", "macros": ["MODERN_ALLY_RESOURCE_UI_ENABLE"], "kind": "bool"},
     {"label": "five-colour unit health bar", "macros": ["HEALTH_BAR_COLORS_ENABLE"], "kind": "bool"},
     {"label": "units under construction give no sight", "macros": ["NANOFRAME_NO_LOS_ENABLE"], "kind": "bool"},
+    {"label": "Alt-held building grid", "macros": ["GRID_BUILDING_ENABLE"], "kind": "bool"},
     {"label": "Passive self-heal costs no energy", "macros": ["SELFHEAL_FREE_ENERGY"], "kind": "bool"},
     {"label": "HealTime sets self-heal HP per second (SelfHealRate)", "macros": ["SELFHEAL_RATE_ENABLE"], "kind": "bool"},
     {"label": "FBI key read as self-heal HP per second", "macros": ["SELFHEAL_RATE_FBI_KEY"], "kind": "value"},

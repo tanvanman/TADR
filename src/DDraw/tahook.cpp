@@ -15,6 +15,9 @@
 #include "hook\etc.h"
 #include "hook\hook.h"
 #include "tahook.h"
+#if GRID_BUILDING_ENABLE
+#include "BuildRectangleGeometry.h"
+#endif
 #include "TAConfig.h"
 #include "unitrotate.h"
 #include "buildghost.h"
@@ -150,6 +153,10 @@ int __stdcall ReduceCancelOrderToleranceProc(PInlineX86StackBuffer X86StrackBuff
 CTAHook::CTAHook(BOOL VidMem)
 {
 	lpRectSurf = NULL;
+#if GRID_BUILDING_ENABLE
+	GridShape = GridButtonDown = LinePressOwned = false;
+	GridPressX = GridPressY = 0;
+#endif
 
 	if(DataShare->ehaOff == 1)
 		return;
@@ -209,6 +216,9 @@ CTAHook::CTAHook(BOOL VidMem)
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(ReduceCancelOrderToleranceAddr, 5, INLINE_5BYTESLAGGERJMP, ReduceCancelOrderToleranceProc));
 
 	IDDrawSurface::OutptTxt ( "New CTAHook");
+#if GRID_BUILDING_ENABLE
+	IDDrawSurface::OutptTxt("[GridBuilding] line tool: rows as before, Alt lays a grid");
+#endif
 }
 
 
@@ -387,6 +397,11 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 
 		if (TAInGame==DataShare->TAProgress)
 		{
+#if GRID_BUILDING_ENABLE
+			EndLineToolIfBuildModeLost(Msg, wParam);
+			if (GridKeyMessage(Msg, wParam))
+				return true;
+#endif
 			// Click-snap must not issue an order from a black camera margin.
 			const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 			if (Msg == WM_LBUTTONDOWN && SmallMapCameraEnabled()
@@ -477,8 +492,14 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					int mouseY = (short)HIWORD(lParam);
 					rot->OnBuildMenuClick(mouseX, mouseY);
 				}
+#if GRID_BUILDING_ENABLE
+				LinePressOwned = false; // set below when the row, grid or ring tool takes this press
+#endif
 				if(RingWrite)
 				{
+#if GRID_BUILDING_ENABLE
+					LinePressOwned = true;
+#endif
 					WriteDTLine();
 					return true;
 				}
@@ -499,6 +520,17 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					WriteScrollDTLine();
 					else
 					WriteDTLine();*/
+#if GRID_BUILDING_ENABLE
+					LinePressOwned = true;
+					GridButtonDown = false;
+					if (GridRequested())
+					{
+						PlaceGrid();
+						return true;
+					}
+					if (GridShape)
+						CalculateLine(); // Alt came up after the last preview: place the row
+#endif
 					WriteDTLine();
 
 
@@ -540,6 +572,12 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					XMatrix[0]=-1;
 					YMatrix[0]=-1;
 
+#if GRID_BUILDING_ENABLE
+					LinePressOwned = true;
+					GridButtonDown = true;
+					GridPressX = static_cast<short>(LOWORD(lParam));
+					GridPressY = static_cast<short>(HIWORD(lParam));
+#endif
 					CalculateLine();
 					/*if(ScrollEnabled)
 					{
@@ -627,6 +665,22 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				break;
 
 			case WM_LBUTTONUP:
+#if GRID_BUILDING_ENABLE
+				if (GridButtonReleased(lParam))
+				{
+					LinePressOwned = false;
+					return true;
+				}
+				if (LinePressOwned)
+				{
+					// TA and the megamap never saw this press. Without Shift TA has left build
+					// mode by now, and the megamap would take a lone button-up as a click.
+					LinePressOwned = false;
+					if ((GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
+						EndLineTool();
+					return true;
+				}
+#endif
 				if (DraggingUnitOrders != NULL && DraggingUnitOrdersState == DraggingOrderStateEnum::PRIMED_TO_DRAG)
 				{
 					DraggingUnitOrdersState = DraggingOrderStateEnum::CLICK_NOT_DRAG;
@@ -650,6 +704,16 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 			case WM_RBUTTONDOWN:
 				if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 				{
+#if GRID_BUILDING_ENABLE
+					// In build mode a right click cancels it, line key held or not, in
+					// both views and both mouse interfaces (TA 0x499100, megamap RightUp).
+					// A row or grid in progress ends now, not one TA frame later.
+					if (ordertype::BUILD == TAdynmem->PrepareOrder_Type)
+					{
+						EndLineTool();
+						break;
+					}
+#endif
 					//RingWrite = true;
 					return true;
 				}
@@ -847,7 +911,12 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				int snapOverrideKey = VK_MENU;
 				if (LocalShare && LocalShare->Dialog)
 					snapOverrideKey = reinterpret_cast<Dialog*>(LocalShare->Dialog)->GetClickSnapOverrideKey();
-				if ((GetAsyncKeyState(snapOverrideKey) & 0x8000) != 0)
+				if ((GetAsyncKeyState(snapOverrideKey) & 0x8000) != 0
+#if GRID_BUILDING_ENABLE
+					// While a grid is being drawn the wheel sets its spacing, although Alt is held.
+					&& !(WriteLine && GridRequested() && (GetAsyncKeyState(VirtualKeyCode) & 0x8000))
+#endif
+					)
 				{
 					if (CUnitRotate* rot = CUnitRotate::GetInstance())
 					{
@@ -1108,6 +1177,17 @@ void CTAHook::WriteDTLine()
 
 void CTAHook::CalculateLine()
 {
+#if GRID_BUILDING_ENABLE
+	const bool wasGrid = GridShape;
+	GridShape = GridRequested();
+	if (GridShape)
+	{
+		CalculateGrid();
+		return;
+	}
+	if (wasGrid)
+		XMatrix[0] = YMatrix[0] = -1; // never leave a grid's cells behind a row
+#endif
 	int dx = (EndX - StartX)/16;
 	int dy = (EndY - StartY)/16;
 	int x_inc = 16;
@@ -1198,6 +1278,176 @@ void CTAHook::CalculateLine()
 		} // end for
 	} // end else if dx > dy
 }
+
+#if GRID_BUILDING_ENABLE
+// Grid building. The line tool draws rows as before; while Alt is held, the same
+// gesture lays a filled grid between the two corners.
+bool CTAHook::LineKeyIsAlt() const
+{
+	return VirtualKeyCode == VK_MENU || VirtualKeyCode == VK_LMENU || VirtualKeyCode == VK_RMENU;
+}
+
+bool CTAHook::GridRequested() const
+{
+	// A line key bound to Alt cannot also choose the shape: it keeps drawing rows.
+	return !LineKeyIsAlt() && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+}
+
+void CTAHook::CalculateGrid()
+{
+	XMatrix[0] = YMatrix[0] = -1;
+	MatrixLength = 0;
+	Direction = 0; // OptimizeDTRows reorders rows only; the grid keeps its own sweep.
+	if (CUnitRotate* rotation = CUnitRotate::GetInstance())
+		rotation->ApplyRotationTo(TAdynmem->BuildUnitID);
+	FootPrintX = std::max(1, static_cast<int>(GetFootX()));
+	FootPrintY = std::max(1, static_cast<int>(GetFootY()));
+
+	// Fill toward the constructors' side, whichever way the corners were set.
+	// This only reads live local slots; it does not change selection or orders.
+	int builderX = StartX, builderY = StartY;
+	long long totalX = 0, totalY = 0;
+	long long groundX = 0, groundY = 0;
+	int builders = 0;
+	int groundBuilders = 0;
+	PlayerStruct* owner = &TAdynmem->Players[TAdynmem->LocalHumanPlayer_PlayerID];
+	if (owner->Units && owner->UnitsAry_End && owner->Units <= owner->UnitsAry_End)
+	{
+		for (UnitStruct* unit = owner->Units; unit <= owner->UnitsAry_End; ++unit)
+		{
+			if (unit->UnitID == 0 || unit->Owner_PlayerPtr0 != owner || !unit->UnitType
+				|| !(unit->UnitSelected & UnitSelected_State)
+				|| !(unit->UnitSelected & 0x10000000) || (unit->UnitSelected & 0x4000)
+				// CANBUILD_ptr is an optional AI plan, not constructor capability.
+				|| !(unit->UnitType->UnitTypeMask_0 & builder))
+				continue;
+			totalX += unit->XPos;
+			totalY += unit->YPos;
+			++builders;
+			if (unit->IsUnit && unit->Nanoframe == 0.0f
+				&& (unit->UnitType->UnitTypeMask_0 & canmove)
+				&& !(unit->UnitType->UnitTypeMask_0 & canfly))
+			{
+				groundX += unit->XPos;
+				groundY += unit->YPos;
+				++groundBuilders;
+			}
+		}
+	}
+	if (groundBuilders)
+	{
+		builderX = static_cast<int>(groundX / groundBuilders);
+		builderY = static_cast<int>(groundY / groundBuilders);
+	}
+	else if (builders)
+	{
+		builderX = static_cast<int>(totalX / builders);
+		builderY = static_cast<int>(totalY / builders);
+	}
+
+	// XMatrix holds 1000 entries and the last one is the terminator.
+	std::vector<BuildRectangleGeometry::Point> points;
+	if (!BuildRectangleGeometry::Generate(StartX, StartY, EndX, EndY,
+		FootPrintX, FootPrintY, Spacing, builderX, builderY, 999, points))
+		return;
+	for (size_t i = 0; i < points.size(); ++i)
+	{
+		XMatrix[i] = static_cast<short>(points[i].x);
+		YMatrix[i] = static_cast<short>(points[i].y);
+	}
+	XMatrix[points.size()] = YMatrix[points.size()] = -1;
+	MatrixLength = static_cast<int>(points.size()) - 1;
+}
+
+void CTAHook::PlaceGrid()
+{
+	EndX = TAdynmem->MouseMapPos.X;
+	EndY = TAdynmem->MouseMapPos.Y;
+	GridShape = true;
+	CalculateGrid(); // the caller decided on a grid; CalculateLine would ask the live Alt key again
+	if (XMatrix[0] != -1)
+		WriteDTLine();
+	else
+	{
+		char text[] = "Grid too large (999 buildings at most). Use a smaller area or more spacing.";
+		SendText(text, 0);
+	}
+	// A grid ends here. Rows chain on from the last click, but a second grid from
+	// this corner would shift-click queued sites, and TA removes those.
+	WriteLine = false;
+	GridShape = false;
+	XMatrix[0] = YMatrix[0] = -1;
+	EnableTABuildRect();
+}
+
+// A grid can also be placed in one drag: press at a corner with Alt held, release at the other.
+bool CTAHook::GridButtonReleased(LPARAM lParam)
+{
+	if (!GridButtonDown)
+		return false;
+	GridButtonDown = false;
+	const int dx = static_cast<short>(LOWORD(lParam)) - GridPressX;
+	const int dy = static_cast<short>(HIWORD(lParam)) - GridPressY;
+	// Alt may already be up when this button-up is handled: its key-up is queued behind it and
+	// GetAsyncKeyState runs ahead of the queue. The preview on screen decides; the key-up then
+	// reshapes it (GridKeyMessage), so Alt let go first still gives no grid.
+	if (!WriteLine || !(GridRequested() || GridShape) || TAdynmem->PrepareOrder_Type != ordertype::BUILD
+		|| (GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
+		|| (dx >= -4 && dx <= 4 && dy >= -4 && dy <= 4))
+		return false; // a click only sets the first corner
+	PlaceGrid();
+	return true;
+}
+
+// With Alt held, Windows reports keys as system keys. Returns true to consume the message.
+bool CTAHook::GridKeyMessage(UINT Msg, WPARAM wParam)
+{
+	if (LineKeyIsAlt())
+		return false;
+	if (Msg == WM_SYSCHAR)
+	{
+		// Alt+<line key> would otherwise reach Windows as a menu shortcut.
+		return TAdynmem->PrepareOrder_Type == ordertype::BUILD
+			&& (GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0;
+	}
+	if (Msg != WM_KEYDOWN && Msg != WM_KEYUP && Msg != WM_SYSKEYDOWN && Msg != WM_SYSKEYUP)
+		return false;
+	// Reshape a preview that is not moving as soon as Alt goes down or up.
+	if (wParam == VK_MENU && WriteLine)
+		CalculateLine();
+	// Letting go of the line key with Alt still held arrives here, not as WM_KEYUP.
+	if (Msg == WM_SYSKEYUP && wParam == static_cast<WPARAM>(VirtualKeyCode))
+	{
+		WriteLine = false;
+		RingWrite = false;
+		EnableTABuildRect();
+	}
+	return false;
+}
+
+void CTAHook::EndLineTool()
+{
+	WriteLine = false;
+	RingWrite = false;
+	GridShape = false;
+	GridButtonDown = false;
+	XMatrix[0] = YMatrix[0] = -1;
+	EnableTABuildRect();
+}
+
+// The row, grid and ring tools place buildings only while TA is in build mode. TA leaves
+// it on Esc, on a right click, and one frame after a placement made without Shift held
+// (0x4992D8). Clicks of a tool that outlived the mode would reach TA as ordinary clicks:
+// one move order per cell with left-click orders, a deselect with right-click orders.
+void CTAHook::EndLineToolIfBuildModeLost(UINT Msg, WPARAM wParam)
+{
+	if (!WriteLine && !RingWrite)
+		return;
+	if (TAdynmem->PrepareOrder_Type != ordertype::BUILD
+		|| ((Msg == WM_KEYDOWN || Msg == WM_SYSKEYDOWN) && wParam == VK_ESCAPE)) // TA cancels on its next frame
+		EndLineTool();
+}
+#endif
 
 void CTAHook::UpdateSpacing()
 {
