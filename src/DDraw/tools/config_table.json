@@ -35,7 +35,8 @@
     {"label": "units under construction give no sight", "macros": ["NANOFRAME_NO_LOS_ENABLE"], "kind": "bool"},
     {"label": "Passive self-heal costs no energy", "macros": ["SELFHEAL_FREE_ENERGY"], "kind": "bool"},
     {"label": "HealTime sets self-heal HP per second (SelfHealRate)", "macros": ["SELFHEAL_RATE_ENABLE"], "kind": "bool"},
-    {"label": "FBI key read as self-heal HP per second", "macros": ["SELFHEAL_RATE_FBI_KEY"], "kind": "value"}
+    {"label": "FBI key read as self-heal HP per second", "macros": ["SELFHEAL_RATE_FBI_KEY"], "kind": "value"},
+    {"label": "Display-only remote repair/build health sync", "macros": ["REPAIR_HEALTH_SYNC_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",
