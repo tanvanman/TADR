@@ -472,3 +472,16 @@
 #if NANOFRAME_NO_LOS_ENABLE != 0 && NANOFRAME_NO_LOS_ENABLE != 1
 #error "NANOFRAME_NO_LOS_ENABLE must be 0 or 1"
 #endif
+
+//
+// RepairHealthSync: display-only synchronization of remote construction, completion,
+// and repair health displays without mutating remote unit simulation state. Opt-in per
+// build configuration (no totala.ini switch). All 10 hook sites are verified byte-for-byte
+// before installation and fail closed on mismatch. See RepairHealthSync.h.
+//
+#ifndef REPAIR_HEALTH_SYNC_ENABLE
+#error "config_*.h must define REPAIR_HEALTH_SYNC_ENABLE"
+#endif
+#if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
+#error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
+#endif
