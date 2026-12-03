@@ -11,6 +11,40 @@ the usual command button to issue the upgrade. The strongest extractor in that
 constructor's actual build menu is used. A gifted or captured constructor uses
 its own faction and build menu.
 
+## Clicks, Shift and native actions
+
+Contextual upgrading deliberately replaces the ordinary order-click on an
+eligible owned, completed extractor, **including a damaged extractor**. Damage
+does not change the click back to automatic Repair. The nanoframe and footprint
+preview identify the replacement and its position; TA's native hover cursor
+depends on the selected mouse interface and does not determine this action.
+
+| Action on an eligible extractor | Left-click-orders interface | Right-click-orders interface |
+| --- | --- | --- |
+| Upgrade now, replacing previous constructor orders | Left-click | Right-click |
+| Queue an upgrade, or cancel the tracked upgrade at the same footprint | Shift + left-click | Shift + right-click |
+| Native selection or contextual action | Hold Alt while clicking | Left-click still selects normally; hold Alt for a native right-click action |
+| Native additive selection | Alt + Shift + left-click | Shift + left-click |
+
+In the left-click-orders interface, Shift + left-click on an eligible extractor
+queues an upgrade rather than adding the extractor to the selection. Use
+Alt + Shift + left-click to add it instead. Hold Alt until the click is complete.
+This bypass also applies on the megamap and hides the contextual upgrade preview.
+Ctrl also bypasses this shortcut, but retains TA's separate Ctrl-click meaning;
+Alt is the documented way to request the original click.
+
+To repair, guard, reclaim or move explicitly, choose the normal order button or
+shortcut (for example, **R** for Repair or **G** for Guard), then target as usual
+for that interface. Explicit orders bypass contextual upgrading. Other targets,
+unfinished extractors, incompatible constructors and multi-unit selections keep
+their native behaviour. Native selection drags on the megamap remain native.
+
+Alt bypasses the contextual hover shortcut. It does not disable the footprint
+clearance described below when an extractor is explicitly chosen in the build
+menu or row tool.
+
+## Building from the menu or in rows
+
 Alternatively, choose an extractor in the build menu. Placing it over owned
 lower-tier extractors queues reclaiming them before building that exact selected
 type. The existing building-row key applies the same behavior to every planned
@@ -37,6 +71,18 @@ Native reclaim/build commands perform all work and refunds. Saving retains those
 native commands but not the local grouping metadata; use Stop for a restored
 clearance group.
 
+Tracked upgrades protect their replacement build from build-only queue dragging
+or deletion, so reclaim cannot accidentally be left behind. After a save/load,
+when the old target reference is gone, a reclaim immediately followed by a known
+upgraded extractor build is conservatively protected too. This can include a
+matching sequence queued by hand; use Stop to cancel/reissue such a restored
+queue. With a live target, the fallback requires a compatible lower-tier
+extractor and an overlapping replacement footprint.
+
+Prepared placements are checked again on click. If the footprint becomes blocked
+after a valid preview, no upgrade is issued, no success sound is played, and
+placement mode stays active so the site can be repositioned.
+
 The patch does not add network packets or change recording formats. It uses
 existing native order commands, and playback never issues upgrades.
 
@@ -49,3 +95,10 @@ menus, multiple old extractors, native preview height/metal state, moving
 blockers, exact cancellation, rollback, disabled configurations and megamap
 projection. Real engine terrain/pathfinding and multiplayer still require
 in-game testing.
+
+Click-routing cases include healthy and damaged targets, both mouse interfaces,
+both map views, Shift append/cancel, Alt and Ctrl native fallthrough, explicit
+Repair/Guard/Reclaim/Move, and the other mouse button/release phases. Prepared
+preview colour reset and rejection after a previously valid preview are tested
+through the actual native-call wrappers. Native rendering and sounds still need
+in-game confirmation on the isolated branch.

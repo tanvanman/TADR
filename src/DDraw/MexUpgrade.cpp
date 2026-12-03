@@ -479,6 +479,10 @@ namespace
 
     UnitStruct* HoverExtractor(TAdynmemStruct& ta, PlayerStruct& owner, unsigned slot)
     {
+        // Damage is deliberately not an exclusion: the contextual order click
+        // upgrades this extractor. Explicit Repair/Guard and Alt bypass it.
+        // The visible nanoframe, rather than TA's native cursor index, previews
+        // this action; native hover cursors differ between mouse interfaces.
         if (!slot || slot > static_cast<size_t>(ta.EndOfUnitsArray_p - ta.BeginUnitsArray_p)) return nullptr;
         auto& unit = ta.BeginUnitsArray_p[slot];
         return LiveOwned(unit, owner) && static_cast<unsigned short>(unit.UnitInGameIndex) == slot
@@ -1081,8 +1085,10 @@ namespace
         }
     }
 
-    bool QueueUpgrade(TAdynmemStruct& ta, const Upgrade& upgrade, Actions actions, bool shift, bool prepared = false)
+    bool QueueUpgrade(TAdynmemStruct& ta, const Upgrade& upgrade, Actions actions, bool shift, bool prepared = false,
+        bool* applied = nullptr)
     {
+        if (applied) *applied = false;
         RefreshUpgradeBatches(ta);
         auto& constructor = *upgrade.constructor;
         auto& target = *upgrade.target;
@@ -1205,6 +1211,7 @@ namespace
             IDDrawSurface::OutptTxt("[MexUpgrade] rejected incomplete clearance/build batch");
             return true;
         }
+        if (applied) *applied = true;
         const auto& queuedBuild = batch.orders.back();
         feedback = {&ta, batch.constructorSlot, constructor.UnitID, build, queuedBuild.start, type, buildPos};
         upgradeBatches.push_back(std::move(batch));
@@ -1375,8 +1382,9 @@ bool MexUpgrade::ProbePreparedBuild(TAdynmemStruct* ta, UnitDefStruct* definitio
     return true;
 }
 
-bool MexUpgrade::TryPreparedBuild(TAdynmemStruct* ta, unsigned keys)
+bool MexUpgrade::TryPreparedBuild(TAdynmemStruct* ta, unsigned keys, bool* applied)
 {
+    if (applied) *applied = false;
     if (!Enabled()) return false;
     auto* constructor = SelectedPreparedConstructor(ta);
     if (!constructor) return false;
@@ -1387,13 +1395,17 @@ bool MexUpgrade::TryPreparedBuild(TAdynmemStruct* ta, unsigned keys)
     const bool shift = (keys & MK_SHIFT) != 0;
     // Cancellation remains exact even after the old mex has disappeared.
     // Never let native Shift toggle just the BUILD from a tracked group.
-    if (shift && CancelPreparedAtPosition(*ta, *constructor, type, position)) return true;
+    if (shift && CancelPreparedAtPosition(*ta, *constructor, type, position))
+    {
+        if (applied) *applied = true;
+        return true;
+    }
     Upgrade upgrade = {};
     if (!FindPreparedUpgrade(*ta, *constructor, left, top, upgrade)) return false;
     const auto actions = UpgradeActions(*constructor);
     if (!actions.reclaim || !actions.build) return true;
     if (!PreparePreparedUpgrade(*ta, upgrade, left, top, false)) return true;
-    QueueUpgrade(*ta, upgrade, actions, shift, true);
+    QueueUpgrade(*ta, upgrade, actions, shift, true, applied);
     return true;
 }
 
@@ -1460,7 +1472,8 @@ namespace MexUpgrade
     bool TryCommand(TAdynmemStruct*, const _MOUSEEVENT*) { return false; }
     bool ProbePreparedBuild(TAdynmemStruct*, UnitDefStruct*, unsigned, int, PlayerStruct*, bool& valid)
     { valid = false; return false; }
-    bool TryPreparedBuild(TAdynmemStruct*, unsigned) { return false; }
+    bool TryPreparedBuild(TAdynmemStruct*, unsigned, bool* applied)
+    { if (applied) *applied = false; return false; }
 }
 
 #endif // MEX_UPGRADE_ENABLE

@@ -54,6 +54,9 @@ HARNESS = r'''
 #define __stdcall
 static short GetAsyncKeyState(int) { return static_cast<short>(0x8000); }
 using BYTE = unsigned char;
+using DWORD = std::uint32_t;
+static DWORD callerAddress=0x00498F9Du;
+void* _AddressOfReturnAddress(){return &callerAddress;}
 using Point = std::pair<int, int>;
 static bool mexEnabled = true;
 namespace ordertype { constexpr int STOP = 1, BUILD = 14; }
@@ -121,7 +124,8 @@ namespace MexUpgrade {
         valid = found->second.valid;
         return true;
     }
-    bool TryPreparedBuild(TAdynmemStruct* ta, unsigned keys) {
+    bool TryPreparedBuild(TAdynmemStruct* ta, unsigned keys, bool* applied) {
+        *applied=false;
         assert(ta == world && ta->PrepareOrder_Type == ordertype::BUILD);
         const Point at = CurrentSite();
         assert(at != ta->physicalPointer);
@@ -130,6 +134,7 @@ namespace MexUpgrade {
         if (!mexEnabled || !found->second.eligible) return false;
         assert(found->second.valid);
         events.push_back({"upgrade", at, keys, ta->BuildUnitID, found->second.anchor});
+        *applied=true;
         return true;
     }
 }

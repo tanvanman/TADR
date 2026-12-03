@@ -23,15 +23,21 @@ unsigned int TargetAreaWasBlockedTimeoutAddr_VTOL = 0x0414046;
 BYTE TargetAreaWasBlockedTimeoutBytes[] = { 20 };
 
 unsigned int TestGridSpot_Start_Addr = 0x47d2e0;
-int __stdcall TestGridSpot_Start_Proc(PInlineX86StackBuffer X86StrackBuffer)
+int __stdcall TestGridSpot_Start_Proc(PInlineX86StackBuffer)
 {
 #if MEX_UPGRADE_ENABLE
 	if (MexUpgrade::CheckingSite()) return 0;
 #endif
-	// reset build square colour to green
-	char byte = 6;
-	WriteProcessMemory(GetCurrentProcess(), (void*)0x469e7f, &byte, 1, NULL);
+	ConstructionKickout::ResetBuildSquareColor();
 	return 0;
+}
+
+void ConstructionKickout::ResetBuildSquareColor()
+{
+	// A real prepared preview must not inherit the previous site's yellow.
+	// Private hover/site probes continue to leave this native operand alone.
+	const char color = 6;
+	WriteProcessMemory(GetCurrentProcess(), (void*)0x469e7f, &color, 1, NULL);
 }
 
 unsigned int EnableBuildUnderOwnUnitsAddr = 0x47d554;

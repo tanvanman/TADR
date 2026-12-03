@@ -31,5 +31,7 @@ namespace MexUpgrade
     bool TryCommand(TAdynmemStruct* ta, const _MOUSEEVENT* mouse);
     bool ProbePreparedBuild(TAdynmemStruct* ta, UnitDefStruct* definition, unsigned packed,
         int ignoredSlot, PlayerStruct* owner, bool& valid);
-    bool TryPreparedBuild(TAdynmemStruct* ta, unsigned keys);
+    // handled distinguishes native fallthrough; applied reports a queued
+    // build/cancellation, so a rejected prepared click can retain build mode.
+    bool TryPreparedBuild(TAdynmemStruct* ta, unsigned keys, bool* applied = nullptr);
 }
