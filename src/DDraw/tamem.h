@@ -40,6 +40,7 @@ struct SmokeListNode;
 struct ParticleSystemStruct;
 struct SmokeListNode;
 struct ParticleBase;
+struct ParticleLayerStruct;
 struct SmokeGraphics;
 struct RadarPicStruct;
 struct DSoundStruct;
@@ -474,7 +475,8 @@ struct TAdynmemStruct{
 	int NumProjectiles;
 	ProjectileStruct *Projectiles;    //0x141F7
 	char data13a[3];                  //0x141f8
-	char data13b[13];                 //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	char data13b[9];                  //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	void *Pathfinder_p;               //0x14207: the pathfinder object, stored by the per-game init's caller (0x44F6BE)
 	WreckageInfoStruct *WreckageInfo; //0x1420B = 0x141fb + 0x10
 	unsigned int Feature_Unit;
 	char data14[0x10];
@@ -640,7 +642,10 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x404];          // 0x38C53..0x39057
+	char data_33_pre[0x122];          // 0x38C53..0x38D75
+	unsigned short LoadFlags;         // 0x38D75: 0 in play (zeroed at 0x498480), non-zero while a game loads
+	ParticleLayerStruct *ParticleLayers; // 0x38D77: the ten particle layers the walker at 0x471EB0 ticks
+	char data_33_pre_b[0x2DC];        // 0x38D7B..0x39057
 	unsigned int finishedgame_state;  // 0x39057..0x3905B
 	char data_33_post_a[0x154];       // 0x3905B..0x391AF
 	unsigned int ScoreDisplay_WinFlag;// 0x391AF..0x391B3
@@ -1008,7 +1013,10 @@ enum UnitSelectState
 };
 
 struct UnitStruct {
-  int IsUnit;
+  union {
+    int IsUnit;   // non-zero in a slot that holds a unit
+    void *Mover;  // 0x00: the unit's mover object (its course at +0, its movement class at +4)
+  };
   char data1[12];
   WeaponStruct *Weapon1;
   char data2[10];
@@ -1215,6 +1223,15 @@ struct ParticleBase{
 	int maxParticles; //? 1000
 	int curParticles;			//antalet aktiva i arrayen men de 鋜 inte n鰀v鋘digtvis i ordning
 };
+
+// One particle layer (smoke, trails, debris): a vector of object pointers. TAdynmemStruct::ParticleLayers
+// points at ten of them; 0x471EB0 walks each from begin to end once a tick.
+struct ParticleLayerStruct{
+	unsigned int unused;
+	void** begin;
+	void** end;
+	void** capacity;
+};//0x10
 
 struct SmokeGraphics{
 	FXGafStruct* gaf;
@@ -2035,6 +2052,11 @@ static_assert(offsetof(TAdynmemStruct, SortGridCols)          == 0x142A3, "sort 
 static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-map bucket");
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
+static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
+static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
+static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");
+static_assert(sizeof(ParticleLayerStruct)                     == 0x10,    "particle layer stride");
 
 #pragma pack()
 

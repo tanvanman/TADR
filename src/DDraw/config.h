@@ -197,6 +197,28 @@
 #endif
 
 //
+// Faster simulation in big battles. One switch for all of them:
+//   * TargetCandidates.h -- the enemies-in-range search (0x40AD80), the same
+//     targets in the same order;
+//   * ParticleWalk.h -- the particle layers' tick (0x471EB0) in one pass, the
+//     same particles;
+//   * Pathfinder.h -- the ground units' pathfinder: each path is the engine's own
+//     search, but searches are scheduled without the engine's budget and made on
+//     helper threads, so units are searched sooner than the engine would.
+// The first two give the engine's results exactly; the pathfinder changes only
+// when this machine's own units are searched, as each machine searches for its
+// own players' units alone and sends their moves. So none of these desyncs a
+// peer without them. Every config_*.h must define it explicitly as 0 or 1
+// (CONTRIBUTING.md: no fallback here).
+//
+#ifndef FAST_SIMULATION_ENABLE
+#error "config_*.h must define FAST_SIMULATION_ENABLE"
+#endif
+#if FAST_SIMULATION_ENABLE != 0 && FAST_SIMULATION_ENABLE != 1
+#error "FAST_SIMULATION_ENABLE must be 0 or 1"
+#endif
+
+//
 // BuildWeaponSlotGuard -- fixes the stockpile ("Nanolathing") build-percent
 // divide-by-zero crash. Real cause (corrected 2026-09-14, PR #26 review): a
 // unit-identity divergence can make a legitimately-issued order reference a weapon

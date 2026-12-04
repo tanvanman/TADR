@@ -143,6 +143,9 @@
 // Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
 #define ARENA_CAPACITY_FIX_ENABLE 1
 
+// Faster simulation in big battles; cannot desync a game. See config.h.
+#define FAST_SIMULATION_ENABLE 1
+
 //
 // BuildWeaponSlotGuard -- fixes the stockpile-weapon build-percent divide-by-zero
 // crash (real cause, corrected 2026-09-14: unit-identity divergence resolving a

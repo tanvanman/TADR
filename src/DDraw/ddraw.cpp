@@ -63,6 +63,9 @@ using namespace std;
 #include "SelfHealRate.h"
 #include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
+#include "TargetCandidates.h"
+#include "ParticleWalk.h"
+#include "Pathfinder.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -326,6 +329,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Install();
 #endif
+#if FAST_SIMULATION_ENABLE
+		TargetCandidates::Install();
+		ParticleWalk::Install();
+		Pathfinder::Install();
+#endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
 		VtolRepairBeamFix::Install();
@@ -401,6 +409,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
+#endif
+#if FAST_SIMULATION_ENABLE
+		TargetCandidates::Shutdown();
+		ParticleWalk::Shutdown();
+		Pathfinder::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();
