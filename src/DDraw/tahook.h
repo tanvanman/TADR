@@ -52,7 +52,6 @@ class CTAHook
 #if GRID_BUILDING_ENABLE
     // Grid building: with Alt held, the line tool lays a filled grid instead of a row.
     bool LineKeyIsAlt() const;
-    bool GridRequested() const;
     void CalculateGrid();
     void PlaceGrid();
     bool GridKeyMessage(UINT Msg, WPARAM wParam);
@@ -172,6 +171,11 @@ class CTAHook
 	static int GetMaxWreckSnapRadius();
 
 	BOOL IsLineBuilding (void);
+#if GRID_BUILDING_ENABLE
+	// For ConstructionKickout, which sees the mouse first and also uses Alt by default.
+	bool GridRequested() const;
+	bool LineToolTakesPress(LPARAM lParam) const;
+#endif
 
 	// Called from CBuildGhost's inline hook inside DrawGameScreen, at the
 	// join point past the native build-rect draw. Centralising the

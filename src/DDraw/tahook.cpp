@@ -494,6 +494,8 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				}
 #if GRID_BUILDING_ENABLE
 				LinePressOwned = false; // set below when the row, grid or ring tool takes this press
+				if (GridRequested())
+					RingWrite = false; // Alt asks for a grid, also when the corner is on a unit
 #endif
 				if(RingWrite)
 				{
@@ -759,6 +761,10 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					&&(GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 				{
 					MouseOverUnit = FindMouseUnit ( );
+#if GRID_BUILDING_ENABLE
+					if (GridRequested())
+						MouseOverUnit = 0; // no ring preview: this press will start a grid
+#endif
 					if(MouseOverUnit)
 					{
 						CalculateRing();
@@ -1293,13 +1299,22 @@ bool CTAHook::GridRequested() const
 	return !LineKeyIsAlt() && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 }
 
+// True when Message() will take this button-down for the row, grid or ring tool.
+bool CTAHook::LineToolTakesPress(LPARAM lParam) const
+{
+	return TAdynmem->PrepareOrder_Type == ordertype::BUILD
+		&& (GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0
+		&& (WriteLine || LOWORD(lParam) > 127);
+}
+
 void CTAHook::CalculateGrid()
 {
 	XMatrix[0] = YMatrix[0] = -1;
 	MatrixLength = 0;
 	Direction = 0; // OptimizeDTRows reorders rows only; the grid keeps its own sweep.
-	if (CUnitRotate* rotation = CUnitRotate::GetInstance())
-		rotation->ApplyRotationTo(TAdynmem->BuildUnitID);
+	// CUnitRotate's hook on TestBuildSpot sets the footprint this building will be placed
+	// with (its own facing rules; a builder's Order_MobileBuild may have cleared the swap).
+	TestBuildSpot();
 	FootPrintX = std::max(1, static_cast<int>(GetFootX()));
 	FootPrintY = std::max(1, static_cast<int>(GetFootY()));
 
@@ -1415,6 +1430,11 @@ bool CTAHook::GridKeyMessage(UINT Msg, WPARAM wParam)
 	// Reshape a preview that is not moving as soon as Alt goes down or up.
 	if (wParam == VK_MENU && WriteLine)
 		CalculateLine();
+	else if (wParam == VK_MENU && RingWrite && GridRequested())
+	{
+		RingWrite = false;
+		EnableTABuildRect();
+	}
 	// Letting go of the line key with Alt still held arrives here, not as WM_KEYUP.
 	if (Msg == WM_SYSKEYUP && wParam == static_cast<WPARAM>(VirtualKeyCode))
 	{
