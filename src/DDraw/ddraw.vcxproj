@@ -331,6 +331,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="ReloadBars.cpp" />
     <ClCompile Include="HealthBarColors.cpp" />
     <ClCompile Include="NanoframeNoLos.cpp" />
+    <ClCompile Include="VtolPickupContentionFix.cpp" />
     <ClCompile Include="UnitStatusCounters.cpp" />
     <ClCompile Include="AlliedBuildQueueSync.cpp" />
     <ClCompile Include="tafstatusexporter.cpp" />
@@ -388,6 +389,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="ReloadBars.h" />
     <ClInclude Include="HealthBarColors.h" />
     <ClInclude Include="NanoframeNoLos.h" />
+    <ClInclude Include="VtolPickupContentionFix.h" />
     <ClInclude Include="UnitStatusCounters.h" />
     <ClInclude Include="AlliedBuildQueueSync.h" />
     <ClInclude Include="AlliedBuildQueueProtocol.h" />

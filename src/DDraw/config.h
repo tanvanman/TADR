@@ -472,3 +472,13 @@
 #if NANOFRAME_NO_LOS_ENABLE != 0 && NANOFRAME_NO_LOS_ENABLE != 1
 #error "NANOFRAME_NO_LOS_ENABLE must be 0 or 1"
 #endif
+
+// VtolPickupContentionFix: abort competing VTOL_Pickup orders when another transport has already
+// picked up the target and wake active pickup observers on AttachUnit. Changes simulation
+// behaviour, so every mod chooses it explicitly. See VtolPickupContentionFix.h.
+#ifndef VTOL_PICKUP_CONTENTION_FIX_ENABLE
+#error "config_*.h must define VTOL_PICKUP_CONTENTION_FIX_ENABLE"
+#endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE != 0 && VTOL_PICKUP_CONTENTION_FIX_ENABLE != 1
+#error "VTOL_PICKUP_CONTENTION_FIX_ENABLE must be 0 or 1"
+#endif

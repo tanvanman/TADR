@@ -184,3 +184,6 @@
 
 // Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
 #define UNIT_ID_RECYCLE_OWNER_FIX 1
+
+// Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
+#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0
