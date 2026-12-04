@@ -73,6 +73,9 @@
 // Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
 #define ARENA_CAPACITY_FIX_ENABLE 0
 
+// Faster simulation in big battles; cannot desync a game. See config.h.
+#define FAST_SIMULATION_ENABLE 1
+
 //
 // BuildWeaponSlotGuard -- stockpile-weapon divide-by-zero fix + weapon-slot bounds
 // check.
@@ -192,6 +195,9 @@
 
 // Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
 #define UNIT_ID_RECYCLE_OWNER_FIX 1
+
+// Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
+#define REPAIR_HEALTH_SYNC_ENABLE 0
 
 // Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
 #define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0

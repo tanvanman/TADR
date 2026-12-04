@@ -253,6 +253,9 @@
     <ClCompile Include="NanoframeNoLos.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="RepairHealthSync.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="VtolPickupContentionFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -328,7 +331,22 @@
     <ClCompile Include="ArenaCapacityFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FunctionPatch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TargetCandidates.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="BuildWeaponSlotGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ParticleWalk.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Pathfinder.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PathSearch.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TransportedExplosions.cpp">
@@ -681,6 +699,12 @@
     <ClInclude Include="UnitStatusCounters.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="RepairHealthSync.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RepairHealthSyncState.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="AlliedBuildQueueSync.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -741,7 +765,22 @@
     <ClInclude Include="ArenaCapacityFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="FunctionPatch.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TargetCandidates.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="BuildWeaponSlotGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ParticleWalk.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Pathfinder.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PathSearch.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportedExplosions.h">

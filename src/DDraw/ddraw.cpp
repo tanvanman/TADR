@@ -57,12 +57,16 @@ using namespace std;
 #include "VtolPickupContentionFix.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
+#include "RepairHealthSync.h"
 #include "ZeroDamageMapWeapons.h"
 #include "TeamColorNanolathe.h"
 #include "RepairRateFix.h"
 #include "SelfHealRate.h"
 #include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
+#include "TargetCandidates.h"
+#include "ParticleWalk.h"
+#include "Pathfinder.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -281,6 +285,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		HealthBarColors::Install();          // own bytes only: the 5-byte entry of Unit_DrawHealthBar 0x46A430 (ReloadBars and UnitStatusCounters hook its caller, 0x469CB1 / 0x469CF9)
 #endif
 		ShadingFix::Install();
+#if REPAIR_HEALTH_SYNC_ENABLE
+		RepairHealthSync::Install();
+#endif
 		ZeroDamageMapWeapons::Install();
 		TeamColorNanolathe::Install();
 		VoteReject::Install();
@@ -323,6 +330,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Install();
 #endif
+#if FAST_SIMULATION_ENABLE
+		TargetCandidates::Install();
+		ParticleWalk::Install();
+		Pathfinder::Install();
+#endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
 		VtolRepairBeamFix::Install();
@@ -360,6 +372,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();
+#if REPAIR_HEALTH_SYNC_ENABLE
+		RepairHealthSync::Shutdown();
+#endif
 #if ALLIED_BUILD_QUEUE_ENABLE
 		AlliedBuildQueueSync::Shutdown();
 #endif
@@ -401,6 +416,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
+#endif
+#if FAST_SIMULATION_ENABLE
+		TargetCandidates::Shutdown();
+		ParticleWalk::Shutdown();
+		Pathfinder::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();

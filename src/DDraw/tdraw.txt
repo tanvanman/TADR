@@ -65,6 +65,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   units under construction give no sight                      n     y     n      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
+  Display-only remote repair/build health sync                y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -118,6 +119,19 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.4
+- Faster simulation in big battles: quicker weapon target search and particle effects with the same results, and
+  ground-unit pathfinding on helper threads so units find their paths sooner after an order (thanks Code-Herder; see NEW
+  FEATURES IN DETAIL)
+
+*2026.12.3
+- Show income and expense in the top resource bar when watching any player's view in a replay, including while paused or
+  at higher replay speeds (thanks TAG_Venom)
+
+*2026.12.2.3
+- Other players' units now show up-to-date health bars, build progress and damage smoke while they are repaired, healed or
+  built (display only; thanks TAG_Venom)
 
 *2026.12.2.2
 - New mod option: constructors reclaiming the same feature (wreck, rock, tree) work together; one alone takes as long as
@@ -414,6 +428,15 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Faster simulation in big battles
+  The weapon target search and the particle effects (smoke, trails, debris) tick
+  are faster and give exactly the same results as before. Ground units' path
+  searches run on helper threads without the old per-tick budget, so units get
+  their paths sooner after an order; each path is the one the game's own search
+  finds. Each player's machine searches only for its own units, so games with
+  players on older versions stay in sync. While this is on, the launcher's
+  Pathfinding Quality setting (AISearchMapEntries) has no effect.
 
 - Reclaim assist
   Where a mod enables it, a player's constructors reclaiming the same feature

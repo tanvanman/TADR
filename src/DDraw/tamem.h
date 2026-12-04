@@ -40,6 +40,7 @@ struct SmokeListNode;
 struct ParticleSystemStruct;
 struct SmokeListNode;
 struct ParticleBase;
+struct ParticleLayerStruct;
 struct SmokeGraphics;
 struct RadarPicStruct;
 struct DSoundStruct;
@@ -404,6 +405,19 @@ struct Model3DONode
 	int            unknown2_3c;
 };
 
+struct TopResourceBarCache
+{
+	char  PlayerAryIndex;
+	float fCurrentEnergy;
+	float fEnergyProduction;
+	float fEnergyExpense;
+	float fCurrentMetal;
+	float fMetalProduction;
+	float fMetalExpense;
+	float fMaxEnergyStorage;
+	float fMaxMetalStorage;
+};
+
 struct TAdynmemStruct{
 	char data1[12];				// 0x0000
 	_TAProgramStruct * TAProgramStruct_Ptr;	// 0x000c
@@ -461,7 +475,8 @@ struct TAdynmemStruct{
 	int NumProjectiles;
 	ProjectileStruct *Projectiles;    //0x141F7
 	char data13a[3];                  //0x141f8
-	char data13b[13];                 //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	char data13b[9];                  //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	void *Pathfinder_p;               //0x14207: the pathfinder object, stored by the per-game init's caller (0x44F6BE)
 	WreckageInfoStruct *WreckageInfo; //0x1420B = 0x141fb + 0x10
 	unsigned int Feature_Unit;
 	char data14[0x10];
@@ -566,7 +581,8 @@ struct TAdynmemStruct{
 	RECT GameSreen_Rect;					//0x37E27
 	unsigned int  GameScreenWidth;			//0x37e37
 	unsigned int  GameScreenHeight;			//0x37e3b
-	char data30[0x5d];						//0x37e3f
+	TopResourceBarCache TopResBar;			//0x37e3f: cached native top resource HUD values (FUN_00468cf0)
+	char data30[0x3c];						//0x37e60
 	unsigned short ShowRangeUnitIndex;		//0x37e9c
 	unsigned short  field_37E9E;			//0x37e9e
 	char CurtUnitGUIName[0x1e];				//0x37ea0
@@ -626,7 +642,10 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x404];          // 0x38C53..0x39057
+	char data_33_pre[0x122];          // 0x38C53..0x38D75
+	unsigned short LoadFlags;         // 0x38D75: 0 in play (zeroed at 0x498480), non-zero while a game loads
+	ParticleLayerStruct *ParticleLayers; // 0x38D77: the ten particle layers the walker at 0x471EB0 ticks
+	char data_33_pre_b[0x2DC];        // 0x38D7B..0x39057
 	unsigned int finishedgame_state;  // 0x39057..0x3905B
 	char data_33_post_a[0x154];       // 0x3905B..0x391AF
 	unsigned int ScoreDisplay_WinFlag;// 0x391AF..0x391B3
@@ -994,7 +1013,10 @@ enum UnitSelectState
 };
 
 struct UnitStruct {
-  int IsUnit;
+  union {
+    int IsUnit;   // non-zero in a slot that holds a unit
+    void *Mover;  // 0x00: the unit's mover object (its course at +0, its movement class at +4)
+  };
   char data1[12];
   WeaponStruct *Weapon1;
   char data2[10];
@@ -1200,6 +1222,15 @@ struct ParticleBase{
 	int maxParticles; //? 1000
 	int curParticles;			//antalet aktiva i arrayen men de 鋜 inte n鰀v鋘digtvis i ordning
 };
+
+// One particle layer (smoke, trails, debris): a vector of object pointers. TAdynmemStruct::ParticleLayers
+// points at ten of them; 0x471EB0 walks each from begin to end once a tick.
+struct ParticleLayerStruct{
+	unsigned int unused;
+	void** begin;
+	void** end;
+	void** capacity;
+};//0x10
 
 struct SmokeGraphics{
 	FXGafStruct* gaf;
@@ -1964,6 +1995,17 @@ static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile a
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
 static_assert(offsetof(PlayerStruct, LastUnitStateTick)       == 0x18,   "PlayerStruct.LastUnitStateTick");
+static_assert(offsetof(PlayerStruct, PlayerRes)               == 0x8C,   "PlayerStruct.PlayerRes");
+static_assert(offsetof(PlayerStruct, DisplayTimer)            == 0xF8,   "PlayerStruct.DisplayTimer");
+static_assert(offsetof(PlayerStruct, WholeUnitsCounters)      == 0x140,  "PlayerStruct.WholeUnitsCounters");
+static_assert(offsetof(PlayerStruct, UnitsNumber)             == 0x144,  "PlayerStruct.UnitsNumber");
+static_assert(offsetof(PlayerStruct, PlayerAryIndex)          == 0x146,  "PlayerStruct.PlayerAryIndex");
+static_assert(sizeof(TopResourceBarCache)                     == 0x21,   "TopResourceBarCache size");
+static_assert(offsetof(TopResourceBarCache, fEnergyProduction)== 0x05,   "TopResourceBarCache.fEnergyProduction");
+static_assert(offsetof(TopResourceBarCache, fEnergyExpense)   == 0x09,   "TopResourceBarCache.fEnergyExpense");
+static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopResourceBarCache.fMetalProduction");
+static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
+static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
 static_assert(offsetof(UnitStruct, ZPos__)                    == 0x6E,   "UnitStruct.Pos.y (altitude)");
 static_assert(offsetof(UnitStruct, YPos__)                    == 0x72,   "UnitStruct.Pos.z (map depth)");
@@ -2016,6 +2058,11 @@ static_assert(offsetof(TAdynmemStruct, SortGridCols)          == 0x142A3, "sort 
 static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-map bucket");
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
+static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
+static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
+static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");
+static_assert(sizeof(ParticleLayerStruct)                     == 0x10,    "particle layer stride");
 
 #pragma pack()
 
