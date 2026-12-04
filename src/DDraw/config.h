@@ -507,3 +507,13 @@
 #if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
 #error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif
+
+// LoadedVtolStopFix: prevent airborne air transports carrying cargo from queueing VTOL_LANDIFCAN
+// when Stop (0x00401C20) is issued, matching VTOL_STANDBY (0x0040F7D0). Changes simulation
+// behaviour, so every mod chooses it explicitly. See LoadedVtolStopFix.h.
+#ifndef LOADED_VTOL_STOP_FIX_ENABLE
+#error "config_*.h must define LOADED_VTOL_STOP_FIX_ENABLE"
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE != 0 && LOADED_VTOL_STOP_FIX_ENABLE != 1
+#error "LOADED_VTOL_STOP_FIX_ENABLE must be 0 or 1"
+#endif

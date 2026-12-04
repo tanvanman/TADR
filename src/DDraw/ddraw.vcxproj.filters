@@ -253,6 +253,9 @@
     <ClCompile Include="NanoframeNoLos.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="LoadedVtolStopFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="RepairHealthSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -688,6 +691,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="NanoframeNoLos.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="LoadedVtolStopFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UnitStatusCounters.h">

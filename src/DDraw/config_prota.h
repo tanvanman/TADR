@@ -201,3 +201,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 1
+
+// Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
+#define LOADED_VTOL_STOP_FIX_ENABLE 1
