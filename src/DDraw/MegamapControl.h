@@ -1,4 +1,5 @@
 #pragma once
+#include "config.h"
 class FullScreenMinimap;
 class InlineSingleHook;
 
@@ -31,6 +32,13 @@ public:
 	
 	bool Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 	void RefreshMouseHover (void);
+
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+    // For formations: the projection normal megamap orders use. Screen arguments
+    // are client pixels.
+    bool FormationGroundPoint(Position_Dword* point, int screenX, int screenY);
+    bool FormationScreenPoint(POINT* screen, RECT* clip, const Position_Dword& point);
+#endif
 
 
 	BOOL IsBliting(void);
