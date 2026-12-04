@@ -36,7 +36,8 @@
     {"label": "Passive self-heal costs no energy", "macros": ["SELFHEAL_FREE_ENERGY"], "kind": "bool"},
     {"label": "HealTime sets self-heal HP per second (SelfHealRate)", "macros": ["SELFHEAL_RATE_ENABLE"], "kind": "bool"},
     {"label": "FBI key read as self-heal HP per second", "macros": ["SELFHEAL_RATE_FBI_KEY"], "kind": "value"},
-    {"label": "Display-only remote repair/build health sync", "macros": ["REPAIR_HEALTH_SYNC_ENABLE"], "kind": "bool"}
+    {"label": "Display-only remote repair/build health sync", "macros": ["REPAIR_HEALTH_SYNC_ENABLE"], "kind": "bool"},
+    {"label": "air transports abort competing pickups once taken", "macros": ["VTOL_PICKUP_CONTENTION_FIX_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",
