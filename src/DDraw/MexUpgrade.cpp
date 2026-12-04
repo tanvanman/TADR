@@ -556,6 +556,10 @@ namespace
             || hover.unitsEnd != ta->EndOfUnitsArray_p || hover.player != player || tick < hover.lastTick
             || hover.constructorSlot != constructorSlot || hover.constructorType != constructor->UnitID
             || hover.constructorDef != constructor->UnitType) ClearHoverContext();
+        auto* pointed = HoverExtractor(*ta, owner, ta->MouseOverUnit);
+        // Empty ground may keep an armed placement. An actual unit hit owns
+        // the click unless that unit is itself an eligible extractor.
+        if (ta->MouseOverUnit && !pointed) { ClearHoverContext(); return false; }
         UnitStruct* anchor = nullptr;
         Position_Dword position = {};
         int left = 0, top = 0;
@@ -565,8 +569,10 @@ namespace
             auto* previous = HoverExtractor(*ta, owner, hover.anchorSlot);
             if (previous && (previous->UnitID != hover.anchorType || previous->UnitType != hover.anchorDef)) previous = nullptr;
             if ((definition.UnitTypeMask_0 & kDefinitionEnabled)
-                && CursorReplacementTile(*ta, definition, left, top, position))
-                anchor = PlacementAnchor(*ta, owner, definition, left, top, previous);
+                && CursorReplacementTile(*ta, definition, left, top, position)
+                && (!pointed || (IsUpgradeReplacement(*pointed->UnitType, definition)
+                    && ReplacementIntersectsTarget(*pointed, definition, left, top))))
+                anchor = PlacementAnchor(*ta, owner, definition, left, top, pointed ? pointed : previous);
         }
         if (!anchor)
         {
@@ -576,7 +582,6 @@ namespace
             if (nativeSelecting) return false;
             // A fresh context must begin on an actually hovered extractor. A
             // nearby old building alone never arms a new selection's move click.
-            auto* pointed = HoverExtractor(*ta, owner, ta->MouseOverUnit);
             const char* replacement = nullptr;
             const int type = pointed ? FindBestReplacement(*ta, *pointed->UnitType,
                 *constructor->UnitType, replacement) : 0;
@@ -944,6 +949,10 @@ namespace
     {
         auto* constructor = SelectedUpgradeConstructor(ta);
         if (!constructor) return false;
+        auto* pointed = HoverExtractor(*ta, ta->Players[ta->LocalHumanPlayer_PlayerID], ta->MouseOverUnit);
+        // A queued footprint must not steal Shift-selection or a contextual
+        // order aimed at a different unit after FindUpgradeTarget falls back.
+        if (ta->MouseOverUnit && !pointed) return false;
         RefreshUpgradeBatches(*ta);
         Position_Dword pointer = {};
         bool megamap = false;
@@ -958,6 +967,10 @@ namespace
             const auto& definition = ta->UnitDef[build->BuildUnitID];
             if (definition.FootX <= 0 || definition.FootY <= 0
                 || definition.FootX > kMaxUpgradeFootprint || definition.FootY > kMaxUpgradeFootprint) continue;
+            if (pointed && (!IsUpgradeReplacement(*pointed->UnitType, definition)
+                || !ReplacementIntersectsTarget(*pointed, definition,
+                    (static_cast<int>(build->Pos.X) - definition.FootX * 8) / 16,
+                    (static_cast<int>(build->Pos.Y) - definition.FootY * 8) / 16))) continue;
             const int centerY = static_cast<int>(build->Pos.Y) - build->Pos.Z / 2;
             if (mouseX < build->Pos.X - definition.FootX * 8 || mouseX >= build->Pos.X + definition.FootX * 8
                 || mouseY < centerY - definition.FootY * 8 || mouseY >= centerY + definition.FootY * 8) continue;

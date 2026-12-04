@@ -181,12 +181,13 @@ struct MegaMapControl {
     selectbuttom::SELECTBUTTOM SelectState=selectbuttom::down;
     bool OrderIssuedOnDown=false;
     int moves=0,lastX=0,lastY=0;
+    unsigned hoveredUnit=0;
     void MouseMove(int x,int y) {
         ++moves;lastX=x;lastY=y;
         projection->PubCursorX=x;projection->PubCursorY=y;
         projection->ground.X=static_cast<unsigned short>(x*2);
         projection->ground.Y=static_cast<unsigned short>(y*2);projection->ground.Z=77;
-        TAmainStruct_Ptr->MouseOverUnit=0;
+        TAmainStruct_Ptr->MouseOverUnit=hoveredUnit;
     }
     bool UpgradeCommand(UINT,WPARAM,int,int);
 };
@@ -1798,6 +1799,91 @@ static void TestDocumentedClickContract() {
 #endif
 }
 
+static void TestHoverOtherTargetsKeepNativeClicks() {
+    for(int mode:{0,1}) for(unsigned keys:{0u,MK_SHIFT})
+    for(int reason=0;reason<10;++reason) for(bool queued:{false,true})
+    for(bool renderBeforeClick:{false,true}) {
+        World world;world.ta.InterfaceType=mode;
+        MexUpgrade::Preview preview;
+        Aim(world,328,328,2);assert(MexUpgrade::GetPreview(&world.ta,preview) && preview.valid);
+        MOUSEEVENT click;click.Msg=mode?WM_RBUTTONDOWN:WM_LBUTTONUP;
+        if(queued)assert(MexUpgrade::TryCommand(&world.ta,&click));
+        else Append(20,0,&world.units[1],nullptr,&world.ta.MouseMapPos,0,0);
+        auto* previous=world.units[1].UnitOrders;
+        auto* next=previous->NextOrder;
+        const int sends=nativeSends,removals=removedOrders;
+        PutBuilding(world,3,23,20);world.units[3].Health=25;
+        auto& target=world.units[3];
+        if(reason==1){target.UnitType=&world.defs[1];target.UnitID=1;target.IsUnit=1;} // Another constructor.
+        if(reason==2)target.Owner_PlayerPtr0=&world.ta.Players[1]; // Enemy.
+        if(reason==3)target.Owner_PlayerPtr0=&world.ta.Players[2]; // An ally is also a foreign owner.
+        if(reason==4){Name(world.defs[8],"ARMMAS");world.defs[8].extractsmetal=.009f;}
+        if(reason==5){Name(world.defs[8],"ARMMOHO");world.defs[8].extractsmetal=.003f;target.Nanoframe=.25f;}
+        if(reason==6){Name(world.defs[8],"UNKNOWNMEX");world.defs[8].extractsmetal=.001f;}
+        if(reason==7){Name(world.defs[8],"ARMUWMOHO");world.defs[8].extractsmetal=.003f;} // No compatible water build.
+        if(reason==9)target.UnitSelected|=0x4000; // Stale/dead hit.
+        Aim(world,365,349,reason==8?8u:3u); // Still overlaps the old extractor and the neighbouring target.
+        if(renderBeforeClick)assert(!MexUpgrade::GetPreview(&world.ta,preview) && !preview.type);
+        click.fwKeys=keys;
+        if(mode)DispatchRightCommand(nullptr,nullptr,&click);
+        else DispatchSmallMapCommand(nullptr,nullptr,reinterpret_cast<int*>(&click));
+        assert((mode?nativeRightClicks:nativeLeftClicks)==1);
+        assert(nativeSends==sends && removedOrders==removals);
+        assert(world.units[1].UnitOrders==previous && previous->NextOrder==next);
+        // Shift must not cancel a tracked upgrade through an unrelated unit hit.
+        assert(!MexUpgrade::GetPreview(&world.ta,preview));
+        Aim(world,365,349);assert(!MexUpgrade::GetPreview(&world.ta,preview)); // Context was dropped.
+        Aim(world,328,328,2);assert(MexUpgrade::GetPreview(&world.ta,preview)); // A fresh mex hover rearms it.
+    }
+    World pointed;PutExtractor(pointed,3,23,18);
+    MexUpgrade::Preview preview;
+    Aim(pointed,328,328,2);assert(MexUpgrade::GetPreview(&pointed.ta,preview));
+    Aim(pointed,376,312,3);assert(MexUpgrade::GetPreview(&pointed.ta,preview) && preview.valid);
+    assert(pointed.candidate().target==&pointed.units[3]); // A compatible extractor becomes the anchor.
+    MOUSEEVENT click;assert(MexUpgrade::TryCommand(&pointed.ta,&click));
+    const auto reclaimed=DestructionTargets(pointed.units[1]);
+    assert(reclaimed.size()==2);
+    // Explicitly choosing a building still clears its footprint, even when
+    // another owned building is the unit under the pointer.
+    World prepared;SelectPreparedExtractor(prepared);PutBuilding(prepared,3,23,20);
+    prepared.ta.MouseOverUnit=3;
+    assert(ProbePreparedExtractorBuild(&prepared.defs[4],Packed(17,17),1,&prepared.owner())==1);
+    prepared.ta.MouseMapPos.X=prepared.ta.MouseMapPos.Y=328;
+    unsigned message[3]={0,0,0};DispatchPreparedExtractorBuild(message);
+    const auto cleared=DestructionTargets(prepared.units[1]);
+    assert(cleared.size()==2 && nativeSends==3 && !nativePreparedCommands);
+    assert(std::find(cleared.begin(),cleared.end(),&prepared.old())!=cleared.end());
+    assert(std::find(cleared.begin(),cleared.end(),&prepared.units[3])!=cleared.end());
+}
+
+static void TestMegamapOtherTargetsKeepNativeRelease() {
+#if USEMEGAMAP
+    for(int mode:{0,1}) for(unsigned keys:{0u,MK_SHIFT}) for(int reason:{0,1,2}) {
+        World world;world.ta.InterfaceType=mode;world.ta.BuildSpotState=0;
+        MockMegaMap projection;projection.active=true;projection.ground.X=projection.ground.Y=328;projection.ground.Z=77;
+        MockMinimap mini;mini.Controler=&projection;MockGUI gui;gui.myMinimap=&mini;GUIExpander=&gui;
+        MegaMapControl input;input.TAmainStruct_Ptr=&world.ta;input.projection=&projection;
+        MexUpgrade::Preview preview;assert(MexUpgrade::GetPreview(&world.ta,preview) && preview.valid);
+        MOUSEEVENT click;click.Msg=mode?WM_RBUTTONUP:WM_LBUTTONUP;
+        assert(MexUpgrade::TryCommand(&world.ta,&click));
+        auto* previous=world.units[1].UnitOrders;auto* next=previous->NextOrder;
+        const int sends=nativeSends,removals=removedOrders;
+        PutBuilding(world,3,23,20);world.units[3].Health=25;
+        if(reason==1){world.units[3].UnitType=&world.defs[1];world.units[3].UnitID=1;world.units[3].IsUnit=1;}
+        if(reason==2)world.units[3].Owner_PlayerPtr0=&world.ta.Players[1];
+        input.hoveredUnit=3;
+        assert(!input.UpgradeCommand(mode?WM_RBUTTONUP:WM_LBUTTONUP,keys,183,175));
+        assert(input.moves==1 && world.ta.MouseOverUnit==3);
+        assert(input.SelectState==selectbuttom::down && !input.OrderIssuedOnDown);
+        assert(nativeSends==sends && removedOrders==removals);
+        assert(world.units[1].UnitOrders==previous && previous->NextOrder==next);
+        assert(!MexUpgrade::GetPreview(&world.ta,preview));
+        world.ta.MouseOverUnit=0;assert(!MexUpgrade::GetPreview(&world.ta,preview));
+        GUIExpander=nullptr;
+    }
+#endif
+}
+
 static void TestPreparedPreviewColorAndRefusedFeedback() {
     // Private probes do not change a native UI operand; a real prepared
     // extractor preview resets it even after a yellow mobile-blocker preview.
@@ -1874,6 +1960,8 @@ int main(int argc, char** argv) {
         TestActualMegamapReleaseAdapter();
         TestDocumentedClickContract();
         TestPreparedPreviewColorAndRefusedFeedback();
+        TestHoverOtherTargetsKeepNativeClicks();
+        TestMegamapOtherTargetsKeepNativeRelease();
     }
     else {
         World world; _MOUSEEVENT click;

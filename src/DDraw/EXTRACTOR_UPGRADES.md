@@ -39,6 +39,19 @@ for that interface. Explicit orders bypass contextual upgrading. Other targets,
 unfinished extractors, incompatible constructors and multi-unit selections keep
 their native behaviour. Native selection drags on the megamap remain native.
 
+Moving onto another unit or building drops the contextual preview, even when the
+replacement footprint still overlaps the original extractor. Clicking that other
+target keeps its native action, and Shift does not cancel an upgrade through it.
+An eligible extractor under the pointer can become the new anchor. Empty ground
+keeps an already armed nanoframe positionable while its footprint overlaps an
+eligible extractor; after the context is dropped, hover an extractor again to
+rearm it. This rule applies on both map views.
+
+Use single clicks to place upgrades. In the left-click-orders interface, native
+double-click selection still runs after the first upgrade click and may change
+the selection. With the same constructor selected, Shift + double-click can queue
+the upgrade and then cancel it on the second release.
+
 Alt bypasses the contextual hover shortcut. It does not disable the footprint
 clearance described below when an extractor is explicitly chosen in the build
 menu or row tool.
@@ -51,6 +64,13 @@ type. The existing building-row key applies the same behavior to every planned
 position; mouse-wheel spacing is retained. Extractor placement stays in row mode
 when the pointer is over an existing building. Other building tools retain rings.
 Hover placement, menu placement and rows work on the battlefield and megamap.
+
+If combined with [the grid-building change in PR #66](https://github.com/tanvanman/TADR/pull/66),
+each grid cell also uses the native placement dispatcher. With both features
+enabled, an explicitly selected extractor grid therefore clears owned lower-tier
+extractors and reclaimable buildings under each cell, just like menu placement
+and rows. Alt used for that grid does not bypass this explicit footprint clearance.
+The contextual hover rule above does not prevent these chosen build placements.
 
 ARM and CORE land and underwater families support T1 to T2, T2 to T3 and direct
 T1 to T3. Constructor build menus and native build restrictions still apply.
@@ -102,3 +122,9 @@ Repair/Guard/Reclaim/Move, and the other mouse button/release phases. Prepared
 preview colour reset and rejection after a previously valid preview are tested
 through the actual native-call wrappers. Native rendering and sounds still need
 in-game confirmation on the isolated branch.
+
+Hover-to-other-target regressions cover adjacent damaged buildings, constructors,
+foreign units, equal-tier/unsupported/unfinished extractors and stale hits. Both
+mouse interfaces and megamap release routing preserve native clicks and existing
+queues, including Shift over a tracked upgrade. Empty-ground positioning,
+compatible-anchor retargeting and explicit-menu footprint clearance remain covered.
