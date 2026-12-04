@@ -1079,9 +1079,9 @@ struct UnitStruct {
   // 0x82: sort-grid bucket this unit is linked into (Ghidra: View_dw0, a placeholder name).
   // "pSortBucket == OffMapBucket_p" is the engine's own "unit is outside the map" test.
   SortGridBucket *pSortBucket;
-  char data15[4];
-  int Unknow_Order;//
-  // 0x8E: next unit in the same bucket (Ghidra: PriorUnit_p is a misnomer -- forward link).
+  UnitStruct *TransporterUnit_p;        // 0x86: carrier transporting this unit (NULL if not carried)
+  UnitStruct *FirstTransportedUnit_p;   // 0x8A: head of carried-units list (linked via pNextUnitInSortBucket)
+  // 0x8E: next unit in the same bucket or carrier's transported list (Ghidra: PriorUnit_p is a misnomer).
   UnitStruct *pNextUnitInSortBucket;
   UnitDefStruct *UnitType; //0x92
   PlayerStruct  * Owner_PlayerPtr0; //?
@@ -2008,6 +2008,10 @@ static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopRes
 static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
+static_assert(offsetof(UnitStruct, Turn)                      == 0x64,   "UnitStruct.Turn");
+static_assert(offsetof(_Volume_Word, X)                       == 0x00,   "Volume_Word.X (pitch @+0x64)");
+static_assert(offsetof(_Volume_Word, Y)                       == 0x02,   "Volume_Word.Y (yaw @+0x66)");
+static_assert(offsetof(_Volume_Word, Z)                       == 0x04,   "Volume_Word.Z (roll @+0x68)");
 static_assert(offsetof(UnitStruct, ZPos__)                    == 0x6E,   "UnitStruct.Pos.y (altitude)");
 static_assert(offsetof(UnitStruct, YPos__)                    == 0x72,   "UnitStruct.Pos.z (map depth)");
 static_assert(offsetof(UnitStruct, XGridPos)                  == 0x76,   "UnitStruct.XZGridPos");
@@ -2019,6 +2023,8 @@ static_assert(offsetof(UnitStruct, Nanoframe)                 == 0x104,  "UnitSt
 static_assert(offsetof(UnitStruct, SizeFootX)                 == 0x7E,   "UnitStruct.SizeFootX");
 static_assert(offsetof(UnitStruct, SizeFootZ)                 == 0x80,   "UnitStruct.SizeFootZ");
 static_assert(offsetof(UnitStruct, pSortBucket)               == 0x82,   "UnitStruct.pSortBucket");
+static_assert(offsetof(UnitStruct, TransporterUnit_p)         == 0x86,   "UnitStruct.TransporterUnit_p");
+static_assert(offsetof(UnitStruct, FirstTransportedUnit_p)    == 0x8A,   "UnitStruct.FirstTransportedUnit_p");
 static_assert(offsetof(UnitStruct, pNextUnitInSortBucket)     == 0x8E,   "UnitStruct sort-bucket link");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");

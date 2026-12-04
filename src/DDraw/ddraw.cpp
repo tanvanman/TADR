@@ -54,6 +54,7 @@ using namespace std;
 #include "ReloadBars.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "TransportUnloadOrientationFix.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -340,6 +341,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -362,6 +366,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();
