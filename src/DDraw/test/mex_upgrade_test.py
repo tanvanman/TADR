@@ -1799,7 +1799,7 @@ static void TestDocumentedClickContract() {
 #endif
 }
 
-static void TestHoverOtherTargetsKeepNativeClicks() {
+static void TestHoverTargetClickRouting() {
     for(int mode:{0,1}) for(unsigned keys:{0u,MK_SHIFT})
     for(int reason=0;reason<10;++reason) for(bool queued:{false,true})
     for(bool renderBeforeClick:{false,true}) {
@@ -1823,17 +1823,37 @@ static void TestHoverOtherTargetsKeepNativeClicks() {
         if(reason==7){Name(world.defs[8],"ARMUWMOHO");world.defs[8].extractsmetal=.003f;} // No compatible water build.
         if(reason==9)target.UnitSelected|=0x4000; // Stale/dead hit.
         Aim(world,365,349,reason==8?8u:3u); // Still overlaps the old extractor and the neighbouring target.
-        if(renderBeforeClick)assert(!MexUpgrade::GetPreview(&world.ta,preview) && !preview.type);
+        const bool blockedBuilding=reason==0 || reason==2 || reason==3;
+        if(renderBeforeClick){
+            assert(MexUpgrade::GetPreview(&world.ta,preview)==blockedBuilding);
+            assert(blockedBuilding?!preview.valid:!preview.type);
+            if(blockedBuilding)assert(preview.x==360 && preview.y==344);
+        }
         click.fwKeys=keys;
         if(mode)DispatchRightCommand(nullptr,nullptr,&click);
         else DispatchSmallMapCommand(nullptr,nullptr,reinterpret_cast<int*>(&click));
-        assert((mode?nativeRightClicks:nativeLeftClicks)==1);
+        assert((mode?nativeRightClicks:nativeLeftClicks)==(blockedBuilding?0u:1u));
         assert(nativeSends==sends && removedOrders==removals);
         assert(world.units[1].UnitOrders==previous && previous->NextOrder==next);
-        // Shift must not cancel a tracked upgrade through an unrelated unit hit.
-        assert(!MexUpgrade::GetPreview(&world.ta,preview));
-        Aim(world,365,349);assert(!MexUpgrade::GetPreview(&world.ta,preview)); // Context was dropped.
+        // Red building hits ignore Shift too; mobile/other hits stay native.
+        assert(MexUpgrade::GetPreview(&world.ta,preview)==blockedBuilding);
+        if(blockedBuilding)assert(!preview.valid);
+        Aim(world,365,349);assert(MexUpgrade::GetPreview(&world.ta,preview)==blockedBuilding);
+        if(blockedBuilding && reason==0)assert(preview.valid); // Empty ground restores intentional placement.
         Aim(world,328,328,2);assert(MexUpgrade::GetPreview(&world.ta,preview)); // A fresh mex hover rearms it.
+    }
+    for(int mode:{0,1}) for(unsigned keys:{0u,MK_SHIFT}) {
+        World world;world.ta.InterfaceType=mode;MOUSEEVENT click;
+        click.Msg=mode?WM_RBUTTONDOWN:WM_LBUTTONUP;
+        assert(MexUpgrade::TryCommand(&world.ta,&click));
+        auto* previous=world.units[1].UnitOrders;auto* next=previous->NextOrder;
+        MexUpgrade::ClearPreview();PutBuilding(world,3,23,20);Aim(world,365,349,3);
+        MexUpgrade::Preview preview;assert(!MexUpgrade::GetPreview(&world.ta,preview));
+        click.fwKeys=keys;
+        if(mode)DispatchRightCommand(nullptr,nullptr,&click);
+        else DispatchSmallMapCommand(nullptr,nullptr,reinterpret_cast<int*>(&click));
+        assert((mode?nativeRightClicks:nativeLeftClicks)==1 && nativeSends==2 && removedOrders==0);
+        assert(world.units[1].UnitOrders==previous && previous->NextOrder==next);
     }
     World pointed;PutExtractor(pointed,3,23,18);
     MexUpgrade::Preview preview;
@@ -1843,20 +1863,55 @@ static void TestHoverOtherTargetsKeepNativeClicks() {
     MOUSEEVENT click;assert(MexUpgrade::TryCommand(&pointed.ta,&click));
     const auto reclaimed=DestructionTargets(pointed.units[1]);
     assert(reclaimed.size()==2);
-    // Explicitly choosing a building still clears its footprint, even when
-    // another owned building is the unit under the pointer.
-    World prepared;SelectPreparedExtractor(prepared);PutBuilding(prepared,3,23,20);
-    prepared.ta.MouseOverUnit=3;
-    assert(ProbePreparedExtractorBuild(&prepared.defs[4],Packed(17,17),1,&prepared.owner())==1);
-    prepared.ta.MouseMapPos.X=prepared.ta.MouseMapPos.Y=328;
-    unsigned message[3]={0,0,0};DispatchPreparedExtractorBuild(message);
-    const auto cleared=DestructionTargets(prepared.units[1]);
-    assert(cleared.size()==2 && nativeSends==3 && !nativePreparedCommands);
-    assert(std::find(cleared.begin(),cleared.end(),&prepared.old())!=cleared.end());
-    assert(std::find(cleared.begin(),cleared.end(),&prepared.units[3])!=cleared.end());
 }
 
-static void TestMegamapOtherTargetsKeepNativeRelease() {
+static void TestPreparedBuildingHitParityAndExactType() {
+    for(const char* faction:{"ARM","COR"}) for(bool water:{false,true}) for(int tier:{0,1,2})
+    for(unsigned keys:{0u,MK_SHIFT}) for(bool queued:{false,true}) for(bool previewBeforeClick:{false,true}) {
+        World world;const std::string family=std::string(faction)+(water?"UW":"");
+        const std::string from=family+(tier==1?"MOHO":"MEX");
+        const std::string to=family+(tier==0?"MOHO":"MAS");
+        const int type=tier==0?4:3;
+        Name(world.defs[1],(std::string(faction)+"ACON").c_str());
+        Name(world.defs[3],(family+"MAS").c_str());
+        SelectPreparedExtractor(world,from.c_str(),to.c_str(),type);
+        assert(ProbePreparedExtractorBuild(&world.defs[type],Packed(17,17),1,&world.owner())==1);
+        world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+        unsigned message[3]={0,0,0};
+        if(queued)DispatchPreparedExtractorBuild(message);
+        auto* previous=world.units[1].UnitOrders;auto* next=previous?previous->NextOrder:nullptr;
+        const int sends=nativeSends,removals=removedOrders;
+        PutBuilding(world,3,23,20);world.ta.MouseOverUnit=3;
+        if(previewBeforeClick)
+            assert(ProbePreparedExtractorBuild(&world.defs[type],Packed(17,17),1,&world.owner())==0);
+        message[2]=keys;DispatchPreparedExtractorBuild(message);
+        assert(nativeSends==sends && removedOrders==removals && !nativePreparedCommands);
+        assert(preparedCallerAddress==0x004990F6u && world.ta.PrepareOrder_Type==ordertype::BUILD);
+        assert(world.units[1].UnitOrders==previous && (!previous || previous->NextOrder==next));
+        // Moving off the building restores placement and keeps the menu's
+        // exact type, including T2 when this constructor can also build T3.
+        world.ta.MouseOverUnit=0;
+        assert(ProbePreparedExtractorBuild(&world.defs[type],Packed(17,17),1,&world.owner())==1);
+        preparedCallerAddress=0x00498F9Du;message[2]=0;DispatchPreparedExtractorBuild(message);
+        assert(!nativePreparedCommands && preparedCallerAddress==0x00498F9Du);
+        const auto orders=PreparedOrders(world);assert(orders.size()==3 && orders.back()->BuildUnitID==static_cast<unsigned>(type));
+        const auto targets=DestructionTargets(world.units[1]);
+        assert(targets.size()==2 && std::find(targets.begin(),targets.end(),&world.units[3])!=targets.end());
+    }
+    // A stale physical hit must not block unrelated virtual row/grid cells;
+    // their own footprints still determine what is reclaimed.
+    World world;SelectPreparedExtractor(world);PutBuilding(world,3,0,0);PutBuilding(world,4,23,20);
+    world.ta.MouseOverUnit=3;
+    assert(ProbePreparedExtractorBuild(&world.defs[4],Packed(17,17),1,&world.owner())==1);
+    world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+    unsigned message[3]={0,0,MK_SHIFT};DispatchPreparedExtractorBuild(message);
+    const auto targets=DestructionTargets(world.units[1]);
+    assert(targets.size()==2 && std::find(targets.begin(),targets.end(),&world.units[4])!=targets.end());
+    assert(std::find(targets.begin(),targets.end(),&world.units[3])==targets.end());
+    assert(PreparedOrders(world).back()->BuildUnitID==4);
+}
+
+static void TestMegamapHoverTargetClickRouting() {
 #if USEMEGAMAP
     for(int mode:{0,1}) for(unsigned keys:{0u,MK_SHIFT}) for(int reason:{0,1,2}) {
         World world;world.ta.InterfaceType=mode;world.ta.BuildSpotState=0;
@@ -1872,13 +1927,15 @@ static void TestMegamapOtherTargetsKeepNativeRelease() {
         if(reason==1){world.units[3].UnitType=&world.defs[1];world.units[3].UnitID=1;world.units[3].IsUnit=1;}
         if(reason==2)world.units[3].Owner_PlayerPtr0=&world.ta.Players[1];
         input.hoveredUnit=3;
-        assert(!input.UpgradeCommand(mode?WM_RBUTTONUP:WM_LBUTTONUP,keys,183,175));
+        const bool blockedBuilding=reason!=1;
+        assert(input.UpgradeCommand(mode?WM_RBUTTONUP:WM_LBUTTONUP,keys,183,175)==blockedBuilding);
         assert(input.moves==1 && world.ta.MouseOverUnit==3);
-        assert(input.SelectState==selectbuttom::down && !input.OrderIssuedOnDown);
+        assert(input.SelectState==(blockedBuilding?selectbuttom::none:selectbuttom::down) && !input.OrderIssuedOnDown);
         assert(nativeSends==sends && removedOrders==removals);
         assert(world.units[1].UnitOrders==previous && previous->NextOrder==next);
-        assert(!MexUpgrade::GetPreview(&world.ta,preview));
-        world.ta.MouseOverUnit=0;assert(!MexUpgrade::GetPreview(&world.ta,preview));
+        assert(MexUpgrade::GetPreview(&world.ta,preview)==blockedBuilding);
+        if(blockedBuilding)assert(!preview.valid && preview.x==360 && preview.y==344);
+        world.ta.MouseOverUnit=0;assert(MexUpgrade::GetPreview(&world.ta,preview)==blockedBuilding);
         GUIExpander=nullptr;
     }
 #endif
@@ -1960,8 +2017,9 @@ int main(int argc, char** argv) {
         TestActualMegamapReleaseAdapter();
         TestDocumentedClickContract();
         TestPreparedPreviewColorAndRefusedFeedback();
-        TestHoverOtherTargetsKeepNativeClicks();
-        TestMegamapOtherTargetsKeepNativeRelease();
+        TestHoverTargetClickRouting();
+        TestMegamapHoverTargetClickRouting();
+        TestPreparedBuildingHitParityAndExactType();
     }
     else {
         World world; _MOUSEEVENT click;

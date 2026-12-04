@@ -35,17 +35,19 @@ Alt is the documented way to request the original click.
 
 To repair, guard, reclaim or move explicitly, choose the normal order button or
 shortcut (for example, **R** for Repair or **G** for Guard), then target as usual
-for that interface. Explicit orders bypass contextual upgrading. Other targets,
-unfinished extractors, incompatible constructors and multi-unit selections keep
-their native behaviour. Native selection drags on the megamap remain native.
+for that interface. Explicit orders bypass contextual upgrading. Outside an active
+upgrade preview, other targets keep their native behaviour. Unfinished extractors,
+incompatible constructors, multi-unit selections and native selection drags on
+the megamap also retain their native behaviour.
 
-Moving onto another unit or building drops the contextual preview, even when the
-replacement footprint still overlaps the original extractor. Clicking that other
-target keeps its native action, and Shift does not cancel an upgrade through it.
-An eligible extractor under the pointer can become the new anchor. Empty ground
-keeps an already armed nanoframe positionable while its footprint overlaps an
-eligible extractor; after the context is dropped, hover an extractor again to
-rearm it. This rule applies on both map views.
+While an upgrade preview is active, moving directly onto a non-extractor building
+shows a **red, invalid footprint** while the original extractor is still overlapped.
+Ordinary and Shift clicks are ignored there: they neither reclaim the pointed
+building, repair/select it, nor cancel a queued upgrade. Move back to an eligible
+extractor or nearby empty ground to continue placement. An eligible extractor
+under the pointer can become the new anchor. Other unit hits, including another
+constructor, drop the preview and keep their native clicks; hover an extractor
+again to rearm after that. These rules apply on both map views.
 
 Use single clicks to place upgrades. In the left-click-orders interface, native
 double-click selection still runs after the first upgrade click and may change
@@ -65,12 +67,19 @@ position; mouse-wheel spacing is retained. Extractor placement stays in row mode
 when the pointer is over an existing building. Other building tools retain rings.
 Hover placement, menu placement and rows work on the battlefield and megamap.
 
+Choosing a Moho/T3 extractor in the menu uses the same red-footprint refusal when
+the pointer is on a non-extractor building overlapping that placement. Ordinary
+and Shift clicks do nothing there, and the selected build mode remains active.
+Move off that building to continue; the exact extractor selected in the menu is
+retained. Menu placement also still allows building on empty ground.
+
 If combined with [the grid-building change in PR #66](https://github.com/tanvanman/TADR/pull/66),
 each grid cell also uses the native placement dispatcher. With both features
 enabled, an explicitly selected extractor grid therefore clears owned lower-tier
 extractors and reclaimable buildings under each cell, just like menu placement
-and rows. Alt used for that grid does not bypass this explicit footprint clearance.
-The contextual hover rule above does not prevent these chosen build placements.
+and rows. Alt used for that grid does not bypass this explicit footprint clearance
+or the red-building refusal. The refusal is scoped to each requested footprint:
+a mouse hit outside a row/grid cell cannot block that unrelated cell.
 
 ARM and CORE land and underwater families support T1 to T2, T2 to T3 and direct
 T1 to T3. Constructor build menus and native build restrictions still apply.
@@ -79,8 +88,9 @@ one it replaces.
 
 Only the exact chosen footprint is checked. Partial overlap permits precise
 placement around large metal patches. All owned, reclaimable stationary
-buildings inside that footprint are cleared before the anchor extractor and
-replacement build. Buildings outside it are not reclaimed. Equal/higher-tier
+buildings inside a valid footprint are cleared before the anchor extractor and
+replacement build. Directly pointing at a non-extractor building instead refuses
+placement as described above. Buildings outside it are not reclaimed. Equal/higher-tier
 or unrelated extractors, enemy/allied buildings and invalid terrain remain
 blocked. Friendly mobile units use the existing construction move-aside behavior
 when that feature is enabled; they are never reclaimed. Previews issue no orders.
@@ -123,8 +133,11 @@ preview colour reset and rejection after a previously valid preview are tested
 through the actual native-call wrappers. Native rendering and sounds still need
 in-game confirmation on the isolated branch.
 
-Hover-to-other-target regressions cover adjacent damaged buildings, constructors,
-foreign units, equal-tier/unsupported/unfinished extractors and stale hits. Both
-mouse interfaces and megamap release routing preserve native clicks and existing
-queues, including Shift over a tracked upgrade. Empty-ground positioning,
-compatible-anchor retargeting and explicit-menu footprint clearance remain covered.
+Hover-to-other-target regressions cover red, refused building hits, native clicks
+on constructors, foreign units, equal-tier/unsupported/unfinished extractors and
+stale hits. Both mouse interfaces and megamap release routing preserve existing
+queues under blocked ordinary and Shift clicks. Normal building clicks without
+an active preview, empty-ground positioning, compatible-anchor retargeting and
+explicit-menu footprint clearance remain covered. Menu parity tests cover all
+twelve faction/terrain/tier paths, exact selected types, ordinary/Shift refusal,
+unchanged queues and mouse hits outside virtual row/grid cells.
