@@ -507,3 +507,14 @@
 #if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
 #error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif
+
+// TransportQueueCapacity: evaluate projected occupancy along a transport's existing order queue
+// when Shift-queuing Load commands (restoring Unload -> Load -> Unload cycles with accurate
+// TransportCapacity=1), and enforce ground-transport capacity at execution time. See
+// TransportQueueCapacity.h.
+#ifndef TRANSPORT_QUEUE_CAPACITY_ENABLE
+#error "config_*.h must define TRANSPORT_QUEUE_CAPACITY_ENABLE"
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE != 0 && TRANSPORT_QUEUE_CAPACITY_ENABLE != 1
+#error "TRANSPORT_QUEUE_CAPACITY_ENABLE must be 0 or 1"
+#endif

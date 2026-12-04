@@ -198,3 +198,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
+
+// Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 0
