@@ -201,3 +201,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 1
+
+// Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
+#define MULTI_TRANSPORT_ORDERS_ENABLE 1

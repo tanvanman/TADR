@@ -54,6 +54,7 @@ using namespace std;
 #include "ReloadBars.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "MultiTransportOrders.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -340,6 +341,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE
+		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -362,6 +366,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
+#endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE
+		MultiTransportOrders::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();

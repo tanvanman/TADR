@@ -1079,9 +1079,9 @@ struct UnitStruct {
   // 0x82: sort-grid bucket this unit is linked into (Ghidra: View_dw0, a placeholder name).
   // "pSortBucket == OffMapBucket_p" is the engine's own "unit is outside the map" test.
   SortGridBucket *pSortBucket;
-  char data15[4];
-  int Unknow_Order;//
-  // 0x8E: next unit in the same bucket (Ghidra: PriorUnit_p is a misnomer -- forward link).
+  UnitStruct *TransporterUnit_p;        // 0x86: carrier transporting this unit (NULL if not carried)
+  UnitStruct *FirstTransportedUnit_p;   // 0x8A: head of carried-units list (linked via pNextUnitInSortBucket)
+  // 0x8E: next unit in the same bucket or carrier's transported list (Ghidra: PriorUnit_p is a misnomer).
   UnitStruct *pNextUnitInSortBucket;
   UnitDefStruct *UnitType; //0x92
   PlayerStruct  * Owner_PlayerPtr0; //?
@@ -1900,8 +1900,8 @@ namespace ordertype
 		MOVE             = 2,
 		ATTACK           = 3,
 		BLAST            = 4,
-		LOAD             = 5,
-		UNLOAD           = 6,
+		UNLOAD           = 5,
+		LOAD             = 6,
 		DEFEND           = 7,
 		REPAIR           = 8,
 		PATROL           = 9,
@@ -2019,7 +2019,19 @@ static_assert(offsetof(UnitStruct, Nanoframe)                 == 0x104,  "UnitSt
 static_assert(offsetof(UnitStruct, SizeFootX)                 == 0x7E,   "UnitStruct.SizeFootX");
 static_assert(offsetof(UnitStruct, SizeFootZ)                 == 0x80,   "UnitStruct.SizeFootZ");
 static_assert(offsetof(UnitStruct, pSortBucket)               == 0x82,   "UnitStruct.pSortBucket");
+static_assert(offsetof(UnitStruct, TransporterUnit_p)         == 0x86,   "UnitStruct.TransporterUnit_p");
+static_assert(offsetof(UnitStruct, FirstTransportedUnit_p)    == 0x8A,   "UnitStruct.FirstTransportedUnit_p");
 static_assert(offsetof(UnitStruct, pNextUnitInSortBucket)     == 0x8E,   "UnitStruct sort-bucket link");
+static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
+static_assert(offsetof(UnitDefStruct, transportcapacity)      == 0x22B,  "UnitDefStruct.transportcapacity");
+static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
+static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
+static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
+static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
+static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
+static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
+static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
+static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
 static_assert(offsetof(UnitStruct, cOwnerID)                  == 0xFF,   "UnitStruct.cOwnerID");
