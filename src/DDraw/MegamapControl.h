@@ -1,5 +1,4 @@
 #pragma once
-#include "config.h"
 class FullScreenMinimap;
 class InlineSingleHook;
 
@@ -33,12 +32,6 @@ public:
 	bool Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 	void RefreshMouseHover (void);
 
-#if MEX_UPGRADE_ENABLE
-    // Passive projection: never moves the visible pointer or issues commands.
-    bool CursorGroundPoint(Position_Dword* point, int screenX, int screenY);
-    bool CursorScreenPoint(POINT* screen, RECT* clip, const Position_Dword& point);
-#endif
-
 
 	BOOL IsBliting(void);
 	BOOL IsDrawRect (BOOL Build_b=FALSE);
@@ -59,9 +52,6 @@ public:
 
 	void Set (int VirtualKey);
 private:
-#if MEX_UPGRADE_ENABLE
-    bool UpgradeCommand(UINT message, WPARAM keys, int x, int y);
-#endif
 	BOOL RightDown (int x, int y, bool shift);
 	BOOL RightUp (int x, int y, bool shift);
 	BOOL LeftDown (int x, int y, bool shift);

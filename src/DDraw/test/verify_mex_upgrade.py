@@ -9,7 +9,7 @@ parser.add_argument('--enabled', type=int, choices=(0, 1), required=True)
 args = parser.parse_args()
 data = args.dll.read_bytes()
 assert data[:2] == b'MZ', 'Expected a PE DLL'
-marker = b'[MexUpgrade] build=extractor-placement-v1'
+marker = b'[MexUpgrade] build=menu-placement-v2'
 assert (marker in data) == bool(args.enabled), 'Wrong extractor feature selection'
 for prefix in (b'[DrawnMove]', b'[BuildRectangle]', b'[QueuePrepend]',
                b'[AlliedCursors]', b'[UnitStatsPanel]', b'[LabBuildCycles]',

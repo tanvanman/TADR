@@ -17,9 +17,6 @@
 #include "iddrawsurface.h"
 #include "ExternQuickKey.h "
 #include "tahook.h"
-#if MEX_UPGRADE_ENABLE
-#include "MexUpgrade.h"
-#endif
 #include "Profiler.h"
 
 #include <math.h>
@@ -435,26 +432,6 @@ void MegaMapControl::Set (int VirtualKey)
 	MegaMapVirtulKey= VirtualKey;
 }
 
-#if MEX_UPGRADE_ENABLE
-bool MegaMapControl::UpgradeCommand(UINT message, WPARAM keys, int x, int y)
-{
-    // Megamap STOP commands use release; a real selection drag retains its
-    // original path. Do not let an upgrade also become selection or movement.
-    const bool left = TAmainStruct_Ptr->InterfaceType == 0 && message == WM_LBUTTONUP
-        && SelectState == selectbuttom::down && !OrderIssuedOnDown;
-    const bool right = TAmainStruct_Ptr->InterfaceType == 1 && message == WM_RBUTTONUP;
-    if (!left && !right) return false;
-    MouseMove(x, y);
-    MOUSEEVENT mouse = {};
-    mouse.Msg = message;
-    mouse.fwKeys = static_cast<unsigned>(keys);
-    if (!MexUpgrade::TryCommand(TAmainStruct_Ptr, &mouse)) return false;
-    SelectState = selectbuttom::none;
-    OrderIssuedOnDown = FALSE;
-    return true;
-}
-#endif
-
 bool MegaMapControl::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
 	bool LBMD;
@@ -552,10 +529,6 @@ bool MegaMapControl::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 				xPos= xPos- MegaMapScreen.left;
 				yPos= yPos- MegaMapScreen.top;
 
-#if MEX_UPGRADE_ENABLE
-                if (UpgradeCommand(Msg, wParam, xPos, yPos)) return true;
-#endif
-
 				switch (Msg)
 				{
 				case WM_LBUTTONDOWN:
@@ -629,27 +602,6 @@ bool MegaMapControl::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 
 	return FALSE;
 }
-
-#if MEX_UPGRADE_ENABLE
-bool MegaMapControl::CursorGroundPoint(Position_Dword* point, int x, int y)
-{
-    if (!point || !TAmainStruct_Ptr || !IsBliting() || !CheckInControl(x,y) || !CheckInMap(x,y)) return false;
-    ScreenPos2TAPos(point,x-MegaMapScreen.left,y-MegaMapScreen.top,TRUE);
-    return point->X < (TAmainStruct_Ptr->FeatureMapSizeX-2)*16
-        && point->Y < (TAmainStruct_Ptr->FeatureMapSizeY-8)*16;
-}
-
-bool MegaMapControl::CursorScreenPoint(POINT* screen, RECT* clip, const Position_Dword& point)
-{
-    if (!screen || !clip || !TAmainStruct_Ptr || !IsBliting()) return false;
-    TAPos2ScreenPos(screen,point.X,point.Y,point.Z);
-    screen->x+=MegaMapScreen.left;
-    screen->y+=MegaMapScreen.top;
-    *clip=MegaMapScreen;
-    --clip->right; --clip->bottom;
-    return CheckInControl(screen->x,screen->y) && CheckInMap(screen->x,screen->y);
-}
-#endif
 
 BOOL MegaMapControl::RightDown (int x, int y, bool shift)
 {

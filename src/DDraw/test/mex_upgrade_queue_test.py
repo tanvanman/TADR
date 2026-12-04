@@ -11,10 +11,10 @@ from mex_upgrade_test import DDRAW, build_harness
 
 CASES = r'''
 static Upgrade TwoBlockerPlan(World& world) {
-    PutBuilding(world,3,17,17); PutBuilding(world,4,23,22);
+    PutExtractor(world,3,23,21,1); PutExtractor(world,4,23,22,1);
     allowedGridSites = {Packed(17,17)};
     auto plan = world.candidate();
-    assert(PrepareUpgrade(world.ta,plan,false) && plan.clearance.size()==2);
+    assert(PrepareCandidate(world.ta,plan,false) && plan.clearance.size()==2);
     return plan;
 }
 static std::vector<UnitOrdersStruct*> QueueNodes(UnitStruct& constructor) {
@@ -54,13 +54,13 @@ static void TestManualAndSharedBlockerOrdersAreIndependent() {
     }
     {
         World world;auto& builder=world.units[1];
-        // A wide windmill straddles two adjacent non-overlapping upgrade footprints.
-        PutBuilding(world,3,23,17,3,1);
-        auto plan=world.candidate();assert(PrepareUpgrade(world.ta,plan,false) && plan.clearance.size()==1);
+        // A lower-tier extractor straddles two adjacent non-overlapping upgrade footprints.
+        PutExtractor(world,3,23,21,3);
+        auto plan=world.candidate();assert(PrepareCandidate(world.ta,plan,false) && plan.clearance.size()==1);
         assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false));
         PutExtractor(world,5,26,18);
         Aim(world,440,328,5);auto second=world.candidate();
-        assert(PrepareUpgrade(world.ta,second,false) && second.clearance.size()==1);
+        assert(PrepareCandidate(world.ta,second,false) && second.clearance.size()==1);
         assert(second.clearance[0]==plan.clearance[0]);
         assert(QueueUpgrade(world.ta,second,UpgradeActions(builder),true));
         auto orders=QueueNodes(builder);assert(orders.size()==6);
@@ -129,18 +129,16 @@ static void TestNoOffFootprintReclaimCanBeQueued() {
     }
 }
 static void TestShiftCancelAfterOldExtractorDisappears() {
-    World world;auto& builder=world.units[1];MexUpgrade::Preview preview;
-    Aim(world,328,328,2);assert(MexUpgrade::GetPreview(&world.ta,preview));
-    _MOUSEEVENT click;assert(MexUpgrade::TryCommand(&world.ta,&click));
+    World world;SelectPreparedExtractor(world,"ARMMOHO","ARMMAS",3);auto& builder=world.units[1];
+    world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+    assert(MexUpgrade::TryPreparedBuild(&world.ta,0));
     auto* reclaim=builder.UnitOrders;auto* build=reclaim->NextOrder;
     assert(build && build->BuildUnitID==3);Remove(&builder,reclaim);
     world.old().UnitID=0;world.old().UnitSelected=0;
     for(auto& tile:world.map)if(tile.occupyingUnitNumber==2)tile.occupyingUnitNumber=0;
-    Aim(world,build->Pos.X,build->Pos.Y);world.ta.MouseMapPos.Z=build->Pos.Z;
-    assert(!MexUpgrade::GetPreview(&world.ta,preview));
     assert(MexUpgrade::IsQueuedBuild(&world.ta,&builder,nullptr));
-    const int sends=nativeSends;click.fwKeys=MK_SHIFT;
-    assert(MexUpgrade::TryCommand(&world.ta,&click));
+    const int sends=nativeSends;
+    assert(MexUpgrade::TryPreparedBuild(&world.ta,MK_SHIFT));
     assert(!builder.UnitOrders && nativeSends==sends && upgradeBatches.empty());
 }
 
@@ -157,7 +155,7 @@ static void TestRestoredBuildProtectedAfterOldExtractorGone() {
 }
 static void TestPreparedEveryPartialFailureRollsBack() {
     for(int failure=1;failure<=4;++failure)for(bool queued:{false,true}) {
-        World world;SelectPreparedExtractor(world);PutBuilding(world,3,23,22);PutExtractor(world,5,17,17,2);
+        World world;SelectPreparedExtractor(world);PutExtractor(world,3,23,22,1);PutExtractor(world,5,17,17,2);
         auto& builder=world.units[1];UnitOrdersStruct* manual=nullptr;
         if(queued){Position_Dword position={};Append(99,0,&builder,nullptr,&position,0,0);manual=builder.UnitOrders;}
         failSendAt=nativeSends+failure;world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
@@ -201,7 +199,7 @@ static void TestFocusedClearanceQueues() {
 def main():
     harness = build_harness((DDRAW / "MexUpgrade.cpp").read_text())
     harness = harness.replace("int main(int argc, char** argv) {", CASES + "\nint main(int argc, char** argv) {", 1)
-    harness = harness.replace("        TestUpgradePreviewStateAndContext();", "        TestUpgradePreviewStateAndContext();\n        TestFocusedClearanceQueues();", 1)
+    harness = harness.replace("        TestMenuPlacementOnlyAndEligibility();", "        TestMenuPlacementOnlyAndEligibility();\n        TestFocusedClearanceQueues();", 1)
     with tempfile.TemporaryDirectory(prefix="mex-clearance-queue-") as temp:
         cpp = Path(temp) / "queue.cpp"
         cpp.write_text(harness)
