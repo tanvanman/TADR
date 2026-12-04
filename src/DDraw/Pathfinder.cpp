@@ -10,6 +10,7 @@
 
 #include "Pathfinder.h"
 
+#include "FunctionPatch.h"
 #include "PathSearch.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
@@ -96,8 +97,7 @@ namespace
 	// exe has it, each to the end of its last instruction: identical in the five distinct game exes of the
 	// reference setup, retail 3.1 among them. The pathfinder's per-game init is
 	// not among them: TADR writes its budget into it (0x40EAD6).
-	struct Range { DWORD at, len, fnv; const char* what; };
-	const Range kMirrored[] = {
+	const StockRange kMirrored[] = {
 		{ 0x0040D7B0u, 0x0C0u, 0xE3092F1Cu, "the cell read" },
 		{ 0x0040D900u, 0x0BEu, 0x1992E3B2u, "the grid reset" },
 		{ 0x0040DA70u, 0x48Cu, 0x8DA4AEFFu, "the expansion" },
@@ -1976,23 +1976,6 @@ namespace
 
 	// ---- install ----------------------------------------------------------------------------------
 
-	uint32_t Fnv(const BYTE* p, DWORD n)
-	{
-		uint32_t h = 0x811C9DC5u;
-		while (n--)
-			h = (h ^ *p++) * 0x01000193u;
-		return h;
-	}
-
-	// The first mirrored range that is not the stock one, null when all are.
-	const char* NotStock()
-	{
-		for (const Range& r : kMirrored)
-			if (Fnv(reinterpret_cast<const BYTE*>(r.at), r.len) != r.fnv)
-				return r.what;
-		return nullptr;
-	}
-
 	bool CallsTo(DWORD site, DWORD target)
 	{
 		const BYTE* p = reinterpret_cast<const BYTE*>(site);
@@ -2123,7 +2106,8 @@ namespace Pathfinder
 	{
 		if (s_sched_call)
 			return;
-		const char* changed = NotStock();
+		const StockRange* const mirrored = FirstNotStock(kMirrored, _countof(kMirrored));
+		const char* changed = mirrored ? mirrored->what : nullptr;
 		if (!changed && (!CallsTo(VA_SCHED_CALL, VA_SCHEDULER) || !CallsTo(VA_JOIN_CALL, VA_STEP_COUNT) || !CallsTo(VA_INIT_CALL, VA_INIT) ||
 			!CallsTo(VA_END_CALL, VA_END_FIRST)))
 			changed = "a call it redirects";

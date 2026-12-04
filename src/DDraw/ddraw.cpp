@@ -66,6 +66,7 @@ using namespace std;
 #include "TargetCandidates.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
+#include "ExactFpu.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -332,6 +333,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();
 		ParticleWalk::Install();
+		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
 #endif
 		BuildWeaponSlotGuard::Install();
@@ -414,6 +416,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		TargetCandidates::Shutdown();
 		ParticleWalk::Shutdown();
 		Pathfinder::Shutdown();
+		ExactFpu::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();
