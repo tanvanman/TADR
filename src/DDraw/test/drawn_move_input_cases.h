@@ -78,9 +78,10 @@ void TestControlCancels() {
         const UINT first=controlFirst ? VK_CONTROL : VK_SHIFT;
         const UINT second=controlFirst ? VK_SHIFT : VK_CONTROL;
         const unsigned keys=queue ? MK_SHIFT : 0;
+        const unsigned held=interface==0 ? MK_LBUTTON : MK_RBUTTON;
         reset(interface);megaController.visible=mega;
         assert(event(down,300,200,keys,true,mega));
-        event(WM_MOUSEMOVE,400,200,keys);
+        event(WM_MOUSEMOVE,400,200,keys|held);
         assert(!event(keyDown,400,200,first));
         assert(!event(keyDown,400,200,second));
         assert(DrawnMove::OwnsInput());
@@ -90,7 +91,7 @@ void TestControlCancels() {
         assert(!event(keyDown,400,200,first));
         assert(!event(keyDown,400,200,second));
         assert(!event(keyDown,400,200,second));
-        event(WM_MOUSEMOVE,500,200,keys);
+        event(WM_MOUSEMOVE,500,200,keys|held);
         assert(event(up,500,200,keys));
         assert(orders.empty()); // Ctrl cancels the gesture.
         assert(!DrawnMove::OwnsInput() && capture==0);
@@ -101,7 +102,7 @@ void TestControlCancels() {
             reset(interface);megaController.visible=mega;
             assert(event(down,300,200,keys,true,mega));
             assert(!event(keyDown,400,200,other));
-            event(WM_MOUSEMOVE,500,200,keys);
+            event(WM_MOUSEMOVE,500,200,keys|held);
             assert(event(up,500,200,keys));
             assert(orders.empty() && !DrawnMove::OwnsInput() && capture==0);
             selected();
@@ -454,7 +455,7 @@ void TestFormationKey() {
     reset(1);DrawnMove::SetKey(Q);heldKeyCode=Q;
     assert(event(WM_RBUTTONDOWN,300,300));
     assert(!event(WM_SYSKEYDOWN,400,300,VK_MENU));
-    event(WM_MOUSEMOVE,500,300);event(WM_RBUTTONUP,500,300);
+    event(WM_MOUSEMOVE,500,300,MK_RBUTTON);event(WM_RBUTTONUP,500,300);
     assert(orders.empty() && !DrawnMove::OwnsInput());selected();
     // A left/right modifier: its key messages carry the generic code.
     reset(1);DrawnMove::SetKey(VK_LMENU);heldKeyCode=VK_LMENU;
@@ -471,6 +472,79 @@ void TestFormationKey() {
         assert(!event(WM_RBUTTONUP,300,300));
     }
     assert(orders.empty() && !DrawnMove::OwnsInput());
+    reset(1);
+}
+// Regression: TA's dispatcher takes the hovered unit as the order's target, and the
+// hover follows the live cursor during a drag. A formation never has a target.
+void TestReleaseOverUnit() {
+    for (int interface : {0,1}) for (bool mega : {false,true}) for (bool queue : {false,true})
+        for (bool prepared : {false,true}) for (bool drag : {false,true}) for (int hover : {1,3,4}) {
+#if !USEMEGAMAP
+        if (mega) continue;
+#endif
+        const bool left=interface==0 || prepared;
+        const UINT down=left ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, up=left ? WM_LBUTTONUP : WM_RBUTTONUP;
+        const unsigned keys=queue ? MK_SHIFT : 0;
+        const int endX=drag ? 500 : 301;
+        reset(interface);megaController.visible=mega;
+        if (prepared) world.PrepareOrder_Type=ordertype::MOVE;
+        assert(event(down,300,200,keys,true,mega));
+        if (drag) event(WM_MOUSEMOVE,endX,200,keys);
+        world.MouseOverUnit=static_cast<unsigned short>(hover);   // selected, unselected, another player's
+        assert(event(up,endX,200,keys));
+        assert(world.MouseOverUnit==hover);
+        if (diagnosticNoOrders) { assert(orders.empty());continue; }
+        assert(orders.size()==(drag ? 3u : 1u));
+        std::vector<int> ordered;
+        for (const auto& order:orders) {
+            assert(order.target==0 && order.shift==queue);
+            ordered.insert(ordered.end(),order.selected.begin(),order.selected.end());
+        }
+        std::sort(ordered.begin(),ordered.end());
+        assert((ordered==std::vector<int>{0,1,2}));
+        selected();
+        // Restored even when the dispatch stops early.
+        reset(interface);megaController.visible=mega;
+        if (prepared) world.PrepareOrder_Type=ordertype::MOVE;
+        dispatchCallback=[](std::size_t) { world.Players[0].UnitsAry_End=units+2; };
+        assert(event(down,300,200,keys,true,mega));
+        if (drag) event(WM_MOUSEMOVE,endX,200,keys);
+        world.MouseOverUnit=static_cast<unsigned short>(hover);
+        assert(event(up,endX,200,keys));
+        assert(orders.size()==1 && world.MouseOverUnit==hover);
+    }
+    reset(1);
+}
+// Regression: a button released outside the window sends no button-up, so a cancelled
+// gesture ends at the first move without its button and the move reaches TA.
+void TestLostRelease() {
+    for (int interface : {0,1}) for (bool mega : {false,true}) for (UINT lost : {WM_KILLFOCUS,WM_CAPTURECHANGED,WM_CANCELMODE}) {
+#if !USEMEGAMAP
+        if (mega) continue;
+#endif
+        const UINT down=interface==0 ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, up=interface==0 ? WM_LBUTTONUP : WM_RBUTTONUP;
+        const unsigned held=interface==0 ? MK_LBUTTON : MK_RBUTTON, other=MK_LBUTTON|MK_RBUTTON|MK_SHIFT|MK_CONTROL;
+        reset(interface);megaController.visible=mega;
+        assert(event(down,300,200,0,true,mega));event(WM_MOUSEMOVE,400,200,held);
+        event(lost);
+        assert(event(WM_MOUSEMOVE,410,200,held) && DrawnMove::OwnsInput());   // still held
+        assert(!event(WM_MOUSEMOVE,420,200,other & ~held));
+        assert(!DrawnMove::OwnsInput() && capture==0);
+        assert(!event(WM_MOUSEMOVE,430,200) && !event(up,430,200));
+        assert(orders.empty());selected();
+    }
+    // The same for the other button, pressed during the gesture.
+    reset(1);assert(event(WM_RBUTTONDOWN));assert(event(WM_LBUTTONDOWN));event(WM_KILLFOCUS);
+    assert(event(WM_MOUSEMOVE,400,300,MK_LBUTTON|MK_RBUTTON));
+    assert(!event(WM_MOUSEMOVE,410,300) && !DrawnMove::OwnsInput());
+    assert(!event(WM_LBUTTONDOWN) && !event(WM_LBUTTONUP));
+    // The gesture's own release first, the other button still held.
+    reset(1);assert(event(WM_RBUTTONDOWN));assert(event(WM_LBUTTONDOWN));assert(event(WM_RBUTTONUP));
+    event(WM_MOUSEMOVE,400,300,MK_LBUTTON);assert(DrawnMove::OwnsInput());
+    assert(event(WM_LBUTTONUP) && !DrawnMove::OwnsInput());
+    // A live drag does not depend on the button bit.
+    reset(1);assert(event(WM_RBUTTONDOWN,300,300));event(WM_MOUSEMOVE,500,300);assert(event(WM_RBUTTONUP,500,300));
+    assert(orders.size()==(diagnosticNoOrders ? 0 : 3));
     reset(1);
 }
 #endif
@@ -515,6 +589,8 @@ int main() {
     TestWaterAndHillHeight();
     TestEscapeCancel();
     TestStrokeFollowsScroll();
+    TestReleaseOverUnit();
+    TestLostRelease();
 #if defined(_DEBUG) && DRAWN_MOVE_TEST_NO_ORDERS
     reset();assert(event(WM_RBUTTONDOWN));event(WM_MOUSEMOVE,500,300);event(WM_RBUTTONUP,500,300);
     assert(orders.empty());selected();assert(!DrawnMove::OwnsInput());
@@ -651,7 +727,7 @@ int main() {
         event(cancel);event(WM_RBUTTONUP,500,300);assert(orders.empty());selected();
         assert(event(WM_RBUTTONDOWN));event(WM_RBUTTONUP);assert(orders.size()==1);
     }
-    reset();event(WM_RBUTTONDOWN);event(WM_MOUSEMOVE,50,300);event(WM_RBUTTONUP);assert(orders.empty());
+    reset();event(WM_RBUTTONDOWN);event(WM_MOUSEMOVE,50,300);assert(event(WM_RBUTTONUP));assert(orders.empty());
     reset();event(WM_RBUTTONDOWN);units[1].UnitID=0;event(WM_RBUTTONUP,500,300);assert(orders.empty());
     reset();event(WM_RBUTTONDOWN);units[3].UnitSelected |= UnitSelected_State;event(WM_RBUTTONUP,500,300);assert(orders.empty());
     reset();event(WM_RBUTTONDOWN);event(WM_LBUTTONDOWN);event(WM_RBUTTONUP);assert(event(WM_LBUTTONUP));assert(orders.empty());

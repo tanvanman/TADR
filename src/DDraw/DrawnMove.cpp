@@ -266,10 +266,14 @@ namespace
         __try { Issue(ta); }
         __finally { Finish(); }
     }
+    // The dispatcher (0x48CF30) targets MouseOverUnit, which follows the cursor during a
+    // drag: it would skip that unit and turn MOVE into repair, reclaim, load and so on.
     void DispatchFormation(TAdynmemStruct* ta, PlayerStruct* owner, UnitStruct* first, UnitStruct* last,
         const std::vector<SelectionRef>& selection, const std::vector<SelectionRef>& targets,
         const std::vector<Position_Dword>& destinations, bool shift, unsigned char prepared) {
+        const unsigned short hovered=ta->MouseOverUnit;
         __try {
+            ta->MouseOverUnit=0;
             for (std::size_t i=0; i<targets.size(); ++i) {
                 // An earlier engine call may have freed or transferred units: recheck.
                 if (!SameSlotBlock(owner,first,last)) break;
@@ -283,13 +287,16 @@ namespace
             }
         }
         __finally {
+            ta->MouseOverUnit=hovered;
             RestoreSelection(ta,owner,first,last,selection,shift,prepared);
         }
     }
     void DispatchGroup(TAdynmemStruct* ta, PlayerStruct* owner, UnitStruct* first, UnitStruct* last,
         const std::vector<SelectionRef>& selection, const Position_Dword& position, bool shift,
         unsigned char prepared) {
+        const unsigned short hovered=ta->MouseOverUnit;
         __try {
+            ta->MouseOverUnit=0;
             if (SameSlotBlock(owner,first,last)) {
                 ClearSelection(first,last);
                 ApplyLiveSelection(owner,selection);
@@ -298,6 +305,7 @@ namespace
             }
         }
         __finally {
+            ta->MouseOverUnit=hovered;
             RestoreSelection(ta,owner,first,last,selection,shift,prepared);
         }
     }
@@ -347,7 +355,13 @@ namespace DrawnMove
             if ((message == WM_KEYUP && keys == VK_ESCAPE)
                 || message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN) swallowEscape=false;
         }
-        // The release may have happened outside the window: a new press starts over.
+        // The release may have happened outside the window: a move without the button
+        // ends a cancelled gesture, and a new press starts over.
+        if (message == WM_MOUSEMOVE) {
+            const bool left=(keys & MK_LBUTTON) != 0, right=(keys & MK_RBUTTON) != 0;
+            if (suppressedUp && !(suppressedUp == WM_LBUTTONUP ? left : right)) suppressedUp=0;
+            if (g.button && g.cancelled && !(g.button == WM_LBUTTONDOWN ? left : right)) Finish();
+        }
         if (g.button && g.cancelled && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN)) Finish();
         if (g.button) {
             if ((message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN) && message != g.button)

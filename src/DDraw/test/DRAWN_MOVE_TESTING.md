@@ -167,9 +167,13 @@ with one group order, has not been measured.
 - Clicks on enemy/friendly units still attack/guard/select normally. Building
   placement, line building, whiteboard drawing and Shift-dragging existing queued
   orders retain their controls. A single selected unit retains stock controls.
+- In both views, end a line on one of the selected units, on a damaged or unfinished
+  friendly unit and on an enemy, with builders in the group: every unit still moves to
+  its own position.
 - Escape, another command/hotkey, the mouse wheel, the other mouse button,
   moving into the UI, loss of focus and capture loss cancel without sending an
-  order. The next click must work; the original group must stay selected.
+  order. The next click must work; the original group must stay selected. After a
+  focus loss with the button released outside the window, hover works again at once.
 - Check Alt-key release after a formation does not activate a system menu, and
   native Alt+Tab/Alt+F4 behaviour remains available under Windows and Wine.
 - Selection changes, a selected unit dying or being transferred, entering the
@@ -184,6 +188,7 @@ with one group order, has not been measured.
 - Ctrl+F2 Controls: set "Formation Key" to another key, close the dialog, and
   draw with it; Alt alone must no longer start a formation. Set it back to Alt
   (pressing Alt in the field must work) and restart the game: the key is kept.
+  Only Formation Key and Snap Override take Alt.
 
 Multiplayer/replay behaviour and terrain projection require the actual game;
 geometry tests and a successful DLL build do not establish these properties.

@@ -10,14 +10,15 @@
 VirtualKeyField::VirtualKeyField(int x, int y, int width, int height, int vk_value, const std::string &registryKey) :
 	Widget(x, y, width, height),
 	m_vk(vk_value),
-	m_registryKey(registryKey)
+	m_registryKey(registryKey),
+	m_takesAlt(vk_value == VK_MENU)
 { }
 
 bool VirtualKeyField::DoMessage(DialogBase* dialog, HWND winProchWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 #if DRAWN_MOVE_FORMATIONS_ENABLE
-	// Alt, the Formation Key's default, arrives as WM_SYSKEYDOWN.
-	if (m_focused && msg == WM_SYSKEYDOWN && wParam == VK_MENU)
+	// Alt arrives as WM_SYSKEYDOWN.
+	if (m_takesAlt && m_focused && msg == WM_SYSKEYDOWN && wParam == VK_MENU)
 	{
 		m_vk = wParam;
 		return true;

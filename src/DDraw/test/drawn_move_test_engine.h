@@ -28,7 +28,7 @@ constexpr UINT WM_LBUTTONDOWN=1, WM_LBUTTONUP=2, WM_RBUTTONDOWN=3, WM_RBUTTONUP=
     WM_ACTIVATEAPP=9, WM_KEYDOWN=10, WM_MOUSEWHEEL=11, WM_SYSKEYDOWN=12,
     WM_LBUTTONDBLCLK=13, WM_RBUTTONDBLCLK=14, WM_KEYUP=15, WM_SYSKEYUP=16, WM_CHAR=17;
 constexpr unsigned VK_ESCAPE=27;
-constexpr unsigned MK_SHIFT=4, MK_CONTROL=8, VK_SHIFT=16, VK_CONTROL=17, VK_MENU=18, VK_SPACE=32;
+constexpr unsigned MK_LBUTTON=1, MK_RBUTTON=2, MK_SHIFT=4, MK_CONTROL=8, VK_SHIFT=16, VK_CONTROL=17, VK_MENU=18, VK_SPACE=32;
 constexpr unsigned VK_LSHIFT=0xA0, VK_RSHIFT=0xA1, VK_LCONTROL=0xA2, VK_RCONTROL=0xA3, VK_LMENU=0xA4, VK_RMENU=0xA5;
 constexpr int TAInGame=6, Player_LocalHuman=1, WATCH=0x40, UnitSelected_State=0x10,
     canmove=1, cursormove=14, cursornormal=19;
@@ -63,7 +63,8 @@ struct TAdynmemStruct {
     RECT GameSreen_Rect={128,32,1023,735};
     int EyeBallMapXPos=0,EyeBallMapYPos=0,MapSizeX=4096,MapSizeY=4096;
     int FeatureMapSizeX=256,FeatureMapSizeY=264,SeaLevel=0;
-    int MouseOverUnit=0,CurrentCursora_Index=cursormove,InterfaceType=1;
+    unsigned short MouseOverUnit=0;
+    int CurrentCursora_Index=cursormove,InterfaceType=1;
     UnitStruct* BeginUnitsArray_p=nullptr;
     UnitStruct* EndOfUnitsArray_p=nullptr;
 };
@@ -116,16 +117,18 @@ void GetPosition_Dword(int x,int y,Position_Dword* p) {
     }
 }
 void UpdateSelectUnitEffect() {}
-struct Order { unsigned x,y,z; bool shift; std::vector<int> selected; };
+struct Order { unsigned x,y,z; bool shift; std::vector<int> selected; int target; };
 std::vector<Order> orders;
 std::function<void(std::size_t)> dispatchCallback;
 void SendOrder(unsigned x,unsigned y,unsigned z,int kind,bool shift) {
     assert(kind==ordertype::MOVE);
-    Order order={x,y,z,shift,{}};
-    // Like TA's dispatcher: the local inclusive slot block, selection bit only.
+    Order order={x,y,z,shift,{},world.MouseOverUnit};
+    // Like TA's dispatcher: the local inclusive slot block, selection bit only, and
+    // never the hovered unit, which is the order's target.
     auto& owner=world.Players[world.LocalHumanPlayer_PlayerID];
     for (auto* u=owner.Units;u<=owner.UnitsAry_End;++u)
-        if (u->UnitSelected & UnitSelected_State) order.selected.push_back(int(u-world.BeginUnitsArray_p));
+        if ((u->UnitSelected & UnitSelected_State)
+            && !(order.target && u==world.BeginUnitsArray_p+order.target)) order.selected.push_back(int(u-world.BeginUnitsArray_p));
     orders.push_back(order);
     // The dispatcher may change other bits; restoring must keep them.
     if (world.BeginUnitsArray_p) world.BeginUnitsArray_p->UnitSelected |= 0x100;

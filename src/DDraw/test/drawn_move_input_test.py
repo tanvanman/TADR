@@ -105,14 +105,19 @@ with tempfile.TemporaryDirectory() as temp:
         output = check.stdout + check.stderr
     assert check.returncode != 0 and 'DrawnMove requires config.h' in output
     print(f'{args.mod}: missing-configuration compilation guard test passed')
-    # Ctrl+F2 key fields take Alt only with the switch on; off, they ignore it as before.
+    # Ctrl+F2: only fields whose default is Alt take it, and only with the switch on.
     field = (root.parent / 'Widgets' / 'VirtualKeyField.cpp').read_text(encoding='utf-8', errors='replace')
     assert '#include "../config.h"' in field and '#ifndef DRAWN_MOVE_FORMATIONS_ENABLE\n#error' in field
+    assert 'm_takesAlt(vk_value == VK_MENU)' in field
+    dialog = (root.parent / 'dialog.cpp').read_text(encoding='utf-8', errors='replace')
+    alt_fields = re.findall(r'make_shared<VirtualKeyField>\(.*VK_MENU, "(\w+)"\)', dialog)
+    assert alt_fields == ['ClickSnapOverrideKey', 'DrawnMoveKey']
     body = field[field.index('bool VirtualKeyField::DoMessage('):field.index('std::string VirtualKeyField::ToString()')]
-    for enabled in (0, 1):
+    for enabled, takes_alt in product((0, 1), repeat=2):
         (path / 'field.cpp').write_text(
             f'#include "drawn_move_test_engine.h"\n#define DRAWN_MOVE_FORMATIONS_ENABLE {enabled}\n'
             'class DialogBase;\nstruct VirtualKeyField { bool m_focused=false; int m_vk=0;\n'
+            f'    const bool m_takesAlt={takes_alt};\n'
             '    bool DoMessage(DialogBase*, HWND, UINT, WPARAM, LPARAM); };\n' + body +
             '''int main() {
     VirtualKeyField f;
@@ -120,14 +125,15 @@ with tempfile.TemporaryDirectory() as temp:
     for (UINT message : {WM_KEYDOWN,WM_SYSKEYDOWN,WM_CHAR}) assert(!send(message,VK_MENU) && f.m_vk==0);
     f.m_focused=true;
     assert(send(WM_KEYDOWN,'Q') && f.m_vk=='Q');
-    assert(send(WM_SYSKEYDOWN,VK_MENU) == bool(DRAWN_MOVE_FORMATIONS_ENABLE));
-    const int expected=DRAWN_MOVE_FORMATIONS_ENABLE ? int(VK_MENU) : int('Q');
+    const bool accepted=DRAWN_MOVE_FORMATIONS_ENABLE && f.m_takesAlt;
+    assert(send(WM_SYSKEYDOWN,VK_MENU) == accepted);
+    const int expected=accepted ? int(VK_MENU) : int('Q');
     assert(f.m_vk==expected);
     assert(!send(WM_SYSKEYDOWN,0x73) && f.m_vk==expected);   // Alt+F4
     assert(send(WM_CHAR,'x') && f.m_vk==expected);
     return 0;
 }
 ''', encoding='utf-8')
-        run(toolchain.compile(compiler, path / 'field.cpp', path / f'field{enabled}', includes=(path, root, root.parent),
+        run(toolchain.compile(compiler, path / 'field.cpp', path / f'field{enabled}{takes_alt}', includes=(path, root, root.parent),
                               defines=['DRAWN_MOVE_TEST_PREVIEW=1', 'DRAWN_MOVE_TEST_NO_ORDERS=0']))
-    print('key fields: Alt accepted only with the switch on')
+    print('key fields: Alt accepted only with the switch on, in the Snap Override and Formation Key fields')
