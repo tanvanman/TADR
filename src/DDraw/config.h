@@ -507,3 +507,14 @@
 #if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
 #error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif
+
+// TransportUnloadOrientationFix: zero inherited carrier pitch/roll (Turn.X / Turn.Z) when a
+// transported unit is detached onto ground/surface in AttachUnit_Apply (0x0048ACAF), preventing
+// Upright=1 / Floater=1 units from remaining permanently tipped over after unload. See
+// TransportUnloadOrientationFix.h.
+#ifndef TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+#error "config_*.h must define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE"
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 0 && TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 1
+#error "TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE must be 0 or 1"
+#endif

@@ -190,3 +190,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
+
+// Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
