@@ -603,6 +603,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="EconomyPanels.h" />
     <ClInclude Include="cincome.h" />
     <ClInclude Include="commanderwarp.h" />
+    <ClInclude Include="BuildRectangleGeometry.h" />
     <ClInclude Include="ddraw.h" />
     <ClInclude Include="Dialog.h" />
     <ClInclude Include="ElementHandler.h" />

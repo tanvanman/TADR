@@ -2,6 +2,9 @@
 
 #define TDRAW_CONFIG_NAME "tazero"
 
+// Alt turns the line tool's row into a filled building grid (tahook.cpp). Needs TA_HOOK_ENABLE 1.
+#define GRID_BUILDING_ENABLE 0
+
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 1
 

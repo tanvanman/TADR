@@ -456,6 +456,9 @@
     <ClInclude Include="commanderwarp.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="BuildRectangleGeometry.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ddraw.h">
       <Filter>Header Files</Filter>
     </ClInclude>
