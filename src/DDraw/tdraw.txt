@@ -66,6 +66,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
   Display-only remote repair/build health sync                y     n     n      n     n      n      n
+  Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -119,6 +120,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.6
+- Hold Alt with the Autoclick key while placing a building and the line tool fills the whole rectangle with a grid of
+  buildings; the mouse wheel sets the spacing (escalation; thanks RDKL; see NEW FEATURES IN DETAIL)
 
 *2026.12.4
 - Faster simulation in big battles: quicker weapon target search and particle effects with the same results, and
@@ -428,6 +433,20 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Grid building
+  With a building selected for placement, hold the Autoclick key (X by
+  default) and click two corners as for a row. If Alt is held at the second
+  click, the whole rectangle between the corners is filled with a grid of
+  buildings instead of a diagonal row. You can also hold Alt and drag from one
+  corner to the other; the grid is placed when you release the button. While
+  the grid preview is up, the mouse wheel changes the spacing. A grid is
+  limited to 999 buildings; a larger one shows a message and places nothing.
+  The grid fills from the side nearest the selected builders. Alt + click
+  makes a grid even when the corner is on one of your own units. Rows only
+  chain on from the last click while Shift is held, and Esc or a right click
+  cancels a row or grid in progress. If the Autoclick key is bound to Alt, the
+  grid is off and rows work as before.
 
 - Faster simulation in big battles
   The weapon target search and the particle effects (smoke, trails, debris) tick
