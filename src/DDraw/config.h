@@ -39,6 +39,16 @@
 #include "config_twilight.h"
 #endif
 
+// Each mod explicitly opts in or out of automated extractor upgrades.
+#ifndef MEX_UPGRADE_ENABLE
+#error "Each mod config must define MEX_UPGRADE_ENABLE"
+#elif MEX_UPGRADE_ENABLE != 0 && MEX_UPGRADE_ENABLE != 1
+#error "MEX_UPGRADE_ENABLE must be 0 or 1"
+#endif
+#if MEX_UPGRADE_ENABLE && !TA_HOOK_ENABLE
+#error "MEX_UPGRADE_ENABLE requires TA_HOOK_ENABLE"
+#endif
+
 // Keep looping menu audio in TA's tracked sound slots. Override per config if needed.
 #ifndef MENU_HUM_TRACKED_LOOPING
 #define MENU_HUM_TRACKED_LOOPING 1
