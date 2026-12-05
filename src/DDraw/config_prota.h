@@ -201,3 +201,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 1
+
+// Optional native factory queue repeat button; starts off for each lab.
+#define LAB_BUILD_CYCLES_ENABLE 0
