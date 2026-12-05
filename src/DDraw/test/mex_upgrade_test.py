@@ -1106,7 +1106,7 @@ def build_harness(source):
         "bool IsUpgradeReplacement(", "bool UnderBuildLimit(", "bool ReplacementIntersectsTarget(",
         "UnitStruct* ClearanceExtractor(", "bool EvacuatesForBuild(", "bool CheckReplacementTile(",
         "UnitStruct* OwnedExtractor(", "bool IsBuildAt(", "bool IsReplacementBuild(",
-        "bool CancelUpgrade(", "void TagPreparedRotation(", "bool QueueUpgrade(",
+        "bool CancelUpgrade(", "void TagPreparedRotation(", "void SortReclaimsFromEdges(", "bool QueueUpgrade(",
         "bool MexUpgrade::Configured()", "bool MexUpgrade::Enabled()", "void MexUpgrade::SetHooksReady(",
         "bool MexUpgrade::CheckingSite()", "bool MexUpgrade::IsQueuedBuild(",
         "bool MexUpgrade::ProbePreparedBuild(", "bool MexUpgrade::TryPreparedBuild(",

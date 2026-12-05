@@ -797,6 +797,116 @@ namespace
         }
     }
 
+    void SortReclaimsFromEdges(const TAdynmemStruct& ta, const UnitStruct& constructor,
+        std::vector<UnitStruct*>& targets)
+    {
+        // This orders only the already validated replacement targets. It does
+        // not claim a native path, or reclaim an adjacent building for access.
+        const auto distance = [&constructor](const UnitStruct* unit) {
+            const std::int64_t x = constructor.XPos, y = constructor.YPos;
+            const std::int64_t left = static_cast<std::int64_t>(unit->XGridPos) * 16;
+            const std::int64_t top = static_cast<std::int64_t>(unit->YGridPos) * 16;
+            const std::int64_t right = left + static_cast<std::int64_t>(unit->SizeFootX) * 16;
+            const std::int64_t bottom = top + static_cast<std::int64_t>(unit->SizeFootZ) * 16;
+            const std::int64_t dx = x < left ? left - x : x > right ? x - right : 0;
+            const std::int64_t dy = y < top ? top - y : y > bottom ? y - bottom : 0;
+            return dx * dx + dy * dy;
+        };
+        std::sort(targets.begin(), targets.end(), [&](const UnitStruct* a, const UnitStruct* b) {
+            const auto da = distance(a), db = distance(b);
+            return da != db ? da < db : static_cast<unsigned short>(a->UnitInGameIndex)
+                < static_cast<unsigned short>(b->UnitInGameIndex);
+        });
+        if (targets.size() < 2 || !ta.FeatureMap || !ta.BeginUnitsArray_p || !ta.EndOfUnitsArray_p
+            || ta.EndOfUnitsArray_p < ta.BeginUnitsArray_p
+            || ta.FeatureMapSizeX <= 0 || ta.FeatureMapSizeY <= 0) return;
+
+        int left = ta.FeatureMapSizeX, top = ta.FeatureMapSizeY, right = 0, bottom = 0;
+        for (const auto* unit : targets)
+        {
+            if (unit->XGridPos < 0 || unit->YGridPos < 0 || unit->SizeFootX <= 0 || unit->SizeFootZ <= 0
+                || unit->XGridPos + unit->SizeFootX > ta.FeatureMapSizeX
+                || unit->YGridPos + unit->SizeFootZ > ta.FeatureMapSizeY) return;
+            left = (std::min)(left, static_cast<int>(unit->XGridPos));
+            top = (std::min)(top, static_cast<int>(unit->YGridPos));
+            right = (std::max)(right, unit->XGridPos + unit->SizeFootX);
+            bottom = (std::max)(bottom, unit->YGridPos + unit->SizeFootZ);
+        }
+        left = (std::max)(0, left - 1); top = (std::max)(0, top - 1);
+        right = (std::min)(ta.FeatureMapSizeX, right + 1);
+        bottom = (std::min)(ta.FeatureMapSizeY, bottom + 1);
+        const int width = right - left, height = bottom - top;
+        constexpr int maximumSide = kMaxUpgradeFootprint * 3 + 2;
+        if (width <= 0 || height <= 0 || width > maximumSide || height > maximumSide) return;
+
+        // Include actual neighbours outside the replacement footprint. A local
+        // group's leftmost mex can still be in the middle of a larger pack.
+        const size_t area = static_cast<size_t>(width) * height;
+        std::vector<int> cells(area, 0);
+        for (int y = top; y < bottom; ++y)
+            for (int x = left; x < right; ++x)
+            {
+                const unsigned slot = ta.FeatureMap[static_cast<size_t>(y) * ta.FeatureMapSizeX + x].occupyingUnitNumber;
+                if (!slot) continue;
+                const bool valid = slot <= static_cast<size_t>(ta.EndOfUnitsArray_p - ta.BeginUnitsArray_p);
+                if (!valid || (&ta.BeginUnitsArray_p[slot] != &constructor && !ta.BeginUnitsArray_p[slot].IsUnit))
+                    cells[static_cast<size_t>(y - top) * width + x - left] = -1;
+            }
+        const auto fillTarget = [&](size_t i, int value) {
+            const auto& unit = *targets[i];
+            for (int y = unit.YGridPos; y < unit.YGridPos + unit.SizeFootZ; ++y)
+                for (int x = unit.XGridPos; x < unit.XGridPos + unit.SizeFootX; ++x)
+                    cells[static_cast<size_t>(y - top) * width + x - left] = value;
+        };
+        for (size_t i = 0; i < targets.size(); ++i) fillTarget(i, static_cast<int>(i + 1));
+        std::vector<unsigned char> remaining(targets.size(), 1), reached(area, 0);
+        std::vector<size_t> flood;
+        std::vector<UnitStruct*> ordered;
+        flood.reserve(area); ordered.reserve(targets.size());
+        // Bounded work even for malformed or winding arrangements. Any targets
+        // without an exposed edge retain the deterministic nearest-first order.
+        for (int layer = 0; layer < maximumSide && ordered.size() < targets.size(); ++layer)
+        {
+            std::fill(reached.begin(), reached.end(), 0); flood.clear();
+            const auto visit = [&](int x, int y) {
+                if (x < 0 || x >= width || y < 0 || y >= height) return;
+                const size_t cell = static_cast<size_t>(y) * width + x;
+                if (cells[cell] || reached[cell]) return;
+                reached[cell] = 1; flood.push_back(cell);
+            };
+            for (int x = 0; x < width; ++x) { visit(x, 0); visit(x, height - 1); }
+            for (int y = 0; y < height; ++y) { visit(0, y); visit(width - 1, y); }
+            visit(constructor.XPos / 16 - left, constructor.YPos / 16 - top);
+            for (size_t next = 0; next < flood.size(); ++next)
+            {
+                const int x = static_cast<int>(flood[next] % width), y = static_cast<int>(flood[next] / width);
+                visit(x - 1, y); visit(x + 1, y); visit(x, y - 1); visit(x, y + 1);
+            }
+            const auto exposed = [&](int x, int y) {
+                return x >= 0 && x < width && y >= 0 && y < height
+                    && reached[static_cast<size_t>(y) * width + x] != 0;
+            };
+            const size_t previous = ordered.size();
+            for (size_t i = 0; i < targets.size(); ++i)
+            {
+                if (!remaining[i]) continue;
+                const auto& unit = *targets[i];
+                const int x0 = unit.XGridPos - left, y0 = unit.YGridPos - top;
+                const int x1 = x0 + unit.SizeFootX, y1 = y0 + unit.SizeFootZ;
+                bool edge = false;
+                for (int x = x0; x < x1 && !edge; ++x) edge = exposed(x, y0 - 1) || exposed(x, y1);
+                for (int y = y0; y < y1 && !edge; ++y) edge = exposed(x0 - 1, y) || exposed(x1, y);
+                if (edge) { ordered.push_back(targets[i]); remaining[i] = 0; }
+            }
+            if (ordered.size() == previous) break;
+            // Clear the entire layer together, so newly exposed interior mexes
+            // cannot overtake another mex from the same original outside layer.
+            for (size_t i = 0; i < targets.size(); ++i) if (!remaining[i]) fillTarget(i, 0);
+        }
+        for (size_t i = 0; i < targets.size(); ++i) if (remaining[i]) ordered.push_back(targets[i]);
+        targets.swap(ordered);
+    }
+
     bool QueueUpgrade(TAdynmemStruct& ta, const Upgrade& upgrade, Actions actions, bool shift, bool prepared = false,
         bool* applied = nullptr)
     {
@@ -847,16 +957,20 @@ namespace
             || recorded + count > kMaxOrders) return false;
         UpgradeBatch batch;
         std::vector<OrderIdentity> before;
+        std::vector<UnitStruct*> destructionTargets;
         std::vector<std::pair<short, const UnitDefStruct*>> destructionTypes;
         try
         {
             upgradeBatches.reserve(kMaxUpgradeBatches);
             batch.orders.reserve(count);
             before.reserve(kMaxOrders);
+            destructionTargets.reserve(count - 1);
             destructionTypes.reserve(count - 1);
-            for (auto* building : upgrade.clearance)
+            destructionTargets.insert(destructionTargets.end(), upgrade.clearance.begin(), upgrade.clearance.end());
+            destructionTargets.push_back(&target);
+            SortReclaimsFromEdges(ta, constructor, destructionTargets);
+            for (auto* building : destructionTargets)
                 destructionTypes.emplace_back(building->UnitID, building->UnitType);
-            destructionTypes.emplace_back(target.UnitID, target.UnitType);
         }
         catch (...) { return false; }
         batch.constructorSlot = static_cast<unsigned short>(constructor.UnitInGameIndex);
@@ -867,7 +981,7 @@ namespace
         for (size_t i = 0; i < count; ++i)
         {
             const bool isBuild = i + 1 == count;
-            auto* destruction = isBuild ? nullptr : i < upgrade.clearance.size() ? upgrade.clearance[i] : &target;
+            auto* destruction = isBuild ? nullptr : destructionTargets[i];
             if (BatchConstructor(ta, batch) != &constructor
                 || (destruction && (!LiveOwned(*destruction, *constructor.Owner_PlayerPtr0)
                     || destruction->UnitID != destructionTypes[i].first
@@ -945,7 +1059,7 @@ bool MexUpgrade::Configured()
     if (!MyConfig) return false;
     static const bool enabled = [] {
         const bool active = MyConfig->GetIniBool("MexUpgrade", TRUE) != FALSE;
-        if (active) IDDrawSurface::OutptTxt("[MexUpgrade] build=menu-placement-v2");
+        if (active) IDDrawSurface::OutptTxt("[MexUpgrade] build=edge-first-v3");
         return active;
     }();
     return enabled;

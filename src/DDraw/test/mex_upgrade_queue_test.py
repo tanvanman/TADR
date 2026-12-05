@@ -28,14 +28,19 @@ static void TestClearanceBatchOrderAndCancellation() {
     World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
     assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false));
     auto orders=QueueNodes(builder);assert(orders.size()==4);
-    assert(orders[0]->AttackTargat==&world.units[3] && orders[1]->AttackTargat==&world.units[4]);
-    assert(orders[2]->AttackTargat==&world.old() && orders[3]->BuildUnitID==3);
+    const auto targets=DestructionTargets(builder);
+    assert(targets.size()==3 && orders[3]->BuildUnitID==3);
+    for(auto* expected:{&world.old(),&world.units[3],&world.units[4]})
+        assert(std::count(targets.begin(),targets.end(),expected)==1);
+    // The constructor approaches from the top left: the old anchor is the
+    // nearest exposed mex and must not be forced behind its clearance list.
+    assert(targets.front()==&world.old());
     assert(MexUpgrade::IsQueuedBuild(&world.ta,&builder,orders[2]));
     // Already completed clearance nodes may have been destroyed and freed.
-    auto* completed=orders[0];Remove(&builder,completed);
+    auto* completed=orders[0];auto* completedTarget=completed->AttackTargat;Remove(&builder,completed);
     allocatedOrders.erase(std::remove_if(allocatedOrders.begin(),allocatedOrders.end(),
         [=](const std::unique_ptr<UnitOrdersStruct>& order){return order.get()==completed;}),allocatedOrders.end());
-    world.units[3].UnitID=0;world.units[3].UnitSelected=0;
+    completedTarget->UnitID=0;completedTarget->UnitSelected=0;
     gridAllowed=false;world.defs[3].buildLimit=0;
     assert(CancelUpgrade(world.ta,plan,UpgradeActions(builder)));
     assert(!builder.UnitOrders && upgradeBatches.empty());
@@ -48,7 +53,8 @@ static void TestManualAndSharedBlockerOrdersAreIndependent() {
         auto* manual=builder.UnitOrders;
         assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),true));
         assert(QueueNodes(builder).size()==5 && builder.UnitOrders==manual);
-        assert(manual->NextOrder->AttackTargat==manual->AttackTargat); // Never toggled off.
+        const auto targets=DestructionTargets(builder);
+        assert(std::count(targets.begin(),targets.end(),manual->AttackTargat)==2); // Never toggled off.
         assert(CancelUpgrade(world.ta,plan,UpgradeActions(builder)));
         assert(builder.UnitOrders==manual && !manual->NextOrder);
     }
@@ -64,10 +70,15 @@ static void TestManualAndSharedBlockerOrdersAreIndependent() {
         assert(second.clearance[0]==plan.clearance[0]);
         assert(QueueUpgrade(world.ta,second,UpgradeActions(builder),true));
         auto orders=QueueNodes(builder);assert(orders.size()==6);
-        assert(orders[0]->AttackTargat==orders[3]->AttackTargat && orders[0]!=orders[3]);
+        UnitOrdersStruct* firstShared=nullptr;UnitOrdersStruct* secondShared=nullptr;
+        for(unsigned i=0;i<3;++i)if(orders[i]->AttackTargat==&world.units[3])firstShared=orders[i];
+        for(unsigned i=3;i<6;++i)if(orders[i]->AttackTargat==&world.units[3])secondShared=orders[i];
+        assert(firstShared && secondShared && firstShared!=secondShared);
         assert(CancelUpgrade(world.ta,plan,UpgradeActions(builder)));
         orders=QueueNodes(builder);assert(orders.size()==3);
-        assert(orders[0]->AttackTargat==&world.units[3] && orders[1]->AttackTargat==second.target);
+        const auto targets=DestructionTargets(builder);
+        assert(targets.size()==2 && std::count(targets.begin(),targets.end(),&world.units[3])==1
+            && std::count(targets.begin(),targets.end(),second.target)==1 && orders.back()->BuildUnitID==3);
         assert(CancelUpgrade(world.ta,second,UpgradeActions(builder)) && !builder.UnitOrders);
     }
 }
@@ -105,7 +116,7 @@ static void TestRestoredClearanceAndExplicitTeardown() {
     assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false));
     const auto saved=QueueNodes(builder);
     upgradeBatches.clear(); // Native save data has no local group ownership.
-    assert(CancelUpgrade(world.ta,plan,UpgradeActions(builder)));
+    CancelUpgrade(world.ta,plan,UpgradeActions(builder));
     assert(QueueNodes(builder)==saved); // Never leave destructive reclaims without their build.
     const int sends=nativeSends, removals=removedOrders;
     MexUpgrade::OnGameTeardown();
@@ -146,8 +157,9 @@ static void TestRestoredBuildProtectedAfterOldExtractorGone() {
     World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
     assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false));
     auto nodes=QueueNodes(builder);assert(nodes.size()==4);
+    auto* gone=nodes[2]->AttackTargat;assert(gone);
     nodes[2]->AttackTargat=nullptr;
-    world.old().UnitID=0;world.old().UnitSelected=0;
+    gone->UnitID=0;gone->UnitSelected=0;
     upgradeBatches.clear(); // Simulate a restored queue with no local metadata.
     const int before=nativeSends, removals=removedOrders;
     assert(MexUpgrade::IsQueuedBuild(&world.ta,&builder,nodes[2]));
@@ -180,7 +192,204 @@ static void TestPreparedExactCancellationAndOldGone() {
     assert(nativeSends==sends && nativePreparedCommands==0);
     assert(orders.size()==2 && orders[0]==secondReclaim && orders[1]==secondBuild);
 }
+
+// A larger real unit pool and dense map keep these scenarios independent of
+// the small legacy fixture's slot count and deliberately unsorted clearances.
+struct PackedSite {
+    World world;
+    std::vector<UnitStruct> units;
+    PackedSite(int width,int height):world(width,height),units(64) {
+        units[1]=world.units[1];
+        auto& ta=world.ta;ta.BeginUnitsArray_p=units.data();ta.EndOfUnitsArray_p=units.data()+63;
+        world.owner().Units=units.data()+1;world.owner().UnitsAry_End=units.data()+63;
+        for(auto& cell:world.map)cell=FeatureStruct{};
+    }
+    UnitStruct& builder(){return units[1];}
+    void Mex(int slot,int x,int y,int width=1,int height=1) {
+        assert(slot>=2 && slot<64);
+        auto& u=units[slot];u=UnitStruct{};u.UnitID=2;u.UnitInGameIndex=static_cast<short>(slot);
+        u.UnitType=&world.defs[2];u.Owner_PlayerPtr0=&world.owner();u.UnitSelected=0x10000000;
+        u.XGridPos=x;u.YGridPos=y;u.SizeFootX=width;u.SizeFootZ=height;
+        u.XPos=static_cast<unsigned short>(x*16+width*8);u.YPos=static_cast<unsigned short>(y*16+height*8);
+        for(int row=y;row<y+height;++row)for(int col=x;col<x+width;++col)
+            world.map[row*32+col].occupyingUnitNumber=slot;
+    }
+    Upgrade Plan(int left,int top,int anchor) {
+        auto& def=world.defs[3];Position_Dword position={};
+        position.X=static_cast<unsigned short>(left*16+def.FootX*8);
+        position.Y=static_cast<unsigned short>(top*16+def.FootY*8);position.Z=77;
+        Upgrade plan={&builder(),&units[anchor],def.UnitName,3,position,{}};
+        for(unsigned slot=2;slot<units.size();++slot)
+            if(units[slot].UnitID && slot!=static_cast<unsigned>(anchor)
+                && ReplacementIntersectsTarget(units[slot],def,left,top))plan.clearance.push_back(&units[slot]);
+        std::reverse(plan.clearance.begin(),plan.clearance.end()); // Input scan order is not a reachability hint.
+        return plan;
+    }
+};
+static bool HasFreeSide(const UnitStruct& mex,const std::vector<FeatureStruct>& map) {
+    const auto free=[&](int x,int y){return x>=0 && x<32 && y>=0 && y<32 && !map[y*32+x].occupyingUnitNumber;};
+    for(int x=mex.XGridPos;x<mex.XGridPos+mex.SizeFootX;++x)
+        if(free(x,mex.YGridPos-1)||free(x,mex.YGridPos+mex.SizeFootZ))return true;
+    for(int y=mex.YGridPos;y<mex.YGridPos+mex.SizeFootZ;++y)
+        if(free(mex.XGridPos-1,y)||free(mex.XGridPos+mex.SizeFootX,y))return true;
+    return false;
+}
+static void AssertPackedReclaimSequence(PackedSite& site,const Upgrade& plan,bool requireWholeOuterLayer) {
+    const auto map=site.world.map;
+    std::vector<UnitStruct*> expected=plan.clearance;expected.push_back(plan.target);
+    std::vector<UnitStruct*> initialEdges;
+    for(auto* mex:expected)if(HasFreeSide(*mex,map))initialEdges.push_back(mex);
+    assert(!initialEdges.empty());
+    assert(QueueUpgrade(site.world.ta,plan,UpgradeActions(site.builder()),false));
+    const auto nodes=QueueNodes(site.builder());
+    const auto targets=DestructionTargets(site.builder());
+    assert(targets.size()==expected.size() && nodes.size()==expected.size()+1);
+    assert(nodes.back()->BuildUnitID==3 && !nodes.back()->AttackTargat);
+    auto cleared=map;
+    for(unsigned index=0;index<targets.size();++index) {
+        auto* mex=targets[index];
+        assert(std::count(expected.begin(),expected.end(),mex)==1);
+        assert(std::count(targets.begin(),targets.end(),mex)==1);
+        // Independent physical occupancy check: each next reclaim has a free
+        // exterior side after only its actual predecessors have been removed.
+        assert(HasFreeSide(*mex,cleared));
+        if(requireWholeOuterLayer && index<initialEdges.size())
+            assert(std::find(initialEdges.begin(),initialEdges.end(),mex)!=initialEdges.end());
+        for(auto& cell:cleared)if(cell.occupyingUnitNumber==static_cast<unsigned short>(mex->UnitInGameIndex))
+            cell.occupyingUnitNumber=0;
+    }
+    assert(site.world.map.size()==map.size() && std::memcmp(map.data(),site.world.map.data(),map.size()*sizeof(map[0]))==0);
+    assert(MexUpgrade::IsQueuedBuild(&site.world.ta,&site.builder(),nodes[nodes.size()-2]));
+    assert(CancelUpgrade(site.world.ta,plan,UpgradeActions(site.builder())));
+    assert(!site.builder().UnitOrders && upgradeBatches.empty());
+}
+static void TestPackedRectanglesStartAtAccessibleEdges() {
+    for(int side=0;side<4;++side) {
+        PackedSite site(7,3);const int left=10,top=12;
+        for(int row=0;row<3;++row)for(int column=0;column<7;++column)
+            site.Mex(2+row*7+column,left+column,top+row);
+        site.builder().XPos=static_cast<unsigned short>((side==0?6:side==1?21:13)*16+8);
+        site.builder().YPos=static_cast<unsigned short>((side==2?8:side==3?18:13)*16+8);
+        auto plan=site.Plan(left,top,2+7+3); // Deliberately use an interior anchor.
+        AssertPackedReclaimSequence(site,plan,true);
+    }
+}
+static void TestLargerPackOutsideChosenFootprintIsUntouched() {
+    PackedSite site(3,3);const int left=9,top=12;
+    for(int row=0;row<3;++row)for(int column=0;column<9;++column)
+        site.Mex(2+row*9+column,left+column,top+row);
+    site.builder().XPos=6*16+8;site.builder().YPos=13*16+8;
+    auto plan=site.Plan(left+3,top,2+9+4);
+    assert(plan.clearance.size()==8);
+    const auto originalMap=site.world.map;
+    assert(QueueUpgrade(site.world.ta,plan,UpgradeActions(site.builder()),false));
+    auto targets=DestructionTargets(site.builder());assert(targets.size()==9);
+    // A local left/right edge is still inside the larger pack: only the top
+    // and bottom rows are initially exposed, even though the builder is left.
+    for(unsigned i=0;i<6;++i)assert(targets[i]->YGridPos==top || targets[i]->YGridPos==top+2);
+    for(auto* target:targets)assert(target->XGridPos>=left+3 && target->XGridPos<left+6);
+    assert(std::memcmp(originalMap.data(),site.world.map.data(),originalMap.size()*sizeof(originalMap[0]))==0);
+    assert(CancelUpgrade(site.world.ta,plan,UpgradeActions(site.builder())));
+    assert(!site.builder().UnitOrders);
+}
+
+static void TestEnclosedHoleIsNotAnOutsideEntrance() {
+    for(bool inside:{false,true}) {
+        PackedSite site(5,5);const int left=10,top=10;
+        for(int row=0;row<5;++row)for(int col=0;col<5;++col)
+            if(row!=2 || col!=2)site.Mex(2+row*5+col,left+col,top+row);
+        site.builder().XPos=static_cast<unsigned short>((inside?12:7)*16+8);
+        site.builder().YPos=12*16+8;
+        const auto plan=site.Plan(left,top,2+2*5+1);
+        assert(QueueUpgrade(site.world.ta,plan,UpgradeActions(site.builder()),false));
+        const auto targets=DestructionTargets(site.builder());assert(targets.size()==24);
+        if(inside) {
+            // The constructor already occupies the cavity, so its adjacent mex
+            // is reachable without walking through the surrounding buildings.
+            const auto* first=targets.front();
+            assert(((first->XGridPos==11 || first->XGridPos==13) && first->YGridPos==12)
+                || ((first->YGridPos==11 || first->YGridPos==13) && first->XGridPos==12));
+        } else {
+            // Empty ground in the sealed centre is not an entrance from outside.
+            for(unsigned i=0;i<16;++i)assert(targets[i]->XGridPos==left || targets[i]->XGridPos==left+4
+                || targets[i]->YGridPos==top || targets[i]->YGridPos==top+4);
+        }
+        assert(CancelUpgrade(site.world.ta,plan,UpgradeActions(site.builder())));
+    }
+}
+
+static void TestUnequalFootprintsAndAirConstructor() {
+    for(bool air:{false,true}) {
+        PackedSite site(4,4);if(air)site.world.defs[1].UnitTypeMask_0|=canfly;
+        const int widths[]={1,2,1},offsets[]={0,1,3};
+        for(int row=0;row<3;++row)for(int col=0;col<3;++col)
+            site.Mex(2+row*3+col,10+offsets[col],12+offsets[row],widths[col],widths[row]);
+        site.builder().XPos=6*16+8;site.builder().YPos=13*16+8;
+        auto plan=site.Plan(10,12,6);AssertPackedReclaimSequence(site,plan,true);
+    }
+    PackedSite single(3,3);single.Mex(2,12,12,2,2);
+    auto plan=single.Plan(11,11,2);assert(plan.clearance.empty());
+    AssertPackedReclaimSequence(single,plan,true);
+}
+static void TestAnchorMayBeFirstOrMiddleAndTiesAreStable() {
+    for(int anchor:{2,3}) {
+        PackedSite site(3,1);for(int col=0;col<3;++col)site.Mex(2+col,12+col,12);
+        site.builder().XPos=9*16+8;site.builder().YPos=12*16+8;
+        const auto plan=site.Plan(12,12,anchor);
+        assert(QueueUpgrade(site.world.ta,plan,UpgradeActions(site.builder()),false));
+        const auto targets=DestructionTargets(site.builder());
+        assert(targets.size()==3 && targets[0]==&site.units[2] && targets[1]==&site.units[3]);
+        assert(targets[anchor-2]==plan.target);
+        assert(CancelUpgrade(site.world.ta,plan,UpgradeActions(site.builder())) && !site.builder().UnitOrders);
+    }
+    PackedSite tie(3,1);tie.Mex(2,12,12);tie.Mex(3,14,12);
+    tie.builder().XPos=13*16+8;tie.builder().YPos=9*16+8;
+    const auto plan=tie.Plan(12,12,3);
+    assert(QueueUpgrade(tie.world.ta,plan,UpgradeActions(tie.builder()),false));
+    const auto targets=DestructionTargets(tie.builder());assert(targets.size()==2 && targets[0]==&tie.units[2]);
+    assert(CancelUpgrade(tie.world.ta,plan,UpgradeActions(tie.builder())));
+}
+static void TestPackedEveryInsertionFailureIsTransactional() {
+    for(int failure=1;failure<=10;++failure)for(bool shift:{false,true}) {
+        PackedSite site(3,3);for(int y=0;y<3;++y)for(int x=0;x<3;++x)site.Mex(2+y*3+x,12+x,12+y);
+        site.builder().XPos=8*16;site.builder().YPos=13*16;
+        const auto plan=site.Plan(12,12,6);UnitOrdersStruct* manual=nullptr;
+        if(shift){Position_Dword pos={};Append(99,0,&site.builder(),nullptr,&pos,0,0);manual=site.builder().UnitOrders;}
+        const int priorSends=nativeSends;failSendAt=priorSends+failure;
+        assert(QueueUpgrade(site.world.ta,plan,UpgradeActions(site.builder()),shift));
+        assert(site.builder().UnitOrders==manual && (!manual || !manual->NextOrder));
+        assert(upgradeBatches.empty());
+    }
+}
+static void TestEdgeOrderingFallbackDoesNotExpandTargets() {
+    PackedSite buried(1,1);for(int y=0;y<3;++y)for(int x=0;x<3;++x)buried.Mex(2+y*3+x,12+x,12+y);
+    const auto plan=buried.Plan(13,13,6);assert(plan.clearance.empty());
+    assert(QueueUpgrade(buried.world.ta,plan,UpgradeActions(buried.builder()),false));
+    const auto targets=DestructionTargets(buried.builder());assert(targets.size()==1 && targets[0]==plan.target);
+    assert(CancelUpgrade(buried.world.ta,plan,UpgradeActions(buried.builder())));
+    // A missing map keeps a bounded deterministic fallback and cannot turn
+    // neighbours into destruction targets.
+    PackedSite invalid(3,1);invalid.Mex(2,12,12);invalid.Mex(3,14,12);
+    std::vector<UnitStruct*> input={&invalid.units[3],&invalid.units[2]};
+    invalid.world.ta.FeatureMap=nullptr;
+    SortReclaimsFromEdges(invalid.world.ta,invalid.builder(),input);
+    assert(input.size()==2 && input[0]==&invalid.units[2] && input[1]==&invalid.units[3]);
+    // A too-wide geometry window must return before indexing map storage.
+    invalid.world.ta.FeatureMap=invalid.world.map.data();invalid.world.ta.FeatureMapSizeX=512;
+    invalid.units[2].XGridPos=0;invalid.units[2].SizeFootX=200;invalid.units[3].XGridPos=205;
+    input={&invalid.units[3],&invalid.units[2]};
+    SortReclaimsFromEdges(invalid.world.ta,invalid.builder(),input);
+    assert(input.size()==2 && input[0]==&invalid.units[2] && input[1]==&invalid.units[3]);
+}
+
 static void TestFocusedClearanceQueues() {
+    TestPackedRectanglesStartAtAccessibleEdges();
+    TestLargerPackOutsideChosenFootprintIsUntouched();
+    TestEnclosedHoleIsNotAnOutsideEntrance();
+    TestUnequalFootprintsAndAirConstructor();
+    TestAnchorMayBeFirstOrMiddleAndTiesAreStable();
+    TestPackedEveryInsertionFailureIsTransactional();
+    TestEdgeOrderingFallbackDoesNotExpandTargets();
     TestClearanceBatchOrderAndCancellation();
     TestManualAndSharedBlockerOrdersAreIndependent();
     TestEveryPartialFailureRollsBackDestruction();

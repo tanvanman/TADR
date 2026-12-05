@@ -13,10 +13,22 @@ interfaces, on the battlefield and megamap. No bypass modifier is needed.
 
 ## Footprints and supported units
 
-Only the chosen footprint is checked; it is never shifted automatically.
-Partial overlap allows precise placement on large metal patches. Every completed,
+Placement validity is checked within the chosen footprint; it is never shifted
+automatically. Partial overlap allows precise placement on large metal patches.
+Every completed,
 owned, reclaimable lower-tier extractor overlapping that footprint is included
-once. Adjacent extractors outside it are untouched.
+once. Reclaims start with the exposed outside layer of those extractors, choosing
+nearer mexes first within each layer, and then work inward before the replacement
+build. The originally found extractor participates in the same ordering instead
+of always being reclaimed last. Stationary neighbours outside the chosen footprint
+are considered when identifying the pack's exposed edges, but are never added to
+the reclaim list. Adjacent extractors outside it are untouched.
+
+This is geometric ordering of the requested reclaims, not a native terrain or
+reachability calculation. If all chosen mexes are buried behind buildings outside
+the new footprint, the patch cannot open an entrance without reclaiming extra
+buildings; it retains deterministic nearest-first ordering in that case. Choose a
+replacement position that reaches the pack's edge or clear an entrance first.
 
 Any other stationary building overlapping any part of the footprint makes the
 placement invalid and red. This includes non-extractor buildings, equal/higher-tier
@@ -86,8 +98,11 @@ wrappers, human build-menu discovery and transactional queue logic with native
 boundaries mocked. Cases cover all 24 faction/terrain/tier combinations, installed
 ESC constructor menu fixtures, exact types/offsets, multiple extractors, footprint
 edges, stale mouse hits, moving units, blocked Shift clicks, cancellation, restored
-queue protection, rollback and disabled profiles. Row routing tests cover both
-map views and short synthetic click messages.
+queue protection, rollback and disabled profiles. Dense-pack queue cases cover
+constructors approaching from every side, larger packs extending outside the new
+footprint, unequal mex footprints, anchor-first and anchor-middle ordering, stable
+unit-slot ties, unchanged map data and rollback at every reclaim/build insertion.
+Row routing tests cover both map views and short synthetic click messages.
 
 A separate Win32 MSVC fixture executes the prepared-click wrapper at the native
 call/return addresses to check stack cleanup, feedback and refusal continuations.
