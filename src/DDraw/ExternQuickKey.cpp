@@ -4,6 +4,7 @@
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
+#include "FactoryPrequeue.h"
 #include "tafunctions.h"
 #include "hook\hook.h"
 #include "hook\etc.h"
@@ -607,7 +608,7 @@ int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool s
 	{
 		if (0!=((UnitValid2_State)& Current->UnitSelected))
 		{
-			if (0.0F==(Current->Nanoframe))
+			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 			{
 				//ID= ;
 				if ((NULL!=Current->Owner_PlayerPtr1))//&&(Player_LocalHuman==Current->ValidOwner_PlayerPtr->My_PlayerType))
