@@ -275,3 +275,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
+
+// Select unfinished factories and queue production before construction completes.
+#define FACTORY_PREQUEUE_ENABLE 1

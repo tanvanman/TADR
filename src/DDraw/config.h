@@ -39,6 +39,12 @@
 #include "config_twilight.h"
 #endif
 
+#ifndef FACTORY_PREQUEUE_ENABLE
+#error "Each mod config must define FACTORY_PREQUEUE_ENABLE"
+#elif FACTORY_PREQUEUE_ENABLE != 0 && FACTORY_PREQUEUE_ENABLE != 1
+#error "FACTORY_PREQUEUE_ENABLE must be 0 or 1"
+#endif
+
 // Keep looping menu audio in TA's tracked sound slots. Override per config if needed.
 #ifndef MENU_HUM_TRACKED_LOOPING
 #define MENU_HUM_TRACKED_LOOPING 1
