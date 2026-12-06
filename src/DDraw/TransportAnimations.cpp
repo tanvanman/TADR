@@ -327,7 +327,7 @@ namespace
 		const int elapsed = tick - transport.blendStart;
 		if (transport.blendFrom.empty() || transport.blendTicks <= 0 || elapsed >= transport.blendTicks ||
 			!transport.model->ThisUnit ||
-			transport.model->ThisUnit->FirstCarriedUnit != transport.cargoAtBlendStart)
+			transport.model->ThisUnit->FirstTransportedUnit_p != transport.cargoAtBlendStart)
 			return pose;
 
 		const Pose& from = transport.blendFrom[piece];
@@ -566,7 +566,7 @@ namespace
 					else if (ta->GameTime - transport.settledAt >= kIdleRetireTicks)
 						transport.tracking = false;
 				}
-				if (!transport.tracking && !unit->FirstCarriedUnit && AtBaseline(transport))
+				if (!transport.tracking && !unit->FirstTransportedUnit_p && AtBaseline(transport))
 				{
 					it = g_send.erase(it);
 					continue;
@@ -642,7 +642,7 @@ namespace
 			if (link.type == 0x0a && !link.carrier && link.piece == 0xff && ValidReleaseMode(link.mode))
 			{
 				const auto* cargo = UnitAt(ta, link.cargo);
-				const auto* carrier = cargo ? cargo->CarrierUnit : nullptr;
+				const auto* carrier = cargo ? cargo->TransporterUnit_p : nullptr;
 				// Broadcast 0x42 from the carrier owner's own DirectPlayID so both local
 				// human and locally hosted AI carriers pass strict observer DPID checks.
 				if (carrier && UnitAt(ta, carrier->UnitInGameIndex) == carrier)
@@ -710,7 +710,7 @@ namespace
 			(!g_replay && IsAuthority(ta->Players[cargo->cOwnerID]))) return;
 
 		PrunePendingReleases(ta->GameTime);
-		if (cargo->CarrierUnit == carrier)
+		if (cargo->TransporterUnit_p == carrier)
 		{
 			if (g_pendingReleases.size() >= kMaxPendingReleases &&
 				g_pendingReleases.find(packet.cargo) == g_pendingReleases.end())
@@ -721,7 +721,7 @@ namespace
 
 		// For locally hosted AI carriers, 0x0A travels on the host's stream while
 		// 0x42 travels on the AI's stream, so 0x0A can arrive slightly ahead of 0x42.
-		if (!cargo->CarrierUnit)
+		if (!cargo->TransporterUnit_p)
 		{
 			const auto it = g_recentDetaches.find(packet.cargo);
 			if (it != g_recentDetaches.end())
@@ -754,7 +754,7 @@ namespace
 		{
 			auto* cargo = (!link->carrier && link->piece == 0xff && ValidReleaseMode(link->mode))
 				? UnitAt(ta, link->cargo) : nullptr;
-			const auto* carrier = cargo ? cargo->CarrierUnit : nullptr;
+			const auto* carrier = cargo ? cargo->TransporterUnit_p : nullptr;
 			const bool record = cargo && carrier &&
 				UnitAt(ta, carrier->UnitInGameIndex) == carrier &&
 				(g_replay || (!IsAuthority(ta->Players[carrier->cOwnerID]) &&
@@ -765,7 +765,7 @@ namespace
 					static_cast<uint16_t>(carrier->UnitID), link->mode, ta->GameTime }
 				: RecentDetach{};
 			ApplyCargoLink(link);
-			if (record && !cargo->CarrierUnit)
+			if (record && !cargo->TransporterUnit_p)
 			{
 				PrunePendingReleases(ta->GameTime);
 				if (g_recentDetaches.size() >= kMaxPendingReleases &&
@@ -789,9 +789,9 @@ namespace
 			cargo && carrier &&
 			(!g_replay ? !IsAuthority(ta->Players[cargo->cOwnerID]) : true) &&
 			cargo->UnitID == position.cargoType && carrier->UnitID == position.carrierType &&
-			cargo->CarrierUnit == carrier;
+			cargo->TransporterUnit_p == carrier;
 		ApplyCargoLink(link);
-		if (confirmed && !cargo->CarrierUnit)
+		if (confirmed && !cargo->TransporterUnit_p)
 			ApplyPosition(cargo, position.x, position.height, position.z, position.mode);
 	}
 
@@ -838,7 +838,7 @@ namespace
 		if (gap > 0)
 			transport.blendTicks = (std::min)(kMaxBlendTicks, (std::max)(kSampleInterval, gap));
 		transport.blendStart = tick;
-		transport.cargoAtBlendStart = transport.model->ThisUnit ? transport.model->ThisUnit->FirstCarriedUnit : nullptr;
+		transport.cargoAtBlendStart = transport.model->ThisUnit ? transport.model->ThisUnit->FirstTransportedUnit_p : nullptr;
 	}
 
 	void ReceivePoseFrame(unsigned fromDpid, const void* buffer)
@@ -939,7 +939,7 @@ namespace
 		int top = -body.hotY, bottom = body.height - body.hotY;
 		const auto* carrier = model->ThisUnit;
 		unsigned seen = 0;
-		for (auto* cargo = carrier->FirstCarriedUnit; cargo; cargo = cargo->pNextUnitInSortBucket)
+		for (auto* cargo = carrier->FirstTransportedUnit_p; cargo; cargo = cargo->pNextUnitInSortBucket)
 		{
 			if (++seen > kMaxCarriedDraw) return false;
 			if (cargo->UnitSelected & 0x20000u) continue;
@@ -966,10 +966,10 @@ namespace
 	bool PoseCarriedUnits(Object3doStruct& view)
 	{
 		const UnitStruct* carrier = view.ThisUnit;
-		if (!carrier->FirstCarriedUnit) return true;
+		if (!carrier->FirstTransportedUnit_p) return true;
 
 		size_t count = 0;
-		for (auto* cargo = carrier->FirstCarriedUnit; cargo; cargo = cargo->pNextUnitInSortBucket)
+		for (auto* cargo = carrier->FirstTransportedUnit_p; cargo; cargo = cargo->pNextUnitInSortBucket)
 		{
 			if (++count > kMaxCarriedDraw) return false;
 		}
@@ -977,15 +977,15 @@ namespace
 		g_drawCarrier = *carrier;
 		g_drawCarrier.Object3do = &view;
 		g_drawCargo.resize(count);
-		g_drawCarrier.FirstCarriedUnit = g_drawCargo.data();
+		g_drawCarrier.FirstTransportedUnit_p = g_drawCargo.data();
 		size_t i = 0;
-		for (auto* cargo = carrier->FirstCarriedUnit; cargo; cargo = cargo->pNextUnitInSortBucket)
+		for (auto* cargo = carrier->FirstTransportedUnit_p; cargo; cargo = cargo->pNextUnitInSortBucket)
 		{
 			auto& copy = g_drawCargo[i++];
 			copy = *cargo;
 			copy.pNextUnitInSortBucket = i < count ? &g_drawCargo[i] : nullptr;
 			const int piece = cargo->CarrierPiece;
-			if ((cargo->UnitSelected & 0x20000u) || cargo->CarrierUnit != carrier ||
+			if ((cargo->UnitSelected & 0x20000u) || cargo->TransporterUnit_p != carrier ||
 				piece < 0 || piece >= view.NumParts) continue;
 			int32_t position[3];
 			GetAttachmentPoint(position, &g_drawCarrier, piece);
@@ -995,7 +995,7 @@ namespace
 				position[1] = (std::max)(waterHeight, position[1]);
 			}
 			std::memcpy(&copy.XPos__, position, sizeof(position));
-			copy.CarrierUnit = &g_drawCarrier;
+			copy.TransporterUnit_p = &g_drawCarrier;
 		}
 		view.ThisUnit = &g_drawCarrier;
 		return true;

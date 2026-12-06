@@ -29,15 +29,9 @@ namespace
 	// SizeFootZ, so reading the footprint through `unit + 0x7E` put the one field that
 	// answers "is this unit even on the map" out of sight. Typed access, not offsets.
 	//
-	// The one field tamem.h does not name is the transport back-pointer at UnitStruct+0x86
-	// (`mov eax,[esi+0x86]` @0x004867BA, the same field TransportedExplosions uses). It
-	// falls inside `data15`, so pin it to that rather than to a bare literal.
-	static_assert(offsetof(UnitStruct, data15) == 0x86,
-		"UnitStruct+0x86 BeingTransportedByUnit_p (unnamed in tamem.h, lives in data15)");
-
 	inline UnitStruct* CarrierOf(const UnitStruct* u)
 	{
-		return *reinterpret_cast<UnitStruct* const*>(&u->data15[0]);
+		return u->TransporterUnit_p;
 	}
 
 	// Patch sites.

@@ -149,6 +149,10 @@
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
 
+// Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
+// (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
+#define BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE 0
+
 //
 // BuildWeaponSlotGuard -- fixes the stockpile-weapon build-percent divide-by-zero
 // crash (real cause, corrected 2026-09-14: unit-identity divergence resolving a
@@ -278,6 +282,18 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
+
+// Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
+#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0
+
+// Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 0
+
+// Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
+#define LOADED_VTOL_STOP_FIX_ENABLE 0
+
+// Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
 
 // Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
 #define TRANSPORT_ANIMATIONS_ENABLE 0
