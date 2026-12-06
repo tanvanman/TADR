@@ -67,6 +67,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
   Display-only remote repair/build health sync                y     n     n      n     n      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
+  air transports abort competing pickups once taken           y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -120,6 +121,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.6.3
+- Fix air transports stalling or stealing cargo when multiple transports attempt to pick up the same unit (prota; thanks
+  TAG_Venom)
 
 *2026.12.6.2
 - Faster unit animation and distance maths in large battles, with the same results as before, so it cannot desync a game
