@@ -277,4 +277,4 @@
 #define REPAIR_HEALTH_SYNC_ENABLE 0
 
 // Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
-#define TRANSPORT_ANIMATIONS_ENABLE 1
+#define TRANSPORT_ANIMATIONS_ENABLE 0
