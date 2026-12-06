@@ -59,6 +59,7 @@ struct PlayerStruct {
 struct TAdynmemStruct {
     int LocalHumanPlayer_PlayerID=0;
     unsigned char PrepareOrder_Type=1;
+    char BuildSpotState=0;
     PlayerStruct Players[10];
     RECT GameSreen_Rect={128,32,1023,735};
     int EyeBallMapXPos=0,EyeBallMapYPos=0,MapSizeX=4096,MapSizeY=4096;

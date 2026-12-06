@@ -223,6 +223,10 @@ namespace
         ClearSelection(first,last);
         ApplyLiveSelection(owner,selection);
         ta->PrepareOrder_Type=shift ? prepared : static_cast<unsigned char>(ordertype::STOP);
+        // TA's map click sets this after its dispatcher call when Shift is held; each frame
+        // with Shift up the engine then prepares STOP, clears it and lights the STOP button.
+        // Setting it in both cases keeps a queued Move only while Shift is held.
+        ta->BuildSpotState |= 0x20;
         UpdateSelectUnitEffect();
     }
     // Orders go through TA's own dispatcher; only the local slot block is touched.
@@ -376,6 +380,8 @@ namespace DrawnMove
                 Cancel();
             if (!g.cancelled && !ValidGesture(ta)) Cancel();
             if (message == up) {
+                // Like a native click, queueing follows Shift at the release.
+                g.shift=(keys & MK_SHIFT) != 0;
                 const int dx=x-g.startX, dy=y-g.startY;
                 if (dx*dx+dy*dy >= 36) g.dragged=true;
                 Point point;

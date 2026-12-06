@@ -549,6 +549,43 @@ void TestLostRelease() {
 }
 #endif
 
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+// The engine's per-frame step (0x4992D8): with bit 0x20 set and Shift up, prepare STOP.
+void EngineFrame(bool shiftHeld) {
+    if ((world.BuildSpotState & 0x20) && !shiftHeld) {
+        world.PrepareOrder_Type=ordertype::STOP;
+        world.BuildSpotState &= ~0x20;
+    }
+}
+
+// TA keeps a queued prepared order only while Shift is held, and queueing follows Shift
+// at the release, as after its own map click (0x49908C).
+void TestQueuedPreparedOrder() {
+    for (bool mega : {false,true}) for (bool move : {false,true}) for (bool drag : {false,true})
+    for (bool pressShift : {false,true}) for (bool releaseShift : {false,true}) {
+#if !USEMEGAMAP
+        if (mega) continue;
+#endif
+        reset(1);megaController.visible=mega;
+        if (move) world.PrepareOrder_Type=ordertype::MOVE;
+        const UINT down=move ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, up=move ? WM_LBUTTONUP : WM_RBUTTONUP;
+        const unsigned held=move ? MK_LBUTTON : MK_RBUTTON;
+        const int y=mega ? 200 : 300;
+        assert(event(down,300,y,pressShift ? MK_SHIFT : 0,true,mega));
+        if (drag) event(WM_MOUSEMOVE,500,y,held|(pressShift ? MK_SHIFT : 0));
+        assert(event(up,drag ? 500 : 300,y,releaseShift ? MK_SHIFT : 0));
+        assert(!DrawnMove::OwnsInput() && capture==0);selected();
+        if (diagnosticNoOrders) { assert(orders.empty());continue; }
+        assert(orders.size()==(drag ? 3u : 1u));
+        for (const auto& order:orders) assert(order.shift==releaseShift);
+        const unsigned char kept=releaseShift && move ? ordertype::MOVE : ordertype::STOP;
+        assert(world.PrepareOrder_Type==kept && (world.BuildSpotState & 0x20));
+        EngineFrame(true);assert(world.PrepareOrder_Type==kept);
+        EngineFrame(false);assert(world.PrepareOrder_Type==ordertype::STOP && !(world.BuildSpotState & 0x20));
+    }
+}
+
+#endif
 int main() {
 #if !DRAWN_MOVE_FORMATIONS_ENABLE
     // Switch off: native input is untouched, even with Alt held.
@@ -568,6 +605,7 @@ int main() {
         assert(!DrawnMove::OwnsInput() && capture==0 && orders.empty() && !surface.locked);
         assert(logMessages.empty() && config.noOrdersReads==0);
         assert(std::memcmp(snapshot,units,sizeof(snapshot))==0);
+        assert(world.PrepareOrder_Type==ordertype::STOP && world.BuildSpotState==0);
         assert(std::all_of(surface.pixels.begin(),surface.pixels.end(),[](unsigned char c){return c==0;}));
     }
     // No-op builds do not dereference engine/config pointers during teardown.
@@ -591,6 +629,7 @@ int main() {
     TestStrokeFollowsScroll();
     TestReleaseOverUnit();
     TestLostRelease();
+    TestQueuedPreparedOrder();
 #if defined(_DEBUG) && DRAWN_MOVE_TEST_NO_ORDERS
     reset();assert(event(WM_RBUTTONDOWN));event(WM_MOUSEMOVE,500,300);event(WM_RBUTTONUP,500,300);
     assert(orders.empty());selected();assert(!DrawnMove::OwnsInput());
@@ -659,7 +698,7 @@ int main() {
     FakeSurface surface; DrawnMove::Draw(&surface);
     assert(!surface.locked);
     assert((std::count(surface.pixels.begin(),surface.pixels.end(),234)>0) == bool(DRAWN_MOVE_TEST_PREVIEW));
-    event(WM_RBUTTONUP,400,400);
+    event(WM_RBUTTONUP,400,400,MK_SHIFT);
     assert(orders.size()==2);assert(orders[0].selected.size()==1 && orders[1].selected.size()==1);
     assert(orders[0].selected[0] != orders[1].selected[0]);
     assert(orders[0].x!=orders[1].x || orders[0].y!=orders[1].y);
@@ -713,7 +752,7 @@ int main() {
     event(WM_LBUTTONUP,500,300);assert(orders.size()==3);selected();
     reset();world.PrepareOrder_Type=ordertype::MOVE;
     assert(!event(WM_RBUTTONDOWN));assert(event(WM_LBUTTONDOWN,300,300,MK_SHIFT));
-    event(WM_LBUTTONUP,500,300);assert(world.PrepareOrder_Type==ordertype::MOVE);
+    event(WM_LBUTTONUP,500,300,MK_SHIFT);assert(world.PrepareOrder_Type==ordertype::MOVE);
     reset();assert(!event(WM_LBUTTONDOWN));
     // Attack/guard, selection, replay and spectator input stay native.
     world.CurrentCursora_Index=1;assert(!event(WM_RBUTTONDOWN));
@@ -749,7 +788,7 @@ int main() {
     for(int y=0;y<768;++y) for(int x=0;x<1024;++x)
         if(megaSurface.pixels[y*1024+x]==234)
             assert(x>=200 && x<800 && y>=100 && y<600);
-    event(WM_RBUTTONUP,500,200);
+    event(WM_RBUTTONUP,500,200,MK_SHIFT);
     assert(orders.size()==3);selected();
     std::vector<unsigned> xs;
     for(const auto& order:orders) { assert(order.shift && order.y==600 && order.selected.size()==1);xs.push_back(order.x); }

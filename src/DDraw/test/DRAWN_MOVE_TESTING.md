@@ -12,7 +12,7 @@ Select two or more completed mobile units. Hold Alt and the usual movement
 mouse button on empty ground, draw a line or curve, then release the mouse
 button: Alt+left drag in the left-click interface, Alt+right drag in the
 right-click interface. Green squares show one destination per unit. An Alt-drawn formation
-replaces current orders; hold Shift+Alt when starting it to append destinations
+replaces current orders; hold Shift when releasing it to append destinations
 to the existing queues. Explicit Move (M) uses the left mouse button in either
 interface. A short Alt-click still issues a group move.
 
@@ -150,13 +150,14 @@ with one group order, has not been measured.
 - In both normal view and megamap, confirm the preview matches the release destinations at multiple resolutions,
   on slopes, near water, near map boundaries and while edge-scrolling.
 - Alt-drawn formations replace current orders. Shift+Alt queues a distinct
-  destination for each unit without clearing older orders; releasing Shift
-  during the gesture does not change the captured queue mode.
+  destination for each unit without clearing older orders. As with a native
+  click, Shift at the release decides: pressing or releasing it mid-drag counts.
 - Without Alt, Shift-click/Shift-drag adds units to the selection and ordinary
   Shift movement commands still queue. Neither starts a formation.
 - Alt+Shift over an existing move-order marker starts a queued formation;
   Shift without Alt retains the existing queued-order drag control.
-- Explicit Move exits after an ordinary release, and stays prepared with Shift.
+- Explicit Move exits after an ordinary release, and stays prepared while Shift
+  is held; releasing Shift afterwards returns to STOP, as after a native click.
 - On the megamap, short Alt-clicks send one group order, Alt-drags send no
   orders until release, and unit-icon clicks retain selection/attack/guard
   behaviour. Check
