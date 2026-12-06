@@ -121,6 +121,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.6.2
+- Faster unit animation and distance maths in large battles, with the same results as before, so it cannot desync a game
+  (thanks Code-Herder)
+
 *2026.12.6
 - Hold Alt with the Autoclick key while placing a building and the line tool fills the whole rectangle with a grid of
   buildings; the mouse wheel sets the spacing (escalation; thanks RDKL; see NEW FEATURES IN DETAIL)
