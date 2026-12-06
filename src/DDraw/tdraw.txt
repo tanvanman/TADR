@@ -71,6 +71,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Shift-queued loads evaluate projected transport capacity    y     n     n      n     n      n      n
   loaded air transports hover instead of landing on Stop      y     n     n      n     n      n      n
   reset inherited pitch/roll tilt when unloading transported units y n    n      n     n      n      n
+  Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -124,6 +125,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.6.7
+- The build-placement ghost also hides effect pieces named with grav, fx, energy, gib or shock (tazero; thanks
+  Sircrashalot)
 
 *2026.12.6.6
 - Fix unloaded units remaining tipped over at the transport's pitch/bank angle (prota; thanks TAG_Venom)
