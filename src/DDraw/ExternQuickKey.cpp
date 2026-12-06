@@ -506,7 +506,7 @@ int ExternQuickKey::SelectOnlyInScreenSameTypeUnit (BOOL FirstSelect_Flag)
 
 		if (0!=(0x20& Current->UnitSelected))
 		{
-			if (0.0F==(Current->Nanoframe))
+			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 			{
 				//ID= ;
 				if (MatchInTypeAry ( Current->UnitID, SelectedUnitTypeIDAry_Dw))
@@ -707,7 +707,7 @@ int ExternQuickKey::FilterSelectedUnitProc (TAUnitType NeededType) //只会在�
 	{
 		if ((0!=((UnitSelected_State)& Current->UnitSelected))&&(0!=((UnitValid2_State)& Current->UnitSelected)))
 		{
-			if (0.0F==(Current->Nanoframe))
+			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 			{
 				//ID= ;
 				if ((NULL!=Current->Owner_PlayerPtr1))//&&(Player_LocalHuman==Current->ValidOwner_PlayerPtr->My_PlayerType))

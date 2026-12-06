@@ -33,7 +33,7 @@ static_assert(offsetof(UnitDefStruct, UnitTypeMask_0) == 0x241, "Native definiti
 namespace
 {
     constexpr unsigned kMaximumSlots = 65535u;
-    constexpr unsigned kHookCount = 6u;
+    constexpr unsigned kHookCount = 18u;
     bool g_installed = false;
     std::unique_ptr<InlineSingleHook> g_hooks[kHookCount];
 
@@ -117,6 +117,72 @@ namespace
         return buffer ? OverrideGate(buffer, buffer->Esi, 0x0048ae36u) : 0;
     }
 
+    // Native keyboard selectors combine selection and deselection behind
+    // these completion gates. Let eligible factories participate immediately;
+    // a later tick cleanup would still allow an intervening army order to
+    // reach a factory that the player had meant to deselect. The native code
+    // continues to decide category/squad membership, Shift, screen filtering,
+    // transfer cooldown and transport eligibility.
+    int __stdcall AllSelectProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Ecx, 0x0048bda7u) : 0;
+    }
+
+    int __stdcall SameTypeProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Edx, 0x0048bea7u) : 0;
+    }
+
+    int __stdcall CategoryProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Edx, 0x0048bf93u) : 0;
+    }
+
+    int __stdcall ListSelectProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Ecx, 0x0048c0c9u) : 0;
+    }
+
+    int __stdcall NamedUnitProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Edi, 0x0048d6a0u) : 0;
+    }
+
+    int __stdcall CycleFindProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Esi, 0x0048d7edu) : 0;
+    }
+
+    int __stdcall CycleNextProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Esi, 0x0048d89au) : 0;
+    }
+
+    int __stdcall SquadFindProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Edx, 0x0048da3fu) : 0;
+    }
+
+    int __stdcall SquadFilterProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Ecx, 0x0048dac6u) : 0;
+    }
+
+    int __stdcall SquadSelectProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Esi, 0x0048db4eu) : 0;
+    }
+
+    int __stdcall SquadQueryProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Edx, 0x0048dc97u) : 0;
+    }
+
+    int __stdcall SquadFilterQueryProc(PInlineX86StackBuffer buffer)
+    {
+        return buffer ? OverrideGate(buffer, buffer->Ecx, 0x0048dd69u) : 0;
+    }
+
     // Only bypass the completion test. Owner/state checks before these sites
     // and the native transfer/transport checks after them continue unchanged.
     // Construction/production dispatch, build fraction, health and definitions
@@ -127,6 +193,18 @@ namespace
     constexpr unsigned char kSanitizeBytes[] = {0xf6,0xc4,0x40,0x74,0x20};
     constexpr unsigned char kRectangleBytes[] = {0x0f,0x84,0xb5,0x00,0x00,0x00};
     constexpr unsigned char kTickSelectBytes[] = {0xf6,0xc4,0x40,0x74,0x20};
+    constexpr unsigned char kAllSelectBytes[] = {0xf6,0xc4,0x40,0x74,0x30};
+    constexpr unsigned char kSameTypeBytes[] = {0xf6,0xc4,0x40,0x74,0x46};
+    constexpr unsigned char kCategoryBytes[] = {0xf6,0xc4,0x40,0x74,0x56};
+    constexpr unsigned char kListSelectBytes[] = {0xf6,0xc4,0x40,0x74,0x3f};
+    constexpr unsigned char kNamedUnitBytes[] = {0xf6,0xc4,0x40,0x74,0x58};
+    constexpr unsigned char kCycleFindBytes[] = {0xf6,0xc4,0x40,0x74,0x2b};
+    constexpr unsigned char kCycleNextBytes[] = {0xf6,0xc4,0x40,0x74,0x20};
+    constexpr unsigned char kSquadFindBytes[] = {0xf6,0xc4,0x40,0x74,0x53};
+    constexpr unsigned char kSquadFilterBytes[] = {0xf6,0xc4,0x40,0x74,0x3a};
+    constexpr unsigned char kSquadSelectBytes[] = {0x0f,0x84,0x83,0x00,0x00,0x00};
+    constexpr unsigned char kSquadQueryBytes[] = {0xf6,0xc4,0x40,0x74,0x48};
+    constexpr unsigned char kSquadFilterQueryBytes[] = {0xf6,0xc4,0x40,0x74,0x2c};
 
     struct HookSite
     {
@@ -146,7 +224,19 @@ namespace
         // The main per-unit tick has its own selection sanitizer, separate
         // from the transport sanitizer above. Keep selection through normal
         // construction ticks, preserving its later transfer/transport guards.
-        {0x0048ae31u, kTickSelectBytes, sizeof(kTickSelectBytes), TickSelectProc}
+        {0x0048ae31u, kTickSelectBytes, sizeof(kTickSelectBytes), TickSelectProc},
+        {0x0048bda2u, kAllSelectBytes, sizeof(kAllSelectBytes), AllSelectProc},
+        {0x0048bea2u, kSameTypeBytes, sizeof(kSameTypeBytes), SameTypeProc},
+        {0x0048bf8eu, kCategoryBytes, sizeof(kCategoryBytes), CategoryProc},
+        {0x0048c0c4u, kListSelectBytes, sizeof(kListSelectBytes), ListSelectProc},
+        {0x0048d69bu, kNamedUnitBytes, sizeof(kNamedUnitBytes), NamedUnitProc},
+        {0x0048d7e8u, kCycleFindBytes, sizeof(kCycleFindBytes), CycleFindProc},
+        {0x0048d895u, kCycleNextBytes, sizeof(kCycleNextBytes), CycleNextProc},
+        {0x0048da3au, kSquadFindBytes, sizeof(kSquadFindBytes), SquadFindProc},
+        {0x0048dac1u, kSquadFilterBytes, sizeof(kSquadFilterBytes), SquadFilterProc},
+        {0x0048db48u, kSquadSelectBytes, sizeof(kSquadSelectBytes), SquadSelectProc},
+        {0x0048dc92u, kSquadQueryBytes, sizeof(kSquadQueryBytes), SquadQueryProc},
+        {0x0048dd64u, kSquadFilterQueryBytes, sizeof(kSquadFilterQueryBytes), SquadFilterQueryProc}
     };
 
     // Check each preceding comparison too: the branch must still be testing
@@ -157,6 +247,10 @@ namespace
         {0xd9,0x82,0x04,0x01,0x00,0x00,0xd8,0x1d,0x58,0xd7,0x4f,0x00,0xdf,0xe0};
     constexpr unsigned char kCompareEcx[] =
         {0xd9,0x81,0x04,0x01,0x00,0x00,0xd8,0x1d,0x58,0xd7,0x4f,0x00,0xdf,0xe0};
+    constexpr unsigned char kCompareEsi[] =
+        {0xd9,0x86,0x04,0x01,0x00,0x00,0xd8,0x1d,0x58,0xd7,0x4f,0x00,0xdf,0xe0};
+    constexpr unsigned char kCompareEdi[] =
+        {0xd9,0x87,0x04,0x01,0x00,0x00,0xd8,0x1d,0x58,0xd7,0x4f,0x00,0xdf,0xe0};
     constexpr unsigned char kCompareMenu[] =
         {0xd9,0x85,0x04,0x01,0x00,0x00,0xd8,0x1d,0x88,0xcc,0x4f,0x00,0xdf,0xe0};
     constexpr unsigned char kCompareTickSelect[] =
@@ -183,6 +277,19 @@ namespace
             && Bytes(0x0048c9c4u, kCompareEdx, sizeof(kCompareEdx))
             && Bytes(0x0048c4b6u, kCompareEcx, sizeof(kCompareEcx))
             && Bytes(0x0048ae23u, kCompareTickSelect, sizeof(kCompareTickSelect))
+            && Bytes(0x0048bd94u, kCompareEcx, sizeof(kCompareEcx))
+            && Bytes(0x0048be94u, kCompareEdx, sizeof(kCompareEdx))
+            && Bytes(0x0048bf80u, kCompareEdx, sizeof(kCompareEdx))
+            && Bytes(0x0048c0b6u, kCompareEcx, sizeof(kCompareEcx))
+            && Bytes(0x0048d68du, kCompareEdi, sizeof(kCompareEdi))
+            && Bytes(0x0048d7dau, kCompareEsi, sizeof(kCompareEsi))
+            && Bytes(0x0048d887u, kCompareEsi, sizeof(kCompareEsi))
+            && Bytes(0x0048da2cu, kCompareEdx, sizeof(kCompareEdx))
+            && Bytes(0x0048dab3u, kCompareEcx, sizeof(kCompareEcx))
+            && Bytes(0x0048db37u, kCompareEsi, sizeof(kCompareEsi))
+            && Bytes(0x0048dc84u, kCompareEdx, sizeof(kCompareEdx))
+            && Bytes(0x0048dd56u, kCompareEcx, sizeof(kCompareEcx))
+            && Bytes(0x0048db45u, kStatusTest, sizeof(kStatusTest))
             && Bytes(0x0048c85bu, kStatusTest, sizeof(kStatusTest))
             && Bytes(0x0041acffu, kStatusTest, sizeof(kStatusTest))
             && Bytes(0x0048c4c4u, kStatusTest, sizeof(kStatusTest))
@@ -233,7 +340,7 @@ namespace FactoryPrequeue
             IDDrawSurface::OutptTxt("[FactoryPrequeue] installation failed; left disabled");
             return;
         }
-        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v2");
+        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v3");
     }
 
     void Shutdown()

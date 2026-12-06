@@ -8,9 +8,11 @@ Instruction bytes and relative branches stay identical except for relocation
 of absolute x87 zero operands. Production hook addresses/comparison signatures
 are rebased in the generated test copy only. The original reviewed snapshots
 are retained and checked against that narrowly defined relocation.
-Only the selection section and card acceptance test execute, ending at harmless
-test RET instructions. This does not test construction, rendering, production
-queues or multiplayer simulation.
+Only reviewed per-unit selection sections and the card acceptance test execute,
+ending at harmless test RET instructions. Squad/category changes are checked
+immediately, without a cleanup tick, including additive selection and recall.
+This does not test construction, rendering, production queues or multiplayer
+simulation.
 
 --emit DIRECTORY writes the generated files without requiring Windows, for
 inspection. Normal execution compiles and runs the fixture using cl.
@@ -41,10 +43,48 @@ TICK = bytes.fromhex('''
 CARD_ADDRESS = 0x0041ABD9
 CARD = bytes.fromhex('8b 8d 10 01 00 00 c1 e9 04 f6 c1 01 0f 84 88 00 00 00')
 
+# Independent literal disassembly through each original next-unit endpoint.
+# No surrounding game calls run. Relative branches retain their retail targets;
+# only the x87 zero operand is rebased, and a RET replaces the next-unit code.
+SELECTION_BLOCKS = (
+    ('squad', 0x0048DB28, 0x0048DBD1, 0x0048DB48, 0, bytes.fromhex('''
+        8b 96 10 01 00 00 f6 c2 20 0f 84 9a 00 00 00
+        d9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0 f6 c4 40
+        0f 84 83 00 00 00 8b 86 fb 00 00 00 85 c0 75 79
+        8b 86 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00
+        00 00 00 40 74 63 8b 4c 24 24 8b 86 ac 00 00 00
+        3b c1 75 44 8b 44 24 14 85 c0 74 30 66 8b 86 a6
+        00 00 00 bd 01 00 00 00 25 ff ff 00 00 8b c8 83 e1
+        1f d3 e5 8b 4c 24 1c c1 e8 05 85 2c 81 75 20 83
+        ca 10 43 89 96 10 01 00 00 eb 1d 83 ca 10 43 89
+        96 10 01 00 00 eb 11 8b 44 24 28 85 c0 75 09 83
+        e2 ef 89 96 10 01 00 00
+    ''')),
+    ('category', 0x0048BF75, 0x0048BFE9, 0x0048BF8E, 1, bytes.fromhex('''
+        8b 9a 10 01 00 00 f6 c3 20 74 69 d9 82 04 01 00
+        00 d8 1d 58 d7 4f 00 df e0 f6 c4 40 74 56 8b 82
+        fb 00 00 00 85 c0 75 4c 8b 82 86 00 00 00 85 c0
+        74 0c f7 80 10 01 00 00 00 00 00 40 74 36 66 8b
+        82 a6 00 00 00 bd 01 00 00 00 25 ff ff 00 00 8b
+        c8 83 e1 1f d3 e5 c1 e8 05 85 2c 86 74 05 83 cb
+        10 eb 0b 8b 44 24 18 85 c0 75 09 83 e3 ef 89 9a
+        10 01 00 00
+    ''')),
+    ('same type', 0x0048BE89, 0x0048BEED, 0x0048BEA2, 2, bytes.fromhex('''
+        8b 9a 10 01 00 00 f6 c3 20 74 59 d9 82 04 01 00
+        00 d8 1d 58 d7 4f 00 df e0 f6 c4 40 74 46 8b 82
+        fb 00 00 00 85 c0 75 3c 8b 82 86 00 00 00 85 c0
+        74 08 85 b0 10 01 00 00 74 2a 33 ff 0f bf 82 a6
+        00 00 00 47 8b c8 d3 e7 c1 e8 05 85 7c 84 0c 74
+        13 eb 08 90 90 90 90 90 90 90 90 83 cb 10 89 9a
+        10 01 00 00
+    ''')),
+)
+
 
 def relocate_x87(data):
     """Change only the absolute zero address in one reviewed FLD/FCOMP span."""
-    assert len(data) == 14 and data[:2] in (b'\xd9\x85', b'\xd9\x82', b'\xd9\x81', b'\xd9\x86')
+    assert len(data) == 14 and data[:2] in (b'\xd9\x85', b'\xd9\x82', b'\xd9\x81', b'\xd9\x86', b'\xd9\x87')
     assert data[2:8] == bytes.fromhex('04 01 00 00 d8 1d') and data[12:] == b'\xdf\xe0'
     absolute = struct.unpack_from('<I', data, 8)[0]
     assert absolute in (0x004FD748, 0x004FD758, 0x004FCC88)
@@ -72,7 +112,7 @@ def adapted_production():
         return match[1] + byte_array(relocate_x87(original)) + match[3]
     source, count = re.subn(r'(constexpr unsigned char kCompare\w+\[\]\s*=\s*\{)([^}]+)(\};)',
                             comparison, source)
-    assert count == 5, f'Unexpected comparison signature count: {count}'
+    assert count == 7, f'Unexpected comparison signature count: {count}'
     return rebase_literals(source)
 
 
@@ -111,7 +151,8 @@ struct UnitStruct {
     BYTE toType[0x92-0x8a]={};UnitDefStruct* UnitType=nullptr;
     PlayerStruct* Owner_PlayerPtr0=nullptr;void* script=nullptr;void* object=nullptr;
     DWORD order=0;short UnitID=1,UnitInGameIndex=1;
-    BYTE toCooldown[0xfb-0xaa]={};DWORD TransferCooldown=0;
+    BYTE toSquad[0xac-0xaa]={};DWORD SquadNumber=1;
+    BYTE toCooldown[0xfb-0xb0]={};DWORD TransferCooldown=0;
     BYTE cOwnerID=1;BYTE toNano[4]={};float Nanoframe=0.75f;
     short Health=1;BYTE toState[6]={};DWORD UnitSelected=0x30000030u;
     BYTE tail[4]={};
@@ -120,6 +161,7 @@ struct UnitStruct {
 static_assert(sizeof(UnitDefStruct)==0x249,"Native definition stride");
 static_assert(offsetof(UnitStruct,Transporter)==0x86,"Native transport field");
 static_assert(offsetof(UnitStruct,TransferCooldown)==0xfb,"Native transfer cooldown");
+static_assert(offsetof(UnitStruct,SquadNumber)==0xac,"Native squad membership");
 struct TAdynmemStruct {
     UnitStruct* BeginUnitsArray_p=nullptr;UnitStruct* EndOfUnitsArray_p=nullptr;
     UnitDefStruct* UnitDef=nullptr;unsigned UNITINFOCount=0;
@@ -151,6 +193,15 @@ static void* tickEntry=reinterpret_cast<void*>(0x0048ae13u);
 static void* cardEntry=reinterpret_cast<void*>(0x0041abd9u);
 static DWORD beforeEsp=0,afterEsp=0;
 static DWORD resultEsi=0,resultEbp=0,resultEbx=0,resultEdi=0,resultEdx=0,resultEcx=0;
+// SELECTION_ARRAYS
+struct SelectionBlock {
+    const char* name;unsigned address,gate,kind;const BYTE* bytes;std::size_t size;
+};
+const SelectionBlock selectionBlocks[]={
+// SELECTION_TABLE
+};
+static void* selectionEntry=nullptr;
+static DWORD selectionEsi=0,selectionEdx=0,selectionStack[16]={};
 
 // A real native CALL enters the mapped instructions. Sentinel registers and
 // stack capture catch corruption by the hook wrapper/relocated fallback.
@@ -186,6 +237,40 @@ __declspec(naked) DWORD __cdecl RunCard(UnitStruct*) {
         mov ebp,dword ptr [esp+40]
         call dword ptr [cardEntry]
         mov dword ptr [esp+32],eax
+        popfd
+        popad
+        ret
+    }
+}
+
+// Caller-owned locals reproduce the retail stack offsets consumed by these
+// blocks. Copying them before CALL leaves the hook/branch instructions intact.
+__declspec(naked) void __cdecl RunSelection() {
+    __asm {
+        pushad
+        pushfd
+        sub esp,0x40
+        lea esi,selectionStack
+        mov edi,esp
+        mov ecx,16
+        rep movsd
+        mov esi,selectionEsi
+        mov edx,selectionEdx
+        mov ebp,0x12345678
+        mov ebx,0
+        mov edi,0x3456789a
+        mov ecx,0x56789abc
+        mov eax,0x6789abcd
+        mov beforeEsp,esp
+        call dword ptr [selectionEntry]
+        mov afterEsp,esp
+        mov resultEsi,esi
+        mov resultEbp,ebp
+        mov resultEbx,ebx
+        mov resultEdi,edi
+        mov resultEdx,edx
+        mov resultEcx,ecx
+        add esp,0x40
         popfd
         popad
         ret
@@ -259,6 +344,118 @@ void NativeGuards(){
     {Fixture f;f.Lab()->UnitSelected&=~0x10u;CheckTick(f,false);}
 }
 
+void CheckSelection(Fixture& fixture,const SelectionBlock& block,bool selected,
+    DWORD typeMask=2u,DWORD squad=7u,bool additive=false,bool filter=false,
+    UnitStruct* unit=nullptr){
+    if(!unit)unit=fixture.Lab();
+    DWORD mask[16]={};mask[0]=typeMask;
+    std::memset(selectionStack,0,sizeof(selectionStack));
+    selectionEntry=reinterpret_cast<void*>(block.address);
+    selectionEdx=reinterpret_cast<DWORD>(unit);
+    if(block.kind==0){
+        selectionEsi=reinterpret_cast<DWORD>(unit);
+        selectionStack[4]=filter?1u:0u; // callee [esp+14h]
+        selectionStack[6]=reinterpret_cast<DWORD>(mask); // [esp+1Ch]
+        selectionStack[8]=squad; // [esp+24h]
+        selectionStack[9]=additive?1u:0u; // [esp+28h]
+    }else if(block.kind==1){
+        selectionEsi=reinterpret_cast<DWORD>(mask);
+        selectionStack[5]=additive?1u:0u; // [esp+18h]
+    }else{
+        selectionEsi=0x40000000u; // transport-state mask
+        selectionStack[2]=typeMask; // inline type bitmap at [esp+0Ch]
+    }
+    UnitStruct expectedUnits[4];std::memcpy(expectedUnits,fixture.units,sizeof(expectedUnits));
+    auto& expected=expectedUnits[unit-fixture.units];
+    if(selected)expected.UnitSelected|=0x10u;else expected.UnitSelected&=~0x10u;
+    const auto owner=Image(fixture.world.Players[1]);
+    const auto definitions=Image(fixture.definitions);
+    WORD fpBefore=0,fpAfter=0;
+    __asm fnstsw fpBefore
+    RunSelection();
+    __asm fnstsw fpAfter
+    assert(beforeEsp==afterEsp);
+    assert(resultEsi==selectionEsi);
+    if(block.kind!=0)assert(resultEdx==reinterpret_cast<DWORD>(unit));
+    assert((fpBefore&0x3800u)==(fpAfter&0x3800u));
+    assert(Image(fixture.units)==Image(expectedUnits));
+    assert(Image(fixture.world.Players[1])==owner&&Image(fixture.definitions)==definitions);
+    // This is the observable result before any tick or subsequent order.
+    assert(RunCard(unit)==(selected?1u:0u));
+}
+
+void MissingSelectionHooksReproduce(){
+    for(const auto& block:selectionBlocks){
+        Fixture f;FactoryPrequeue::Install();assert(g_installed);
+        unsigned index=kHookCount;
+        for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==block.gate)index=i;
+        assert(index<kHookCount&&g_hooks[index]);
+        g_hooks[index].reset();Flush(); // v2 lacks this native selection gate
+        if(block.kind==2){
+            f.Lab()->UnitSelected&=~0x10u;
+            CheckSelection(f,block,false); // cannot pick matching unfinished type
+        }else{
+            f.Lab()->SquadNumber=1;
+            CheckSelection(f,block,true,0); // nonmatching factory stays selected
+            CheckTick(f,true); // retaining selection on ticks cannot fix this
+        }
+        FactoryPrequeue::Shutdown();Flush();
+        std::printf("Native v2 selection regression reproduced: %s\n",block.name);
+    }
+}
+
+void NativeSelectionChanges(){
+    FactoryPrequeue::Install();assert(g_installed);Flush();
+    for(const auto& block:selectionBlocks){
+        for(unsigned finished=0;finished<2;++finished){
+            {Fixture f;if(finished)f.Lab()->Nanoframe=0;
+                f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
+                CheckSelection(f,block,true);}
+            {Fixture f;if(finished)f.Lab()->Nanoframe=0;
+                f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=1;
+                CheckSelection(f,block,false,0);}
+            // Same-type expands selection; squad/category replace unless Shift
+            // is held. Finished and unfinished labs follow identical filters.
+            {Fixture f;if(finished)f.Lab()->Nanoframe=0;f.Lab()->SquadNumber=1;
+                CheckSelection(f,block,block.kind==2,0);}
+            {Fixture f;if(finished)f.Lab()->Nanoframe=0;f.Lab()->SquadNumber=1;
+                CheckSelection(f,block,true,0,7,true);}
+        }
+        // The completion bypass must not bypass native state/transfer guards.
+        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
+            f.Lab()->TransferCooldown=1;CheckSelection(f,block,false);}
+        {Fixture f;f.Lab()->UnitSelected&=~0x30u;f.Lab()->SquadNumber=7;
+            CheckSelection(f,block,false);}
+        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
+            f.Lab()->Transporter=f.units+2;CheckSelection(f,block,false);}
+        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
+            f.Lab()->Transporter=f.units+2;f.units[2].UnitSelected|=0x40000000u;
+            CheckSelection(f,block,true);}
+        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
+            f.Lab()->Owner_PlayerPtr0=&f.world.Players[2];CheckSelection(f,block,false);}
+        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
+            f.Lab()->Health=0;CheckSelection(f,block,false);}
+    }
+    const auto& squad=selectionBlocks[0];
+    // Recall the army: the old lab must be absent immediately, so a command's
+    // selected-unit enumeration cannot include it or create an unwanted rally.
+    {Fixture f;f.Lab()->SquadNumber=1;
+        f.units[0].UnitSelected&=~0x10u;f.units[3].UnitSelected&=~0x10u;
+        auto* army=f.units+2;army->Nanoframe=0;army->IsUnit=1;
+        army->SquadNumber=7;army->UnitSelected&=~0x10u;
+        CheckSelection(f,squad,false,2,7,false,false,f.Lab());
+        CheckSelection(f,squad,true,2,7,false,false,army);
+        unsigned count=0;for(const auto& unit:f.units)if(unit.UnitSelected&0x10u)++count;
+        assert(!(f.Lab()->UnitSelected&0x10u)&&(army->UnitSelected&0x10u));
+        assert(count==1);}
+    // A matching type excluded by native squad filtering is deselected even
+    // during additive recall, exactly like a finished factory.
+    {Fixture f;f.Lab()->SquadNumber=7;CheckSelection(f,squad,false,2,7,true,true);}
+    {Fixture f;f.Lab()->SquadNumber=7;f.Lab()->UnitSelected&=~0x10u;
+        CheckSelection(f,squad,true,0,7,false,true);}
+    FactoryPrequeue::Shutdown();Flush();
+}
+
 BYTE* ReserveNativeRegion(unsigned address){
     auto* requested=reinterpret_cast<BYTE*>(address);
     auto* memory=static_cast<BYTE*>(VirtualAlloc(requested,nativeRegionSize,
@@ -313,6 +510,8 @@ int __cdecl main(){
     // markers, after the literal reviewed instructions under test.
     std::memcpy(reinterpret_cast<void*>(0x0048ae13u),tickBytes,sizeof(tickBytes));
     std::memcpy(reinterpret_cast<void*>(0x0041abd9u),cardBytes,sizeof(cardBytes));
+    for(const auto& block:selectionBlocks)
+        std::memcpy(reinterpret_cast<void*>(block.address),block.bytes,block.size);
     const BYTE accepted[]={0xb8,0x01,0,0,0,0xc3};
     const BYTE rejected[]={0x31,0xc0,0xc3};
     std::memcpy(reinterpret_cast<void*>(0x0041abebu),accepted,sizeof(accepted));
@@ -321,7 +520,7 @@ int __cdecl main(){
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     Flush();
     {
-        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==6);
+        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==18);
         unsigned tickIndex=kHookCount;
         for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048ae31u)tickIndex=i;
         assert(tickIndex<kHookCount&&g_hooks[tickIndex]);
@@ -340,8 +539,11 @@ int __cdecl main(){
         for(const auto& span:nativeSpans)
             assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     }
+    MissingSelectionHooksReproduce();NativeSelectionChanges();
+    for(const auto& span:nativeSpans)
+        assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     for(auto* memory:regions)assert(VirtualFree(memory,0,MEM_RELEASE));
-    std::puts("Rebased native Win32 factory prequeue: real hooks, tick/card acceptance, fallback guards, stack/registers, x87 balance and unchanged Nano passed");
+    std::puts("Rebased native Win32 factory prequeue: real hooks, immediate squad/category changes, same-type recall, additive filters, tick/card acceptance, fallback guards, stack/registers, x87 balance and unchanged Nano passed");
 }
 '''
 
@@ -372,6 +574,7 @@ def emit(folder):
     ranges = [(address, len(bytes.fromhex(encoded))) for address, encoded in SPANS]
     ranges.extend(((TICK_ADDRESS, len(TICK)), (CARD_ADDRESS, len(CARD)),
                    (0x0041ABEB, 6), (0x0041AC73, 3)))
+    ranges.extend((address, len(data)+1) for _, address, _, _, _, data in SELECTION_BLOCKS)
     regions = sorted({point & ~0xffff for address, size in ranges
                       for point in (address, address + size - 1)})
     assert regions == [0x00410000, 0x00480000, 0x004f0000]
@@ -380,6 +583,25 @@ def emit(folder):
     assert relocated_tick[:24] == TICK[:24] and relocated_tick[28:] == TICK[28:]
     source = source.replace('// TICK_BYTES', byte_array(relocated_tick))
     source = source.replace('// CARD_BYTES', byte_array(CARD))
+    selection_arrays, selection_table = [], []
+    for index, (name, address, end, gate, kind, data) in enumerate(SELECTION_BLOCKS):
+        assert len(data) == end-address
+        guard = next(bytes.fromhex(encoded) for start, encoded in SPANS if start == gate)
+        assert data[gate-address:gate-address+len(guard)] == guard
+        # Each block contains exactly one already reviewed comparison. Keep
+        # every other instruction byte, including all relative branches.
+        comparisons = [(start-address, bytes.fromhex(encoded))
+                       for start, encoded in SPANS
+                       if address <= start < end and len(bytes.fromhex(encoded)) == 14]
+        assert len(comparisons) == 1
+        offset, comparison = comparisons[0]
+        assert data[offset:offset+14] == comparison
+        relocated = data[:offset] + relocate_x87(comparison) + data[offset+14:] + b'\xc3'
+        assert len(relocated) == len(data)+1
+        selection_arrays.append(f'static const BYTE selectionBytes{index}[]={{' + byte_array(relocated) + '};')
+        selection_table.append(f'    {{"{name}",0x{address+REBASE:08x}u,0x{gate+REBASE:08x}u,{kind},selectionBytes{index},sizeof(selectionBytes{index})}},')
+    source = source.replace('// SELECTION_ARRAYS', '\n'.join(selection_arrays))
+    source = source.replace('// SELECTION_TABLE', '\n'.join(selection_table))
     cpp = folder / 'factory-prequeue-native.cpp'
     cpp.write_text(source, encoding='utf-8')
     hooks = []

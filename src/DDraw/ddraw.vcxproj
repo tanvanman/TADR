@@ -331,6 +331,10 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="ReloadBars.cpp" />
     <ClCompile Include="HealthBarColors.cpp" />
     <ClCompile Include="NanoframeNoLos.cpp" />
+    <ClCompile Include="VtolPickupContentionFix.cpp" />
+    <ClCompile Include="TransportQueueCapacity.cpp" />
+    <ClCompile Include="LoadedVtolStopFix.cpp" />
+    <ClCompile Include="TransportUnloadOrientationFix.cpp" />
     <ClCompile Include="UnitStatusCounters.cpp" />
     <ClCompile Include="RepairHealthSync.cpp" />
     <ClCompile Include="AlliedBuildQueueSync.cpp" />
@@ -366,6 +370,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="DebugPipeServer.cpp" />
     <ClCompile Include="VoteDialog.cpp" />
     <ClCompile Include="ParticleWalk.cpp" />
+    <ClCompile Include="ExactFpu.cpp" />
     <ClCompile Include="Pathfinder.cpp" />
     <ClCompile Include="PathSearch.cpp" />
     <ClCompile Include="LagSwitchGuard.cpp" />
@@ -394,6 +399,10 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="ReloadBars.h" />
     <ClInclude Include="HealthBarColors.h" />
     <ClInclude Include="NanoframeNoLos.h" />
+    <ClInclude Include="VtolPickupContentionFix.h" />
+    <ClInclude Include="TransportQueueCapacity.h" />
+    <ClInclude Include="LoadedVtolStopFix.h" />
+    <ClInclude Include="TransportUnloadOrientationFix.h" />
     <ClInclude Include="UnitStatusCounters.h" />
     <ClInclude Include="RepairHealthSync.h" />
     <ClInclude Include="RepairHealthSyncState.h" />
@@ -425,6 +434,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TransportedExplosions.h" />
     <ClInclude Include="AreaDamageOverflow.h" />
     <ClInclude Include="ParticleWalk.h" />
+    <ClInclude Include="ExactFpu.h" />
     <ClInclude Include="Pathfinder.h" />
     <ClInclude Include="PathSearch.h" />
     <ClInclude Include="GridClaimTieBreak.h" />
@@ -605,6 +615,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="cincome.h" />
     <ClInclude Include="FactoryPrequeue.h" />
     <ClInclude Include="commanderwarp.h" />
+    <ClInclude Include="BuildRectangleGeometry.h" />
     <ClInclude Include="ddraw.h" />
     <ClInclude Include="Dialog.h" />
     <ClInclude Include="ElementHandler.h" />

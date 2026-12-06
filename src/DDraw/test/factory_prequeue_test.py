@@ -3,7 +3,7 @@
 
 The Linux fixture uses host-width unit pointers/register buffers, so only the
 production Win32 layout assertions and SEH syntax are adapted. Eligibility,
-all six routers, byte preflight and installation rollback run from the actual
+all eighteen routers, byte preflight and installation rollback run from the actual
 FactoryPrequeue.cpp. ASan/UBSan check both enabled and compiled-out builds.
 
 The native queue audit is separate static evidence: GETBUILT (0x402DA0,
@@ -34,6 +34,18 @@ SPANS = (
     (0x0048C9D2, 'f6 c4 40 74 20'),
     (0x0048C4C7, '0f 84 b5 00 00 00'),
     (0x0048AE31, 'f6 c4 40 74 20'),
+    (0x0048BDA2, 'f6 c4 40 74 30'),
+    (0x0048BEA2, 'f6 c4 40 74 46'),
+    (0x0048BF8E, 'f6 c4 40 74 56'),
+    (0x0048C0C4, 'f6 c4 40 74 3f'),
+    (0x0048D69B, 'f6 c4 40 74 58'),
+    (0x0048D7E8, 'f6 c4 40 74 2b'),
+    (0x0048D895, 'f6 c4 40 74 20'),
+    (0x0048DA3A, 'f6 c4 40 74 53'),
+    (0x0048DAC1, 'f6 c4 40 74 3a'),
+    (0x0048DB48, '0f 84 83 00 00 00'),
+    (0x0048DC92, 'f6 c4 40 74 48'),
+    (0x0048DD64, 'f6 c4 40 74 2c'),
     (0x0048D340, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048C84D, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0041ACF1, 'd9 85 04 01 00 00 d8 1d 88 cc 4f 00 df e0'),
@@ -46,6 +58,19 @@ SPANS = (
     (0x004FCC88, '00 00 00 00'),
     (0x0048AE23, 'd9 86 04 01 00 00 d8 1d 48 d7 4f 00 df e0'),
     (0x004FD748, '00 00 00 00'),
+    (0x0048BD94, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048BE94, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048BF80, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048C0B6, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048D68D, 'd9 87 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048D7DA, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048D887, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048DA2C, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048DAB3, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048DB37, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048DC84, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048DD56, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048DB45, 'f6 c4 40'),
 )
 
 
@@ -117,7 +142,7 @@ constexpr int TAInGame=6,Player_LocalHuman=1;
 constexpr unsigned WATCH=0x40,builder=0x40;
 constexpr int INLINE_5BYTESLAGGERJMP=0x1002;
 constexpr int X86STRACKBUFFERCHANGE=0x7798FFAA;
-constexpr unsigned expectedHookCount=6;
+constexpr unsigned expectedHookCount=18;
 struct PlayerInfo { unsigned PropertyMask=0; };
 struct PlayerStruct {
     int PlayerActive=1,My_PlayerType=Player_LocalHuman;
@@ -265,7 +290,7 @@ struct Fixture {
 void EligibleAndReadOnly(){
     Fixture f;f.Check(f.Lab(),false);f.Install();f.Check(f.Lab(),true);
     assert(g_installed&&kHookCount==expectedHookCount&&liveHooks.size()==expectedHookCount);
-    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v2");
+    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v3");
     f.Check(f.units.data()+5,true); // The native pool end is inclusive.
     f.Lab()->UnitSelected|=0x10;f.Check(f.Lab(),true);
     for(std::uint32_t bits:{0x00000001u,0x007fffffu,0x00800000u,0x3f000000u,0x3f7fffffu,0x3f800000u}){
@@ -332,7 +357,19 @@ void RoutersPreserveContext(){
         {MenuProc,0x0041ad08u,&InlineX86StackBuffer::Ebp},
         {SanitizeProc,0x0048c9d7u,&InlineX86StackBuffer::Edx},
         {RectangleProc,0x0048c4cdu,&InlineX86StackBuffer::Ecx},
-        {TickSelectProc,0x0048ae36u,&InlineX86StackBuffer::Esi}
+        {TickSelectProc,0x0048ae36u,&InlineX86StackBuffer::Esi},
+        {AllSelectProc,0x0048bda7u,&InlineX86StackBuffer::Ecx},
+        {SameTypeProc,0x0048bea7u,&InlineX86StackBuffer::Edx},
+        {CategoryProc,0x0048bf93u,&InlineX86StackBuffer::Edx},
+        {ListSelectProc,0x0048c0c9u,&InlineX86StackBuffer::Ecx},
+        {NamedUnitProc,0x0048d6a0u,&InlineX86StackBuffer::Edi},
+        {CycleFindProc,0x0048d7edu,&InlineX86StackBuffer::Esi},
+        {CycleNextProc,0x0048d89au,&InlineX86StackBuffer::Esi},
+        {SquadFindProc,0x0048da3fu,&InlineX86StackBuffer::Edx},
+        {SquadFilterProc,0x0048dac6u,&InlineX86StackBuffer::Ecx},
+        {SquadSelectProc,0x0048db4eu,&InlineX86StackBuffer::Esi},
+        {SquadQueryProc,0x0048dc97u,&InlineX86StackBuffer::Edx},
+        {SquadFilterQueryProc,0x0048dd69u,&InlineX86StackBuffer::Ecx}
     };
     for(unsigned i=0;i<std::size(cases);++i){
         const auto& item=cases[i];
@@ -412,7 +449,7 @@ void InstallationGuards(){
 int main(){
     EligibleAndReadOnly();RejectUnits();RejectWorlds();RoutersPreserveContext();InstallationGuards();
     assert(liveHooks.empty()&&hookCreates==hookDeletes);
-    std::cout<<"Factory prequeue v2: eligibility, six immutable UI gates, 18 preflight spans and rollback passed\n";
+    std::cout<<"Factory prequeue v3: eligibility, eighteen immutable UI gates, 43 preflight spans and rollback passed\n";
 }
 #else
 int main(){

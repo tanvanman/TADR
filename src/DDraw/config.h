@@ -210,9 +210,12 @@
 //     same particles;
 //   * Pathfinder.h -- the ground units' pathfinder: each path is the engine's own
 //     search, but searches are scheduled without the engine's budget and made on
-//     helper threads, so units are searched sooner than the engine would.
-// The first two give the engine's results exactly; the pathfinder changes only
-// when this machine's own units are searched, as each machine searches for its
+//     helper threads, so units are searched sooner than the engine would;
+//   * ExactFpu.h -- the piece rotation (0x4B7173) from a table of this CPU's own
+//     cosines and sines, and the C runtime's _hypot (0x4FB440) with one
+//     control-word switch each way, each result the engine's bit for bit.
+// All but the pathfinder give the engine's results exactly; the pathfinder changes
+// only when this machine's own units are searched, as each machine searches for its
 // own players' units alone and sends their moves. So none of these desyncs a
 // peer without them. Every config_*.h must define it explicitly as 0 or 1
 // (CONTRIBUTING.md: no fallback here).
@@ -512,4 +515,58 @@
 #endif
 #if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
 #error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
+#endif
+
+// Alt-held building grid -- see CTAHook::CalculateGrid. It extends the TA hook's line
+// tool, so it needs TA_HOOK_ENABLE.
+#ifndef GRID_BUILDING_ENABLE
+#error "config_*.h must define GRID_BUILDING_ENABLE"
+#endif
+#if GRID_BUILDING_ENABLE != 0 && GRID_BUILDING_ENABLE != 1
+#error "GRID_BUILDING_ENABLE must be 0 or 1"
+#endif
+#if GRID_BUILDING_ENABLE && !TA_HOOK_ENABLE
+#error "GRID_BUILDING_ENABLE requires TA_HOOK_ENABLE 1"
+#endif
+
+// VtolPickupContentionFix: abort competing VTOL_Pickup orders when another transport has already
+// picked up the target and wake active pickup observers on AttachUnit. Changes simulation
+// behaviour, so every mod chooses it explicitly. See VtolPickupContentionFix.h.
+#ifndef VTOL_PICKUP_CONTENTION_FIX_ENABLE
+#error "config_*.h must define VTOL_PICKUP_CONTENTION_FIX_ENABLE"
+#endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE != 0 && VTOL_PICKUP_CONTENTION_FIX_ENABLE != 1
+#error "VTOL_PICKUP_CONTENTION_FIX_ENABLE must be 0 or 1"
+#endif
+
+// TransportQueueCapacity: evaluate projected occupancy along a transport's existing order queue
+// when Shift-queuing Load commands (restoring Unload -> Load -> Unload cycles with accurate
+// TransportCapacity=1), and enforce ground-transport capacity at execution time. See
+// TransportQueueCapacity.h.
+#ifndef TRANSPORT_QUEUE_CAPACITY_ENABLE
+#error "config_*.h must define TRANSPORT_QUEUE_CAPACITY_ENABLE"
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE != 0 && TRANSPORT_QUEUE_CAPACITY_ENABLE != 1
+#error "TRANSPORT_QUEUE_CAPACITY_ENABLE must be 0 or 1"
+#endif
+
+// LoadedVtolStopFix: prevent airborne air transports carrying cargo from queueing VTOL_LANDIFCAN
+// when Stop (0x00401C20) is issued, matching VTOL_STANDBY (0x0040F7D0). Changes simulation
+// behaviour, so every mod chooses it explicitly. See LoadedVtolStopFix.h.
+#ifndef LOADED_VTOL_STOP_FIX_ENABLE
+#error "config_*.h must define LOADED_VTOL_STOP_FIX_ENABLE"
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE != 0 && LOADED_VTOL_STOP_FIX_ENABLE != 1
+#error "LOADED_VTOL_STOP_FIX_ENABLE must be 0 or 1"
+#endif
+
+// TransportUnloadOrientationFix: zero inherited carrier pitch/roll (Turn.X / Turn.Z) when a
+// transported unit is detached onto ground/surface in AttachUnit_Apply (0x0048ACAF), preventing
+// Upright=1 / Floater=1 units from remaining permanently tipped over after unload. See
+// TransportUnloadOrientationFix.h.
+#ifndef TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+#error "config_*.h must define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE"
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 0 && TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 1
+#error "TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE must be 0 or 1"
 #endif
