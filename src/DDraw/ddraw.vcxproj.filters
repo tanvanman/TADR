@@ -259,6 +259,9 @@
     <ClCompile Include="VtolPickupContentionFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="TransportQueueCapacity.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="AlliedBuildQueueSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -700,6 +703,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VtolPickupContentionFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TransportQueueCapacity.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UnitStatusCounters.h">

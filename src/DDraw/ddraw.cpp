@@ -55,6 +55,7 @@ using namespace std;
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
 #include "VtolPickupContentionFix.h"
+#include "TransportQueueCapacity.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -346,6 +347,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE
 		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
 #endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
+		TransportQueueCapacity::Install();   // own bytes only: 0x489ACB in CanTransportUnit and 0x40679C in Ground_Pickup (recorder Transporters.pas is at 0x406789)
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -371,6 +375,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE
 		VtolPickupContentionFix::Shutdown();
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
+		TransportQueueCapacity::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();

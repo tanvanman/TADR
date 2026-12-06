@@ -214,3 +214,6 @@
 
 // Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
 #define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0
+
+// Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 0

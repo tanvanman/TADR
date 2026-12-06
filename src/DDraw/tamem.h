@@ -2021,6 +2021,10 @@ static_assert(offsetof(UnitStruct, pSortBucket)               == 0x82,   "UnitSt
 static_assert(offsetof(UnitStruct, TransporterUnit_p)         == 0x86,   "UnitStruct.TransporterUnit_p");
 static_assert(offsetof(UnitStruct, FirstTransportedUnit_p)    == 0x8A,   "UnitStruct.FirstTransportedUnit_p");
 static_assert(offsetof(UnitStruct, pNextUnitInSortBucket)     == 0x8E,   "UnitStruct sort-bucket link");
+static_assert(offsetof(UnitDefStruct, transportcapacity)      == 0x22B,  "UnitDefStruct.transportcapacity");
+static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
+static_assert(offsetof(UnitOrdersStruct, Pos)                 == 0x22,   "UnitOrdersStruct.Pos");
+static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
 static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitStruct.TargetObserverList_p");
