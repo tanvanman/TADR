@@ -564,3 +564,14 @@
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 0 && TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 1
 #error "TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE must be 0 or 1"
 #endif
+
+// MultiTransportOrders: coordinated per-click Load (nearest eligible unassigned transport) and
+// Unload (chronological successful pickup order, preserved across selection changes) when
+// multiple transports are selected. Client-local UI player assistance; every mod chooses it
+// explicitly. See MultiTransportOrders.h.
+#ifndef MULTI_TRANSPORT_ORDERS_ENABLE
+#error "config_*.h must define MULTI_TRANSPORT_ORDERS_ENABLE"
+#endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE != 0 && MULTI_TRANSPORT_ORDERS_ENABLE != 1
+#error "MULTI_TRANSPORT_ORDERS_ENABLE must be 0 or 1"
+#endif

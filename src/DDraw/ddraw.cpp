@@ -58,6 +58,7 @@ using namespace std;
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
 #include "TransportUnloadOrientationFix.h"
+#include "MultiTransportOrders.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -358,6 +359,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
 #endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE
+		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -392,6 +396,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Shutdown();
+#endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE
+		MultiTransportOrders::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();

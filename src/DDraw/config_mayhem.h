@@ -227,3 +227,6 @@
 
 // Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
 #define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
+
+// Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
+#define MULTI_TRANSPORT_ORDERS_ENABLE 0
