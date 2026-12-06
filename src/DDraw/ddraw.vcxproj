@@ -423,6 +423,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TargetCandidates.h" />
     <ClInclude Include="BuildWeaponSlotGuard.h" />
     <ClInclude Include="TransportedExplosions.h" />
+    <ClInclude Include="TransportAnimations.h" />
     <ClInclude Include="AreaDamageOverflow.h" />
     <ClInclude Include="ParticleWalk.h" />
     <ClInclude Include="Pathfinder.h" />
@@ -459,6 +460,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     </ClInclude>
     <ClCompile Include="StartPositions.cpp" />
     <ClCompile Include="TransportedExplosions.cpp" />
+    <ClCompile Include="TransportAnimations.cpp" />
     <ClCompile Include="AreaDamageOverflow.cpp" />
     <ClCompile Include="GridClaimTieBreak.cpp" />
     <ClCompile Include="SharePercent.cpp" />

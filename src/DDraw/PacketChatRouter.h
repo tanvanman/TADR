@@ -18,7 +18,7 @@
 //                 [](unsigned fromDpid, const char* text) { ... });
 //
 // During live play, handlers are called only when:
-//   - local player is active, non-spectator
+//   - local player is active, non-spectator (unless the handler opts in to watchers)
 //   - packet starts with chatByte=0x05
 //
 // During demo playback (DataShare->PlayingDemo): only msgId handlers that
@@ -34,7 +34,8 @@ public:
 	using Handler     = std::function<void(unsigned fromDpid, const void* buf)>;
 	using ChatHandler = std::function<void(unsigned fromDpid, const char* text)>;
 
-	void RegisterHandler(unsigned char msgId, Handler handler, bool fireInDemo = false);
+	void RegisterHandler(unsigned char msgId, Handler handler, bool fireInDemo = false,
+		bool fireForWatchers = false);
 	void RegisterChatHandler(ChatHandler handler);
 
 private:
@@ -45,6 +46,7 @@ private:
 	{
 		Handler handler;
 		bool    fireInDemo;
+		bool    fireForWatchers;
 	};
 
 	static PacketChatRouter* m_instance;

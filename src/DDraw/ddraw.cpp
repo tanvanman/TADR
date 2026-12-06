@@ -68,6 +68,9 @@ using namespace std;
 #include "Pathfinder.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
+#if TRANSPORT_ANIMATIONS_ENABLE
+#include "TransportAnimations.h"
+#endif
 #include "AreaDamageOverflow.h"
 #include "GridClaimTieBreak.h"
 #include "SharePercent.h"
@@ -260,6 +263,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ChallengeResponse::GetInstance();
 		UnitDefExtensions::GetInstance();
 		TransportedExplosions::Install();
+#if TRANSPORT_ANIMATIONS_ENABLE
+		TransportAnimations::Install();
+#endif
 		AreaDamageOverflow::Install();
 		GridClaimTieBreak::Install();
 		CUnitRotate::RegisterUnitDefKeys();
@@ -418,6 +424,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();
 		VtolRepairBeamFix::Shutdown();
+#if TRANSPORT_ANIMATIONS_ENABLE
+		TransportAnimations::Shutdown();
+#endif
 		/* KillTimer(NULL, Timer);
 		KillTimer(NULL, DetectTimer); */
 		AddtionReleaseAfterDDraw ( );

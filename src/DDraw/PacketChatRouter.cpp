@@ -18,9 +18,10 @@ PacketChatRouter::PacketChatRouter()
 	m_hook.reset(new InlineSingleHook(0x45522e, 5, INLINE_5BYTESLAGGERJMP, PacketChatProc));
 }
 
-void PacketChatRouter::RegisterHandler(unsigned char msgId, Handler handler, bool fireInDemo)
+void PacketChatRouter::RegisterHandler(unsigned char msgId, Handler handler, bool fireInDemo,
+	bool fireForWatchers)
 {
-	m_handlers[msgId] = HandlerEntry{ std::move(handler), fireInDemo };
+	m_handlers[msgId] = HandlerEntry{ std::move(handler), fireInDemo, fireForWatchers };
 }
 
 void PacketChatRouter::RegisterChatHandler(ChatHandler handler)
@@ -31,17 +32,19 @@ void PacketChatRouter::RegisterChatHandler(ChatHandler handler)
 int __stdcall PacketChatRouter::PacketChatProc(PInlineX86StackBuffer pBuf)
 {
 	TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
-	PlayerStruct* me = &taPtr->Players[taPtr->LocalHumanPlayer_PlayerID];
-	const bool playingDemo = DataShare->PlayingDemo != 0;
-
-	// Live-play guard. Spectators and inactive players never dispatch.
-	// The PlayingDemo branch is handled below per-handler so passive
-	// dispatchers (e.g. WeaponFiredExt) can still run during replays.
-	if (!playingDemo
-	    && (!me->PlayerActive || me->DirectPlayID == 0
-	        || (me->PlayerInfo->PropertyMask & WATCH)))
-	{
+	if (!taPtr || !DataShare)
 		return 0;
+	const bool playingDemo = DataShare->PlayingDemo != 0;
+	bool watching = false;
+	if (!playingDemo)
+	{
+		const unsigned local = taPtr->LocalHumanPlayer_PlayerID;
+		if (local >= 10)
+			return 0;
+		const PlayerStruct& me = taPtr->Players[local];
+		if (!me.PlayerActive || me.DirectPlayID == 0 || !me.PlayerInfo)
+			return 0;
+		watching = (me.PlayerInfo->PropertyMask & WATCH) != 0;
 	}
 
 	const unsigned char* pkt = (const unsigned char*)taPtr->PacketBuffer_p;
@@ -54,10 +57,11 @@ int __stdcall PacketChatRouter::PacketChatProc(PInlineX86StackBuffer pBuf)
 		unsigned char msgId = pkt[2];
 		auto& handlers = GetInstance()->m_handlers;
 		auto it = handlers.find(msgId);
-		if (it != handlers.end() && (!playingDemo || it->second.fireInDemo))
+		if (it != handlers.end() && (!playingDemo || it->second.fireInDemo)
+		    && (!watching || it->second.fireForWatchers))
 			it->second.handler(taPtr->hapinet.fromDpid, pkt);
 	}
-	else if (!playingDemo)
+	else if (!playingDemo && !watching)
 	{
 		// Regular chat message: text starts at pkt+1.
 		// Chat handlers don't currently distinguish demo vs live; suppress

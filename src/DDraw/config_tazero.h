@@ -205,3 +205,6 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
+
+// Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
+#define TRANSPORT_ANIMATIONS_ENABLE 1

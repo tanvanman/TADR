@@ -507,3 +507,18 @@
 #if REPAIR_HEALTH_SYNC_ENABLE != 0 && REPAIR_HEALTH_SYNC_ENABLE != 1
 #error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif
+
+//
+// TransportAnimations: replicates remote transport pickup/drop piece animations
+// (including carried cargo following the animated attachment piece) and sends
+// the cargo's authoritative release coordinates alongside the native 0x0A detach
+// so unloaded cargo places immediately on observers. All hook sites and helper
+// prologues are verified before installation and fail closed on mismatch.
+// See TransportAnimations.h.
+//
+#ifndef TRANSPORT_ANIMATIONS_ENABLE
+#error "config_*.h must define TRANSPORT_ANIMATIONS_ENABLE"
+#endif
+#if TRANSPORT_ANIMATIONS_ENABLE != 0 && TRANSPORT_ANIMATIONS_ENABLE != 1
+#error "TRANSPORT_ANIMATIONS_ENABLE must be 0 or 1"
+#endif
