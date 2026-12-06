@@ -246,6 +246,13 @@ namespace MultiTransportOrdersCore
 				m_assignedTargetSlots.push_back(slot);
 		}
 
+		// Starts the next assignment round (e.g. for multi-capacity transports that still have
+		// open capacity after every transport received one order) while preserving assigned targets.
+		void ClearAssignedTransports()
+		{
+			m_assignedTransportSlots.clear();
+		}
+
 	private:
 		static bool IsSubsetSorted(const std::vector<int>& sub, const std::vector<int>& sup)
 		{
@@ -296,12 +303,14 @@ namespace MultiTransportOrdersCore
 		std::int64_t effDepth = 0;
 		bool canTransportTarget = false;
 		bool hasRemainingCapacity = false;
+		bool hasPendingPickup = false;
 	};
 
 	struct LoadSelectionResult
 	{
 		int chosenSlot = -1;
 		bool targetBlocked = false;
+		bool startedNewRound = false;
 	};
 
 	inline std::uint64_t SquaredDistance2D(
@@ -315,21 +324,14 @@ namespace MultiTransportOrdersCore
 		return ux * ux + uz * uz;
 	}
 
-	inline LoadSelectionResult SelectBestLoadTransport(
+	inline int FindNearestLoadCandidate(
 		const std::vector<LoadCandidate>& candidates,
 		int targetSlot,
 		std::int64_t targetX,
 		std::int64_t targetDepth,
-		bool targetExternallyBlocked,
-		const TransportSessionState& session)
+		const TransportSessionState* respectSession,
+		bool requireNoPendingPickup)
 	{
-		LoadSelectionResult result;
-		if (targetSlot < 0 || targetExternallyBlocked || session.IsTargetAssigned(targetSlot))
-		{
-			result.targetBlocked = true;
-			return result;
-		}
-
 		bool found = false;
 		std::uint64_t bestDistSq = 0;
 		int bestSlot = -1;
@@ -339,9 +341,11 @@ namespace MultiTransportOrdersCore
 			const LoadCandidate& c = candidates[i];
 			if (c.slot < 0 || c.slot == targetSlot)
 				continue;
-			if (session.IsTransportAssigned(c.slot))
+			if (respectSession && respectSession->IsTransportAssigned(c.slot))
 				continue;
 			if (!c.canTransportTarget || !c.hasRemainingCapacity)
+				continue;
+			if (requireNoPendingPickup && c.hasPendingPickup)
 				continue;
 
 			const std::uint64_t distSq = SquaredDistance2D(c.effX, c.effDepth, targetX, targetDepth);
@@ -353,7 +357,66 @@ namespace MultiTransportOrdersCore
 			}
 		}
 
-		result.chosenSlot = bestSlot;
+		return bestSlot;
+	}
+
+	inline LoadSelectionResult SelectBestLoadTransport(
+		const std::vector<LoadCandidate>& candidates,
+		int targetSlot,
+		std::int64_t targetX,
+		std::int64_t targetDepth,
+		bool targetExternallyBlocked,
+		bool shiftHeld,
+		const TransportSessionState& session)
+	{
+		LoadSelectionResult result;
+		if (targetSlot < 0 || targetExternallyBlocked || session.IsTargetAssigned(targetSlot))
+		{
+			result.targetBlocked = true;
+			return result;
+		}
+
+		if (shiftHeld)
+		{
+			// Current round: pick nearest eligible transport not yet assigned in this round.
+			int slot = FindNearestLoadCandidate(
+				candidates, targetSlot, targetX, targetDepth, &session, false);
+			if (slot >= 0)
+			{
+				result.chosenSlot = slot;
+				return result;
+			}
+
+			// Multi-capacity round cycling: if every transport in this round was assigned but
+			// some still have remaining capacity, start a fresh round across those transports.
+			slot = FindNearestLoadCandidate(
+				candidates, targetSlot, targetX, targetDepth, nullptr, false);
+			if (slot >= 0)
+			{
+				result.chosenSlot = slot;
+				result.startedNewRound = true;
+			}
+			return result;
+		}
+
+		// Without Shift: prefer eligible transports that do not already have an unfinished
+		// pickup queued so repeated no-Shift Load clicks spread across idle transports first,
+		// falling back to any eligible transport once all are already picking up.
+		int slot = FindNearestLoadCandidate(
+			candidates, targetSlot, targetX, targetDepth, &session, true);
+		if (slot < 0)
+		{
+			slot = FindNearestLoadCandidate(
+				candidates, targetSlot, targetX, targetDepth, &session, false);
+		}
+		if (slot < 0)
+		{
+			slot = FindNearestLoadCandidate(
+				candidates, targetSlot, targetX, targetDepth, nullptr, false);
+			if (slot >= 0)
+				result.startedNewRound = true;
+		}
+		result.chosenSlot = slot;
 		return result;
 	}
 
@@ -371,11 +434,25 @@ namespace MultiTransportOrdersCore
 		return count;
 	}
 
+	inline unsigned int CountLoadTransportsWithCapacity(
+		const std::vector<LoadCandidate>& candidates)
+	{
+		unsigned int count = 0;
+		for (size_t i = 0; i < candidates.size(); ++i)
+		{
+			const LoadCandidate& c = candidates[i];
+			if (c.slot >= 0 && c.hasRemainingCapacity)
+				++count;
+		}
+		return count;
+	}
+
 	struct UnloadCandidate
 	{
 		int slot = -1;
 		unsigned int actualCargo = 0;
 		unsigned int projectedCargo = 0;
+		bool hasPendingUnload = false;
 		// Tier 0 (actualCargo > 0): earliest carried cargo pickup sequence (0 if untracked, e.g. savegame).
 		std::uint64_t cargoPickupSeq = 0;
 		// Tier 1 (actualCargo == 0, early queued unload): assignment sequence or fallback StartTime.
@@ -383,14 +460,29 @@ namespace MultiTransportOrdersCore
 		std::uint64_t pendingPickupSeq = 0;
 	};
 
+	struct UnloadSelectionResult
+	{
+		int chosenSlot = -1;
+		bool startedNewRound = false;
+	};
+
 	inline bool IsUnloadCandidateEligible(
 		const UnloadCandidate& c,
 		bool shiftHeld,
-		const TransportSessionState& session)
+		const TransportSessionState* respectSession,
+		bool requireNoPendingUnload)
 	{
-		if (c.slot < 0 || session.IsTransportAssigned(c.slot))
+		if (c.slot < 0)
 			return false;
-		return shiftHeld ? (c.projectedCargo > 0) : (c.actualCargo > 0);
+		if (respectSession && respectSession->IsTransportAssigned(c.slot))
+			return false;
+		if (shiftHeld)
+			return c.projectedCargo > 0;
+		if (c.actualCargo == 0)
+			return false;
+		if (requireNoPendingUnload && c.hasPendingUnload)
+			return false;
+		return true;
 	}
 
 	inline bool UnloadCandidatePrecedes(const UnloadCandidate& a, const UnloadCandidate& b)
@@ -423,21 +515,65 @@ namespace MultiTransportOrdersCore
 		return a.slot < b.slot;
 	}
 
-	inline int SelectBestUnloadTransport(
+	inline int FindBestUnloadCandidate(
 		const std::vector<UnloadCandidate>& candidates,
 		bool shiftHeld,
-		const TransportSessionState& session)
+		const TransportSessionState* respectSession,
+		bool requireNoPendingUnload)
 	{
 		const UnloadCandidate* best = nullptr;
 		for (size_t i = 0; i < candidates.size(); ++i)
 		{
 			const UnloadCandidate& c = candidates[i];
-			if (!IsUnloadCandidateEligible(c, shiftHeld, session))
+			if (!IsUnloadCandidateEligible(c, shiftHeld, respectSession, requireNoPendingUnload))
 				continue;
 			if (!best || UnloadCandidatePrecedes(c, *best))
 				best = &c;
 		}
 		return best ? best->slot : -1;
+	}
+
+	inline UnloadSelectionResult SelectBestUnloadTransport(
+		const std::vector<UnloadCandidate>& candidates,
+		bool shiftHeld,
+		const TransportSessionState& session)
+	{
+		UnloadSelectionResult result;
+		if (shiftHeld)
+		{
+			int slot = FindBestUnloadCandidate(candidates, true, &session, false);
+			if (slot >= 0)
+			{
+				result.chosenSlot = slot;
+				return result;
+			}
+
+			// Multi-capacity round cycling: if all transports got one unload in this round but
+			// some still have projectedCargo > 0, start a fresh round across them.
+			slot = FindBestUnloadCandidate(candidates, true, nullptr, false);
+			if (slot >= 0)
+			{
+				result.chosenSlot = slot;
+				result.startedNewRound = true;
+			}
+			return result;
+		}
+
+		// Without Shift: prefer loaded transports that do not already have an unfinished unload
+		// order queued so repeated no-Shift Unload clicks progress through T1, T2, ... even across
+		// the engine's auto-STOP reset or deselection/reselection. If every loaded transport
+		// already has a pending unload, fall back so the player can still redirect.
+		int slot = FindBestUnloadCandidate(candidates, false, &session, true);
+		if (slot < 0)
+			slot = FindBestUnloadCandidate(candidates, false, &session, false);
+		if (slot < 0)
+		{
+			slot = FindBestUnloadCandidate(candidates, false, nullptr, false);
+			if (slot >= 0)
+				result.startedNewRound = true;
+		}
+		result.chosenSlot = slot;
+		return result;
 	}
 
 	inline unsigned int CountRemainingUnloadTransports(
@@ -448,7 +584,20 @@ namespace MultiTransportOrdersCore
 		unsigned int count = 0;
 		for (size_t i = 0; i < candidates.size(); ++i)
 		{
-			if (IsUnloadCandidateEligible(candidates[i], shiftHeld, session))
+			if (IsUnloadCandidateEligible(candidates[i], shiftHeld, &session, !shiftHeld))
+				++count;
+		}
+		return count;
+	}
+
+	inline unsigned int CountUnloadTransportsWithCargo(
+		const std::vector<UnloadCandidate>& candidates,
+		bool shiftHeld)
+	{
+		unsigned int count = 0;
+		for (size_t i = 0; i < candidates.size(); ++i)
+		{
+			if (IsUnloadCandidateEligible(candidates[i], shiftHeld, nullptr, false))
 				++count;
 		}
 		return count;

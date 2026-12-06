@@ -253,10 +253,22 @@
     <ClCompile Include="NanoframeNoLos.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="RepairHealthSync.cpp">
+    <ClCompile Include="LoadedVtolStopFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TransportUnloadOrientationFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="MultiTransportOrders.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="RepairHealthSync.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="VtolPickupContentionFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TransportQueueCapacity.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="AlliedBuildQueueSync.cpp">
@@ -341,6 +353,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="ParticleWalk.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ExactFpu.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Pathfinder.cpp">
@@ -457,6 +472,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="commanderwarp.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="BuildRectangleGeometry.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ddraw.h">
@@ -693,6 +711,18 @@
     <ClInclude Include="NanoframeNoLos.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="VtolPickupContentionFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TransportQueueCapacity.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="LoadedVtolStopFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TransportUnloadOrientationFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="MultiTransportOrders.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -778,6 +808,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ParticleWalk.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ExactFpu.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Pathfinder.h">

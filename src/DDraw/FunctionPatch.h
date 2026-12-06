@@ -6,6 +6,17 @@
 
 class SingleHook;
 
+// Engine code a replacement relies on without replacing it (what the stock function calls, what
+// it reads): a range fingerprinted (FNV-1a) as the stock TotalA.exe has it.
+struct StockRange
+{
+	DWORD at, len, fnv;
+	const char* what;
+};
+
+// The first of `ranges` that is not the stock one, null when all are.
+const StockRange* FirstNotStock(const StockRange* ranges, size_t count);
+
 // One engine function replaced whole by ours: a 5-byte JMP at its entry, placed only when every
 // byte of the function is the stock one our replacement mirrors. A function that differs (another
 // exe, or another patch already in it) is left alone, so the replacement never runs in place of
@@ -23,6 +34,10 @@ public:
 	// first differing byte or the failed readback. With `enginePrologue` (check builds) it first
 	// builds Engine(). Does nothing once installed.
 	bool Install(const void* target, const char* installed, DWORD enginePrologue = 0);
+
+	// True when the function is the stock one, byte for byte; otherwise logs the first differing
+	// byte. Install() asks it; a module asks it first when it has work to do before its patch.
+	bool MatchesStock() const;
 
 	// Restores the engine's bytes and frees Engine(). Safe when nothing was installed.
 	void Remove();

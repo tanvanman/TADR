@@ -61,10 +61,11 @@ namespace
 		0xA1, 0xE8, 0x1D, 0x51, 0x00
 	};
 
-	const unsigned int kUnitStateSelected = 0x10u;
 	const unsigned int kUnitStateAlive = 0x10000000u;
 	const unsigned int kUnitStateDying = 0x20000000u;
+	const unsigned int kUnitDefVtolMask = 0x800u;           // UnitDefStruct::UnitTypeMask_0 bit 11 (canfly / VTOL)
 	const unsigned int kUnitDefCanLoadMask = 0x100u;        // UnitDefStruct::UnitTypeMask_1 bit 8
+	const unsigned int kMouseEventShiftKey = 0x04u;         // MOUSEEVENT::fwKeys MK_SHIFT bit
 	const unsigned int kOrderFlagDefaultMission = 0x4000u;
 	const unsigned int kMaxTransportWalk = 4096u;
 	const unsigned int kMaxOrderWalk = 4096u;
@@ -229,7 +230,7 @@ namespace
 	{
 		if (!unit || !unit->UnitType)
 			return false;
-		if ((unit->UnitSelected & kUnitStateSelected) == 0)
+		if ((unit->UnitSelected & UnitSelected_State) == 0)
 			return false;
 		if ((unit->UnitSelected & kUnitStateAlive) == 0 || (unit->UnitSelected & kUnitStateDying) != 0)
 			return false;
@@ -305,6 +306,7 @@ namespace
 	{
 		unsigned int projectedCargo = 0;
 		bool hasPendingPickup = false;
+		bool hasPendingUnload = false;
 		std::uint64_t earliestPendingPickupStartTime = 0;
 		bool hasEndPos = false;
 		std::int64_t endX = 0;
@@ -341,8 +343,12 @@ namespace
 			}
 			else if (g_missionIds.vtolUnload != 0 && idx == g_missionIds.vtolUnload)
 			{
-				if (order->State < 3 && summary.projectedCargo > 0)
-					--summary.projectedCargo;
+				if (order->State < 3)
+				{
+					summary.hasPendingUnload = true;
+					if (summary.projectedCargo > 0)
+						--summary.projectedCargo;
+				}
 			}
 			else if (g_missionIds.groundUnload != 0 && idx == g_missionIds.groundUnload)
 			{
@@ -350,8 +356,12 @@ namespace
 					order->State >= 2
 					&& order->AttackTargat != nullptr
 					&& order->AttackTargat->TransporterUnit_p != transport;
-				if (!alreadyDetached && summary.projectedCargo > 0)
-					--summary.projectedCargo;
+				if (!alreadyDetached)
+				{
+					summary.hasPendingUnload = true;
+					if (summary.projectedCargo > 0)
+						--summary.projectedCargo;
+				}
 			}
 			else if (g_missionIds.vtolLanding != 0 && idx == g_missionIds.vtolLanding)
 			{
@@ -419,7 +429,7 @@ namespace
 		// UnitsAry_End is inclusive (points AT the last UnitStruct owned by this player).
 		for (UnitStruct* u = player.Units; u <= player.UnitsAry_End; ++u)
 		{
-			if ((u->UnitSelected & kUnitStateSelected) == 0)
+			if ((u->UnitSelected & UnitSelected_State) == 0)
 				continue;
 			if ((u->UnitSelected & kUnitStateAlive) == 0 || (u->UnitSelected & kUnitStateDying) != 0)
 				continue;
@@ -476,7 +486,7 @@ namespace
 				? (canTransportFn(t, target) != 0)
 				: false;
 			const bool allowProjectedFromFull =
-#if defined(TRANSPORT_QUEUE_CAPACITY_ENABLE) && TRANSPORT_QUEUE_CAPACITY_ENABLE
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
 				true;
 #else
 				cand.canTransportTarget;
@@ -484,6 +494,7 @@ namespace
 			cand.hasRemainingCapacity = shiftHeld
 				? (queue.projectedCargo < capacity && (actualCargo < capacity || allowProjectedFromFull))
 				: (actualCargo < capacity);
+			cand.hasPendingPickup = queue.hasPendingPickup;
 			outCandidates->push_back(cand);
 		}
 	}
@@ -511,6 +522,7 @@ namespace
 			cand.slot = slot;
 			cand.actualCargo = actualCargo;
 			cand.projectedCargo = queue.projectedCargo;
+			cand.hasPendingUnload = queue.hasPendingUnload;
 			if (actualCargo > 0)
 			{
 				cand.cargoPickupSeq = g_pickupHistory.QueryEarliestCargoPickupSeq(slot, carried);
@@ -573,7 +585,7 @@ namespace
 
 		// Only non-VTOL transports re-attach the same cargo across internal pieces (crane -> deck).
 		const bool preserveSameCarrierSeq =
-			(carrier->UnitType != nullptr && (carrier->UnitType->UnitTypeMask_0 & 0x800u) == 0);
+			(carrier->UnitType != nullptr && (carrier->UnitType->UnitTypeMask_0 & kUnitDefVtolMask) == 0);
 		g_pickupHistory.OnUnitAttached(
 			cargoSlot,
 			reinterpret_cast<std::uintptr_t>(cargo),
@@ -582,9 +594,31 @@ namespace
 			preserveSameCarrierSeq);
 	}
 
+	bool AnyTransportResolvesPickup(
+		TAdynmemStruct* ta,
+		const std::vector<UnitStruct*>& transports,
+		unsigned int orderIntent,
+		UnitStruct* target)
+	{
+		if (!ta || !target)
+			return false;
+		ResolveMissionIntentFn resolveFn =
+			reinterpret_cast<ResolveMissionIntentFn>(kResolveMissionIntentAddr);
+		for (size_t i = 0; i < transports.size(); ++i)
+		{
+			if (transports[i] == target)
+				continue;
+			unsigned char testIdx = 0;
+			resolveFn(&testIdx, orderIntent, transports[i], target, &ta->MouseMapPos);
+			if (IsPickupOrderIndex(testIdx))
+				return true;
+		}
+		return false;
+	}
+
 	int __stdcall ResolveCursorProc(PInlineX86StackBuffer buf)
 	{
-		const TAdynmemStruct* ta = *reinterpret_cast<TAdynmemStruct* const*>(kTADynMemPtrAddr);
+		TAdynmemStruct* ta = *reinterpret_cast<TAdynmemStruct**>(kTADynMemPtrAddr);
 		int localId = -1;
 		if (!SyncGameSessionAndGetLocalPlayer(ta, &localId) || !RefreshMissionOrderIds())
 			return 0;
@@ -592,12 +626,58 @@ namespace
 		const unsigned char prepared = ta->PrepareOrder_Type;
 		const bool isExplicitLoad = (prepared == static_cast<unsigned char>(ordertype::LOAD));
 		const bool isExplicitUnload = (prepared == static_cast<unsigned char>(ordertype::UNLOAD));
+		const bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+
 		if (!isExplicitLoad && !isExplicitUnload)
 		{
 			if (g_session.Mode() == SessionMode::ExplicitLoad
 				|| g_session.Mode() == SessionMode::ExplicitUnload)
 			{
 				g_session.Reset();
+			}
+
+			// Implicit (smart right-click) Load cursor feedback for pure-transport selections:
+			// show unavailable cursor if hovering a unit that would resolve to pickup but is
+			// already targeted/queued or no selected transport has remaining capacity.
+			const bool isImplicitIntent =
+				(prepared == static_cast<unsigned char>(ordertype::STOP)
+					|| prepared == static_cast<unsigned char>(ordertype::MOVE));
+			if (!isImplicitIntent || ta->MouseOverUnit == 0)
+				return 0;
+
+			std::vector<UnitStruct*> transports;
+			std::vector<int> sortedSlots;
+			unsigned int nonTransportCount = 0;
+			CollectSelectedLocalUnits(ta, localId, &transports, &sortedSlots, &nonTransportCount);
+			if (transports.size() < 2 || nonTransportCount != 0)
+				return 0;
+
+			UnitStruct* target = ResolveUnitBySlot(ta, ta->MouseOverUnit);
+			if (!target || !AnyTransportResolvesPickup(ta, transports, prepared, target))
+				return 0;
+
+			const bool blocked =
+				target->TransporterUnit_p != nullptr
+				|| IsTargetAlreadyQueuedForPickup(transports, target);
+			std::vector<LoadCandidate> candidates;
+			BuildLoadCandidates(ta, transports, target, shiftHeld, &candidates);
+
+			TransportSessionState previewSession;
+			const TransportSessionState& activeSession =
+				(shiftHeld && g_session.Mode() == SessionMode::ImplicitLoad) ? g_session : previewSession;
+			const LoadSelectionResult sel = SelectBestLoadTransport(
+				candidates,
+				static_cast<int>(target->UnitInGameIndex),
+				ScaledFixedX(target),
+				ScaledFixedDepth(target),
+				blocked,
+				shiftHeld,
+				activeSession);
+			if (sel.chosenSlot < 0)
+			{
+				buf->Eax = kCursorUnavailable;
+				buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(kResolveCursorRetAddr);
+				return X86STRACKBUFFERCHANGE;
 			}
 			return 0;
 		}
@@ -610,8 +690,6 @@ namespace
 
 		const SessionMode mode = isExplicitLoad ? SessionMode::ExplicitLoad : SessionMode::ExplicitUnload;
 		g_session.Sync(mode, sortedSlots);
-
-		const bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 
 		if (isExplicitLoad)
 		{
@@ -630,6 +708,7 @@ namespace
 				ScaledFixedX(target),
 				ScaledFixedDepth(target),
 				blocked,
+				shiftHeld,
 				g_session);
 			if (sel.chosenSlot < 0)
 			{
@@ -644,7 +723,7 @@ namespace
 		// en-route empty transports before Shift is held, preventing accidental cancellation).
 		std::vector<UnloadCandidate> candidates;
 		BuildUnloadCandidates(ta, transports, &candidates);
-		if (SelectBestUnloadTransport(candidates, shiftHeld, g_session) < 0)
+		if (SelectBestUnloadTransport(candidates, shiftHeld, g_session).chosenSlot < 0)
 		{
 			buf->Eax = kCursorUnavailable;
 			buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(kResolveCursorRetAddr);
@@ -687,12 +766,13 @@ namespace
 			ScaledFixedX(target),
 			ScaledFixedDepth(target),
 			targetBlocked,
+			shiftFlag,
 			g_session);
 
 		if (sel.chosenSlot < 0)
 		{
 			if (mode == SessionMode::ExplicitLoad
-				&& CountRemainingLoadTransports(candidates, g_session) == 0)
+				&& CountLoadTransportsWithCapacity(candidates) == 0)
 			{
 				g_terminateModeAfterDispatch = true;
 				g_session.Reset();
@@ -726,14 +806,24 @@ namespace
 			chosen->UnitID,
 			shiftFlag && beforeQueue.hasPendingPickup);
 
+		if (sel.startedNewRound)
+			g_session.ClearAssignedTransports();
 		g_session.MarkTransportAssigned(sel.chosenSlot);
 		g_session.MarkTargetAssigned(static_cast<int>(target->UnitInGameIndex));
 
-		if (mode == SessionMode::ExplicitLoad)
+		// Re-check remaining transports after this assignment. For multi-capacity transports
+		// (e.g. transport ships) in a Shift chain, once every transport has received one pickup
+		// in this round we cycle into a fresh round if any transport still has open capacity;
+		// once no transport has remaining capacity (e.g. capacity-1 transports after 1 click each),
+		// explicit Load terminates cleanly.
+		BuildLoadCandidates(ta, transports, target, shiftFlag, &candidates);
+		if (CountRemainingLoadTransports(candidates, g_session) == 0)
 		{
-			// Re-check remaining unassigned eligible transports after this assignment.
-			BuildLoadCandidates(ta, transports, target, shiftFlag, &candidates);
-			if (CountRemainingLoadTransports(candidates, g_session) == 0)
+			if (shiftFlag && CountLoadTransportsWithCapacity(candidates) > 0)
+			{
+				g_session.ClearAssignedTransports();
+			}
+			else if (mode == SessionMode::ExplicitLoad)
 			{
 				g_terminateModeAfterDispatch = true;
 				g_session.Reset();
@@ -756,10 +846,10 @@ namespace
 		std::vector<UnloadCandidate> candidates;
 		BuildUnloadCandidates(ta, transports, &candidates);
 
-		const int chosenSlot = SelectBestUnloadTransport(candidates, shiftFlag, g_session);
-		if (chosenSlot < 0)
+		const UnloadSelectionResult sel = SelectBestUnloadTransport(candidates, shiftFlag, g_session);
+		if (sel.chosenSlot < 0)
 		{
-			if (CountRemainingUnloadTransports(candidates, shiftFlag, g_session) == 0)
+			if (CountUnloadTransportsWithCargo(candidates, shiftFlag) == 0)
 			{
 				g_terminateModeAfterDispatch = true;
 				g_session.Reset();
@@ -767,7 +857,7 @@ namespace
 			return true;
 		}
 
-		UnitStruct* chosen = FindTransportBySlot(transports, chosenSlot);
+		UnitStruct* chosen = FindTransportBySlot(transports, sel.chosenSlot);
 		if (!chosen)
 			return true;
 
@@ -781,14 +871,23 @@ namespace
 			NewMainOrder2UnitFn newOrderFn =
 				reinterpret_cast<NewMainOrder2UnitFn>(kNewMainOrder2UnitAddr);
 			newOrderFn(missionIdx, shiftFlag ? 1 : 0, chosen, nullptr, worldPos, lPar1, lPar2);
-			g_session.MarkTransportAssigned(chosenSlot);
+			if (sel.startedNewRound)
+				g_session.ClearAssignedTransports();
+			g_session.MarkTransportAssigned(sel.chosenSlot);
 		}
 
 		BuildUnloadCandidates(ta, transports, &candidates);
 		if (CountRemainingUnloadTransports(candidates, shiftFlag, g_session) == 0)
 		{
-			g_terminateModeAfterDispatch = true;
-			g_session.Reset();
+			if (shiftFlag && CountUnloadTransportsWithCargo(candidates, true) > 0)
+			{
+				g_session.ClearAssignedTransports();
+			}
+			else
+			{
+				g_terminateModeAfterDispatch = true;
+				g_session.Reset();
+			}
 		}
 		return true;
 	}
@@ -803,13 +902,13 @@ namespace
 			return 0;
 
 		// __stdcall stack at 0x0048CF30 entry:
-		//   [Esp+0x04] MOUSEEVENT* mouseEvent (fwKeys at +0x08, Shift bit = 0x04)
+		//   [Esp+0x04] const MOUSEEVENT* mouseEvent (fwKeys at +0x08, MK_SHIFT = 0x04)
 		//   [Esp+0x08] unsigned int orderIntent (low byte)
 		//   [Esp+0x0C] unsigned int explicitCobIndex
 		//   [Esp+0x10] Position_Dword* worldPos
 		//   [Esp+0x14] int lPar1
 		//   [Esp+0x18] int lPar2
-		const BYTE* mouseEvent = *reinterpret_cast<const BYTE* const*>(buf->Esp + 0x04u);
+		const MOUSEEVENT* mouseEvent = *reinterpret_cast<const MOUSEEVENT* const*>(buf->Esp + 0x04u);
 		const unsigned int orderIntent = (*reinterpret_cast<const DWORD*>(buf->Esp + 0x08u)) & 0xFFu;
 		Position_Dword* worldPos = *reinterpret_cast<Position_Dword* const*>(buf->Esp + 0x10u);
 		const int lPar1 = *reinterpret_cast<const int*>(buf->Esp + 0x14u);
@@ -821,7 +920,7 @@ namespace
 			return 0;
 		}
 
-		const bool shiftFlag = ((*reinterpret_cast<const DWORD*>(mouseEvent + 0x08u)) & 0x04u) != 0;
+		const bool shiftFlag = (mouseEvent->fwKeys & kMouseEventShiftKey) != 0;
 
 		std::vector<UnitStruct*> transports;
 		std::vector<int> sortedSlots;
@@ -853,33 +952,11 @@ namespace
 		{
 			// Smart right-click / left-click Load on a friendly loadable unit with pure transports.
 			UnitStruct* target = ResolveUnitBySlot(ta, ta->MouseOverUnit);
-			if (target != nullptr)
+			if (target != nullptr && AnyTransportResolvesPickup(ta, transports, orderIntent, target))
 			{
-				ResolveMissionIntentFn resolveFn =
-					reinterpret_cast<ResolveMissionIntentFn>(kResolveMissionIntentAddr);
-				bool anyResolvesPickup = false;
-				for (size_t i = 0; i < transports.size(); ++i)
-				{
-					if (transports[i] == target)
-						continue;
-					unsigned char testIdx = 0;
-					resolveFn(&testIdx, orderIntent, transports[i], target, &ta->MouseMapPos);
-					if (IsPickupOrderIndex(testIdx))
-					{
-						anyResolvesPickup = true;
-						break;
-					}
-				}
-				if (anyResolvesPickup)
-				{
-					handled = HandleLoadDispatch(
-						ta, transports, sortedSlots, SessionMode::ImplicitLoad,
-						orderIntent, shiftFlag, worldPos, lPar1, lPar2);
-				}
-				else
-				{
-					g_session.Reset();
-				}
+				handled = HandleLoadDispatch(
+					ta, transports, sortedSlots, SessionMode::ImplicitLoad,
+					orderIntent, shiftFlag, worldPos, lPar1, lPar2);
 			}
 			else
 			{

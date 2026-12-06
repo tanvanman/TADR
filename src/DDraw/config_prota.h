@@ -2,6 +2,9 @@
 
 #define TDRAW_CONFIG_NAME "prota"
 
+// Alt turns the line tool's row into a filled building grid (tahook.cpp). Needs TA_HOOK_ENABLE 1.
+#define GRID_BUILDING_ENABLE 0
+
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 1
 
@@ -201,6 +204,18 @@
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 1
+
+// Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
+#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 1
+
+// Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 1
+
+// Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
+#define LOADED_VTOL_STOP_FIX_ENABLE 1
+
+// Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 1
 
 // Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
 #define MULTI_TRANSPORT_ORDERS_ENABLE 1

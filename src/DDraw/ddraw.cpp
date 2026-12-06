@@ -54,6 +54,10 @@ using namespace std;
 #include "ReloadBars.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "VtolPickupContentionFix.h"
+#include "TransportQueueCapacity.h"
+#include "LoadedVtolStopFix.h"
+#include "TransportUnloadOrientationFix.h"
 #include "MultiTransportOrders.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
@@ -67,6 +71,7 @@ using namespace std;
 #include "TargetCandidates.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
+#include "ExactFpu.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -333,6 +338,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();
 		ParticleWalk::Install();
+		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
 #endif
 		BuildWeaponSlotGuard::Install();
@@ -340,6 +346,18 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		VtolRepairBeamFix::Install();
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
+#endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE
+		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
+		TransportQueueCapacity::Install();   // own bytes only: 0x489ACB in CanTransportUnit and 0x40679C in Ground_Pickup (recorder Transporters.pas is at 0x406789)
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE
+		LoadedVtolStopFix::Install();        // own bytes only: 0x401C55 in STOP (0x401C20); skips VTOL_LANDIFCAN when carrying cargo
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
 #endif
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
@@ -366,6 +384,18 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
+#endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE
+		VtolPickupContentionFix::Shutdown();
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
+		TransportQueueCapacity::Shutdown();
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE
+		LoadedVtolStopFix::Shutdown();
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Shutdown();
 #endif
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Shutdown();
@@ -421,6 +451,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		TargetCandidates::Shutdown();
 		ParticleWalk::Shutdown();
 		Pathfinder::Shutdown();
+		ExactFpu::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();
