@@ -68,6 +68,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Display-only remote repair/build health sync                y     n     n      n     n      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
   air transports abort competing pickups once taken           y     n     n      n     n      n      n
+  Shift-queued loads evaluate projected transport capacity    y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -121,6 +122,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.6.4
+- Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected capacity (thanks
+  TAG_Venom; see NEW FEATURES IN DETAIL)
 
 *2026.12.6.3
 - Fix air transports stalling or stealing cargo when multiple transports attempt to pick up the same unit (prota; thanks
@@ -442,6 +447,17 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Projected transport capacity for Shift-queued loads
+  When you Shift-queue a Load order on a transport, the capacity check now walks
+  the transport's existing order queue in order. Queued Unloads (and landings on
+  a repair pad) free a slot and queued Loads take one, so a full capacity-1
+  transport can queue Unload -> Load -> Unload chains. Queuing more Loads than
+  the transport can hold without an Unload in between is refused. Shift-clicking
+  an already queued Load still cancels it. Orders without Shift still check the
+  cargo actually carried, and a ground transport refuses a pickup at execution
+  time if it is still full (for example because a queued Unload failed). The
+  cargo indicator still shows the actual cargo and capacity.
 
 - Grid building
   With a building selected for placement, hold the Autoclick key (X by
