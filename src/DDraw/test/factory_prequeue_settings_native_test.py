@@ -145,7 +145,7 @@ void NativeIndividualSettings(){
         assert((f.Child()->UnitSelected&0x3c0000u)==((move<<18)|(fire<<20)));
         assert(f.Child()->SquadNumber==squad&&f.Child()->Health==1);
         assert(Head(f.Child())==construction);
-        assert(Queue(f.Child())==std::vector<unsigned>({Action("GetBuilt"),Action("Stop")}));
+        assert(Queue(f.Child())==std::vector<unsigned>({Action("GetBuilt"),Action("Park")}));
         assert(g_explicitSettings.find(f.Child())==g_explicitSettings.end());
     }
     // Explicitly removing group membership is also an individual decision.

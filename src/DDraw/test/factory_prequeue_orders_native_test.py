@@ -2,7 +2,7 @@
 """Run native order insertion and factory completion through the real Win32 hooks.
 
 Uses the selection fixture's synthetic, rebased memory image, not a running TA.
-The reviewed 43ADC0, 439F80 and 402DA0 instruction snapshots execute unchanged
+The reviewed 43ADC0, 439F80, 4384A0, 402FC0 and 402DA0 snapshots execute unchanged
 apart from the GetBuilt x87 zero operand. Allocator, order construction and
 unrelated script/UI lookups are controlled bridges; native queue linkage,
 protected-order retention, completion branches and return values execute here.
@@ -77,6 +77,48 @@ REMOVE_ORDER = bytes.fromhex('''
     ce e8 22 02 00 00 56 e8 4c af 07 00 83 c4 04 5e c2 08 00
 ''')
 
+# Ground-factory attachment installs this protected BeCarried order before
+# BuildingBuild inserts GetBuilt. Leaving it out hides default-rally regressions.
+CARRIER_ORDER = bytes.fromhex('''
+    53 8b 5c 24 08 55 56 8b 83 86 00 00 00 57 85 c0 0f 84 c9 00 00 00 83 c3
+    5c 8b fb 8b 2b 8b 37 85 f6 74 35 f6 46 42 04 74 05 8d 7e 4a eb 24 8b 46
+    4a 3b f5 89 07 74 07 81 4e 42 00 00 01 00 85 f6 74 10 8b ce e8 07 1d 00
+    00 56 e8 31 ca 07 00 83 c4 04 8b 37 85 f6 75 cb 6a 56 e8 11 ca 07 00 8b f0
+    83 c4 04 85 f6 74 29 8b 7c 24 14 6a 00 6a 00 6a 00 8b 8f 86 00 00 00 6a
+    00 51 51 8b cc 68 e8 50 50 00 e8 38 02 00 00 8b ce e8 91 1b 00 00 eb 06
+    8b 7c 24 14 33 c0 8b 48 42 81 e1 00 00 04 00 74 05 8b 77 60 eb 02 8b 33
+    85 c9 8d 57 60 75 02 8b d3 8b 0a 3b ce 74 0a 8d 51 4a 8b 49 4a 3b ce 75
+    f6 89 02 89 78 0e 85 f6 89 70 4a 74 11 8b 56 42 8b 48 42 81 e2 00 40 00
+    00 0b ca 89 48 42 5f 5e 5d 5b c2 04 00
+''')
+BE_CARRIED = bytes.fromhex('''
+    8b 54 24 04 8b 82 86 00 00 00 85 c0 75 08 b8 05 00 00 00 c2 0c 00 8b 4c
+    24 08 33 c0 8a 41 05 83 e8 00 74 1a 48 74 08 b8 07 00 00 00 c2 0c 00 6a
+    0a e8 8a 6e 03 00 b8 02 00 00 00 c2 0c 00 6a 03 8b ca e8 a9 68 08 00 b8
+    01 00 00 00 c2 0c 00
+''')
+PARK = bytes.fromhex('''
+    83 ec 14 33 c0 56 8b 74 24 20 57 8a 46 05 83 e8 00 74 4b 48 74 0d b8 07
+    00 00 00 5f 5e 83 c4 14 c2 0c 00 f6 44 24 28 20 74 0d b8 05 00 00 00 5f
+    5e 83 c4 14 c2 0c 00 8b 46 4a 85 c0 74 0d b8 05 00 00 00 5f 5e 83 c4 14
+    c2 0c 00 6a 1e 8b ce e8 8c 3c 03 00 33 c0 5f 5e 83 c4 14 c2 0c 00 8b 4c
+    24 20 83 39 00 75 0d b8 07 00 00 00 5f 5e 83 c4 14 c2 0c 00 8b 91 92 00
+    00 00 8b 82 41 02 00 00 c1 e8 0b a8 01 74 34 83 c1 6a 8d 56 22 8b 01 89
+    02 8b 41 04 89 42 04 8b 49 08 51 89 4a 08 8b cc 68 cc 16 50 00 e8 16 25
+    03 00 8b ce e8 3f 29 03 00 33 c0 5f 5e 83 c4 14 c2 0c 00 66 83 ba c0 01
+    00 00 00 0f bf 41 7e 7c 03 83 c0 03 8d 14 85 00 00 00 00 83 c1 6a 66 89
+    54 24 14 8d 14 40 66 89 54 24 16 8b d1 8b 0a c1 e9 14 8b 7a 04 66 89 4c
+    24 08 89 7c 24 0c 8b 52 08 c1 ea 14 66 89 54 24 0a 8b 4c 24 08 8b 54 24
+    14 2b ca 8b 54 24 0a 66 89 4c 24 28 8b 4c 24 16 2b d1 8d 0c c5 00 00 00
+    00 66 89 54 24 2a 8d 14 40 d1 e2 66 89 4c 24 24 8b 4c 24 28 66 89 54 24
+    26 8b 44 24 24 50 51 8b ce e8 ea 27 03 00 c7 46 06 e0 00 00 00 5f b8 01
+    00 00 00 5e 83 c4 14 c2 0c 00
+''')
+# Independent native templates also verify constructor-bridge flag constants.
+STOP_TEMPLATE = bytes.fromhex('b0 12 50 00 20 1c 40 00 00 00 00 00 00 00 00 00 13 00 00 00 00 a8 12 50 00')
+BE_CARRIED_TEMPLATE = bytes.fromhex('60 11 50 00 c0 2f 40 00 00 00 00 00 00 00 00 00 13 24 00 00 00 54 11 50 00')
+PARK_TEMPLATE = bytes.fromhex('70 14 50 00 a0 61 40 00 00 00 00 00 00 00 00 00 0e 00 00 00 00 68 14 50 00')
+
 
 
 EXTRA = r'''
@@ -97,10 +139,12 @@ static_assert(offsetof(RawOrder,flags)==0x42,"Native queue flags");
 static_assert(offsetof(RawOrder,next)==0x4a,"Native next order");
 
 static std::vector<void*> ownedOrders;
-static unsigned refreshCalls=0,timerCalls=0;
+static unsigned refreshCalls=0,timerCalls=0,clearanceCalls=0;
+static RawOrder* clearanceOrder=nullptr;
+static DWORD clearanceOrigin=0,clearanceExtent=0;
 static COBHandle orderHandlers[32]={};
 static const char* orderNames[]={nullptr,"GetBuilt","BuildingBuild","Standing_MoveOrder",
-    "Standing_FireOrder","Move","Patrol","Guard","Attack","Repair","Reclaim","Build","Stop"};
+    "Standing_FireOrder","Move","Patrol","Guard","Attack","Repair","Reclaim","Build","Stop","BeCarried","Park"};
 unsigned Action(const char* name){
     for(unsigned i=1;i<std::size(orderNames);++i)
         if(std::strcmp(orderNames[i],name)==0)return i;
@@ -120,6 +164,8 @@ unsigned NativeFlags(unsigned action){
     case 10:return 0x100800; // Reclaim, template 4FC8C3
     case 11:return 0x100508; // MobileBuild, template 4FC82D
     case 12:return 0;
+    case 13:return 0x24; // BeCarried, native protected transport order 4FC5EE
+    case 14:return 0; // Park, template 4FC7B0, native factory exit/clearance
     default:
         std::fprintf(stderr,"Unknown native constructor action: 0x%08x\n",action);
         assert(false);return 0;
@@ -147,13 +193,17 @@ void __stdcall RefreshUnit(UnitStruct*){++refreshCalls;}
 void __fastcall DelayOrder(RawOrder*,void*,unsigned){++timerCalls;}
 void __fastcall StartScript(UnitStruct*,void*,unsigned){}
 void __stdcall SignalScript(UnitStruct*,unsigned){}
+void __fastcall RequestClearance(RawOrder* order,void*,DWORD origin,DWORD extent){
+    ++clearanceCalls;clearanceOrder=order;clearanceOrigin=origin;clearanceExtent=extent;
+}
 BYTE* __fastcall Lookup(BYTE* result,void*,const char* name){
     const auto p=reinterpret_cast<std::uintptr_t>(name);
     if(p==0x005010a4u)*result=static_cast<BYTE>(Action("Move"));
     else if(p==0x0050109cu)*result=static_cast<BYTE>(Action("Patrol"));
+    else if(p==0x005050e8u)*result=static_cast<BYTE>(Action("BeCarried"));
     else {
         if(p!=0x00501358u)std::fprintf(stderr,"Unknown native action-name pointer: 0x%08x\n",unsigned(p));
-        assert(p==0x00501358u);*result=static_cast<BYTE>(Action("Stop"));
+        assert(p==0x00501358u);*result=static_cast<BYTE>(Action("Park"));
     }
     return result;
 }
@@ -199,8 +249,13 @@ struct OrdersFixture {
         // heap orders built and linked by the actual native insertion code.
         Child()->UnitOrders=nullptr;Factory()->UnitOrders=nullptr;
         Request(Factory(),"BuildingBuild",true,Child());
+        // Real 4384A0 is called by ground-factory attachment (48AD1F).
+        reinterpret_cast<void(__stdcall*)(UnitStruct*)>(0x204384a0u)(Child());
+        assert(Queue(Child())==std::vector<unsigned>({Action("BeCarried")}));
+        assert(Head(Child())->flags==0x24&&Head(Child())->target==Factory());
         Request(Child(),"GetBuilt",true,Factory());
         assert(Head(Child())->flags==0x225);
+        assert(Queue(Child())==std::vector<unsigned>({Action("GetBuilt"),Action("BeCarried")}));
         assert(FactoryPrequeue::CanSelect(Child()));
     }
     ~OrdersFixture(){ClearOrders(Child());ClearOrders(Factory());}
@@ -232,7 +287,7 @@ void NativeOrdersAndCompletion(){
     {
         OrdersFixture f; DWORD position[3]={0x100000,0,0x200000};
         reinterpret_cast<Insert>(0x2043adc0u)(0xa5a50000u|Action("Move"),1,f.Child(),nullptr,position,0,0);
-        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("Move")}));
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Move")}));
     }
     const char* actions[]={"Move","Patrol","Guard","Attack","Repair","Reclaim","Build","Stop"};
     for(const char* action:actions){
@@ -240,11 +295,11 @@ void NativeOrdersAndCompletion(){
         const auto build=child->Nanoframe;
         const auto health=child->Health;
         Request(child,action,false);
-        assert(Head(child)==barrier&&Queue(child)==std::vector<unsigned>({1,Action(action)}));
+        assert(Head(child)==barrier&&Queue(child)==std::vector<unsigned>({1,Action("BeCarried"),Action(action)}));
         Request(child,"Move",true);
-        assert(Queue(child)==std::vector<unsigned>({1,Action(action),Action("Move")}));
+        assert(Queue(child)==std::vector<unsigned>({1,Action("BeCarried"),Action(action),Action("Move")}));
         Request(child,"Guard",false);
-        assert(Head(child)==barrier&&Queue(child)==std::vector<unsigned>({1,Action("Guard")}));
+        assert(Head(child)==barrier&&Queue(child)==std::vector<unsigned>({1,Action("BeCarried"),Action("Guard")}));
         assert(child->Nanoframe==build&&child->Health==health&&barrier->target==f.Factory());
         // Construction still owns dispatch while the remaining fraction is
         // non-zero; ordinary orders sit after it rather than executing early.
@@ -257,38 +312,84 @@ void NativeOrdersAndCompletion(){
     g_hooks[rallyIndex].reset();Flush();
     {OrdersFixture f;Request(f.Child(),"Attack",false);Request(f.Factory(),"Patrol",true);
         f.Released();assert(f.Finish()==5);
-        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("Attack"),Action("Patrol")}));}
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Attack"),Action("Patrol")}));}
     FactoryPrequeue::Shutdown();FactoryPrequeue::Install();assert(g_installed);Flush();
     for(bool factoryRally:{false,true}){
         OrdersFixture f;Request(f.Child(),"Build",false);Request(f.Child(),"Move",true);
         if(factoryRally){Request(f.Factory(),"Move",true);Request(f.Factory(),"Patrol",true);}
         f.Released();auto* old=Head(f.Child());assert(f.Finish()==5&&Head(f.Child())==old);
-        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("Build"),Action("Move")}));
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Build"),Action("Move")}));
         // Return 5 requests normal native dispatcher removal of GetBuilt.
-        // Execute that native removal too: the first individual order is next.
+        // Execute native removal and detached BeCarried completion too. The
+        // transport barrier stays native, then the individual order is next.
         reinterpret_cast<Remove>(0x20439f80u)(f.Child(),old);
+        auto* carried=Head(f.Child());assert(carried->action==Action("BeCarried"));
+        assert(reinterpret_cast<Complete>(0x20402fc0u)(f.Child(),carried,0)==5);
+        reinterpret_cast<Remove>(0x20439f80u)(f.Child(),carried);
         assert(Queue(f.Child())==std::vector<unsigned>({Action("Build"),Action("Move")}));
     }
     // A product with no individual orders still gets the factory's ordinary
-    // rally sequence, or native Stop when the factory has no Move/Patrol.
+    // rally sequence, or native Park when the factory has no Move/Patrol.
     {OrdersFixture f;f.Released();assert(f.Finish()==5);
-        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("Stop")}));}
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Park")}));
+        auto* barrier=Head(f.Child());reinterpret_cast<Remove>(0x20439f80u)(f.Child(),barrier);
+        auto* carried=Head(f.Child());
+        assert(reinterpret_cast<Complete>(0x20402fc0u)(f.Child(),carried,0)==5);
+        reinterpret_cast<Remove>(0x20439f80u)(f.Child(),carried);
+        assert(Queue(f.Child())==std::vector<unsigned>({Action("Park")}));
+        // Execute the real ground Park handler through its clearance request.
+        // Only the pathfinding bridge is controlled; the native handler must
+        // calculate the area, request it, and wait for movement notifications.
+        auto* park=Head(f.Child());
+        *reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(f.Child())+0x6a)=10u<<20;
+        *reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(f.Child())+0x72)=20u<<20;
+        *reinterpret_cast<short*>(reinterpret_cast<BYTE*>(f.Child())+0x7e)=2;
+        const auto requests=clearanceCalls;
+        assert(reinterpret_cast<Complete>(0x204061a0u)(f.Child(),park,0)==1);
+        assert(clearanceCalls==requests+1&&clearanceOrder==park&&park->wake==0xe0);
+        assert(static_cast<short>(clearanceOrigin)==-10&&static_cast<short>(clearanceOrigin>>16)==5);
+        assert(static_cast<short>(clearanceExtent)==40&&static_cast<short>(clearanceExtent>>16)==30);}
     {OrdersFixture f;Request(f.Factory(),"Move",true);Request(f.Factory(),"Patrol",true);
         f.Released();assert(f.Finish()==5);
-        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("Move"),Action("Patrol")}));}
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Move"),Action("Patrol")}));}
+    // A Shift order is appended behind the protected transport barrier. It
+    // must still override factory rally without dropping that internal order.
+    {OrdersFixture f;Request(f.Child(),"Move",true);Request(f.Factory(),"Patrol",true);
+        f.Released();assert(f.Finish()==5);
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Move")}));}
     assert(ownedOrders.empty());FactoryPrequeue::Shutdown();Flush();
-    std::puts("Native protected GetBuilt insertion/replacement, delayed dispatch, individual completion orders and default rally passed");
+    std::puts("Native GetBuilt/BeCarried attachment, individual orders, default Park clearance and factory rally passed");
 }
 '''
 
 
-def emit(folder):
+def emit(folder, legacy_carrier_classifier=False):
     assert len(NEW_ORDER) == 0x43afb4-0x43adc0
     assert len(GET_BUILT) == 0x402fb9-0x402da0
     assert len(REMOVE_ORDER) == 0x439fdb-0x439f80
+    assert len(CARRIER_ORDER) == 0x438586-0x4384a0
+    assert len(BE_CARRIED) == 0x40300f-0x402fc0
+    assert len(PARK) == 0x4062fa-0x4061a0
+    assert struct.unpack_from('<I', STOP_TEMPLATE, 17)[0] == 0
+    assert struct.unpack_from('<I', BE_CARRIED_TEMPLATE, 17)[0] == 0x24
+    assert struct.unpack_from('<I', PARK_TEMPLATE, 17)[0] == 0
     assert GET_BUILT[0x402dd5-0x402da0:0x402dda-0x402da0] == bytes.fromhex('33 db 8b 45 16')
     cpp, hooks = selection.emit(folder)
     source = cpp.read_text()
+    if legacy_carrier_classifier:
+        # Negative control: change only the old classification predicate, not
+        # queue construction or expected native Park/rally behavior.
+        start = source.index('    bool ProductHasIndividualOrders(')
+        end = source.index('    int __stdcall ProductRallyProc(', start)
+        source = source[:start] + r'''
+    bool ProductHasIndividualOrders(UnitStruct* unit, UnitOrdersStruct* construction) {
+        if(!unit||!construction||RemainingBits(*unit)!=0
+            ||FactoryPrequeue::GetFactoryProductOrder(unit,true)!=construction)return false;
+        const UnitOrdersStruct* pending=construction->NextOrder;
+        return pending&&pending!=construction&&pending->Unit_ptr==unit
+            &&!(pending->Order_State&0x40000u);
+    }
+''' + source[end:]
     source = source.replace('int __cdecl main(){', EXTRA + '\nint __cdecl main(){', 1)
     source = source.replace('MissingSelectionHooksReproduce();NativeSelectionChanges();',
                             'MissingSelectionHooksReproduce();NativeSelectionChanges();NativeOrdersAndCompletion();')
@@ -306,12 +407,18 @@ def emit(folder):
     arrays = '\n'.join(f'static const BYTE {name}[]={{' + selection.byte_array(data) + '};'
                        for name, data in [('newOrderBytes', NEW_ORDER),
                                           ('getBuiltBytes', get_built),
-                                          ('removeOrderBytes', REMOVE_ORDER)])
+                                          ('removeOrderBytes', REMOVE_ORDER),
+                                          ('carrierOrderBytes', CARRIER_ORDER),
+                                          ('beCarriedBytes', BE_CARRIED),
+                                          ('parkBytes', PARK)])
     source = source.replace('#include <cstdlib>', arrays + '\n#include <cstdlib>', 1)
     setup = r'''
     std::memcpy(reinterpret_cast<void*>(0x2043adc0u),newOrderBytes,sizeof(newOrderBytes));
     std::memcpy(reinterpret_cast<void*>(0x20402da0u),getBuiltBytes,sizeof(getBuiltBytes));
     std::memcpy(reinterpret_cast<void*>(0x20439f80u),removeOrderBytes,sizeof(removeOrderBytes));
+    std::memcpy(reinterpret_cast<void*>(0x204384a0u),carrierOrderBytes,sizeof(carrierOrderBytes));
+    std::memcpy(reinterpret_cast<void*>(0x20402fc0u),beCarriedBytes,sizeof(beCarriedBytes));
+    std::memcpy(reinterpret_cast<void*>(0x204061a0u),parkBytes,sizeof(parkBytes));
     *reinterpret_cast<DWORD*>(0x204fc6d0u)=0;
     Bridge(0x204b4f10u,reinterpret_cast<void*>(AllocateOrder));
     Bridge(0x204b4f20u,reinterpret_cast<void*>(FreeOrder));
@@ -323,6 +430,7 @@ def emit(folder):
     Bridge(0x2041bcd0u,reinterpret_cast<void*>(SignalScript));
     Bridge(0x20438760u,reinterpret_cast<void*>(Lookup));
     Bridge(0x2043f0e0u,reinterpret_cast<void*>(TypeToAction));
+    Bridge(0x20438ad0u,reinterpret_cast<void*>(RequestClearance));
     Flush();
 '''
     # Install unrelated bridges only after the original selection regressions.
@@ -342,7 +450,10 @@ def check_engine(path):
     assert struct.unpack_from('<H', data, optional)[0] == 0x10b
     image_base = struct.unpack_from('<I', data, optional+28)[0]
     for address, expected in ((0x43adc0, NEW_ORDER), (0x402da0, GET_BUILT),
-                              (0x439f80, REMOVE_ORDER)):
+                              (0x439f80, REMOVE_ORDER), (0x4384a0, CARRIER_ORDER),
+                              (0x402fc0, BE_CARRIED), (0x4fc490, STOP_TEMPLATE),
+                              (0x4fc5ee, BE_CARRIED_TEMPLATE), (0x4061a0, PARK),
+                              (0x4fc7b0, PARK_TEMPLATE), (0x501358, b'PARK\0')):
         for i in range(sections):
             header = optional+optional_size+40*i
             virtual_size, rva, raw_size, raw_offset = struct.unpack_from('<IIII', data, header+8)
@@ -352,25 +463,27 @@ def check_engine(path):
                 break
         else:
             raise AssertionError(f'Outside native file data: {address:x}')
-    print('Read-only native order/completion check: 1128 reviewed instruction bytes matched')
+    print('Read-only native order/completion check: 1863 reviewed instruction/template bytes matched')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--emit', type=Path)
     parser.add_argument('--engine', type=Path)
+    parser.add_argument('--legacy-carrier-classifier', action='store_true',
+                        help='Negative control: the unchanged Park/rally regression must fail')
     args = parser.parse_args()
     if args.engine:
         check_engine(args.engine)
     if args.emit:
-        cpp, _ = emit(args.emit.resolve())
+        cpp, _ = emit(args.emit.resolve(), args.legacy_carrier_classifier)
         print(f'Generated native orders fixture: {cpp}')
         return
     if os.name != 'nt':
         raise SystemExit('This check requires the Windows Win32 MSVC toolchain')
     with tempfile.TemporaryDirectory(prefix='factory-orders-native-') as directory:
         folder = Path(directory)
-        cpp, hooks = emit(folder)
+        cpp, hooks = emit(folder, args.legacy_carrier_classifier)
         binary = folder / 'factory-orders-native.exe'
         subprocess.run(['cl', '/nologo', '/std:c++17', '/EHsc', '/W3', '/O2', '/Gz',
             '/Oy-', '/MT', '/DFACTORY_PREQUEUE_ENABLE=1', '/D_CRT_SECURE_NO_WARNINGS',
@@ -378,7 +491,12 @@ def main():
             *(str(hook) for hook in hooks), '/Fe:' + str(binary),
             '/link', '/BASE:0x10000000', '/DYNAMICBASE:NO', '/FIXED',
             'kernel32.lib', 'user32.lib', 'advapi32.lib'], cwd=folder, check=True)
-        subprocess.run([str(binary)], cwd=folder, check=True)
+        result = subprocess.run([str(binary)], cwd=folder)
+        if args.legacy_carrier_classifier:
+            assert result.returncode != 0, 'Legacy carrier classifier unexpectedly passed'
+            print('Negative control: legacy carrier classifier failed the native Park/rally regression as expected')
+        else:
+            result.check_returncode()
 
 
 if __name__ == '__main__':

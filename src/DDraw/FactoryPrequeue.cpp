@@ -452,8 +452,28 @@ namespace
             if (!unit || !construction || RemainingBits(*unit) != 0
                 || FactoryPrequeue::GetFactoryProductOrder(unit, true) != construction) return false;
             const UnitOrdersStruct* pending = construction->NextOrder;
-            return pending && pending != construction && pending->Unit_ptr == unit
-                && !(pending->Order_State & 0x40000u);
+            const UnitOrdersStruct* internal[32] = {};
+            for (unsigned i = 0; pending && i < 32; ++i)
+            {
+                if (pending == construction || pending->Unit_ptr != unit
+                    || (pending->Order_State & 0x40000u)) return false;
+                for (unsigned j = 0; j < i; ++j)
+                    if (internal[j] == pending) return false;
+                const char* name = ActionName(*pending);
+                if (!name) return false;
+                if (!SameName(name, "BeCarried"))
+                    return !(pending->Order_State & 4u) && !ImmediatePrefix(*pending, name)
+                        && pending->NextOrder != pending;
+                // Attaching a factory product installs native BeCarried before
+                // GetBuilt is front-inserted. It is construction bookkeeping,
+                // not an individual command. Keep native rally/default Park
+                // when this is the only tail; Shift orders can follow it.
+                if (!(pending->Order_State & 4u)
+                    || pending->AttackTargat != construction->AttackTargat) return false;
+                internal[i] = pending;
+                pending = pending->NextOrder;
+            }
+            return false; // No individual work, or a malformed internal prefix.
         }
         __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     }
@@ -464,7 +484,7 @@ namespace
             reinterpret_cast<UnitOrdersStruct*>(buffer->Ebp))) return 0;
         // GetBuilt already issued the native completion/UI refresh. Keep its
         // activation, settings inheritance and return path, but don't append
-        // factory rally orders or the default Stop after individual orders.
+        // factory rally orders or the default Park after individual orders.
         // EBX is the native "a rally command was supplied" flag.
         buffer->Ebx = 1;
         buffer->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(0x00402e6fu);
@@ -852,7 +872,7 @@ namespace FactoryPrequeue
             IDDrawSurface::OutptTxt("[FactoryPrequeue] installation failed; left disabled");
             return;
         }
-        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v4");
+        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v5");
     }
 
     void Shutdown()

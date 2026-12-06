@@ -331,7 +331,7 @@ struct Fixture {
         COBSciptHandler_Begin=&actionBegin;COBSciptHandler_End=&actionEnd;
         const char* names[]={"Standby","GetBuilt","BuildingBuild","Move",
             "Standing_MoveOrder","Standing_FireOrder","Activate","Deactivate",
-            "Cloak_On","Cloak_Off","Paralyze"};
+            "Cloak_On","Cloak_Off","Paralyze","BeCarried"};
         for(unsigned i=0;i<std::size(names);++i)actions[i].technicalName=names[i];
         actionBegin=actions.data();actionEnd=actionBegin+actions.size();
         ta.Players[1].AllyFlagAry[2]=ta.Players[2].AllyFlagAry[1]=1;
@@ -377,7 +377,7 @@ struct Fixture {
 void EligibleAndReadOnly(){
     Fixture f;f.Check(f.Lab(),false);f.Install();f.Check(f.Lab(),true);
     assert(g_installed&&kHookCount==expectedHookCount&&liveHooks.size()==expectedHookCount);
-    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v4");
+    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v5");
     f.Check(f.units.data()+5,true); // The native pool end is inclusive.
     f.Lab()->UnitSelected|=0x10;f.Check(f.Lab(),true);
     for(std::uint32_t bits:{0x00000001u,0x007fffffu,0x00800000u,0x3f000000u,0x3f7fffffu,0x3f800000u}){
@@ -757,6 +757,59 @@ void ProductCompletionRouting(){
         assert(ProductRallyProc(&c)==0&&BytesOf(c)==saved&&f.Snapshot()==world);
     }
     assert(ProductRallyProc(nullptr)==0);
+
+    // Ground-factory attachment installs BeCarried first, then front-inserts
+    // GetBuilt. That protected tail is native construction bookkeeping. It
+    // must not suppress the factory rally or the default Park after release.
+    for(bool explicitSetting:{false,true}){
+        Fixture ground;ground.Install();auto* product=ground.Product();
+        auto* construction=&ground.orders[1];auto& move=ground.orders[2];
+        UnitOrdersStruct carrier;carrier.COBHandler_index=11;carrier.Unit_ptr=product;
+        carrier.AttackTargat=ground.Lab();carrier.Order_State=0x24;
+        construction->NextOrder=&carrier;
+        if(explicitSetting)RememberExplicitSetting(product,ExplicitMove);
+        product->Nanoframe=0;product->TransporterUnit_p=nullptr;
+        ground.orders[0].AttackTargat=nullptr;
+        const auto check=[&](bool individual){
+            InlineX86StackBuffer actual;actual.Edi=reinterpret_cast<std::uintptr_t>(product);
+            actual.Ebp=reinterpret_cast<std::uintptr_t>(construction);
+            actual.Eax=0x4567;actual.Ebx=0;auto expected=actual;
+            const auto world=ground.Snapshot(),transport=BytesOf(carrier);
+            if(individual){expected.Ebx=1;
+                expected.rtnAddr_Pvoid=reinterpret_cast<void*>(std::uintptr_t(0x00402e6fu));}
+            assert(ProductRallyProc(&actual)==(individual?X86STRACKBUFFERCHANGE:0));
+            assert(BytesOf(actual)==BytesOf(expected)&&ground.Snapshot()==world
+                &&BytesOf(carrier)==transport);
+        };
+        check(false); // Internal-only tail, including a settings-only choice.
+        move.COBHandler_index=3;move.Unit_ptr=product;move.Order_State=0x403;
+        carrier.NextOrder=&move;check(true); // Shift order after BeCarried.
+        ground.actions[11].technicalName="bEcArRiEd";check(true);
+        const auto goodCarrier=carrier,goodMove=move;
+        for(unsigned malformed=0;malformed<11;++malformed){
+            carrier=goodCarrier;move=goodMove;
+            if(malformed==0)carrier.NextOrder=&carrier;
+            if(malformed==1)carrier.NextOrder=construction;
+            if(malformed==2)carrier.Unit_ptr=ground.Lab();
+            if(malformed==3)carrier.AttackTargat=product;
+            if(malformed==4)carrier.Order_State=0x20;
+            if(malformed==5)carrier.Order_State|=0x40000;
+            if(malformed==6)move.Order_State|=4;
+            if(malformed==7){move.COBHandler_index=4;move.Order_State=0x10060;}
+            if(malformed==8)move.COBHandler_index=16;
+            if(malformed==9)move.NextOrder=&move;
+            if(malformed==10)ground.actions[3].technicalName=nullptr;
+            check(false);ground.actions[3].technicalName="Move";
+        }
+        carrier=goodCarrier;move=goodMove;
+        for(unsigned length:{31u,32u}){
+            std::vector<UnitOrdersStruct> prefix(length,carrier);
+            for(unsigned i=0;i<length;++i)
+                prefix[i].NextOrder=i+1<length?&prefix[i+1]:&move;
+            construction->NextOrder=prefix.data();check(length==31);
+            prefix.back().NextOrder=prefix.data();check(false);
+        }
+    }
 }
 
 void InstallationGuards(){
@@ -810,7 +863,7 @@ int main(){
     FactoryProductEligibility();NativeImmediatePrefixes();ProductRoutersPreserveContext();
     ProductSettingIntent();ProductCompletionRouting();InstallationGuards();
     assert(liveHooks.empty()&&hookCreates==hookDeletes);
-    std::cout<<"Factory prequeue v4: factory/product eligibility, 28 UI/settings gates, 78 preflight spans and rollback passed\n";
+    std::cout<<"Factory prequeue v5: factory/product eligibility, native carrier-tail routing, 28 UI/settings gates, 78 preflight spans and rollback passed\n";
 }
 #else
 int main(){

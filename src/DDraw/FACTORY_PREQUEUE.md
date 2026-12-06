@@ -13,7 +13,7 @@ construction. Native settings buttons keep their normal behavior. Individual
 movement/fire settings and squad assignments are preserved when the unit finishes.
 
 An individual unit's queued orders take priority over the factory's rally queue.
-Without individual orders, the factory's usual rally/Stop behavior remains.
+Without individual orders, the factory's usual rally/Park clearance behavior remains.
 Settings that have not been changed for the individual unit still inherit the
 factory's settings normally. Production, factory release and construction costs
 remain native.
@@ -53,8 +53,10 @@ membership, type-mask, screen and additive-selection branches still run.
 GetBuilt remains protected at the front of ordinary work. TA's normal order
 insertion performs all queue changes; no replacement queue or construction
 progress writes are introduced. At GetBuilt completion, a checked continuation
-skips the factory's extra rally/default Stop only when the individual product
-already has its own pending orders. Native activation, release, order removal
+skips the factory's extra rally/default Park only when the individual product
+already has its own pending orders. The internal BeCarried attachment order is
+not player work: an untouched product keeps the native rally/Park path that
+clears the factory. Native activation, release, order removal
 and completion effects still run.
 
 Native movement/fire-setting handlers and squad assignment record which choices
@@ -93,7 +95,8 @@ Win32 fixtures execute reviewed selection, queue insertion, GetBuilt completion
 and setting-handler instructions through the real hook framework. They use
 rebased memory and controlled bridges for unrelated native services. They verify
 selection changes before another tick, ordinary queues behind protected GetBuilt,
-individual/default rally behavior, settings preservation, native fallback,
+real GetBuilt → BeCarried factory queues, default Park/rally and individual
+orders, settings preservation, native fallback,
 registers, stack/x87 balance and unchanged construction fields. These fixtures
 do not run TA or simulate a complete battle.
 
