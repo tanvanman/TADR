@@ -49,6 +49,20 @@ class CTAHook
     //void SendQueued();
     void WriteDTLine();
     void CalculateLine();
+#if GRID_BUILDING_ENABLE
+    // Grid building: with Alt held, the line tool lays a filled grid instead of a row.
+    bool LineKeyIsAlt() const;
+    void CalculateGrid();
+    void PlaceGrid();
+    bool GridKeyMessage(UINT Msg, WPARAM wParam);
+    bool GridButtonReleased(LPARAM lParam);
+    void EndLineTool();
+    void EndLineToolIfBuildModeLost(UINT Msg, WPARAM wParam);
+    bool GridShape;     // XMatrix currently holds a grid
+    bool GridButtonDown; // the press that set the first corner has not been released
+    bool LinePressOwned; // the row, grid or ring tool took this press; its button-up is consumed too
+    int GridPressX, GridPressY;
+#endif
     void OptimizeDTRows();
     void VisualizeRow();
     void WriteScrollDTLine();
@@ -157,6 +171,11 @@ class CTAHook
 	static int GetMaxWreckSnapRadius();
 
 	BOOL IsLineBuilding (void);
+#if GRID_BUILDING_ENABLE
+	// For ConstructionKickout, which sees the mouse first and also uses Alt by default.
+	bool GridRequested() const;
+	bool LineToolTakesPress(LPARAM lParam) const;
+#endif
 
 	// Called from CBuildGhost's inline hook inside DrawGameScreen, at the
 	// join point past the native build-rect draw. Centralising the

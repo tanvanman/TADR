@@ -508,6 +508,18 @@
 #error "REPAIR_HEALTH_SYNC_ENABLE must be 0 or 1"
 #endif
 
+// Alt-held building grid -- see CTAHook::CalculateGrid. It extends the TA hook's line
+// tool, so it needs TA_HOOK_ENABLE.
+#ifndef GRID_BUILDING_ENABLE
+#error "config_*.h must define GRID_BUILDING_ENABLE"
+#endif
+#if GRID_BUILDING_ENABLE != 0 && GRID_BUILDING_ENABLE != 1
+#error "GRID_BUILDING_ENABLE must be 0 or 1"
+#endif
+#if GRID_BUILDING_ENABLE && !TA_HOOK_ENABLE
+#error "GRID_BUILDING_ENABLE requires TA_HOOK_ENABLE 1"
+#endif
+
 //
 // TransportAnimations: replicates remote transport pickup/drop piece animations
 // (including carried cargo following the animated attachment piece) and sends
