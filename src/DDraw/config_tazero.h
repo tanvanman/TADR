@@ -224,3 +224,6 @@
 
 // Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
 #define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
+
+// Factory Repeat Queue and Pause Production controls; see FactoryControl.h.
+#define FACTORY_CONTROL_ENABLE 0

@@ -42,7 +42,8 @@
     {"label": "Shift-queued loads evaluate projected transport capacity", "macros": ["TRANSPORT_QUEUE_CAPACITY_ENABLE"], "kind": "bool"},
     {"label": "loaded air transports hover instead of landing on Stop", "macros": ["LOADED_VTOL_STOP_FIX_ENABLE"], "kind": "bool"},
     {"label": "reset inherited pitch/roll tilt when unloading transported units", "macros": ["TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE"], "kind": "bool"},
-    {"label": "Build ghost hides extra effect pieces (grav/fx/energy/..", "macros": ["BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE"], "kind": "bool"}
+    {"label": "Build ghost hides extra effect pieces (grav/fx/energy/..", "macros": ["BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE"], "kind": "bool"},
+    {"label": "factory Repeat Queue and Pause Production controls", "macros": ["FACTORY_CONTROL_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

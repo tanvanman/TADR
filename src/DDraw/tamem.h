@@ -1096,7 +1096,9 @@ struct UnitStruct {
   char data9[14];
 
   short Kills;
-  char data17[50];
+  unsigned char data17_0;              // 0xBA
+  unsigned char BuildWorkFlags;        // 0xBB: bit 0x80 set by Unit_BuildWork (0x41BA9D)
+  char data17_2[48];                   // 0xBC..0xEB
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -1187,7 +1189,8 @@ struct UnitOrdersStruct {
   short RemeberX;                    // 0x32
   short RemeberY;                    // 0x34
   unsigned int BuildUnitID;          // 0x36
-  char data4[8];                     // 0x3A
+  int BuildCount;                    // 0x3A
+  int OrderParam3;                   // 0x3E
   unsigned int Order_State;          // 0x42		// 0x40000: background order
   unsigned int StartTime;            // 0x46
   UnitOrdersStruct* NextOrder;       // 0x4A
@@ -1384,7 +1387,8 @@ typedef struct _GUI1IDControl
 	char fontnumber;
 	char active;
 	char commonattribs;
-	char gap_2B[8];
+	char gap_2B[4];
+	_GAFSequence * gafSequence;  // 0x2F
 	char help[128];
 	char gap_B3[1];
 	__int16 gaffile;
@@ -1392,7 +1396,8 @@ typedef struct _GUI1IDControl
 	char stages;
 	char status_curnt;
 	__int16 status_init;
-	__int16 quickkey;
+	unsigned char quickkey;      // 0x13A
+	unsigned char frameIndex;    // 0x13B
 	int grayedout;
 	__int16 field_140;
 	__int16 field_142;

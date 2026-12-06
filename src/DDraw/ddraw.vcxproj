@@ -335,6 +335,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="TransportQueueCapacity.cpp" />
     <ClCompile Include="LoadedVtolStopFix.cpp" />
     <ClCompile Include="TransportUnloadOrientationFix.cpp" />
+    <ClCompile Include="FactoryControl.cpp" />
     <ClCompile Include="UnitStatusCounters.cpp" />
     <ClCompile Include="RepairHealthSync.cpp" />
     <ClCompile Include="AlliedBuildQueueSync.cpp" />
@@ -403,6 +404,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TransportQueueCapacity.h" />
     <ClInclude Include="LoadedVtolStopFix.h" />
     <ClInclude Include="TransportUnloadOrientationFix.h" />
+    <ClInclude Include="FactoryControl.h" />
     <ClInclude Include="UnitStatusCounters.h" />
     <ClInclude Include="RepairHealthSync.h" />
     <ClInclude Include="RepairHealthSyncState.h" />
