@@ -54,6 +54,7 @@ using namespace std;
 #include "ReloadBars.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "VtolPickupContentionFix.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -342,6 +343,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE
+		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -364,6 +368,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
+#endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE
+		VtolPickupContentionFix::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();
