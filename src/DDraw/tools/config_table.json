@@ -38,7 +38,11 @@
     {"label": "FBI key read as self-heal HP per second", "macros": ["SELFHEAL_RATE_FBI_KEY"], "kind": "value"},
     {"label": "Display-only remote repair/build health sync", "macros": ["REPAIR_HEALTH_SYNC_ENABLE"], "kind": "bool"},
     {"label": "Alt + Autoclick key fills a rectangle with buildings", "macros": ["GRID_BUILDING_ENABLE"], "kind": "bool"},
-    {"label": "Remote transport pickup/drop animations and cargo unload sync", "macros": ["TRANSPORT_ANIMATIONS_ENABLE"], "kind": "bool"}
+    {"label": "air transports abort competing pickups once taken", "macros": ["VTOL_PICKUP_CONTENTION_FIX_ENABLE"], "kind": "bool"},
+    {"label": "Shift-queued loads evaluate projected transport capacity", "macros": ["TRANSPORT_QUEUE_CAPACITY_ENABLE"], "kind": "bool"},
+    {"label": "loaded air transports hover instead of landing on Stop", "macros": ["LOADED_VTOL_STOP_FIX_ENABLE"], "kind": "bool"},
+    {"label": "reset inherited pitch/roll tilt when unloading transported units", "macros": ["TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE"], "kind": "bool"},
+    {"label": "Build ghost hides extra effect pieces (grav/fx/energy/..", "macros": ["BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

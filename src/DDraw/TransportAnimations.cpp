@@ -26,6 +26,8 @@ namespace
 	constexpr int kSampleInterval = 2;
 	constexpr int kFirstRefresh = 6;
 	constexpr int kSecondRefresh = 12;
+	constexpr int kMaxTrackTicks = 300;
+	constexpr int kIdleRetireTicks = 60;
 	constexpr int kMaxBlendTicks = 5;
 	constexpr int kReleaseMaxAge = 2;
 	constexpr size_t kMaxPendingReleases = 64;
@@ -91,7 +93,15 @@ namespace
 		int receivedAt;
 	};
 
+	struct RecentDetach
+	{
+		uint16_t cargoType, carrier, carrierType;
+		uint8_t mode;
+		int detachedAt;
+	};
+
 	std::map<uint16_t, PendingRelease> g_pendingReleases;
+	std::map<uint16_t, RecentDetach> g_recentDetaches;
 
 	struct PieceState
 	{
@@ -113,7 +123,11 @@ namespace
 		uint16_t type = 0;
 		uint8_t owner = 0;
 		std::vector<PieceState> pieces;
+		std::vector<Pose> baseline;
 
+		bool tracking = false;
+		int trackUntil = 0;
+		int settledAt = -1;
 		bool changed = false;
 		int nextSample = 0;
 		int refreshAt = 0;
@@ -224,6 +238,7 @@ namespace
 			g_send.clear();
 			g_receive.clear();
 			g_pendingReleases.clear();
+			g_recentDetaches.clear();
 			g_lastServed = 0;
 			g_view.header.BodyImage = nullptr;
 			g_view.header.ShadowImage = nullptr;
@@ -275,6 +290,7 @@ namespace
 		transport.type = unit->UnitID;
 		transport.model = unit->Object3do;
 		transport.pieces.resize(transport.model->NumParts);
+		transport.baseline.resize(transport.model->NumParts);
 	}
 
 	Pose ReadPose(const PrimitiveStruct& piece)
@@ -326,7 +342,8 @@ namespace
 		return pose;
 	}
 
-	// Pre-call hooks on the seven transport callbacks that retail does not forward.
+	// Pre-call hooks on transport COB callbacks (TransportPickup, TransportDrop,
+	// BeginTransport, and all five EndTransport sites).
 	template<DWORD InlineX86StackBuffer::*Carrier>
 	int __stdcall WatchTransport(PInlineX86StackBuffer stack)
 	{
@@ -353,8 +370,30 @@ namespace
 			Bind(transport, unit);
 			auto* pieces = Pieces(transport.model);
 			for (unsigned i = 0; i < transport.pieces.size(); ++i)
-				transport.pieces[i].pose = ReadPose(pieces[i]);
+			{
+				const Pose pose = ReadPose(pieces[i]);
+				transport.pieces[i].pose = pose;
+				transport.baseline[i] = pose;
+			}
 		}
+		else if (!transport.tracking)
+		{
+			// Refresh unmasked pieces so unrelated motion while dormant
+			// (e.g. turret aim) is not reported as a transport animation.
+			auto* pieces = Pieces(transport.model);
+			for (unsigned i = 0; i < transport.pieces.size(); ++i)
+			{
+				if (!transport.pieces[i].mask)
+				{
+					const Pose pose = ReadPose(pieces[i]);
+					transport.pieces[i].pose = pose;
+					transport.baseline[i] = pose;
+				}
+			}
+		}
+		transport.tracking = true;
+		transport.trackUntil = ta->GameTime + kMaxTrackTicks;
+		transport.settledAt = -1;
 		return 0;
 	}
 
@@ -370,11 +409,23 @@ namespace
 		{ 0x00406834, { 0xE8, 0x37, 0xA2, 0x0A, 0x00 }, WatchTransport<&InlineX86StackBuffer::Edi> },
 		{ 0x004069BF, { 0xE8, 0xAC, 0xA0, 0x0A, 0x00 }, WatchTransport<&InlineX86StackBuffer::Edi> },
 		{ 0x0040F433, { 0xE8, 0x08, 0x15, 0x0A, 0x00 }, WatchTransport<&InlineX86StackBuffer::Ebp> },
+		{ 0x004113EF, { 0xE8, 0x7C, 0xF6, 0x09, 0x00 }, WatchTransport<&InlineX86StackBuffer::Esi> },
 		{ 0x0041148D, { 0xE8, 0xAE, 0xF4, 0x09, 0x00 }, WatchTransport<&InlineX86StackBuffer::Esi> },
 		{ 0x00411794, { 0xE8, 0xA7, 0xF1, 0x09, 0x00 }, WatchTransport<&InlineX86StackBuffer::Ebx> },
 		{ 0x00411DA1, { 0xE8, 0x9A, 0xEB, 0x09, 0x00 }, WatchTransport<&InlineX86StackBuffer::Ebx> },
 		{ 0x00411E2B, { 0xE8, 0x10, 0xEB, 0x09, 0x00 }, WatchTransport<&InlineX86StackBuffer::Ebp> },
 	};
+
+	bool AtBaseline(const Transport& transport)
+	{
+		for (unsigned i = 0; i < transport.pieces.size(); ++i)
+		{
+			if (transport.pieces[i].mask &&
+				(Changed(transport.pieces[i].pose, transport.baseline[i]) & transport.pieces[i].mask))
+				return false;
+		}
+		return true;
+	}
 
 	void Capture(Transport& transport)
 	{
@@ -388,6 +439,7 @@ namespace
 				state.pose = now;
 				state.mask |= mask;
 				transport.changed = true;
+				transport.settledAt = -1;
 			}
 		}
 	}
@@ -491,13 +543,36 @@ namespace
 		for (auto it = g_send.begin(); it != g_send.end();)
 		{
 			auto* unit = UnitAt(ta, it->first);
-			if (!Matches(it->second, unit) || !IsAuthority(ta->Players[it->second.owner]))
-				it = g_send.erase(it);
-			else
+			auto& transport = it->second;
+			if (!Matches(transport, unit) || !IsAuthority(ta->Players[transport.owner]))
 			{
-				Capture(it->second);
-				++it;
+				it = g_send.erase(it);
+				continue;
 			}
+			if (transport.tracking)
+			{
+				if (ta->GameTime < transport.trackUntil)
+					Capture(transport);
+				else
+					transport.tracking = false;
+			}
+			const bool idle = transport.outgoing.empty() && !transport.changed && !transport.refreshes;
+			if (idle)
+			{
+				if (transport.tracking)
+				{
+					if (transport.settledAt < 0)
+						transport.settledAt = ta->GameTime;
+					else if (ta->GameTime - transport.settledAt >= kIdleRetireTicks)
+						transport.tracking = false;
+				}
+				if (!transport.tracking && !unit->FirstCarriedUnit && AtBaseline(transport))
+				{
+					it = g_send.erase(it);
+					continue;
+				}
+			}
+			++it;
 		}
 
 		unsigned sent = 0;
@@ -568,29 +643,39 @@ namespace
 			{
 				const auto* cargo = UnitAt(ta, link.cargo);
 				const auto* carrier = cargo ? cargo->CarrierUnit : nullptr;
-				if (carrier && UnitAt(ta, carrier->UnitInGameIndex) == carrier &&
-					IsAuthority(ta->Players[carrier->cOwnerID]) &&
-					static_cast<unsigned>(ta->Players[carrier->cOwnerID].DirectPlayID) == static_cast<unsigned>(sender))
+				// Broadcast 0x42 from the carrier owner's own DirectPlayID so both local
+				// human and locally hosted AI carriers pass strict observer DPID checks.
+				if (carrier && UnitAt(ta, carrier->UnitInGameIndex) == carrier)
 				{
-					CargoReleasePacket position = {};
-					position.chat = 5;
-					position.id = ChatHijackId::TransportCargoRelease;
-					position.size = offsetof(CargoReleasePacket, padding);
-					position.cargo = link.cargo;
-					position.cargoType = cargo->UnitID;
-					position.carrier = carrier->UnitInGameIndex;
-					position.carrierType = carrier->UnitID;
-					position.mode = link.mode;
-					std::memcpy(&position.x, &cargo->XPos__, sizeof(int32_t));
-					std::memcpy(&position.height, &cargo->ZPos__, sizeof(int32_t));
-					std::memcpy(&position.z, &cargo->YPos__, sizeof(int32_t));
-					// Send as its own 65-byte chat packet immediately before the native 0x0A detach.
-					if (PositionOnMap(*ta, position))
-						HAPI_BroadcastMessage(sender, reinterpret_cast<const char*>(&position), sizeof(position));
+					const PlayerStruct& carrierOwner = ta->Players[carrier->cOwnerID];
+					if (IsAuthority(carrierOwner) && carrierOwner.DirectPlayID)
+					{
+						CargoReleasePacket position = {};
+						position.chat = 5;
+						position.id = ChatHijackId::TransportCargoRelease;
+						position.size = offsetof(CargoReleasePacket, padding);
+						position.cargo = link.cargo;
+						position.cargoType = cargo->UnitID;
+						position.carrier = carrier->UnitInGameIndex;
+						position.carrierType = carrier->UnitID;
+						position.mode = link.mode;
+						std::memcpy(&position.x, &cargo->XPos__, sizeof(int32_t));
+						std::memcpy(&position.height, &cargo->ZPos__, sizeof(int32_t));
+						std::memcpy(&position.z, &cargo->YPos__, sizeof(int32_t));
+						if (PositionOnMap(*ta, position))
+							HAPI_BroadcastMessage(carrierOwner.DirectPlayID,
+								reinterpret_cast<const char*>(&position), sizeof(position));
+					}
 				}
 			}
 		}
 		return HAPI_BroadcastMessage(sender, data, size);
+	}
+
+	bool IsRemoteAi(const PlayerStruct& player)
+	{
+		return player.My_PlayerType == Player_RemoteAI ||
+			(player.PlayerInfo && player.PlayerInfo->PlayerType == Player_LocalAI);
 	}
 
 	void PrunePendingReleases(int now)
@@ -599,6 +684,13 @@ namespace
 		{
 			if (now < it->second.receivedAt || now - it->second.receivedAt > kReleaseMaxAge)
 				it = g_pendingReleases.erase(it);
+			else
+				++it;
+		}
+		for (auto it = g_recentDetaches.begin(); it != g_recentDetaches.end();)
+		{
+			if (now < it->second.detachedAt || now - it->second.detachedAt > kReleaseMaxAge)
+				it = g_recentDetaches.erase(it);
 			else
 				++it;
 		}
@@ -613,15 +705,40 @@ namespace
 			!PositionOnMap(*ta, packet)) return;
 
 		const auto* carrier = ReceiveUnit(ta, sender, packet.carrier, packet.carrierType);
-		const auto* cargo = UnitAt(ta, packet.cargo);
-		if (!carrier || !cargo || cargo->UnitID != packet.cargoType || cargo->CarrierUnit != carrier ||
+		auto* cargo = UnitAt(ta, packet.cargo);
+		if (!carrier || !cargo || cargo->UnitID != packet.cargoType ||
 			(!g_replay && IsAuthority(ta->Players[cargo->cOwnerID]))) return;
 
 		PrunePendingReleases(ta->GameTime);
-		if (g_pendingReleases.size() >= kMaxPendingReleases &&
-			g_pendingReleases.find(packet.cargo) == g_pendingReleases.end())
-			g_pendingReleases.erase(g_pendingReleases.begin());
-		g_pendingReleases[packet.cargo] = { packet, sender, ta->GameTime };
+		if (cargo->CarrierUnit == carrier)
+		{
+			if (g_pendingReleases.size() >= kMaxPendingReleases &&
+				g_pendingReleases.find(packet.cargo) == g_pendingReleases.end())
+				g_pendingReleases.erase(g_pendingReleases.begin());
+			g_pendingReleases[packet.cargo] = { packet, sender, ta->GameTime };
+			return;
+		}
+
+		// For locally hosted AI carriers, 0x0A travels on the host's stream while
+		// 0x42 travels on the AI's stream, so 0x0A can arrive slightly ahead of 0x42.
+		if (!cargo->CarrierUnit)
+		{
+			const auto it = g_recentDetaches.find(packet.cargo);
+			if (it != g_recentDetaches.end())
+			{
+				const RecentDetach detach = it->second;
+				g_recentDetaches.erase(it);
+				if (detach.cargoType == packet.cargoType &&
+					detach.carrier == packet.carrier &&
+					detach.carrierType == packet.carrierType &&
+					detach.mode == packet.mode &&
+					ta->GameTime >= detach.detachedAt &&
+					ta->GameTime - detach.detachedAt <= kReleaseMaxAge)
+				{
+					ApplyPosition(cargo, packet.x, packet.height, packet.z, packet.mode);
+				}
+			}
+		}
 	}
 
 	void __stdcall ApplyConfirmedCargoRelease(const CargoLinkPacket* link)
@@ -635,7 +752,27 @@ namespace
 		const auto it = g_pendingReleases.find(link->cargo);
 		if (it == g_pendingReleases.end())
 		{
+			auto* cargo = (!link->carrier && link->piece == 0xff && ValidReleaseMode(link->mode))
+				? UnitAt(ta, link->cargo) : nullptr;
+			const auto* carrier = cargo ? cargo->CarrierUnit : nullptr;
+			const bool record = cargo && carrier &&
+				UnitAt(ta, carrier->UnitInGameIndex) == carrier &&
+				(g_replay || (!IsAuthority(ta->Players[carrier->cOwnerID]) &&
+					!IsAuthority(ta->Players[cargo->cOwnerID])));
+			const RecentDetach detach = record
+				? RecentDetach{ static_cast<uint16_t>(cargo->UnitID),
+					static_cast<uint16_t>(carrier->UnitInGameIndex),
+					static_cast<uint16_t>(carrier->UnitID), link->mode, ta->GameTime }
+				: RecentDetach{};
 			ApplyCargoLink(link);
+			if (record && !cargo->CarrierUnit)
+			{
+				PrunePendingReleases(ta->GameTime);
+				if (g_recentDetaches.size() >= kMaxPendingReleases &&
+					g_recentDetaches.find(link->cargo) == g_recentDetaches.end())
+					g_recentDetaches.erase(g_recentDetaches.begin());
+				g_recentDetaches[link->cargo] = detach;
+			}
 			return;
 		}
 		const PendingRelease pending = it->second;
@@ -643,8 +780,11 @@ namespace
 		const auto& position = pending.packet;
 		auto* cargo = UnitAt(ta, link->cargo);
 		const auto* carrier = UnitAt(ta, position.carrier);
+		const bool senderMatch = carrier &&
+			(static_cast<unsigned>(ta->hapinet.fromDpid) == pending.sender ||
+				IsRemoteAi(ta->Players[carrier->cOwnerID]));
 		const bool confirmed = !link->carrier && link->piece == 0xff && link->mode == position.mode &&
-			static_cast<unsigned>(ta->hapinet.fromDpid) == pending.sender &&
+			senderMatch &&
 			ta->GameTime >= pending.receivedAt && ta->GameTime - pending.receivedAt <= kReleaseMaxAge &&
 			cargo && carrier &&
 			(!g_replay ? !IsAuthority(ta->Players[cargo->cOwnerID]) : true) &&
@@ -758,22 +898,6 @@ namespace
 		out = &g_view.pieces[idx];
 		return true;
 	}
-
-	struct CompositeBitmap
-	{
-		BYTE header[0x10];
-		BYTE* color;
-		BYTE* depth;
-	};
-
-	struct ModelDrawContext
-	{
-		BYTE cache[0x10];
-		CompositeBitmap* scratch;
-	};
-
-	static_assert(offsetof(CompositeBitmap, depth) == 0x14, "Composite bitmap depth plane");
-	static_assert(offsetof(ModelDrawContext, scratch) == 0x10, "Model composite scratch pointer");
 
 	struct DrawBounds
 	{
@@ -1035,6 +1159,7 @@ namespace TransportAnimations
 		g_receiveRelease.hook.reset();
 		g_sendRelease.hook.reset();
 		g_pendingReleases.clear();
+		g_recentDetaches.clear();
 		g_draw.hook.reset();
 		g_free.hook.reset();
 		if (installed && DataShare && DataShare->TAProgress == TAInGame &&

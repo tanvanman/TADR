@@ -405,6 +405,19 @@ struct Model3DONode
 	int            unknown2_3c;
 };
 
+struct CompositeBitmap
+{
+	unsigned char header[0x10];
+	unsigned char* color;                // 0x10: color plane
+	unsigned char* depth;                // 0x14: contiguous depth plane
+};
+
+struct ModelDrawContext
+{
+	unsigned char cache[0x10];           // 0x00: circular sprite-cache arena header
+	CompositeBitmap* scratch;            // 0x10: composite scratch planes
+};
+
 struct TopResourceBarCache
 {
 	char  PlayerAryIndex;
@@ -548,7 +561,7 @@ struct TAdynmemStruct{
 	int NumHotRadarUnits;
 	char data25_pre[0x8];                // 0x1436F-0x14376
 	Model3DONode** MODEL_PTRS;           // 0x14377: indexed by UnitINFOID
-	void* ModelMapBuffer;                // 0x1437B: renderer sprite-cache arena / draw context
+	ModelDrawContext* ModelMapBuffer;    // 0x1437B: renderer sprite-cache arena / draw context
 	char data25_post[0x10];              // 0x1437F-0x1438E (TEMP_*PTS, ASSEM_PTS)
 	unsigned int UNITINFOCount;
 	unsigned int UNITINFOCount_SignificantBitsCount;
@@ -2022,6 +2035,9 @@ static_assert(offsetof(TopResourceBarCache, fEnergyExpense)   == 0x09,   "TopRes
 static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopResourceBarCache.fMetalProduction");
 static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
+static_assert(offsetof(CompositeBitmap, color)                == 0x10,   "CompositeBitmap.color");
+static_assert(offsetof(CompositeBitmap, depth)                == 0x14,   "CompositeBitmap.depth");
+static_assert(offsetof(ModelDrawContext, scratch)             == 0x10,   "ModelDrawContext.scratch");
 static_assert(offsetof(TAdynmemStruct, ModelMapBuffer)        == 0x1437B,"TAdynmemStruct.ModelMapBuffer");
 static_assert(offsetof(UnitStruct, CarrierUnit)               == 0x86,   "UnitStruct.CarrierUnit");
 static_assert(offsetof(UnitStruct, FirstCarriedUnit)          == 0x8A,   "UnitStruct.FirstCarriedUnit");
