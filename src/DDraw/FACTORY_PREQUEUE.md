@@ -56,7 +56,9 @@ progress writes are introduced. At GetBuilt completion, a checked continuation
 skips the factory's extra rally/default Park only when the individual product
 already has its own pending orders. The internal BeCarried attachment order is
 not player work: an untouched product keeps the native rally/Park path that
-clears the factory. Native activation, release, order removal
+clears the factory. The attachment order normally has no target: native
+order construction clears targets unless the action has the target-reference flag.
+Native activation, release, order removal
 and completion effects still run.
 
 Native movement/fire-setting handlers and squad assignment record which choices
@@ -95,8 +97,9 @@ Win32 fixtures execute reviewed selection, queue insertion, GetBuilt completion
 and setting-handler instructions through the real hook framework. They use
 rebased memory and controlled bridges for unrelated native services. They verify
 selection changes before another tick, ordinary queues behind protected GetBuilt,
-real GetBuilt → BeCarried factory queues, default Park/rally and individual
-orders, settings preservation, native fallback,
+real GetBuilt → BeCarried factory queues, native constructor target clearing,
+default Park/rally and individual orders overriding factory rallies, settings
+preservation, native fallback,
 registers, stack/x87 balance and unchanged construction fields. These fixtures
 do not run TA or simulate a complete battle.
 

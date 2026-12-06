@@ -118,6 +118,15 @@ PARK = bytes.fromhex('''
 STOP_TEMPLATE = bytes.fromhex('b0 12 50 00 20 1c 40 00 00 00 00 00 00 00 00 00 13 00 00 00 00 a8 12 50 00')
 BE_CARRIED_TEMPLATE = bytes.fromhex('60 11 50 00 c0 2f 40 00 00 00 00 00 00 00 00 00 13 24 00 00 00 54 11 50 00')
 PARK_TEMPLATE = bytes.fromhex('70 14 50 00 a0 61 40 00 00 00 00 00 00 00 00 00 0e 00 00 00 00 68 14 50 00')
+# 43A0C0's real constructor loads the template flags, clears unavailable target
+# and position flags, then drops the UnitRef unless 0x200 remains. In particular
+# BeCarried has flags 0x24, so its supplied parent target is discarded.
+CONSTRUCTOR_FLAGS = bytes.fromhex('''
+    8b 44 24 20 8b 0d 44 23 51 00 25 ff 00 00 00 3b fb 8d 04 80 8d 14 81
+    8b 44 10 11 89 5e 0e 89 46 42 89 5e 4a 89 5e 52 75 06 80 e4 fd 89 46 42
+    39 5c 24 28 75 09 8b 46 42 80 e4 fb 89 46 42 8b 46 42 f6 c4 02 75 08
+    53 8b cd e8 ca f4 04 00
+''')
 
 
 
@@ -183,10 +192,16 @@ void __cdecl FreeOrder(void* p){
 // a byte-valued scratch slot whose upper DWORD bytes are unspecified.
 RawOrder* __fastcall ConstructOrder(RawOrder* self,void*,BYTE action,
         UnitStruct* target,const void* position,DWORD p1,DWORD p2,DWORD p3){
-    self->action=static_cast<BYTE>(action);self->target=target;self->self=self;
+    self->action=static_cast<BYTE>(action);self->self=self;
     if(position)std::memcpy(self->position,position,sizeof(self->position));
     self->buildType=p1;self->param1=p2;self->param2=p3;
-    self->flags=NativeFlags(action);return self;
+    self->flags=NativeFlags(action);
+    // Match the independently checked native constructor block below. Keeping
+    // every supplied target here previously hid the real BeCarried null ref.
+    if(!target)self->flags&=~0x200u;
+    if(!position)self->flags&=~0x400u;
+    self->target=(self->flags&0x200u)?target:nullptr;
+    return self;
 }
 void __fastcall DestroyOrder(RawOrder*,void*){}
 void __stdcall RefreshUnit(UnitStruct*){++refreshCalls;}
@@ -249,12 +264,16 @@ struct OrdersFixture {
         // heap orders built and linked by the actual native insertion code.
         Child()->UnitOrders=nullptr;Factory()->UnitOrders=nullptr;
         Request(Factory(),"BuildingBuild",true,Child());
+        // BuildingBuild does not retain its constructor target either. Native
+        // 4028EA creates the product, then 4028F3 explicitly assigns this ref.
+        assert(Head(Factory())->target==nullptr);Head(Factory())->target=Child();
         // Real 4384A0 is called by ground-factory attachment (48AD1F).
         reinterpret_cast<void(__stdcall*)(UnitStruct*)>(0x204384a0u)(Child());
         assert(Queue(Child())==std::vector<unsigned>({Action("BeCarried")}));
-        assert(Head(Child())->flags==0x24&&Head(Child())->target==Factory());
+        assert(Head(Child())->flags==0x24&&Head(Child())->target==nullptr);
         Request(Child(),"GetBuilt",true,Factory());
         assert(Head(Child())->flags==0x225);
+        assert(Head(Child())->target==Factory()); // GetBuilt retains flag 0x200.
         assert(Queue(Child())==std::vector<unsigned>({Action("GetBuilt"),Action("BeCarried")}));
         assert(FactoryPrequeue::CanSelect(Child()));
     }
@@ -314,6 +333,16 @@ void NativeOrdersAndCompletion(){
         f.Released();assert(f.Finish()==5);
         assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Attack"),Action("Patrol")}));}
     FactoryPrequeue::Shutdown();FactoryPrequeue::Install();assert(g_installed);Flush();
+    // Real BeCarried has a null target. Both replacement and Shift commands
+    // given to the unfinished product must override an existing factory rally.
+    // The v5 mandatory-parent comparison fails this exact native queue shape.
+    for(bool shift:{false,true}){
+        OrdersFixture f;Request(f.Factory(),"Move",true);Request(f.Factory(),"Patrol",true);
+        Request(f.Child(),"Move",shift);
+        assert(Head(f.Child())->next->target==nullptr);
+        f.Released();assert(f.Finish()==5);
+        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Move")}));
+    }
     for(bool factoryRally:{false,true}){
         OrdersFixture f;Request(f.Child(),"Build",false);Request(f.Child(),"Move",true);
         if(factoryRally){Request(f.Factory(),"Move",true);Request(f.Factory(),"Patrol",true);}
@@ -352,30 +381,35 @@ void NativeOrdersAndCompletion(){
     {OrdersFixture f;Request(f.Factory(),"Move",true);Request(f.Factory(),"Patrol",true);
         f.Released();assert(f.Finish()==5);
         assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Move"),Action("Patrol")}));}
-    // A Shift order is appended behind the protected transport barrier. It
-    // must still override factory rally without dropping that internal order.
-    {OrdersFixture f;Request(f.Child(),"Move",true);Request(f.Factory(),"Patrol",true);
-        f.Released();assert(f.Finish()==5);
-        assert(Queue(f.Child())==std::vector<unsigned>({1,Action("BeCarried"),Action("Move")}));}
     assert(ownedOrders.empty());FactoryPrequeue::Shutdown();Flush();
     std::puts("Native GetBuilt/BeCarried attachment, individual orders, default Park clearance and factory rally passed");
 }
 '''
 
 
-def emit(folder, legacy_carrier_classifier=False):
+def emit(folder, legacy_carrier_classifier=False, legacy_carrier_target=False):
     assert len(NEW_ORDER) == 0x43afb4-0x43adc0
     assert len(GET_BUILT) == 0x402fb9-0x402da0
     assert len(REMOVE_ORDER) == 0x439fdb-0x439f80
     assert len(CARRIER_ORDER) == 0x438586-0x4384a0
     assert len(BE_CARRIED) == 0x40300f-0x402fc0
     assert len(PARK) == 0x4062fa-0x4061a0
+    assert len(CONSTRUCTOR_FLAGS) == 0x43a1c6-0x43a178
     assert struct.unpack_from('<I', STOP_TEMPLATE, 17)[0] == 0
     assert struct.unpack_from('<I', BE_CARRIED_TEMPLATE, 17)[0] == 0x24
     assert struct.unpack_from('<I', PARK_TEMPLATE, 17)[0] == 0
     assert GET_BUILT[0x402dd5-0x402da0:0x402dda-0x402da0] == bytes.fromhex('33 db 8b 45 16')
     cpp, hooks = selection.emit(folder)
     source = cpp.read_text()
+    if legacy_carrier_target:
+        # Negative control for v5: keep the real constructor's null carrier ref
+        # and reinstate only the erroneous mandatory-parent comparison.
+        old = '''if (!(pending->Order_State & 4u) || (pending->AttackTargat
+                    && pending->AttackTargat != construction->AttackTargat)) return false;'''
+        new = '''if (!(pending->Order_State & 4u)
+                    || pending->AttackTargat != construction->AttackTargat) return false;'''
+        assert source.count(old) == 1
+        source = source.replace(old, new, 1)
     if legacy_carrier_classifier:
         # Negative control: change only the old classification predicate, not
         # queue construction or expected native Park/rally behavior.
@@ -453,7 +487,8 @@ def check_engine(path):
                               (0x439f80, REMOVE_ORDER), (0x4384a0, CARRIER_ORDER),
                               (0x402fc0, BE_CARRIED), (0x4fc490, STOP_TEMPLATE),
                               (0x4fc5ee, BE_CARRIED_TEMPLATE), (0x4061a0, PARK),
-                              (0x4fc7b0, PARK_TEMPLATE), (0x501358, b'PARK\0')):
+                              (0x4fc7b0, PARK_TEMPLATE), (0x501358, b'PARK\0'),
+                              (0x43a178, CONSTRUCTOR_FLAGS)):
         for i in range(sections):
             header = optional+optional_size+40*i
             virtual_size, rva, raw_size, raw_offset = struct.unpack_from('<IIII', data, header+8)
@@ -463,27 +498,30 @@ def check_engine(path):
                 break
         else:
             raise AssertionError(f'Outside native file data: {address:x}')
-    print('Read-only native order/completion check: 1863 reviewed instruction/template bytes matched')
+    print('Read-only native order/completion check: 1941 reviewed instruction/template bytes matched')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--emit', type=Path)
     parser.add_argument('--engine', type=Path)
-    parser.add_argument('--legacy-carrier-classifier', action='store_true',
-                        help='Negative control: the unchanged Park/rally regression must fail')
+    controls = parser.add_mutually_exclusive_group()
+    controls.add_argument('--legacy-carrier-classifier', action='store_true',
+                          help='Negative control: the unchanged Park/rally regression must fail')
+    controls.add_argument('--legacy-carrier-target', action='store_true',
+                          help='Negative control: v5 must fail the individual-rally override regression')
     args = parser.parse_args()
     if args.engine:
         check_engine(args.engine)
     if args.emit:
-        cpp, _ = emit(args.emit.resolve(), args.legacy_carrier_classifier)
+        cpp, _ = emit(args.emit.resolve(), args.legacy_carrier_classifier, args.legacy_carrier_target)
         print(f'Generated native orders fixture: {cpp}')
         return
     if os.name != 'nt':
         raise SystemExit('This check requires the Windows Win32 MSVC toolchain')
     with tempfile.TemporaryDirectory(prefix='factory-orders-native-') as directory:
         folder = Path(directory)
-        cpp, hooks = emit(folder, args.legacy_carrier_classifier)
+        cpp, hooks = emit(folder, args.legacy_carrier_classifier, args.legacy_carrier_target)
         binary = folder / 'factory-orders-native.exe'
         subprocess.run(['cl', '/nologo', '/std:c++17', '/EHsc', '/W3', '/O2', '/Gz',
             '/Oy-', '/MT', '/DFACTORY_PREQUEUE_ENABLE=1', '/D_CRT_SECURE_NO_WARNINGS',
@@ -492,9 +530,10 @@ def main():
             '/link', '/BASE:0x10000000', '/DYNAMICBASE:NO', '/FIXED',
             'kernel32.lib', 'user32.lib', 'advapi32.lib'], cwd=folder, check=True)
         result = subprocess.run([str(binary)], cwd=folder)
-        if args.legacy_carrier_classifier:
+        if args.legacy_carrier_classifier or args.legacy_carrier_target:
             assert result.returncode != 0, 'Legacy carrier classifier unexpectedly passed'
-            print('Negative control: legacy carrier classifier failed the native Park/rally regression as expected')
+            issue = 'individual-rally override' if args.legacy_carrier_target else 'Park/rally'
+            print(f'Negative control: legacy carrier classifier failed the native {issue} regression as expected')
         else:
             result.check_returncode()
 

@@ -377,7 +377,7 @@ struct Fixture {
 void EligibleAndReadOnly(){
     Fixture f;f.Check(f.Lab(),false);f.Install();f.Check(f.Lab(),true);
     assert(g_installed&&kHookCount==expectedHookCount&&liveHooks.size()==expectedHookCount);
-    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v5");
+    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v6");
     f.Check(f.units.data()+5,true); // The native pool end is inclusive.
     f.Lab()->UnitSelected|=0x10;f.Check(f.Lab(),true);
     for(std::uint32_t bits:{0x00000001u,0x007fffffu,0x00800000u,0x3f000000u,0x3f7fffffu,0x3f800000u}){
@@ -765,7 +765,9 @@ void ProductCompletionRouting(){
         Fixture ground;ground.Install();auto* product=ground.Product();
         auto* construction=&ground.orders[1];auto& move=ground.orders[2];
         UnitOrdersStruct carrier;carrier.COBHandler_index=11;carrier.Unit_ptr=product;
-        carrier.AttackTargat=ground.Lab();carrier.Order_State=0x24;
+        // BeCarried's template lacks 0x200, so the native constructor clears
+        // its supplied target; GetBuilt separately retains the parent ref.
+        carrier.AttackTargat=nullptr;carrier.Order_State=0x24;
         construction->NextOrder=&carrier;
         if(explicitSetting)RememberExplicitSetting(product,ExplicitMove);
         product->Nanoframe=0;product->TransporterUnit_p=nullptr;
@@ -784,6 +786,8 @@ void ProductCompletionRouting(){
         check(false); // Internal-only tail, including a settings-only choice.
         move.COBHandler_index=3;move.Unit_ptr=product;move.Order_State=0x403;
         carrier.NextOrder=&move;check(true); // Shift order after BeCarried.
+        carrier.AttackTargat=ground.Lab();check(true); // A retained valid link is safe too.
+        carrier.AttackTargat=nullptr;
         ground.actions[11].technicalName="bEcArRiEd";check(true);
         const auto goodCarrier=carrier,goodMove=move;
         for(unsigned malformed=0;malformed<11;++malformed){
@@ -863,7 +867,7 @@ int main(){
     FactoryProductEligibility();NativeImmediatePrefixes();ProductRoutersPreserveContext();
     ProductSettingIntent();ProductCompletionRouting();InstallationGuards();
     assert(liveHooks.empty()&&hookCreates==hookDeletes);
-    std::cout<<"Factory prequeue v5: factory/product eligibility, native carrier-tail routing, 28 UI/settings gates, 78 preflight spans and rollback passed\n";
+    std::cout<<"Factory prequeue v6: factory/product eligibility, native null-target carrier routing, 28 UI/settings gates, 78 preflight spans and rollback passed\n";
 }
 #else
 int main(){

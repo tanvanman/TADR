@@ -468,8 +468,12 @@ namespace
                 // GetBuilt is front-inserted. It is construction bookkeeping,
                 // not an individual command. Keep native rally/default Park
                 // when this is the only tail; Shift orders can follow it.
-                if (!(pending->Order_State & 4u)
-                    || pending->AttackTargat != construction->AttackTargat) return false;
+                // BeCarried has no native target-reference flag (0x200), so
+                // the order constructor clears its target even though the
+                // attachment installer supplied the factory. Accept that
+                // cleared reference; any retained link must match the parent.
+                if (!(pending->Order_State & 4u) || (pending->AttackTargat
+                    && pending->AttackTargat != construction->AttackTargat)) return false;
                 internal[i] = pending;
                 pending = pending->NextOrder;
             }
@@ -872,7 +876,7 @@ namespace FactoryPrequeue
             IDDrawSurface::OutptTxt("[FactoryPrequeue] installation failed; left disabled");
             return;
         }
-        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v5");
+        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v6");
     }
 
     void Shutdown()
