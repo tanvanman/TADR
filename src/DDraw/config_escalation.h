@@ -283,7 +283,7 @@
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
 
-// Select unfinished factories and queue production before construction completes.
+// Select unfinished factories/products and queue orders during construction.
 #define FACTORY_PREQUEUE_ENABLE 1
 
 // Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.

@@ -121,6 +121,7 @@ HARNESS = r'''
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -128,6 +129,9 @@ HARNESS = r'''
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <map>
+#include <mutex>
+#include <utility>
 #include <vector>
 #include "hook/hook.h"
 #include "FactoryPrequeue.h"
@@ -136,20 +140,36 @@ constexpr int TAInGame=6,Player_LocalHuman=1;
 constexpr unsigned WATCH=0x40,builder=0x40;
 struct PlayerInfo {unsigned PropertyMask=0;};
 struct PlayerStruct {
-    int PlayerActive=1,My_PlayerType=Player_LocalHuman;
+    int PlayerActive=1;BYTE toPlayerType[0x73-4]={};
+    char My_PlayerType=Player_LocalHuman;
     ::PlayerInfo* PlayerInfo=nullptr;
 };
+static_assert(offsetof(PlayerStruct,My_PlayerType)==0x73,"Native owner kind");
 #pragma pack(push,1)
+struct Position_Dword { int X=0,Z=0,Y=0; };
+struct UnitOrdersStruct {
+    void* functionPtrPtr=nullptr;BYTE COBHandler_index=0,State=0;WORD unknow_1=0,field_8=0;
+    DWORD unknow_0=0;UnitStruct* Unit_ptr=nullptr;DWORD field_12=0;
+    UnitStruct* AttackTargat=nullptr;DWORD field_1A=0;UnitOrdersStruct* ThisPTR=nullptr;
+    Position_Dword Pos;BYTE data3[4]={};short RemeberX=0,RemeberY=0;
+    DWORD BuildUnitID=0;int BuildCount=0,OrderParameter3=0;
+    DWORD Order_State=0,StartTime=0;UnitOrdersStruct* NextOrder=nullptr;
+    DWORD mask=0,Order_CallBack=0;
+};
+struct COBHandle {BYTE prefix[0x15]={};const char* technicalName=nullptr;};
 struct UnitDefStruct {
     BYTE toGui[0x22e]={};BYTE GUINum=1,bmcode=0;
     BYTE toFlags[0x241-0x230]={};unsigned UnitTypeMask_0=builder;
     BYTE tail[4]={};
 };
 struct UnitStruct {
-    int IsUnit=0;BYTE toOrders[0x5c-4]={};void* UnitOrders=nullptr;
-    BYTE toTransport[0x86-0x60]={};UnitStruct* Transporter=nullptr;
+    int IsUnit=0;BYTE toOrders[0x5c-4]={};UnitOrdersStruct* UnitOrders=nullptr;
+    BYTE toTransport[0x86-0x60]={};
+    union {UnitStruct* Transporter=nullptr;UnitStruct* TransporterUnit_p;};
     BYTE toType[0x92-0x8a]={};UnitDefStruct* UnitType=nullptr;
-    PlayerStruct* Owner_PlayerPtr0=nullptr;void* script=nullptr;void* object=nullptr;
+    PlayerStruct* Owner_PlayerPtr0=nullptr;
+    union {void* script=nullptr;void* UnkPTR2;};
+    union {void* object=nullptr;void* Object3do;};
     DWORD order=0;short UnitID=1,UnitInGameIndex=1;
     BYTE toSquad[0xac-0xaa]={};DWORD SquadNumber=1;
     BYTE toCooldown[0xfb-0xb0]={};DWORD TransferCooldown=0;
@@ -162,16 +182,23 @@ static_assert(sizeof(UnitDefStruct)==0x249,"Native definition stride");
 static_assert(offsetof(UnitStruct,Transporter)==0x86,"Native transport field");
 static_assert(offsetof(UnitStruct,TransferCooldown)==0xfb,"Native transfer cooldown");
 static_assert(offsetof(UnitStruct,SquadNumber)==0xac,"Native squad membership");
+static_assert(sizeof(UnitOrdersStruct)==0x56,"Native order stride");
+static_assert(sizeof(COBHandle)==0x19,"Native action-table stride");
 struct TAdynmemStruct {
     UnitStruct* BeginUnitsArray_p=nullptr;UnitStruct* EndOfUnitsArray_p=nullptr;
     UnitDefStruct* UnitDef=nullptr;unsigned UNITINFOCount=0;
     int GameTime=100;char LocalHumanPlayer_PlayerID=1;
+    void* FeatureMap=nullptr;
     PlayerStruct Players[10];
 };
 struct Shared {int TAProgress=TAInGame;bool PlayingDemo=false;int ehaOff=0;} shared;
 Shared* DataShare=&shared;
 TAdynmemStruct* currentWorld=nullptr;
 TAdynmemStruct** TAmainStruct_PtrPtr=&currentWorld;
+COBHandle* actionBegin=nullptr;
+COBHandle* actionEnd=nullptr;
+COBHandle** COBSciptHandler_Begin=&actionBegin;
+COBHandle** COBSciptHandler_End=&actionEnd;
 struct IDDrawSurface {static void OutptTxt(const char* text){std::puts(text);}};
 
 // PRODUCTION
@@ -285,6 +312,7 @@ void Flush(){assert(FlushInstructionCache(GetCurrentProcess(),nullptr,0));}
 
 struct Fixture {
     TAdynmemStruct world;UnitStruct units[4];UnitDefStruct definitions[3];PlayerInfo info;
+    UnitOrdersStruct orders[4];COBHandle handlers[32];
     Fixture(){
         world.BeginUnitsArray_p=units;world.EndOfUnitsArray_p=units+3;
         world.UnitDef=definitions;world.UNITINFOCount=3;
@@ -294,9 +322,28 @@ struct Fixture {
             units[i].UnitType=definitions+1;
             units[i].Owner_PlayerPtr0=&world.Players[1];
         }
+        handlers[1].technicalName="GetBuilt";
+        handlers[2].technicalName="BuildingBuild";
+        handlers[3].technicalName="Standing_MoveOrder";
+        handlers[4].technicalName="Standing_FireOrder";
+        actionBegin=handlers;actionEnd=handlers+32;
         currentWorld=&world;
     }
     UnitStruct* Lab(){return units+1;}
+    UnitStruct* MakeProduct(){
+        UnitStruct* child=units+1;UnitStruct* factory=units+2;
+        factory->Nanoframe=0;factory->UnitOrders=orders+1;
+        child->UnitID=2;child->UnitType=definitions+2;child->IsUnit=1;
+        child->UnitSelected&=~0x20000000u;child->TransporterUnit_p=factory;
+        definitions[2].bmcode=1;definitions[2].GUINum=0;definitions[2].UnitTypeMask_0=0;
+        child->UnitOrders=orders;
+        orders[0].COBHandler_index=1;orders[0].Unit_ptr=child;
+        orders[0].AttackTargat=factory;orders[0].Order_State=0x225u;
+        orders[0].StartTime=world.GameTime;
+        orders[1].COBHandler_index=2;orders[1].Unit_ptr=factory;
+        orders[1].AttackTargat=child;orders[1].Order_State=1;
+        return child;
+    }
 };
 
 void CheckTick(Fixture& fixture,bool selected,unsigned repeats=1){
@@ -456,6 +503,41 @@ void NativeSelectionChanges(){
     FactoryPrequeue::Shutdown();Flush();
 }
 
+void NativeProductSelection(){
+    FactoryPrequeue::Install();assert(g_installed);Flush();
+    // Ground labs do not have the carrier-selectable bit. Merely bypassing
+    // the completion gate would still clear/reject their attached products.
+    {Fixture f;auto* child=f.MakeProduct();
+        assert(!(f.units[2].UnitSelected&0x40000000u));
+        assert(FactoryPrequeue::CanSelect(child));
+        assert(FactoryPrequeue::GetFactoryProductOrder(child)==f.orders);
+        CheckTick(f,true,100);}
+    for(const auto& block:selectionBlocks){
+        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;
+            child->SquadNumber=7;CheckSelection(f,block,true,4u,7u);}
+        if(block.kind!=2){
+            {Fixture f;auto* child=f.MakeProduct();child->SquadNumber=1;
+                CheckSelection(f,block,false,2u,7u);}
+            {Fixture f;auto* child=f.MakeProduct();child->SquadNumber=1;
+                CheckSelection(f,block,true,2u,7u,true);}
+        }
+        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;
+            child->TransferCooldown=1;CheckSelection(f,block,false,4u,7u);}
+        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;
+            f.units[2].Owner_PlayerPtr0=&f.world.Players[2];
+            CheckSelection(f,block,false,4u,7u);}
+    }
+    {Fixture f;auto* child=f.MakeProduct();
+        f.orders[2].COBHandler_index=3;f.orders[2].Order_State=0x10060u;
+        f.orders[2].Unit_ptr=child;f.orders[2].NextOrder=f.orders;
+        child->UnitOrders=f.orders+2;
+        assert(FactoryPrequeue::CanSelect(child));CheckTick(f,true);}
+    {Fixture f;auto* child=f.MakeProduct();
+        f.definitions[2].UnitTypeMask_0=builder;f.definitions[2].GUINum=2;
+        assert(FactoryPrequeue::CanSelect(child));CheckTick(f,true,100);}
+    FactoryPrequeue::Shutdown();Flush();
+}
+
 BYTE* ReserveNativeRegion(unsigned address){
     auto* requested=reinterpret_cast<BYTE*>(address);
     auto* memory=static_cast<BYTE*>(VirtualAlloc(requested,nativeRegionSize,
@@ -520,7 +602,7 @@ int __cdecl main(){
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     Flush();
     {
-        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==18);
+        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==28);
         unsigned tickIndex=kHookCount;
         for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048ae31u)tickIndex=i;
         assert(tickIndex<kHookCount&&g_hooks[tickIndex]);
@@ -539,7 +621,7 @@ int __cdecl main(){
         for(const auto& span:nativeSpans)
             assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     }
-    MissingSelectionHooksReproduce();NativeSelectionChanges();
+    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeProductSelection();
     for(const auto& span:nativeSpans)
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     for(auto* memory:regions)assert(VirtualFree(memory,0,MEM_RELEASE));
@@ -557,7 +639,10 @@ def emit(folder):
     arrays, table = [], []
     for index, (address, encoded) in enumerate(SPANS):
         data = bytes.fromhex(encoded)
-        relocated = relocate_x87(data) if len(data) == 14 else data
+        is_comparison = (len(data) == 14 and data[:2] in
+                         (b'\xd9\x85', b'\xd9\x82', b'\xd9\x81', b'\xd9\x86', b'\xd9\x87')
+                         and data[6:8] == b'\xd8\x1d')
+        relocated = relocate_x87(data) if is_comparison else data
         arrays.append(f'static const BYTE reviewedSpan{index}[]={{' + byte_array(data) + '};')
         arrays.append(f'static const BYTE span{index}[]={{' + byte_array(relocated) + '};')
         table.append(f'    {{0x{address:08x}u,0x{address + REBASE:08x}u,reviewedSpan{index},span{index},sizeof(span{index})}},')
@@ -577,7 +662,7 @@ def emit(folder):
     ranges.extend((address, len(data)+1) for _, address, _, _, _, data in SELECTION_BLOCKS)
     regions = sorted({point & ~0xffff for address, size in ranges
                       for point in (address, address + size - 1)})
-    assert regions == [0x00410000, 0x00480000, 0x004f0000]
+    assert regions == [0x00400000, 0x00410000, 0x00430000, 0x00480000, 0x004f0000]
     source = source.replace('// REGION_BASES', ','.join(f'0x{base + REBASE:08x}u' for base in regions))
     relocated_tick = TICK[:16] + relocate_x87(TICK[16:30]) + TICK[30:]
     assert relocated_tick[:24] == TICK[:24] and relocated_tick[28:] == TICK[28:]

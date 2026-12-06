@@ -559,7 +559,7 @@ int ExternQuickKey::SelectOnlyInScreenWeaponUnit (unsigned int SelectWay_Mask)
 
 			if (0!=(UnitValid2_State& Current->UnitSelected))
 			{
-				if (0.0F==(Current->Nanoframe))
+				if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 				{
 					if ((NULL!=Current->Owner_PlayerPtr1))
 					{

@@ -44,11 +44,12 @@ struct RECT{int left,top,right,bottom;};
 // PRODUCTION_ENUM
 struct ExternQuickKey {
     TAdynmemStruct* TAMainStruct_Ptr=nullptr;
-    int Semaphore_OnlyInScreenSameType=1,Semaphore_FilterSelect=2;
+    int Semaphore_OnlyInScreenSameType=1,Semaphore_FilterSelect=2,Semaphore_OnlyInScreenWeapon=3;
     int CategroyMaskSize=16;
     LPDWORD CommanderMask=nullptr,MobileWeaponMask=nullptr;
     LPDWORD ConstructorMask=nullptr,FactoryMask=nullptr;
     int SelectOnlyInScreenSameTypeUnit(BOOL);
+    int SelectOnlyInScreenWeaponUnit(unsigned);
     int FilterSelectedUnitProc(TAUnitType);
     int SelectUnitInRect(TAUnitType,RECT*,bool);
 };
@@ -87,7 +88,7 @@ struct SelectionFixture:Fixture {
         auto pool=units;for(auto& unit:pool)unit.UnitSelected&=~0x10u;
         auto result=BytesOf(world);
         const auto append=[&result](const auto& value){const auto b=BytesOf(value);result.insert(result.end(),b.begin(),b.end());};
-        append(pool);append(definitions);append(orders);append(info);append(shared);
+        append(pool);append(definitions);append(orders);append(actions);append(info);append(shared);
         append(hot);append(commander);append(weapon);append(constructor);append(factory);append(key);
         return result;
     }
@@ -190,8 +191,92 @@ void RectangleAndShift(){
     assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,nullptr,false);})==0);
 }
 
+struct ProductSelectionFixture:SelectionFixture {
+    bool constructor;
+    explicit ProductSelectionFixture(bool builds):constructor(builds){
+        Product(constructor);
+        factory.fill(0);SetIDMaskInTypeAry(1,factory.data());
+        if(constructor)SetIDMaskInTypeAry(2,SelectionFixture::constructor.data());
+        else SetIDMaskInTypeAry(2,weapon.data());
+        units[2].Owner_PlayerPtr1=&ta.Players[1];
+        units[2].XPos=200;units[2].YPos=100;units[2].ZPos=0;
+    }
+    UnitStruct* Child(){return &units[2];}
+};
+
+void ProductSameTypeAndCounts(){
+    for(bool constructor:{false,true})for(int first:{0,1}){
+        ProductSelectionFixture f(constructor);
+        assert(FactoryPrequeue::CanSelect(f.Child())==bool(FACTORY_PREQUEUE_ENABLE));
+        assert((f.Child()->UnitType->GUINum>0)==constructor);
+        assert(bool(f.Child()->UnitType->UnitTypeMask_0&builder)==constructor);
+        f.units[4].UnitID=2;f.units[4].UnitType=&f.definitions[2];f.Select(4);
+        const int count=f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(first);});
+        assert(count==(FACTORY_PREQUEUE_ENABLE?2:1));
+        assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&f.Selected(4));
+        assert(!f.Selected(1)&&!f.Selected(3)&&!f.Selected(5));
+        assert(CountSelectedUnits()==count);
+        f.Run([&](){DeselectUnits();return 0;});
+        assert(!f.Selected(2)&&!f.Selected(4)&&CountSelectedUnits()==0);
+    }
+    // Screen-only expansion still omits a matching product outside the hot list.
+    {ProductSelectionFixture f(false);f.units[4].UnitID=2;f.units[4].UnitType=&f.definitions[2];
+        f.hot={{4,1,3,5,2}};f.ta.NumHotUnits=4;f.Select(4);
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==1);
+        assert(!f.Selected(2)&&f.Selected(4));}
+}
+
+void ProductCategoryAndScreenArmy(){
+    for(bool constructor:{false,true}){
+        ProductSelectionFixture f(constructor);f.Select(1);f.Select(2);f.Select(4);
+        const int expected=constructor?1:(FACTORY_PREQUEUE_ENABLE?2:1);
+        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(WEAPONUNITS);})==expected);
+        assert(!f.Selected(1)&&f.Selected(4));
+        assert(f.Selected(2)==(constructor?!bool(FACTORY_PREQUEUE_ENABLE):true));
+        assert(CountSelectedUnits()==expected);
+    }
+    {ProductSelectionFixture f(true);f.Select(1);f.Select(2);f.Select(4);
+        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(ENGINEER);})==(FACTORY_PREQUEUE_ENABLE?1:0));
+        assert(!f.Selected(1)&&f.Selected(2)&&!f.Selected(4));
+        assert(CountSelectedUnits()==(FACTORY_PREQUEUE_ENABLE?1:0));}
+    // This is the actual Ctrl+S screen-army adapter. It must select a producing
+    // combat unit, and must immediately drop a producing constructor.
+    for(bool constructor:{false,true}){
+        ProductSelectionFixture f(constructor);f.Select(1);f.Select(2);
+        const int expected=constructor?1:(FACTORY_PREQUEUE_ENABLE?2:1);
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==expected);
+        assert(!f.Selected(1)&&f.Selected(4));
+        assert(f.Selected(2)==(constructor?!bool(FACTORY_PREQUEUE_ENABLE):true));
+        assert(CountSelectedUnits()==expected);
+    }
+    {ProductSelectionFixture f(false);f.ta.NumHotUnits=1;f.Select(4);
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==0);
+        assert(!f.Selected(2)&&!f.Selected(4));}
+    {ProductSelectionFixture f(false);f.Select(4);f.units[2].Owner_PlayerPtr1=nullptr;
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==1);
+        assert(!f.Selected(2)&&f.Selected(4));}
+}
+
+void ProductRectangleAndShift(){
+    for(bool constructor:{false,true}){
+        ProductSelectionFixture f(constructor);f.Select(4);RECT child={190,90,210,110};
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,true);})==(FACTORY_PREQUEUE_ENABLE?1:0));
+        assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&f.Selected(4));
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,true);})==0);
+        assert(!f.Selected(2)&&f.Selected(4));
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,false);})==(FACTORY_PREQUEUE_ENABLE?1:0));
+        assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&!f.Selected(4));
+        assert(CountSelectedUnits()==(FACTORY_PREQUEUE_ENABLE?1:0));
+    }
+    {ProductSelectionFixture f(false);f.units[2].Owner_PlayerPtr0=f.units[2].Owner_PlayerPtr1=&f.ta.Players[2];
+        f.units[2].cOwnerID=2;f.Select(4);RECT child={190,90,210,110};
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,true);})==0);
+        assert(!f.Selected(2)&&f.Selected(4));}
+}
+
 int main(){
     SameTypeExpansion();CategoryFiltering();RectangleAndShift();
+    ProductSameTypeAndCounts();ProductCategoryAndScreenArmy();ProductRectangleAndShift();
     assert(waits==releases&&refreshes==menus&&liveHooks.empty());
     std::cout<<"Production selection adapters passed: enabled="<<FACTORY_PREQUEUE_ENABLE<<"\n";
 }
@@ -225,6 +310,9 @@ def source():
     enum_start = header.index('enum TAUnitType\n')
     enum_end = header.index('};', enum_start) + 2
     enum = header[enum_start:enum_end]
+    select_start = header.index('enum SELECTMASK\n')
+    select_end = header.index('};', select_start) + 2
+    enum += '\n' + header[select_start:select_end]
     deselect = function(hard, 'void DeselectUnits(void)')
     singleton = '*((TAdynmemStruct * *)0x00511de8)'
     assert deselect.count(singleton) == 1
@@ -232,6 +320,7 @@ def source():
     bodies = [deselect, function(hard, 'int CountSelectedUnits (void)'),
               function(quick, 'int ExternQuickKey::SelectOnlyInScreenSameTypeUnit (BOOL FirstSelect_Flag)'),
               function(quick, 'int ExternQuickKey::FilterSelectedUnitProc (TAUnitType NeededType)'),
+              function(quick, 'int ExternQuickKey::SelectOnlyInScreenWeaponUnit (unsigned int SelectWay_Mask)'),
               function(quick, 'int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool shift)')]
     return prefix + ADAPTER_FIXTURE.replace('// PRODUCTION_ENUM', enum).replace(
         '// PRODUCTION_ADAPTERS', '\n\n'.join(bodies))
@@ -248,7 +337,7 @@ def main():
             # The unchanged legacy adapters contain unused locals/parameters
             # and index Players with the engine's char player ID.
             subprocess.run(compiler + ['-std=c++17', '-Wall', '-Wextra', '-Werror',
-                '-Wno-unused-parameter', '-Wno-unused-variable', '-Wno-char-subscripts',
+                '-Wno-unused-parameter', '-Wno-unused-variable', '-Wno-unused-but-set-variable', '-Wno-char-subscripts',
                 '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-g',
                 f'-DFACTORY_PREQUEUE_ENABLE={enabled}', '-I', str(ROOT),
                 str(path / 'test.cpp'), '-o', str(executable)], check=True)
