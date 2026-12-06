@@ -69,6 +69,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
   air transports abort competing pickups once taken           y     n     n      n     n      n      n
   Shift-queued loads evaluate projected transport capacity    y     n     n      n     n      n      n
+  loaded air transports hover instead of landing on Stop      y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -122,6 +123,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.6.5
+- Loaded airborne transports no longer land when given a Stop order; they keep hovering with their cargo (prota; thanks
+  TAG_Venom)
 
 *2026.12.6.4
 - Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected capacity (thanks
