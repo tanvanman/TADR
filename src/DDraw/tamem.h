@@ -2007,6 +2007,10 @@ static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopRes
 static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
+static_assert(offsetof(UnitStruct, Turn)                      == 0x64,   "UnitStruct.Turn");
+static_assert(offsetof(_Volume_Word, X)                       == 0x00,   "Volume_Word.X (pitch @+0x64)");
+static_assert(offsetof(_Volume_Word, Y)                       == 0x02,   "Volume_Word.Y (yaw @+0x66)");
+static_assert(offsetof(_Volume_Word, Z)                       == 0x04,   "Volume_Word.Z (roll @+0x68)");
 static_assert(offsetof(UnitStruct, ZPos__)                    == 0x6E,   "UnitStruct.Pos.y (altitude)");
 static_assert(offsetof(UnitStruct, YPos__)                    == 0x72,   "UnitStruct.Pos.z (map depth)");
 static_assert(offsetof(UnitStruct, XGridPos)                  == 0x76,   "UnitStruct.XZGridPos");

@@ -57,6 +57,7 @@ using namespace std;
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
+#include "TransportUnloadOrientationFix.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -354,6 +355,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if LOADED_VTOL_STOP_FIX_ENABLE
 		LoadedVtolStopFix::Install();        // own bytes only: 0x401C55 in STOP (0x401C20); skips VTOL_LANDIFCAN when carrying cargo
 #endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -385,6 +389,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if LOADED_VTOL_STOP_FIX_ENABLE
 		LoadedVtolStopFix::Shutdown();
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();

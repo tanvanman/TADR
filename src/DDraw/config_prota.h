@@ -213,3 +213,6 @@
 
 // Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
 #define LOADED_VTOL_STOP_FIX_ENABLE 1
+
+// Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 1

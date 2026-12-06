@@ -256,6 +256,9 @@
     <ClCompile Include="LoadedVtolStopFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="TransportUnloadOrientationFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="RepairHealthSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -712,6 +715,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="LoadedVtolStopFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TransportUnloadOrientationFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UnitStatusCounters.h">
