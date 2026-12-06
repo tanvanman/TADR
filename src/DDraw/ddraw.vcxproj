@@ -366,6 +366,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="DebugPipeServer.cpp" />
     <ClCompile Include="VoteDialog.cpp" />
     <ClCompile Include="ParticleWalk.cpp" />
+    <ClCompile Include="ExactFpu.cpp" />
     <ClCompile Include="Pathfinder.cpp" />
     <ClCompile Include="PathSearch.cpp" />
     <ClCompile Include="LagSwitchGuard.cpp" />
@@ -425,6 +426,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TransportedExplosions.h" />
     <ClInclude Include="AreaDamageOverflow.h" />
     <ClInclude Include="ParticleWalk.h" />
+    <ClInclude Include="ExactFpu.h" />
     <ClInclude Include="Pathfinder.h" />
     <ClInclude Include="PathSearch.h" />
     <ClInclude Include="GridClaimTieBreak.h" />
