@@ -93,6 +93,41 @@ static void TestEveryPartialFailureRollsBackDestruction() {
         assert(upgradeBatches.empty());
     }
 }
+static void TestShiftManualBuildsDoNotSuppressAnUpgrade() {
+    for(int offset:{0,8,16})for(int type:{3,4}) {
+        World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
+        Position_Dword position=plan.buildPos;position.X=static_cast<unsigned short>(position.X+offset);
+        Append(12,0,&builder,nullptr,&position,type,0);
+        auto* manual=builder.UnitOrders;const auto identity=DescribeOrder(*manual);
+        bool applied=false;
+        assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),true,false,&applied) && applied);
+        const auto nodes=QueueNodes(builder);assert(nodes.size()==5 && nodes.front()==manual);
+        assert(SameOrderIdentity(DescribeOrder(*manual),identity));
+        assert(nodes.back()->BuildUnitID==3 && nodes.back()!=manual);
+        assert(CancelUpgrade(world.ta,plan,UpgradeActions(builder)));
+        assert(builder.UnitOrders==manual && !manual->NextOrder);
+        assert(SameOrderIdentity(DescribeOrder(*manual),identity));
+    }
+}
+static void TestFailedPlainReplacementDocumentsNativeQueueLoss() {
+    // The first accepted non-Shift command replaces the old native queue.
+    // A later failed insertion rolls back this batch, not the old execution state.
+    for(int failure=2;failure<=4;++failure) {
+        World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
+        Position_Dword position={};Append(99,0,&builder,nullptr,&position,0,0);
+        assert(builder.UnitOrders);failSendAt=nativeSends+failure;
+        bool applied=true;
+        assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false,false,&applied));
+        assert(!applied && !builder.UnitOrders && upgradeBatches.empty());
+    }
+    // Rejection before the first dispatch leaves even a non-Shift old queue intact.
+    World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
+    Position_Dword position={};Append(99,0,&builder,nullptr,&position,0,0);
+    auto* manual=builder.UnitOrders;const int sends=nativeSends;
+    PutBuilding(world,7,3,3);plan.clearance.push_back(&world.units[7]);
+    assert(!QueueUpgrade(world.ta,plan,UpgradeActions(builder),false));
+    assert(builder.UnitOrders==manual && !manual->NextOrder && nativeSends==sends);
+}
 static void TestQueueIdentityLifecycleAndBounds() {
     World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
     assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false) && !upgradeBatches.empty());
@@ -124,6 +159,18 @@ static void TestRestoredClearanceAndExplicitTeardown() {
     assert(!feedback.world && batchPlayer==-1 && batchTick==0);
     assert(QueueNodes(builder)==saved && nativeSends==sends && removedOrders==removals);
     MexUpgrade::OnGameTeardown(); // Idempotent; no native queue or freed-memory access.
+}
+static void TestShiftRestoredClearanceRequiresStopWithoutDuplicating() {
+    World world;auto plan=TwoBlockerPlan(world);auto& builder=world.units[1];
+    assert(QueueUpgrade(world.ta,plan,UpgradeActions(builder),false));
+    const auto saved=QueueNodes(builder);assert(saved.size()==4);
+    assert(saved.front()->AttackTargat==plan.target); // Anchor is not the final reclaim.
+    upgradeBatches.clear(); // Restore native orders without their local ownership metadata.
+    const int sends=nativeSends, removals=removedOrders;
+    bool applied=true;
+    assert(MexUpgrade::TryPreparedBuild(&world.ta,MK_SHIFT,&applied));
+    assert(!applied && QueueNodes(builder)==saved && upgradeBatches.empty());
+    assert(nativeSends==sends && removedOrders==removals);
 }
 
 static void TestNoOffFootprintReclaimCanBeQueued() {
@@ -382,6 +429,33 @@ static void TestEdgeOrderingFallbackDoesNotExpandTargets() {
     assert(input.size()==2 && input[0]==&invalid.units[2] && input[1]==&invalid.units[3]);
 }
 
+static std::vector<short> ReclaimSlotsWithForeignHalo(bool foreignBuilding) {
+    PackedSite site(3,3);
+    for(int y=0;y<3;++y)for(int x=0;x<3;++x)site.Mex(2+y*3+x,12+x,12+y);
+    site.builder().XPos=8*16;site.builder().YPos=13*16+8;
+    if(foreignBuilding) {
+        // Outside the replacement footprint, directly against its nearest edge.
+        // Raw hidden occupancy used to defer the left-middle mex to an inner layer.
+        site.Mex(40,11,12,1,3);
+        site.units[40].Owner_PlayerPtr0=&site.world.ta.Players[1];
+    }
+    const auto originalMap=site.world.map;const auto plan=site.Plan(12,12,6);
+    assert(plan.clearance.size()==8);
+    assert(QueueUpgrade(site.world.ta,plan,UpgradeActions(site.builder()),false));
+    std::vector<short> slots;
+    for(auto* target:DestructionTargets(site.builder())) {
+        assert(target->Owner_PlayerPtr0==&site.world.owner());
+        assert(target->UnitInGameIndex!=40);slots.push_back(target->UnitInGameIndex);
+    }
+    assert(slots.size()==9);
+    assert(std::memcmp(originalMap.data(),site.world.map.data(),originalMap.size()*sizeof(originalMap[0]))==0);
+    assert(CancelUpgrade(site.world.ta,plan,UpgradeActions(site.builder())));
+    return slots;
+}
+static void TestForeignHaloCannotRevealItselfThroughReclaimOrder() {
+    assert(ReclaimSlotsWithForeignHalo(false)==ReclaimSlotsWithForeignHalo(true));
+}
+
 static void TestFocusedClearanceQueues() {
     TestPackedRectanglesStartAtAccessibleEdges();
     TestLargerPackOutsideChosenFootprintIsUntouched();
@@ -390,11 +464,15 @@ static void TestFocusedClearanceQueues() {
     TestAnchorMayBeFirstOrMiddleAndTiesAreStable();
     TestPackedEveryInsertionFailureIsTransactional();
     TestEdgeOrderingFallbackDoesNotExpandTargets();
+    TestForeignHaloCannotRevealItselfThroughReclaimOrder();
     TestClearanceBatchOrderAndCancellation();
     TestManualAndSharedBlockerOrdersAreIndependent();
     TestEveryPartialFailureRollsBackDestruction();
+    TestShiftManualBuildsDoNotSuppressAnUpgrade();
+    TestFailedPlainReplacementDocumentsNativeQueueLoss();
     TestQueueIdentityLifecycleAndBounds();
     TestRestoredClearanceAndExplicitTeardown();
+    TestShiftRestoredClearanceRequiresStopWithoutDuplicating();
     TestRestoredBuildProtectedAfterOldExtractorGone();
     TestNoOffFootprintReclaimCanBeQueued();
     TestShiftCancelAfterOldExtractorDisappears();

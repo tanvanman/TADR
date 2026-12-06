@@ -133,13 +133,13 @@ struct PlayerStruct {
     PlayerInfoStruct* PlayerInfo = nullptr;
     int My_PlayerType = Player_LocalHuman, PlayerAryIndex = 0;
 };
-struct FeatureStruct { unsigned occupyingUnitNumber = 0, flags = 0; };
+struct FeatureStruct { unsigned occupyingUnitNumber = 0, flags = 0; bool visible = true; };
 struct TAdynmemStruct {
     int PrepareOrder_Type = ordertype::STOP, BuildSpotState = 6, InterfaceType = 0;
     short BuildUnitID = 0;
     unsigned CircleSelect_Pos1TAx = 0, CircleSelect_Pos1TAy = 0, CircleSelect_Pos1TAz = 0;
     int LocalHumanPlayer_PlayerID = 0, FeatureMapSizeX = 32, FeatureMapSizeY = 32;
-    unsigned GameTime = 0;
+    unsigned GameTime = 0, LosType = 2;
     Position_Dword MouseMapPos = {};
     POINT CurtMousePostion;
     RECT GameSreen_Rect;
@@ -271,8 +271,11 @@ static DWORD mockScratch[2]={};
 static int nativePreparedProbes=0,nativePreparedCommands=0;
 static unsigned nativePreparedPacked=0;
 static const void* nativePreparedMessage=nullptr;
-static int MockNativePreparedProbe(UnitDefStruct*,unsigned packed,int,PlayerStruct*) {
-    ++nativePreparedProbes;nativePreparedPacked=packed;return 37;
+static bool nativeSightProbe=false;
+static bool NativeGridAllows(const UnitDefStruct& preview,unsigned packed,unsigned slot,PlayerStruct* owner);
+static int MockNativePreparedProbe(UnitDefStruct* definition,unsigned packed,int slot,PlayerStruct* owner) {
+    ++nativePreparedProbes;nativePreparedPacked=packed;
+    return nativeSightProbe ? NativeGridAllows(*definition,packed,slot,owner) : 37;
 }
 static void MockNativePreparedCommand(const void* message) {
     ++nativePreparedCommands;nativePreparedMessage=message;
@@ -280,24 +283,33 @@ static void MockNativePreparedCommand(const void* message) {
 static std::vector<unsigned> allowedGridSites, probedSites;
 // PRODUCTION_SITE_PROBE
 static int MockGridHeight() { return 77; }
-static int TestGridSpot(UnitDefStruct* preview, unsigned packed, unsigned slot, PlayerStruct*) {
+// Native TestGridSpot checks occupied yard cells only when currently visible.
+// The production planner never reads this mock sight field or duplicates this rule.
+static bool NativeGridAllows(const UnitDefStruct& preview,unsigned packed,unsigned slot,PlayerStruct* owner) {
+    assert(mockWorld);
+    const int left=packed&0xffffu,top=packed>>16;
+    if(left<1 || top<1 || left+preview.FootX>=mockWorld->FeatureMapSizeX
+        || top+preview.FootY>=mockWorld->FeatureMapSizeY)return false;
+    for(int row=0;row<preview.FootY;++row)for(int column=0;column<preview.FootX;++column) {
+        const auto& cell=mockWorld->FeatureMap[(top+row)*mockWorld->FeatureMapSizeX+left+column];
+        const unsigned mask=static_cast<unsigned char>(preview.YardMap[row*preview.FootX+column]);
+        const bool own=cell.occupyingUnitNumber
+            && cell.occupyingUnitNumber<=static_cast<unsigned>(mockWorld->EndOfUnitsArray_p-mockWorld->BeginUnitsArray_p)
+            && mockWorld->BeginUnitsArray_p[cell.occupyingUnitNumber].Owner_PlayerPtr0==owner;
+        const bool visible=!owner || !(mockWorld->LosType&2) || cell.visible || own;
+        if((mask&1) && (cell.flags&2) && (!cell.occupyingUnitNumber || visible))return false;
+        if((mask&6) && cell.occupyingUnitNumber && cell.occupyingUnitNumber!=slot && visible)return false;
+    }
+    return gridAllowed && (allowedGridSites.empty()
+        || std::find(allowedGridSites.begin(), allowedGridSites.end(), packed) != allowedGridSites.end());
+}
+static int TestGridSpot(UnitDefStruct* preview, unsigned packed, unsigned slot, PlayerStruct* owner) {
     assert(checkingSite && preview->YardMap != originalYard);
     mockScratch[0]=77;mockScratch[1]=0xABCDE;
     ++gridCalls; probedPacked = packed; probedSlot = slot;
     probedSites.push_back(packed);
     probedYard.assign(preview->YardMap, preview->YardMap + preview->FootX * preview->FootY);
-    assert(mockWorld);
-    const int left=packed&0xffffu,top=packed>>16;
-    if(left<1 || top<1 || left+preview->FootX>=mockWorld->FeatureMapSizeX
-        || top+preview->FootY>=mockWorld->FeatureMapSizeY)return 0;
-    for(int row=0;row<preview->FootY;++row)for(int column=0;column<preview->FootX;++column) {
-        const auto& cell=mockWorld->FeatureMap[(top+row)*mockWorld->FeatureMapSizeX+left+column];
-        const unsigned mask=static_cast<unsigned char>(preview->YardMap[row*preview->FootX+column]);
-        if((mask&1) && (cell.flags&2))return 0;
-        if((mask&6) && cell.occupyingUnitNumber && cell.occupyingUnitNumber!=slot)return 0;
-    }
-    return gridAllowed && (allowedGridSites.empty()
-        || std::find(allowedGridSites.begin(), allowedGridSites.end(), packed) != allowedGridSites.end());
+    return NativeGridAllows(*preview,packed,slot,owner);
 }
 static bool CanReclaim(UnitStruct*, UnitStruct* target) {
     reclaimChecks.push_back(target);
@@ -377,6 +389,7 @@ struct World {
         ta.GameTime = mockTick = ++worldSerial * 100; unreclaimable.clear(); reclaimChecks.clear();
         gridCalls = nativeSends = removedOrders = failSendAt = 0; probedYard.clear(); allocatedOrders.clear();
         nativePreparedProbes=nativePreparedCommands=0;nativePreparedPacked=0;nativePreparedMessage=nullptr;
+        nativeSightProbe=false;
         preparedCallerAddress=0x00498F9Du;nativeLeftClicks=nativeRightClicks=0;nativeBuildColor=6;
         mockScratch[0]=0x1234;mockScratch[1]=0x5678;
         rotationEnabled=false;rotationAllowed=true;rotationFacing=0;taggedRotations.clear();
@@ -979,6 +992,72 @@ static void TestPreparedFreeGroundAndIneligibleNativeFallback() {
     assert(nativePreparedCommands==before);
 }
 
+static void TestForeignOccupancyUsesNativeSight() {
+    // With no owned extractor under the footprint, every foreign occupant is
+    // exactly the native probe/click path, including a plain T1 build item.
+    for(const char* selected:{"ARMMEX","ARMMOHO","ARMMAS"})
+        for(int foreignOwner:{1,2})for(bool present:{false,true})for(bool visible:{false,true}) {
+        World world;SelectPreparedExtractor(world,"ARMMEX",selected);
+        world.old().UnitID=0;world.old().UnitSelected=0;
+        for(auto& tile:world.map)tile=FeatureStruct{};
+        nativeSightProbe=true;
+        if(present){PutBuilding(world,3,17,17);world.units[3].Owner_PlayerPtr0=&world.ta.Players[foreignOwner];}
+        world.map[17*32+17].visible=visible;
+        const auto map=world.map;const auto yard=world.yard;
+        assert(ProbePreparedExtractorBuild(&world.defs[4],Packed(17,17),1,&world.owner())
+            ==(present&&visible?0:1));
+        assert(nativePreparedProbes==1 && gridCalls==0);
+        world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+        for(unsigned keys:{0u,MK_SHIFT}) {
+            bool applied=true;assert(!MexUpgrade::TryPreparedBuild(&world.ta,keys,&applied) && !applied);
+            unsigned message[3]={0,0,keys};DispatchPreparedExtractorBuild(message);
+        }
+        assert(nativePreparedCommands==2 && !nativeSends && !removedOrders && !world.units[1].UnitOrders);
+        assert(world.yard==yard && std::memcmp(map.data(),world.map.data(),map.size()*sizeof(map[0]))==0);
+    }
+    // An eligible owned mex may be reclaimed, but non-owned yard bits remain
+    // unchanged for the private native probe. Fog/LOS is interpreted there.
+    for(int foreignOwner:{1,2})for(unsigned los:{0u,2u})for(bool visible:{false,true})
+        for(unsigned keys:{0u,MK_SHIFT})for(bool hasDefinition:{false,true}) {
+        World world;SelectPreparedExtractor(world);world.ta.LosType=los;
+        PutBuilding(world,3,17,17);auto& other=world.units[3];
+        other.Owner_PlayerPtr0=&world.ta.Players[foreignOwner];
+        if(!hasDefinition)other.UnitType=nullptr;
+        world.map[17*32+17].visible=visible;
+        const bool allowed=(los&2) && !visible;
+        const auto map=world.map;const auto yard=world.yard;
+        assert(ProbePreparedExtractorBuild(&world.defs[4],Packed(17,17),1,&world.owner())==(allowed?1:0));
+        assert(gridCalls==1 && nativePreparedProbes==0 && probedYard[0]==world.yard[0]);
+        assert(std::find(reclaimChecks.begin(),reclaimChecks.end(),&other)==reclaimChecks.end());
+        world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+        bool applied=false;assert(MexUpgrade::TryPreparedBuild(&world.ta,keys,&applied) && applied==allowed);
+        const auto targets=DestructionTargets(world.units[1]);
+        if(allowed){assert(targets.size()==1 && targets[0]==&world.old());
+            assert(PreparedOrders(world).back()->BuildUnitID==4);}
+        else assert(targets.empty() && nativeSends==0 && !world.units[1].UnitOrders);
+        assert(std::find(reclaimChecks.begin(),reclaimChecks.end(),&other)==reclaimChecks.end());
+        assert(world.yard==yard && std::memcmp(map.data(),world.map.data(),map.size()*sizeof(map[0]))==0);
+    }
+    // Own buildings are known even if the mock sight byte is clear. They retain
+    // immediate refusal and cannot be converted into a reclaim prerequisite.
+    World own;SelectPreparedExtractor(own);PutBuilding(own,3,17,17);
+    own.map[17*32+17].visible=false;
+    assert(ProbePreparedExtractorBuild(&own.defs[4],Packed(17,17),1,&own.owner())==0 && gridCalls==0);
+    own.ta.MouseMapPos.X=own.ta.MouseMapPos.Y=328;
+    bool applied=true;assert(MexUpgrade::TryPreparedBuild(&own.ta,MK_SHIFT,&applied) && !applied);
+    assert(nativeSends==0 && !own.units[1].UnitOrders);
+    // Unknown/out-of-range occupants must not be dereferenced by the planner.
+    // Their original yard bits and native visibility decision are preserved.
+    World unknown;SelectPreparedExtractor(unknown);
+    unknown.map[17*32+17].occupyingUnitNumber=10000;
+    unknown.map[17*32+17].visible=false;
+    assert(ProbePreparedExtractorBuild(&unknown.defs[4],Packed(17,17),1,&unknown.owner())==1);
+    assert(probedYard[0]==unknown.yard[0]);
+    unknown.ta.MouseMapPos.X=unknown.ta.MouseMapPos.Y=328;
+    assert(MexUpgrade::TryPreparedBuild(&unknown.ta,0));
+    const auto targets=DestructionTargets(unknown.units[1]);assert(targets.size()==1 && targets[0]==&unknown.old());
+}
+
 static void TestRequiredHookReadiness() {
     World world;SelectPreparedExtractor(world);CTAHook row;row.TAdynmem=&world.ta;
     MexUpgrade::SetHooksReady(false);
@@ -991,6 +1070,62 @@ static void TestRequiredHookReadiness() {
     assert(MexUpgrade::ProbePreparedBuild(&world.ta,&world.defs[4],Packed(17,17),1,&world.owner(),valid) && valid);
     assert(MexUpgrade::TryPreparedBuild(&world.ta,0) && nativeSends==2);
     assert(PreparedOrders(world).back()->BuildUnitID==4 && config.reads==1);
+}
+
+static void TestShiftCancellationUsesCurrentNativeSight() {
+    for(bool oldGone:{false,true})for(bool visible:{false,true}) {
+        World world;SelectPreparedExtractor(world);
+        world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+        bool applied=false;assert(MexUpgrade::TryPreparedBuild(&world.ta,MK_SHIFT,&applied) && applied);
+        if(oldGone) {
+            Remove(&world.units[1],world.units[1].UnitOrders);
+            world.old().UnitID=0;world.old().UnitSelected=0;
+            for(auto& cell:world.map)if(cell.occupyingUnitNumber==2)cell.occupyingUnitNumber=0;
+        }
+        PutBuilding(world,3,17,17);world.units[3].Owner_PlayerPtr0=&world.ta.Players[1];
+        world.map[17*32+17].visible=visible;nativeSightProbe=true;
+        assert(ProbePreparedExtractorBuild(&world.defs[4],Packed(17,17),1,&world.owner())==(visible?0:1));
+        const auto existing=PreparedOrders(world);const auto map=world.map;
+        const int sends=nativeSends,removals=removedOrders;
+        // Removing an existing group never needs a new build-limit slot.
+        world.defs[4].buildLimit=0;
+        applied=false;assert(MexUpgrade::TryPreparedBuild(&world.ta,MK_SHIFT,&applied));
+        if(visible) {
+            assert(!applied && PreparedOrders(world)==existing && removedOrders==removals);
+            unsigned message[3]={0,0,MK_SHIFT};DispatchPreparedExtractorBuild(message);
+            assert(preparedCallerAddress==0x004990F6u && PreparedOrders(world)==existing);
+        } else assert(applied && !world.units[1].UnitOrders && upgradeBatches.empty());
+        assert(nativeSends==sends && !nativePreparedCommands);
+        assert(std::memcmp(map.data(),world.map.data(),map.size()*sizeof(map[0]))==0);
+    }
+    // A restored two-order pair has no local batch metadata, but it must obey
+    // exactly the same visible/fogged foreign-occupancy rule before toggling.
+    for(bool visible:{false,true}) {
+        World world;SelectPreparedExtractor(world);
+        world.ta.MouseMapPos.X=world.ta.MouseMapPos.Y=328;
+        assert(MexUpgrade::TryPreparedBuild(&world.ta,MK_SHIFT));
+        upgradeBatches.clear();
+        PutBuilding(world,3,17,17);world.units[3].Owner_PlayerPtr0=&world.ta.Players[2];
+        world.map[17*32+17].visible=visible;
+        const auto existing=PreparedOrders(world);const int sends=nativeSends,removals=removedOrders;
+        world.defs[4].buildLimit=0;
+        bool applied=false;assert(MexUpgrade::TryPreparedBuild(&world.ta,MK_SHIFT,&applied));
+        if(visible)assert(!applied && PreparedOrders(world)==existing && removedOrders==removals);
+        else assert(applied && !world.units[1].UnitOrders);
+        assert(nativeSends==sends && !nativePreparedCommands);
+    }
+    // After the mex is gone, a friendly mover must retain normal move-aside
+    // treatment rather than turning the cancellation's private probe red.
+    World mobile;SelectPreparedExtractor(mobile);
+    mobile.ta.MouseMapPos.X=mobile.ta.MouseMapPos.Y=328;
+    assert(MexUpgrade::TryPreparedBuild(&mobile.ta,MK_SHIFT));
+    Remove(&mobile.units[1],mobile.units[1].UnitOrders);
+    mobile.old().UnitID=0;mobile.old().UnitSelected=0;
+    for(auto& cell:mobile.map)if(cell.occupyingUnitNumber==2)cell.occupyingUnitNumber=0;
+    PutFriendlyMover(mobile);
+    const int sends=nativeSends;bool applied=false;
+    assert(MexUpgrade::TryPreparedBuild(&mobile.ta,MK_SHIFT,&applied) && applied);
+    assert(!mobile.units[1].UnitOrders && nativeSends==sends && upgradeBatches.empty());
 }
 
 int main(int argc, char** argv) {
@@ -1007,8 +1142,10 @@ int main(int argc, char** argv) {
         TestWholeFootprintBuildingRefusal();
         TestExactOffsetAndMultipleExtractors();
         TestPreparedFreeGroundAndIneligibleNativeFallback();
+        TestForeignOccupancyUsesNativeSight();
         TestPreparedDenseFootprintClearanceAndRejection();
         TestRequiredHookReadiness();
+        TestShiftCancellationUsesCurrentNativeSight();
         TestFriendlyMobileUsesNativeEvacuationWithoutReclaim();
         TestPreparedPreviewColorAndRefusedFeedback();
     } else {
