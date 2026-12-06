@@ -418,12 +418,16 @@ namespace
                std::strstr(lower, "muzzle") ||
                std::strstr(lower, "fire")  ||
                std::strstr(lower, "flame") ||
-               std::strstr(lower, "wake") ||
-               std::strstr(lower, "grav") ||
-               std::strstr(lower, "fx") ||
-               std::strstr(lower, "energy") ||
-               std::strstr(lower, "gib") ||
-               std::strstr(lower, "shock");
+               std::strstr(lower, "wake")
+#if BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE
+               // TA:Zero names its effect pieces differently; too broad for other mods.
+               || std::strstr(lower, "grav")
+               || std::strstr(lower, "fx")
+               || std::strstr(lower, "energy")
+               || std::strstr(lower, "gib")
+               || std::strstr(lower, "shock")
+#endif
+               ;
     }
 
     // Parse a "PreviewPieces=" FBI value into a lowercase set of piece names

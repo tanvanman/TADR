@@ -146,6 +146,10 @@
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
 
+// Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
+// (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
+#define BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE 0
+
 //
 // BuildWeaponSlotGuard -- fixes the stockpile-weapon build-percent divide-by-zero
 // crash (real cause, corrected 2026-09-14: unit-identity divergence resolving a
