@@ -56,6 +56,7 @@ using namespace std;
 #include "NanoframeNoLos.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
+#include "LoadedVtolStopFix.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -350,6 +351,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TRANSPORT_QUEUE_CAPACITY_ENABLE
 		TransportQueueCapacity::Install();   // own bytes only: 0x489ACB in CanTransportUnit and 0x40679C in Ground_Pickup (recorder Transporters.pas is at 0x406789)
 #endif
+#if LOADED_VTOL_STOP_FIX_ENABLE
+		LoadedVtolStopFix::Install();        // own bytes only: 0x401C55 in STOP (0x401C20); skips VTOL_LANDIFCAN when carrying cargo
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -378,6 +382,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TRANSPORT_QUEUE_CAPACITY_ENABLE
 		TransportQueueCapacity::Shutdown();
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE
+		LoadedVtolStopFix::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();

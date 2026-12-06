@@ -39,7 +39,8 @@
     {"label": "Display-only remote repair/build health sync", "macros": ["REPAIR_HEALTH_SYNC_ENABLE"], "kind": "bool"},
     {"label": "Alt + Autoclick key fills a rectangle with buildings", "macros": ["GRID_BUILDING_ENABLE"], "kind": "bool"},
     {"label": "air transports abort competing pickups once taken", "macros": ["VTOL_PICKUP_CONTENTION_FIX_ENABLE"], "kind": "bool"},
-    {"label": "Shift-queued loads evaluate projected transport capacity", "macros": ["TRANSPORT_QUEUE_CAPACITY_ENABLE"], "kind": "bool"}
+    {"label": "Shift-queued loads evaluate projected transport capacity", "macros": ["TRANSPORT_QUEUE_CAPACITY_ENABLE"], "kind": "bool"},
+    {"label": "loaded air transports hover instead of landing on Stop", "macros": ["LOADED_VTOL_STOP_FIX_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

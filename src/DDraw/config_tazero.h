@@ -214,3 +214,6 @@
 
 // Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
 #define TRANSPORT_QUEUE_CAPACITY_ENABLE 0
+
+// Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
+#define LOADED_VTOL_STOP_FIX_ENABLE 0
