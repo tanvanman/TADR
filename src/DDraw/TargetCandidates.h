@@ -41,18 +41,39 @@
 // (FunctionPatch); on a mismatch it logs the first differing byte and leaves the engine alone.
 // Because the results are identical, a peer running this build and one without it stay in sync.
 //
+// THE WEAPON SCAN'S COLUMNS. Most calls come from the weapon scan 0x4089A0, which asks once for
+// each idle weapon of the units it passes, with almost none of the seen vector in range: a vector
+// of every enemy on the map under permanent line of sight, of the ones the seat's units see
+// otherwise. Install() also takes the scan's two call sites (0x408C9A, 0x408CA7, both in 0x408C40)
+// with a call to a wrapper that marks the scan's span: inside it the first request for a vector
+// reads every listed unit's whole-unit x and z into two columns of 16-bit words, and each request
+// passes over the units the columns place beyond the radius, eight at a time, testing the rest
+// from their records exactly as above, in the vector's order. Nothing the scan reaches moves a
+// unit or changes a player's vector (the reasons, and what the columns save, are in
+// TargetCandidates.cpp), so the columns stay true for the scan's span; outside it every request
+// walks the records. The scan's 578 bytes are compared first with the stock ones and with the
+// "Eliminate targetlocking" rewrite of Total Mayhem, ProTA, TA Zero and Escalation (but for the
+// target of its call at 0x408B48, which may be the engine's 0x49D120 or the recorder's
+// InterceptsOnlyList search), and the call sites are taken only on a match. The recorder writes code
+// after tdraw loads (the patch loaders' lists are written before), so every scan compares its
+// bytes and that call's target again first; on a difference the scan's requests walk the records from then on. The compare
+// covers the scan's own code; the functions it calls rest on the reading in TargetCandidates.cpp.
+//
 // CHECK BUILD. TDRAW_TARGET_CANDIDATES_VERIFY=1 also runs the engine's own function beside this
 // one, compares the lists, counts radar walks and times both; tdrawlog.txt gets the totals
-// periodically and on Shutdown(). Developer measurements only; release builds leave it 0.
+// periodically and on Shutdown(), with the number of scans inside which a listed unit's position
+// or a player's vector changed (it must stay 0). Developer measurements only; release builds leave it 0.
 //
 // Other code at these addresses: none in tdraw or the recorder (the function, its four callers,
-// 0x408F30 and the table at 0x5119C0 are not hooked or patched elsewhere).
+// 0x408F30, the table at 0x5119C0 and the scan's two call sites are not hooked or patched elsewhere).
 
 namespace TargetCandidates
 {
-	// Compares the function with the stock bytes and, only on a match, installs the jump. Idempotent.
+	// Compares the function with the stock bytes and, only on a match, installs the jump; then, when
+	// the weapon scan is one it was read as, retargets the scan's two calls. Idempotent.
 	void Install();
 
-	// Restores the engine's 5 bytes. Safe to call even if Install() patched nothing.
+	// Restores the engine's bytes: the jump at 0x40AD80 and the scan's two calls. Safe to call even
+	// if Install() patched nothing.
 	void Shutdown();
 }
