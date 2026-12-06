@@ -65,6 +65,13 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   units under construction give no sight                      n     y     n      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
+  Display-only remote repair/build health sync                y     n     n      n     n      n      n
+  Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
+  air transports abort competing pickups once taken           y     n     n      n     n      n      n
+  Shift-queued loads evaluate projected transport capacity    y     n     n      n     n      n      n
+  loaded air transports hover instead of landing on Stop      y     n     n      n     n      n      n
+  reset inherited pitch/roll tilt when unloading transported units y n    n      n     n      n      n
+  Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -118,6 +125,53 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.6.7
+- The build-placement ghost also hides effect pieces named with grav, fx, energy, gib or shock (tazero; thanks
+  Sircrashalot)
+
+*2026.12.6.6
+- Fix unloaded units remaining tipped over at the transport's pitch/bank angle (prota; thanks TAG_Venom)
+
+*2026.12.6.5
+- Loaded airborne transports no longer land when given a Stop order; they keep hovering with their cargo (prota; thanks
+  TAG_Venom)
+
+*2026.12.6.4
+- Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected capacity (thanks
+  TAG_Venom; see NEW FEATURES IN DETAIL)
+
+*2026.12.6.3
+- Fix air transports stalling or stealing cargo when multiple transports attempt to pick up the same unit (prota; thanks
+  TAG_Venom)
+
+*2026.12.6.2
+- Faster unit animation and distance maths in large battles, with the same results as before, so it cannot desync a game
+  (thanks Code-Herder)
+
+*2026.12.6
+- Hold Alt with the Autoclick key while placing a building and the line tool fills the whole rectangle with a grid of
+  buildings; the mouse wheel sets the spacing (escalation; thanks RDKL; see NEW FEATURES IN DETAIL)
+
+*2026.12.4
+- Faster simulation in big battles: quicker weapon target search and particle effects with the same results, and
+  ground-unit pathfinding on helper threads so units find their paths sooner after an order (thanks Code-Herder; see NEW
+  FEATURES IN DETAIL)
+
+*2026.12.3
+- Show income and expense in the top resource bar when watching any player's view in a replay, including while paused or
+  at higher replay speeds (thanks TAG_Venom)
+
+*2026.12.2.3
+- Other players' units now show up-to-date health bars, build progress and damage smoke while they are repaired, healed or
+  built (display only; thanks TAG_Venom)
+
+*2026.12.2.2
+- New mod option: constructors reclaiming the same feature (wreck, rock, tree) work together; one alone takes as long as
+  before (thanks RDKL; see NEW FEATURES IN DETAIL)
+
+*2026.12.2
+
 
 *2026.11.30
 - Enhanced resource bars show correct income and usage rates in sped-up replays, and round values the same way as the
@@ -407,6 +461,48 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Projected transport capacity for Shift-queued loads
+  When you Shift-queue a Load order on a transport, the capacity check now walks
+  the transport's existing order queue in order. Queued Unloads (and landings on
+  a repair pad) free a slot and queued Loads take one, so a full capacity-1
+  transport can queue Unload -> Load -> Unload chains. Queuing more Loads than
+  the transport can hold without an Unload in between is refused. Shift-clicking
+  an already queued Load still cancels it. Orders without Shift still check the
+  cargo actually carried, and a ground transport refuses a pickup at execution
+  time if it is still full (for example because a queued Unload failed). The
+  cargo indicator still shows the actual cargo and capacity.
+
+- Grid building
+  With a building selected for placement, hold the Autoclick key (X by
+  default) and click two corners as for a row. If Alt is held at the second
+  click, the whole rectangle between the corners is filled with a grid of
+  buildings instead of a diagonal row. You can also hold Alt and drag from one
+  corner to the other; the grid is placed when you release the button. While
+  the grid preview is up, the mouse wheel changes the spacing. A grid is
+  limited to 999 buildings; a larger one shows a message and places nothing.
+  The grid fills from the side nearest the selected builders. Alt + click
+  makes a grid even when the corner is on one of your own units. Rows only
+  chain on from the last click while Shift is held, and Esc or a right click
+  cancels a row or grid in progress. If the Autoclick key is bound to Alt, the
+  grid is off and rows work as before.
+
+- Faster simulation in big battles
+  The weapon target search and the particle effects (smoke, trails, debris) tick
+  are faster and give exactly the same results as before. Ground units' path
+  searches run on helper threads without the old per-tick budget, so units get
+  their paths sooner after an order; each path is the one the game's own search
+  finds. Each player's machine searches only for its own units, so games with
+  players on older versions stay in sync. While this is on, the launcher's
+  Pathfinding Quality setting (AISearchMapEntries) has no effect.
+
+- Reclaim assist
+  Where a mod enables it, a player's constructors reclaiming the same feature
+  (wreck, rock, tree) share one reclaim counter, each at the normal rate
+  whatever its build power. N constructors take about 1/N of the time, and
+  ground and air constructors can work together. The feature pays once; the
+  other helpers stop with "Reclamation failed". One constructor alone takes as
+  long as before. Indestructible features are not shared.
 
 - HealTime as HP per second
   Passive self-heal (HealTime) no longer costs energy and keeps working when

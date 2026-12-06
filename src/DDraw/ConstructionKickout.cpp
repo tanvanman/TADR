@@ -9,6 +9,9 @@
 #if MEX_UPGRADE_ENABLE
 #include "MexUpgrade.h"
 #endif
+#if GRID_BUILDING_ENABLE
+#include "tahook.h"
+#endif
 
 #include <cmath>
 #include <set>
@@ -130,6 +133,20 @@ bool ConstructionKickout::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPAR
 			switch (Msg)
 			{
 			case WM_LBUTTONDOWN:
+#if GRID_BUILDING_ENABLE
+				// With the Autoclick key held in build mode the press belongs to the line tool:
+				// Alt lays a grid there instead of kicking out the unit under the cursor, and the
+				// release must not act on a unit remembered from an earlier kickout.
+				if (CTAHook* lineTool = static_cast<CTAHook*>(LocalShare->TAHook))
+				{
+					if (lineTool->LineToolTakesPress(lParam))
+					{
+						KickOutUnitIndex = 0;
+						if (lineTool->GridRequested())
+							break;
+					}
+				}
+#endif
 				if (IsKickoutOverrideKeyPressed())
 				{
 					//kickout override button is down

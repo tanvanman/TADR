@@ -5,6 +5,9 @@
 // Automated extractor reclaim/build placement; selected per mod.
 #define MEX_UPGRADE_ENABLE 0
 
+// Alt turns the line tool's row into a filled building grid (tahook.cpp). Needs TA_HOOK_ENABLE 1.
+#define GRID_BUILDING_ENABLE 0
+
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 0
 
@@ -74,6 +77,13 @@
 
 // Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
 #define ARENA_CAPACITY_FIX_ENABLE 0
+
+// Faster simulation in big battles; cannot desync a game. See config.h.
+#define FAST_SIMULATION_ENABLE 1
+
+// Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
+// (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
+#define BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE 0
 
 //
 // BuildWeaponSlotGuard -- stockpile-weapon divide-by-zero fix + weapon-slot bounds
@@ -184,6 +194,11 @@
 #define PATROL_RECLAIM_THRESHOLD_ENABLE 1
 #define PATROL_RECLAIM_AIR_GATE_ENABLE 1
 
+// Feature reclaim assist: constructors of one player on the same feature (wreck, rock, tree) share one
+// reclaim counter, each at the vanilla rate whatever its build power; one alone is exactly vanilla. A
+// balance change, so off until the mod chooses it. See ReclaimAssist.h.
+#define RECLAIM_ASSIST_ENABLE 0
+
 // Fair split of the auto-share among allies, and +givemetal / +giveenergy; see ShareSplit.h and GiveCommands.h.
 // Off here as a staged rollout (verified against Escalation's TotalA.exe only), not because the addresses differ.
 #define SHARE_SPLIT_ENABLE 0
@@ -200,3 +215,18 @@
 
 // Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
 #define UNIT_ID_RECYCLE_OWNER_FIX 1
+
+// Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
+#define REPAIR_HEALTH_SYNC_ENABLE 0
+
+// Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
+#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0
+
+// Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 0
+
+// Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
+#define LOADED_VTOL_STOP_FIX_ENABLE 0
+
+// Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0

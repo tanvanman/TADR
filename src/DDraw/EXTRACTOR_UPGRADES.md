@@ -73,9 +73,10 @@ is retained rather than duplicated; use Stop to cancel and reissue that group.
 The building-row key applies these checks and reclaim/build handling to each
 planned position on both map views; mouse-wheel spacing is retained. Extractor
 placement stays in row mode over existing buildings instead of switching to rings.
-If combined with [grid building in PR #66](https://github.com/tanvanman/TADR/pull/66),
-each grid cell uses that same native placement dispatcher. The original diagonal
-line override continues to work. A physical mouse hit outside a virtual row/grid
+Upstream's [grid building](https://github.com/tanvanman/TADR/pull/66) uses the same
+native placement dispatcher for each cell. Its normal row mode, including
+diagonal rows, remains available; Alt requests grids with a non-Alt line binding.
+A physical mouse hit outside a virtual row/grid
 cell has no effect on that cell's footprint.
 
 Tracked replacement builds are protected from build-only queue dragging/deletion

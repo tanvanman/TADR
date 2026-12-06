@@ -52,7 +52,11 @@ HARNESS = r'''
 #include <vector>
 
 #define __stdcall
-static short GetAsyncKeyState(int) { return static_cast<short>(0x8000); }
+constexpr int VK_MENU=0x12,VK_LMENU=0xa4,VK_RMENU=0xa5;
+static bool altDown=false;
+static short GetAsyncKeyState(int key) {
+    return key==VK_MENU && !altDown ? 0 : static_cast<short>(0x8000);
+}
 using BYTE = unsigned char;
 using DWORD = std::uint32_t;
 static DWORD callerAddress=0x00498F9Du;
@@ -201,6 +205,10 @@ public:
     bool IsExtractorRowBuild() const;
     void RefreshExtractorRowPriority();
 #endif
+#if GRID_BUILDING_ENABLE
+    bool LineKeyIsAlt() const;
+    bool GridRequested() const;
+#endif
     void HoverRingMessage();
     const UnitDefStruct& GetBuildUnit() const { return state.UnitDef[state.BuildUnitID]; }
     unsigned short FindMouseUnit() { return static_cast<unsigned short>(hoveredUnit); }
@@ -284,7 +292,7 @@ static void TestMixedPlans() {
     const std::vector<std::vector<Point>> plans = {
         {{160,320}, {224,320}, {288,320}, {352,320}, {416,320}},
         {{160,320}, {160,384}, {160,448}, {160,512}, {160,576}},
-        {{160,320}, {224,384}, {288,448}, {352,512}, {416,576}}, // Alt row.
+        {{160,320}, {224,384}, {288,448}, {352,512}, {416,576}}, // Diagonal row.
         {{160,320}, {256,320}, {352,320}, {448,320}, {544,320}}, // Wheel spacing.
         {{160,320}, {224,320}, {224,384}, {160,384}}, // Ring.
         {{160,320}, {224,320}, {288,320}, {288,384}, {224,384}, {160,384}},
@@ -304,13 +312,18 @@ static void TestMixedPlans() {
 }
 static void TestExtractorRowPriority() {
     for (bool mega : {false, true}) for (bool enabled : {false, true})
-    for (float extraction : {0.0f, 1.0f, 4.0f, 12.0f}) {
+    for (float extraction : {0.0f, 1.0f, 4.0f, 12.0f})
+    for (bool alt : {false,true}) for (int lineKey : {88,VK_MENU}) {
+        if(lineKey==VK_MENU && !alt)continue; // The line tool requires its binding held.
         CTAHook hook; hook.state.megamap = mega; hook.WriteLine = false;
+        hook.VirtualKeyCode=lineKey;altDown=alt;
         hook.state.UnitDef[1].extractsmetal = extraction;
         mexEnabled = enabled;
         hook.HoverRingMessage();
         const bool extractorRow = MEX_UPGRADE_ENABLE && enabled && extraction > 0;
-        assert(hook.RingWrite == !extractorRow && hook.rings == (extractorRow ? 0 : 1));
+        const bool grid = GRID_BUILDING_ENABLE && alt && lineKey!=VK_MENU;
+        assert(hook.RingWrite == !(extractorRow || grid));
+        assert(hook.rings == ((extractorRow || grid) ? 0 : 1));
         hook.RingWrite = true; hook.XMatrix[0] = hook.YMatrix[0] = 111;
 #if MEX_UPGRADE_ENABLE
         hook.RefreshExtractorRowPriority();
@@ -334,7 +347,8 @@ int main() {
         TestMixedPlans();
     }
     TestExtractorRowPriority();
-    std::cout << "Extractor native row routing and ring priority passed: mex=" << MEX_UPGRADE_ENABLE << '\n';
+    std::cout << "Extractor native row routing and ring priority passed: mex=" << MEX_UPGRADE_ENABLE
+        << " grid=" << GRID_BUILDING_ENABLE << '\n';
 }
 '''
 
@@ -360,6 +374,9 @@ def main():
     grid += "\n#if MEX_UPGRADE_ENABLE\n" + "\n\n".join(extract_method(source, signature) for signature in (
         "bool CTAHook::IsExtractorRowBuild() const", "void CTAHook::RefreshExtractorRowPriority()",
     )) + "\n#endif\n"
+    grid += "\n#if GRID_BUILDING_ENABLE\n" + "\n\n".join(extract_method(source, signature) for signature in (
+        "bool CTAHook::LineKeyIsAlt() const", "bool CTAHook::GridRequested() const",
+    )) + "\n#endif\n"
     mouse_move = source.index("case WM_MOUSEMOVE:", source.index("bool CTAHook::Message("))
     ring = extract_method(source[mouse_move:], "else if((ordertype::BUILD==TAdynmem->PrepareOrder_Type)")
     grid += "\nvoid CTAHook::HoverRingMessage() {" + ring.replace("else if", "if", 1) + "}\n"
@@ -374,14 +391,15 @@ def main():
         cpp = Path(temp) / "mex_row_io_test.cpp"
         cpp.write_text(harness)
         for mex in (0, 1):
-            binary = Path(temp) / f"mex_row_{mex}"
-            subprocess.run(cxx + [
-                "-std=c++11", "-Wall", "-Wextra", "-Werror", "-g",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                f"-DMEX_UPGRADE_ENABLE={mex}",
-                "-I", str(DDRAW), str(cpp), "-o", str(binary),
-            ], check=True)
-            subprocess.run([str(binary)], check=True, env=env)
+            for grid in (0, 1):
+                binary = Path(temp) / f"mex_row_{mex}_grid_{grid}"
+                subprocess.run(cxx + [
+                    "-std=c++11", "-Wall", "-Wextra", "-Werror", "-g",
+                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                    f"-DMEX_UPGRADE_ENABLE={mex}", f"-DGRID_BUILDING_ENABLE={grid}",
+                    "-I", str(DDRAW), str(cpp), "-o", str(binary),
+                ], check=True)
+                subprocess.run([str(binary)], check=True, env=env)
 
 
 if __name__ == "__main__":

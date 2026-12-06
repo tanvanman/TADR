@@ -54,14 +54,23 @@ using namespace std;
 #include "ReloadBars.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "VtolPickupContentionFix.h"
+#include "TransportQueueCapacity.h"
+#include "LoadedVtolStopFix.h"
+#include "TransportUnloadOrientationFix.h"
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
+#include "RepairHealthSync.h"
 #include "ZeroDamageMapWeapons.h"
 #include "TeamColorNanolathe.h"
 #include "RepairRateFix.h"
 #include "SelfHealRate.h"
 #include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
+#include "TargetCandidates.h"
+#include "ParticleWalk.h"
+#include "Pathfinder.h"
+#include "ExactFpu.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #include "AreaDamageOverflow.h"
@@ -72,6 +81,7 @@ using namespace std;
 #include "PatrolReclaimThreshold.h"
 #include "ShareSplit.h"
 #include "GiveCommands.h"
+#include "ReclaimAssist.h"
 #ifdef TADR_DEBUG_PIPE
 #include "DebugPipeServer.h"
 #endif
@@ -279,6 +289,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		HealthBarColors::Install();          // own bytes only: the 5-byte entry of Unit_DrawHealthBar 0x46A430 (ReloadBars and UnitStatusCounters hook its caller, 0x469CB1 / 0x469CF9)
 #endif
 		ShadingFix::Install();
+#if REPAIR_HEALTH_SYNC_ENABLE
+		RepairHealthSync::Install();
+#endif
 		ZeroDamageMapWeapons::Install();
 		TeamColorNanolathe::Install();
 		VoteReject::Install();
@@ -297,6 +310,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if GIVE_COMMANDS_ENABLE
 		GiveCommands::Install();             // own bytes only: registration site at 0x4195C9 (disjoint from PatrolReclaimThreshold and AutoTeam); receive guard: 8 bytes each at 0x4558C2 / 0x4558E0
+#endif
+#if RECLAIM_ASSIST_ENABLE
+		ReclaimAssist::Install();            // own bytes only: 5 bytes each at the reclaim counter stores 0x404C82 / 0x414964 (disjoint from PatrolReclaimThreshold's patrol-handler entries and the recorder's nanolathe splices at 0x404D35 / 0x414A1A)
 #endif
 #if TDRAW_EXTENDED_WEAPON_IDS
 		WeaponIdOverflow::Install();
@@ -318,11 +334,29 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Install();
 #endif
+#if FAST_SIMULATION_ENABLE
+		TargetCandidates::Install();
+		ParticleWalk::Install();
+		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
+		Pathfinder::Install();
+#endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
 		VtolRepairBeamFix::Install();
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
+#endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE
+		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
+		TransportQueueCapacity::Install();   // own bytes only: 0x489ACB in CanTransportUnit and 0x40679C in Ground_Pickup (recorder Transporters.pas is at 0x406789)
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE
+		LoadedVtolStopFix::Install();        // own bytes only: 0x401C55 in STOP (0x401C20); skips VTOL_LANDIFCAN when carrying cargo
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
 #endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
@@ -347,8 +381,23 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
 #endif
+#if VTOL_PICKUP_CONTENTION_FIX_ENABLE
+		VtolPickupContentionFix::Shutdown();
+#endif
+#if TRANSPORT_QUEUE_CAPACITY_ENABLE
+		TransportQueueCapacity::Shutdown();
+#endif
+#if LOADED_VTOL_STOP_FIX_ENABLE
+		LoadedVtolStopFix::Shutdown();
+#endif
+#if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
+		TransportUnloadOrientationFix::Shutdown();
+#endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();
+#if REPAIR_HEALTH_SYNC_ENABLE
+		RepairHealthSync::Shutdown();
+#endif
 #if ALLIED_BUILD_QUEUE_ENABLE
 		AlliedBuildQueueSync::Shutdown();
 #endif
@@ -370,6 +419,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if GIVE_COMMANDS_ENABLE
 		GiveCommands::Shutdown();
 #endif
+#if RECLAIM_ASSIST_ENABLE
+		ReclaimAssist::Shutdown();
+#endif
 		ShareUnitSettings::Shutdown();
 		UnitIdentity::Shutdown();
 #if TDRAW_EXTENDED_WEAPON_IDS
@@ -387,6 +439,12 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
+#endif
+#if FAST_SIMULATION_ENABLE
+		TargetCandidates::Shutdown();
+		ParticleWalk::Shutdown();
+		Pathfinder::Shutdown();
+		ExactFpu::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();

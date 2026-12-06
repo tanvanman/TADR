@@ -54,6 +54,9 @@ def test():
         result = preprocess(root, 'ESCALATION')
         assert result.returncode != 0 and 'MEX_UPGRADE_ENABLE' in result.stderr
         no_hook = re.sub(rb'(?m)^#define TA_HOOK_ENABLE 1', b'#define TA_HOOK_ENABLE 0', original)
+        # Isolate the extractor dependency: upstream grid placement also
+        # requires TA_HOOK_ENABLE, independently of this feature.
+        no_hook = re.sub(rb'(?m)^#define GRID_BUILDING_ENABLE 1', b'#define GRID_BUILDING_ENABLE 0', no_hook)
         path.write_bytes(select(no_hook, 0))
         assert preprocess(root, 'ESCALATION').returncode == 0
         path.write_bytes(select(no_hook, 1))
