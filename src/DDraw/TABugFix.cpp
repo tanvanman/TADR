@@ -19,6 +19,13 @@
 #include "IncreaseCompositeSize.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
+#if MEX_UPGRADE_ENABLE
+#include "MexUpgrade.h"
+#include <intrin.h>
+#if CONSTRUCTION_KICKOUT_ENABLE
+#include "ConstructionKickout.h"
+#endif
+#endif
 
 #include "ddraw.h"
 #include "Profiler.h"
@@ -173,10 +180,54 @@ namespace
     // Margin clicks must not turn the clamped height-resolver point into orders.
     void __fastcall DispatchSmallMapCommand(void* context, void*, int* message)
     {
-        const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+        TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         if (HasSmallMap(ta) && (ta->BuildSpotState & 3) == 0) return;
         reinterpret_cast<void (__thiscall*)(void*, int*)>(0x00498F70u)(context, message);
     }
+
+#if MEX_UPGRADE_ENABLE
+
+
+    int __stdcall ProbePreparedExtractorBuild(UnitDefStruct* definition, unsigned packed,
+        int ignoredSlot, PlayerStruct* owner)
+    {
+        bool valid = false;
+        if (MexUpgrade::ProbePreparedBuild(*TAmainStruct_PtrPtr, definition,
+            packed, ignoredSlot, owner, valid))
+        {
+#if CONSTRUCTION_KICKOUT_ENABLE
+            ConstructionKickout::ResetBuildSquareColor();
+#endif
+            return valid ? 1 : 0;
+        }
+        return reinterpret_cast<int (__stdcall*)(UnitDefStruct*, unsigned, int, PlayerStruct*)>(
+            0x0047D2E0u)(definition, packed, ignoredSlot, owner);
+    }
+
+    void __stdcall DispatchPreparedExtractorBuild(const void* message)
+    {
+        if (!message) return;
+        // Row/click-snap callers supply only three DWORDs. Only the keys at
+        // +8 are shared with MOUSEEVENT; its message field need not exist.
+        static_assert(offsetof(MOUSEEVENT, fwKeys) == 8, "Native build keys ABI");
+        unsigned keys = 0;
+        std::memcpy(&keys, static_cast<const BYTE*>(message) + 8, sizeof(keys));
+        bool applied = false;
+        if (MexUpgrade::TryPreparedBuild(*TAmainStruct_PtrPtr, keys, &applied))
+        {
+            if (!applied)
+            {
+                // Only the guarded _TAMapClick call owns this continuation.
+                // A site can become blocked after its last valid preview;
+                // skip the success sound/mode reset and allow repositioning.
+                DWORD* caller = static_cast<DWORD*>(_AddressOfReturnAddress());
+                if (*caller == 0x00498F9Du) *caller = 0x004990F6u;
+            }
+            return;
+        }
+        reinterpret_cast<void (__stdcall*)(const void*)>(0x00419670u)(message);
+    }
+#endif
 
     struct SmallMapCall
     {
@@ -196,6 +247,19 @@ namespace
         {0x00498EF9u, {0xE8,0x52,0xBC,0xFE,0xFF}, reinterpret_cast<void*>(&ProjectSmallMapPointer)},
         {0x004995B3u, {0xE8,0xB8,0xF9,0xFF,0xFF}, reinterpret_cast<void*>(&DispatchSmallMapCommand)}
     };
+#if MEX_UPGRADE_ENABLE
+
+    SmallMapCall MexPreparedPreview = {
+        0x004198C6u, {0xE8,0x15,0x3A,0x06,0x00}, reinterpret_cast<void*>(&ProbePreparedExtractorBuild)
+    };
+    SmallMapCall MexPreparedCommand = {
+        0x00498F98u, {0xE8,0xD3,0x06,0xF8,0xFF}, reinterpret_cast<void*>(&DispatchPreparedExtractorBuild)
+    };
+    // Refusal resumes at _TAMapClick's existing stack-cleanup epilogue.
+    // Validate both ends before installing either prepared-build hook.
+    const BYTE MexPreparedSuccessBytes[] = {0x6A,0x00,0x68,0x60,0x96,0x50,0x00};
+    const BYTE MexPreparedExitBytes[] = {0x5E,0x59,0xC2,0x04,0x00};
+#endif
     // Map-selection preview fix by TAG_Venom.
     const DWORD MapPreviewCopyCallAddr = 0x004666C0u;
     // PUSH 0, PUSH 0, LEA EDX,[ESP+68], PUSH EDI, PUSH EDX, CALL DrawFrame.
@@ -396,7 +460,7 @@ unsigned int LeaveDrawPlayer_MAPPEDMEMAddr= 0x0465572;
 unsigned int EnterUnitLoopAddr= 0x0464F80;
 unsigned int LeaveUnitLoopAddr= 0x046563B;
 unsigned int LeaveUnitLoop2Addr= 0x04655F4;
- 
+
 unsigned int SavePlayerColorHookAddr = 0x454927;
 unsigned int RestorePlayerColorHookAddr = 0x45493c;
 
@@ -2731,6 +2795,50 @@ TABugFixing::TABugFixing ()
         }
     }
 
+#if MEX_UPGRADE_ENABLE
+    MexUpgrade::SetHooksReady(false);
+    if (MexUpgrade::Configured())
+    {
+        const auto installCall = [this](SmallMapCall& site) {
+            const auto* address = reinterpret_cast<const void*>(site.address);
+            if (memcmp(address, site.expected, sizeof(site.expected)) != 0) return false;
+            site.patch[0] = 0xE8;
+            const DWORD displacement = reinterpret_cast<DWORD>(site.replacement) - (site.address + 5);
+            memcpy(site.patch + 1, &displacement, sizeof(displacement));
+            m_hooks.push_back(std::make_unique<SingleHook>(site.address, sizeof(site.patch),
+                INLINE_UNPROTECTEVINMENT, site.patch));
+            FlushInstructionCache(GetCurrentProcess(), address, sizeof(site.patch));
+            if (memcmp(address, site.patch, sizeof(site.patch)) == 0) return true;
+            m_hooks.pop_back();
+            FlushInstructionCache(GetCurrentProcess(), address, sizeof(site.patch));
+            return false;
+        };
+        // Both halves are required: never show an upgrade-valid native
+        // build preview without the matching reclaim/build dispatcher.
+        const size_t firstPreparedHook = m_hooks.size();
+        const bool prepared =
+            memcmp(reinterpret_cast<const void*>(0x00498F9Du),
+                MexPreparedSuccessBytes, sizeof(MexPreparedSuccessBytes)) == 0
+            && memcmp(reinterpret_cast<const void*>(0x004990F6u),
+                MexPreparedExitBytes, sizeof(MexPreparedExitBytes)) == 0
+            && memcmp(reinterpret_cast<const void*>(MexPreparedPreview.address),
+                MexPreparedPreview.expected, sizeof(MexPreparedPreview.expected)) == 0
+            && memcmp(reinterpret_cast<const void*>(MexPreparedCommand.address),
+                MexPreparedCommand.expected, sizeof(MexPreparedCommand.expected)) == 0
+            && installCall(MexPreparedPreview) && installCall(MexPreparedCommand);
+        if (!prepared)
+        {
+            m_hooks.resize(firstPreparedHook);
+            FlushInstructionCache(GetCurrentProcess(), NULL, 0);
+        }
+        const bool ready = prepared;
+        MexUpgrade::SetHooksReady(ready);
+        IDDrawSurface::OutptFmtTxt("[MexUpgrade] hooks prepared=%d", prepared);
+        if (!ready)
+            IDDrawSurface::OutptTxt("[MexUpgrade] disabled: required native input hooks unavailable");
+    }
+#endif
+
     if (memcmp(reinterpret_cast<const void*>(MapPreviewCopyCallAddr - 10u),
         MapPreviewCopyContext, sizeof(MapPreviewCopyContext)) == 0)
     {
@@ -2794,7 +2902,7 @@ TABugFixing::TABugFixing ()
 		DisplayModeMinHeight768Enum.reset(new SingleHook(DisplayModeMinHeight768EnumAddr, sizeof(DisplayModeMinHeight768EnumBits), INLINE_UNPROTECTEVINMENT, DisplayModeMinHeight768EnumBits));
 		DisplayModeMinHeight768Def.reset(new SingleHook(DisplayModeMinHeight768DefAddr, sizeof(DisplayModeMinHeight768DefBits), INLINE_UNPROTECTEVINMENT, DisplayModeMinHeight768DefBits));
 		DisplayModeMinHeight768Reg.reset(new InlineSingleHook(DisplayModeMinHeight768RegAddr, 5, INLINE_5BYTESLAGGERJMP, CheckDisplayModeHeightReg));
-	
+
 		DisplayModeMinWidth1024Def.reset(new SingleHook(DisplayModeMinWidth1024DefAddr, sizeof(DisplayModeMinWidth1024DefBits), INLINE_UNPROTECTEVINMENT, DisplayModeMinWidth1024DefBits));
 		DisplayModeMinWidth1024Reg.reset(new InlineSingleHook(DisplayModeMinWidth1024RegAddr, 5, INLINE_5BYTESLAGGERJMP, CheckDisplayModeWidthReg));
 	}
@@ -2819,7 +2927,7 @@ TABugFixing::TABugFixing ()
 	CrackCd.reset(new SingleHook ( CrackCdAddr, sizeof(CrackCDBits), INLINE_UNPROTECTEVINMENT, CrackCDBits));
 
 	CrackCd2.reset(new SingleHook ( CrackCd2Addr, sizeof(CrackCD2Bits), INLINE_UNPROTECTEVINMENT, CrackCD2Bits));
-	
+
 	CrackCd3.reset(new SingleHook ( CrackCd3Addr, sizeof(CrackCD3Bits), INLINE_UNPROTECTEVINMENT, CrackCD3Bits));
 	for (int i= 0; i<GUIERRORCOUNT; i++)
 	{
@@ -2839,7 +2947,7 @@ TABugFixing::TABugFixing ()
 		CDMusic_TAB.reset(new SingleHook ( CDMusic_TABAddr, sizeof(CDMusic_TABBits), INLINE_UNPROTECTEVINMENT, CDMusic_TABBits));
 		CDMusic_Menu_Pause.reset(new InlineSingleHook ( CDMusic_Menu_PauseAddr, 5, INLINE_5BYTESLAGGERJMP, CDMusic_MenuProc));
 		CDMusic_Victory_Pause.reset(new InlineSingleHook ( CDMusic_Victory_PauseAddr, 5, INLINE_5BYTESLAGGERJMP, CDMusic_VictoryProc));
-		
+
 	}
 
     SavePlayerColor.reset(new InlineSingleHook(SavePlayerColorHookAddr, 5, INLINE_5BYTESLAGGERJMP, SavePlayerColorProc));
@@ -2851,7 +2959,7 @@ TABugFixing::TABugFixing ()
     RestorePlayerColor.reset(new InlineSingleHook(RestorePlayerColorHookAddr, 5, INLINE_5BYTESLAGGERJMP, RestorePlayerColorProc));
 	UnitDeath_BeforeUpdateUI.reset(new InlineSingleHook ( UnitDeath_BeforeUpdateUIAddr, 5, INLINE_5BYTESLAGGERJMP, UnitDeath_BeforeUpdateUI_Proc));
 	ResourceStripHeightFix.reset(new InlineSingleHook(ResourceStripHeightFixAddr, 5, INLINE_5BYTESLAGGERJMP, ResourceStripHeightFixProc));
-	
+
 #if PATROLING_CONS_RECLAIM_OR_ASSIST_ENABLE
 	PatrolDisableBuildRepair.reset(new InlineSingleHook(PatrolDisableBuildRepairAddr, 5, INLINE_5BYTESLAGGERJMP, PatrolDisableBuildRepairProc));
 	PatrolDisableReclaim.reset(new InlineSingleHook(PatrolDisableReclaimAddr, 5, INLINE_5BYTESLAGGERJMP, PatrolDisableReclaimProc));
@@ -3240,7 +3348,7 @@ int __stdcall BadModelHunter (PInlineX86StackBuffer X86StrackBuffer)
 		X86StrackBuffer->Ebx= *(DWORD *)(X86StrackBuffer->Esp+ 0xc);
 
 		X86StrackBuffer->Esp= X86StrackBuffer->Esp+ 4+ 4+ 4+ 4+ 0x68+ 4+ 8;
-		
+
 		X86StrackBuffer->rtnAddr_Pvoid= (LPVOID)SafeModelAddr;
 
 		return X86STRACKBUFFERCHANGE;

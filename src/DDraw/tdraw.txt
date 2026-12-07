@@ -36,6 +36,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   construction units stay put while guarding a factory        y     y     y      n     y      y      y
   construction units reclaim-only / assist-only on patrol     y     y     y      n     y      y      y
   auto kickout of construction units blocking a builder       y     y     y      n     y      y      y
+  extractor replacement building                              n     y     n      n     n      n      n
   patrol reclaim thresholds, +setreclaimmetal/energy  [1]     y     y     y      n     y      y      y
   percentage share thresholds, +setsharemetal 50%             y     y     y      n     y      y      y
   auto-share surplus split among all allies                   n     y     n      n     n      n      n
@@ -72,6 +73,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   loaded air transports hover instead of landing on Stop      y     n     n      n     n      n      n
   reset inherited pitch/roll tilt when unloading transported units y n    n      n     n      n      n
   Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
+  Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -125,6 +127,14 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.7.2
+- Constructors can replace lower-tier metal extractors by placing a higher-tier extractor over them from the build menu
+  (escalation; thanks Pconst167; see NEW FEATURES IN DETAIL)
+
+*2026.12.7
+- Hold Alt and drag with your move button to draw a line or curve, and your selected units spread along it (escalation;
+  thanks RDKL; see NEW FEATURES IN DETAIL)
 
 *2026.12.6.7
 - The build-placement ghost also hides effect pieces named with grav, fx, energy, gib or shock (tazero; thanks
@@ -461,6 +471,31 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Extractor upgrades
+  Select a Moho or T3 extractor from a constructor's build menu and place its
+  footprint over your own lower-tier extractors. The constructor reclaims every
+  eligible extractor under the footprint, from the outer edge inward, and then
+  builds the chosen extractor. Shift queues the group, and Shift-clicking the
+  same type and position again cancels it. Your own other buildings or
+  unfinished extractors under the footprint turn it red. Rows, grids and both
+  map views are supported. Clicks with no build item selected keep their normal
+  meaning. Players can turn the feature off for themselves with
+  MexUpgrade=FALSE in [Preferences].
+
+- Drawn formations
+  Select two or more mobile units, hold the Formation Key (default Alt) and
+  drag with the movement button on empty ground, then release: left button in
+  the left-click interface, right button in the right-click interface. After
+  Move (M), use the left button in either. Each unit gets its own move order to
+  a point along the line. A formation replaces current orders; hold Shift as
+  you release to queue it. A short Alt-click is still one group move. Esc (with
+  Alt released) cancels the drawing and keeps the selection. Works on the
+  battlefield and the full-screen megamap, not the small minimap.
+  The key is set under Ctrl+F2 Controls, "Formation Key", and must differ from
+  the Autoclick Key. In [Preferences], DrawnMoveFormations = FALSE turns it off
+  and DrawnMovePreview = FALSE hides the green destination squares; restart to
+  apply.
 
 - Projected transport capacity for Shift-queued loads
   When you Shift-queue a Load order on a transport, the capacity check now walks

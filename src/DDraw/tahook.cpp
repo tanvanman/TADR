@@ -18,6 +18,7 @@
 #if GRID_BUILDING_ENABLE
 #include "BuildRectangleGeometry.h"
 #endif
+#include "DrawnMove.h"
 #include "TAConfig.h"
 #include "unitrotate.h"
 #include "buildghost.h"
@@ -25,6 +26,9 @@
 #include "ChatLayout.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
+#if MEX_UPGRADE_ENABLE
+#include "MexUpgrade.h"
+#endif
 
 #include "fullscreenminimap.h"
 #include "GUIExpand.h"
@@ -390,6 +394,29 @@ int SnapToNear(int xyPos[2], int footX, int footY, int R, double mouseMapPosX, d
 	return std::get<2>(*itClosestMax);
 }
 
+#if MEX_UPGRADE_ENABLE
+bool CTAHook::IsExtractorRowBuild() const
+{
+	return MexUpgrade::Enabled() && TAdynmem && TAdynmem->PrepareOrder_Type == ordertype::BUILD
+		&& TAdynmem->UnitDef && TAdynmem->BuildUnitID > 0
+		&& static_cast<unsigned>(TAdynmem->BuildUnitID) < TAdynmem->UNITINFOCount
+		&& GetBuildUnit().extractsmetal > 0;
+}
+
+void CTAHook::RefreshExtractorRowPriority()
+{
+	if (!RingWrite || !IsExtractorRowBuild()) return;
+	// A previously selected tool may have left a ring armed. Extractor rows
+	// must retain the chosen sites instead of placing around the old mex.
+	RingWrite = false;
+	if (!WriteLine)
+	{
+		XMatrix[0] = YMatrix[0] = -1;
+		EnableTABuildRect();
+	}
+}
+#endif
+
 bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
 	__try
@@ -401,6 +428,9 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 			EndLineToolIfBuildModeLost(Msg, wParam);
 			if (GridKeyMessage(Msg, wParam))
 				return true;
+#endif
+#if MEX_UPGRADE_ENABLE
+			RefreshExtractorRowPriority();
 #endif
 			// Click-snap must not issue an order from a black camera margin.
 			const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
@@ -414,6 +444,18 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 						ta->EyeBallMapXPos, ta->EyeBallMapYPos, ta->MapSizeX, ta->MapSizeY, x, y))
 					return false;
 			}
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+            // Only presses can start a formation. The building-line key and queued-order
+            // dragging keep priority.
+            const bool press = Msg == WM_LBUTTONDOWN || Msg == WM_RBUTTONDOWN
+                || Msg == WM_LBUTTONDBLCLK || Msg == WM_RBUTTONDBLCLK;
+            const bool allowFormation = press && (GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
+                && DraggingUnitOrdersState == DraggingOrderStateEnum::IDLE
+                && !(Msg == WM_LBUTTONDOWN && (wParam & MK_SHIFT)
+                    && !DrawnMove::WantsPress()
+                    && TAdynmem->PrepareOrder_Type == ordertype::STOP && FindUnitOrdersUnderMouse());
+            if (DrawnMove::Message(WinProcWnd, Msg, wParam, lParam, allowFormation)) return true;
+#endif
 			switch(Msg)
 			{
 			case WM_KEYDOWN:
@@ -765,7 +807,11 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					if (GridRequested())
 						MouseOverUnit = 0; // no ring preview: this press will start a grid
 #endif
-					if(MouseOverUnit)
+					if(MouseOverUnit
+#if MEX_UPGRADE_ENABLE
+						&& !IsExtractorRowBuild()
+#endif
+						)
 					{
 						CalculateRing();
 						RingWrite = true;
@@ -1015,6 +1061,9 @@ void CTAHook::WriteShareMacro()
 void CTAHook::Blit(LPDIRECTDRAWSURFACE DestSurf)
 {
 	VisualizeWreckSnapPreview(DestSurf);
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+	DrawnMove::Draw(DestSurf);
+#endif
 
 	/*if(QueueStatus == ScrolledDTLine)
 	{
@@ -2077,6 +2126,9 @@ UnitOrdersStruct* CTAHook::FindUnitOrdersUnderMouse()
 	for (UnitStruct* unit = me->Units; unit != me->UnitsAry_End; ++unit)
 	{
 		UnitOrdersStruct* unitOrders = unit->UnitOrders;
+#if MEX_UPGRADE_ENABLE
+		UnitOrdersStruct* preceding = nullptr;
+#endif
 		while (unit->UnitSelected & 0x10 && unitOrders != NULL) {
 			unsigned OrderMask = (*COBSciptHandler_Begin)[unitOrders->COBHandler_index].COBScripMask;
 			unsigned cursorIndex = (*COBSciptHandler_Begin)[unitOrders->COBHandler_index].cursorIndex;
@@ -2095,10 +2147,17 @@ UnitOrdersStruct* CTAHook::FindUnitOrdersUnderMouse()
 				const int mouseX = TAdynmem->MouseMapPos.X;
 				const int mouseY = int(TAdynmem->MouseMapPos.Y) - int(TAdynmem->MouseMapPos.Z)/2;
 				if (mouseX >= orderX - 8 * footX && mouseX < orderX + 8 * footX &&
-					mouseY >= orderY - 8 * footY && mouseY < orderY + 8 * footY) {
+					mouseY >= orderY - 8 * footY && mouseY < orderY + 8 * footY
+#if MEX_UPGRADE_ENABLE
+					&& !MexUpgrade::IsQueuedBuild(TAdynmem, unit, preceding)
+#endif
+					) {
 					return unitOrders;
 				}
 			}
+#if MEX_UPGRADE_ENABLE
+			preceding = unitOrders;
+#endif
 			unitOrders = unitOrders->NextOrder;
 		}
 	}
