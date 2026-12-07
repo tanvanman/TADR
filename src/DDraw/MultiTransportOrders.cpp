@@ -626,7 +626,8 @@ namespace
 		const unsigned char prepared = ta->PrepareOrder_Type;
 		const bool isExplicitLoad = (prepared == static_cast<unsigned char>(ordertype::LOAD));
 		const bool isExplicitUnload = (prepared == static_cast<unsigned char>(ordertype::UNLOAD));
-		const bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+		// Use message-queue synchronized GetKeyState to align cursor preview with MOUSEEVENT::fwKeys.
+		const bool shiftHeld = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
 
 		if (!isExplicitLoad && !isExplicitUnload)
 		{
@@ -636,13 +637,12 @@ namespace
 				g_session.Reset();
 			}
 
-			// Implicit (smart right-click) Load cursor feedback for pure-transport selections:
-			// show unavailable cursor if hovering a unit that would resolve to pickup but is
-			// already targeted/queued or no selected transport has remaining capacity.
-			const bool isImplicitIntent =
-				(prepared == static_cast<unsigned char>(ordertype::STOP)
-					|| prepared == static_cast<unsigned char>(ordertype::MOVE));
-			if (!isImplicitIntent || ta->MouseOverUnit == 0)
+			// Implicit Load cursor feedback ONLY when MOVE is prepared (case 2 of 0x43E490, where
+			// vanilla displays the Load cursor over loadable units and TAMapClick never runs
+			// DeselectAllUnits). Never override STOP (case 1), where vanilla returns 0x0F (select
+			// unit) over friendly units in both interfaces and TAMapClick (0x499041-0x49905C) turns
+			// cursor >= 0x11 into DeselectAllUnits in the right-click interface.
+			if (prepared != static_cast<unsigned char>(ordertype::MOVE) || ta->MouseOverUnit == 0)
 				return 0;
 
 			std::vector<UnitStruct*> transports;
@@ -771,6 +771,8 @@ namespace
 
 		if (sel.chosenSlot < 0)
 		{
+			// On battlefield/megamap TAMapClick, ResolveCursorProc's 0x13 cursor drops the click
+			// before 0x48CF30 is reached; this guard remains for direct SendOrder callers.
 			if (mode == SessionMode::ExplicitLoad
 				&& CountLoadTransportsWithCapacity(candidates) == 0)
 			{
@@ -849,6 +851,8 @@ namespace
 		const UnloadSelectionResult sel = SelectBestUnloadTransport(candidates, shiftFlag, g_session);
 		if (sel.chosenSlot < 0)
 		{
+			// On battlefield/megamap TAMapClick, ResolveCursorProc's 0x13 cursor drops the click
+			// before 0x48CF30 is reached; this guard remains for direct SendOrder callers.
 			if (CountUnloadTransportsWithCargo(candidates, shiftFlag) == 0)
 			{
 				g_terminateModeAfterDispatch = true;

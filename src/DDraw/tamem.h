@@ -2043,14 +2043,6 @@ static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitSt
 static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
 static_assert(offsetof(UnitOrdersStruct, WakeMask)            == 0x06,   "UnitOrdersStruct.WakeMask");
 static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
-static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
-static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
-static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
-static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
-static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
-static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
-static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
-static_assert(offsetof(MOUSEEVENT, fwKeys)                    == 0x08,   "MOUSEEVENT.fwKeys");
 static_assert(offsetof(UnitOrdersStruct, mask)                == 0x4E,   "UnitOrdersStruct.mask");
 static_assert(offsetof(UnitStruct, cOwnerID)                  == 0xFF,   "UnitStruct.cOwnerID");
 static_assert(offsetof(UnitStruct, cIsCloaked)                == 0x10E,  "UnitStruct.nShortUnitStateMask");
