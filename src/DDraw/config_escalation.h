@@ -300,3 +300,6 @@
 
 // Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
 #define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
+
+// Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
+#define TRANSPORT_ANIMATIONS_ENABLE 0

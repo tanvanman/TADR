@@ -407,6 +407,19 @@ struct Model3DONode
 	int            unknown2_3c;
 };
 
+struct CompositeBitmap
+{
+	unsigned char header[0x10];
+	unsigned char* color;                // 0x10: color plane
+	unsigned char* depth;                // 0x14: contiguous depth plane
+};
+
+struct ModelDrawContext
+{
+	unsigned char cache[0x10];           // 0x00: circular sprite-cache arena header
+	CompositeBitmap* scratch;            // 0x10: composite scratch planes
+};
+
 struct TopResourceBarCache
 {
 	char  PlayerAryIndex;
@@ -550,7 +563,8 @@ struct TAdynmemStruct{
 	int NumHotRadarUnits;
 	char data25_pre[0x8];                // 0x1436F-0x14376
 	Model3DONode** MODEL_PTRS;           // 0x14377: indexed by UnitINFOID
-	char data25_post[0x14];              // 0x1437B-0x1438E (ModelMapBuffer, TEMP_*PTS, ASSEM_PTS)
+	ModelDrawContext* ModelMapBuffer;    // 0x1437B: renderer sprite-cache arena / draw context
+	char data25_post[0x10];              // 0x1437F-0x1438E (TEMP_*PTS, ASSEM_PTS)
 	unsigned int UNITINFOCount;
 	unsigned int UNITINFOCount_SignificantBitsCount;
 	unsigned int LoadedUNITINFOs;
@@ -1108,7 +1122,10 @@ struct UnitStruct {
   // 0xF8: LOS frame byte paired with LosCacheCellX/Z: the GAF circle frame in circular
   // LOS, the cached eye height in true LOS. Zeroed at spawn (0x485D04).
   unsigned char LosSightFrameIdx;
-  char data19;                 //0xF9
+  union {
+    char data19;                 // 0xF9
+    signed char CarrierPiece;    // 0xF9: carrier attachment piece index (-1 when hidden/detached)
+  };
   unsigned char RecentDamage;  //0xFA
   unsigned char Height;		//0xfb: byte 0 of a 4-byte transfer-cooldown timer (UNITS_GiveUnit sets +0xfb=0x96, +0xfc/+0xfe=0)
   short int  OwnerIndex ;	//0xfc: NOT owner slot (always 0 except transfer timer); use cOwnerID (+0xff)
@@ -1137,20 +1154,23 @@ struct UnitStruct {
 }; //0x118
 
 struct Object3doStruct {
-	short NumParts;
-	char data1[2];
+	int NumParts;
 	int TimeVisible;
 	char data2[4];
 	UnitStruct *ThisUnit;
-	LPVOID *UnkPTR1;
-	LPVOID *UnkPTR2;
-	char data3[6];
+	void* BodyImage;        // 0x10: renderer cache slot
+	void* ShadowImage;      // 0x14: renderer cache slot
+	_Volume_Word ModelTurn; // 0x18: angles used to pose the model
 	PrimitiveStruct *BaseObject;
 };
 
 struct PrimitiveInfoStruct{
-	char data1[28];
+	char data1[4];
+	int VertexCount;
+	char data2[20];
 	char *Name;
+	char data3[4];
+	const int* RestVertices;  // 0x24: immutable model vertices
 };
 
 struct PrimitiveStruct{
@@ -1161,7 +1181,9 @@ struct PrimitiveStruct{
 	unsigned short XTurn;
 	unsigned short ZTurn;
 	unsigned short YTurn;
-	char data3[18];
+	int DrawCenter[3];        // 0x16: posed origin
+	int* DrawVertices;        // 0x22: mutable posed vertices
+	unsigned short DrawState; // 0x26: pose cache state
 	struct {
 	bool Visible: 1;
     bool unk1 : 7;
@@ -2008,6 +2030,22 @@ static_assert(offsetof(TopResourceBarCache, fEnergyExpense)   == 0x09,   "TopRes
 static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopResourceBarCache.fMetalProduction");
 static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
+static_assert(offsetof(CompositeBitmap, color)                == 0x10,   "CompositeBitmap.color");
+static_assert(offsetof(CompositeBitmap, depth)                == 0x14,   "CompositeBitmap.depth");
+static_assert(offsetof(ModelDrawContext, scratch)             == 0x10,   "ModelDrawContext.scratch");
+static_assert(offsetof(TAdynmemStruct, ModelMapBuffer)        == 0x1437B,"TAdynmemStruct.ModelMapBuffer");
+static_assert(offsetof(UnitStruct, CarrierPiece)              == 0xF9,   "UnitStruct.CarrierPiece");
+static_assert(sizeof(Object3doStruct)                         == 0x22,   "Object3doStruct size");
+static_assert(offsetof(Object3doStruct, BodyImage)            == 0x10,   "Object3doStruct.BodyImage");
+static_assert(offsetof(Object3doStruct, ShadowImage)          == 0x14,   "Object3doStruct.ShadowImage");
+static_assert(offsetof(Object3doStruct, ModelTurn)            == 0x18,   "Object3doStruct.ModelTurn");
+static_assert(offsetof(PrimitiveInfoStruct, VertexCount)      == 0x04,   "PrimitiveInfoStruct.VertexCount");
+static_assert(offsetof(PrimitiveInfoStruct, RestVertices)     == 0x24,   "PrimitiveInfoStruct.RestVertices");
+static_assert(sizeof(PrimitiveStruct)                         == 0x36,   "PrimitiveStruct size");
+static_assert(offsetof(PrimitiveStruct, DrawCenter)           == 0x16,   "PrimitiveStruct.DrawCenter");
+static_assert(offsetof(PrimitiveStruct, DrawVertices)         == 0x22,   "PrimitiveStruct.DrawVertices");
+static_assert(offsetof(PrimitiveStruct, DrawState)            == 0x26,   "PrimitiveStruct.DrawState");
+static_assert(offsetof(PrimitiveStruct, Visible)              == 0x28,   "PrimitiveStruct.Visible");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
 static_assert(offsetof(UnitStruct, Turn)                      == 0x64,   "UnitStruct.Turn");
 static_assert(offsetof(_Volume_Word, X)                       == 0x00,   "Volume_Word.X (pitch @+0x64)");
