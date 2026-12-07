@@ -67,6 +67,9 @@
     <ClCompile Include="UnitIcon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="DrawnMove.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="ddraw.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -472,6 +475,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="BuildRectangleGeometry.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="DrawnMove.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="DrawnMoveGeometry.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ddraw.h">
