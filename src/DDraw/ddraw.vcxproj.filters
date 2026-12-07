@@ -70,6 +70,7 @@
     <ClCompile Include="DrawnMove.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="MexUpgrade.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="ddraw.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -486,6 +487,8 @@
     <ClInclude Include="ddraw.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="MexUpgrade.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="MexUpgradeMenu.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="Dialog.h">
       <Filter>Header Files</Filter>
     </ClInclude>

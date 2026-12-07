@@ -2,6 +2,9 @@
 
 #define TDRAW_CONFIG_NAME "mayhem"
 
+// Automated extractor reclaim/build placement; selected per mod.
+#define MEX_UPGRADE_ENABLE 0
+
 // Alt turns the line tool's row into a filled building grid (tahook.cpp). Needs TA_HOOK_ENABLE 1.
 #define GRID_BUILDING_ENABLE 0
 
