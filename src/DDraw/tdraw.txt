@@ -36,6 +36,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   construction units stay put while guarding a factory        y     y     y      n     y      y      y
   construction units reclaim-only / assist-only on patrol     y     y     y      n     y      y      y
   auto kickout of construction units blocking a builder       y     y     y      n     y      y      y
+  extractor replacement building                              n     y     n      n     n      n      n
   patrol reclaim thresholds, +setreclaimmetal/energy  [1]     y     y     y      n     y      y      y
   percentage share thresholds, +setsharemetal 50%             y     y     y      n     y      y      y
   auto-share surplus split among all allies                   n     y     n      n     n      n      n
@@ -126,6 +127,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.7.2
+- Constructors can replace lower-tier metal extractors by placing a higher-tier extractor over them from the build menu
+  (escalation; thanks Pconst167; see NEW FEATURES IN DETAIL)
 
 *2026.12.7
 - Hold Alt and drag with your move button to draw a line or curve, and your selected units spread along it (escalation;
@@ -466,6 +471,17 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Extractor upgrades
+  Select a Moho or T3 extractor from a constructor's build menu and place its
+  footprint over your own lower-tier extractors. The constructor reclaims every
+  eligible extractor under the footprint, from the outer edge inward, and then
+  builds the chosen extractor. Shift queues the group, and Shift-clicking the
+  same type and position again cancels it. Your own other buildings or
+  unfinished extractors under the footprint turn it red. Rows, grids and both
+  map views are supported. Clicks with no build item selected keep their normal
+  meaning. Players can turn the feature off for themselves with
+  MexUpgrade=FALSE in [Preferences].
 
 - Drawn formations
   Select two or more mobile units, hold the Formation Key (default Alt) and
