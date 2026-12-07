@@ -49,6 +49,10 @@ class CTAHook
     //void SendQueued();
     void WriteDTLine();
     void CalculateLine();
+#if MEX_UPGRADE_ENABLE
+    bool IsExtractorRowBuild() const;
+    void RefreshExtractorRowPriority();
+#endif
 #if GRID_BUILDING_ENABLE
     // Grid building: with Alt held, the line tool lays a filled grid instead of a row.
     bool LineKeyIsAlt() const;

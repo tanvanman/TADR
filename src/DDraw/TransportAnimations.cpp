@@ -28,6 +28,7 @@ namespace
 	constexpr int kSecondRefresh = 12;
 	constexpr int kMaxTrackTicks = 300;
 	constexpr int kIdleRetireTicks = 60;
+	constexpr int kReceiveRetireTicks = 30;
 	constexpr int kMaxBlendTicks = 5;
 	constexpr int kReleaseMaxAge = 2;
 	constexpr size_t kMaxPendingReleases = 64;
@@ -142,6 +143,7 @@ namespace
 		int blendTicks = 0;
 		UnitStruct* cargoAtBlendStart = nullptr;
 		std::vector<Pose> blendFrom;
+		std::vector<Pose> stockAtCommit;
 	};
 
 	std::map<uint16_t, Transport> g_send;
@@ -342,6 +344,34 @@ namespace
 		return pose;
 	}
 
+	// After a settled pose finishes blending and stays quiet, drop any channel
+	// that already matches stock or that stock has started animating on its own.
+	// Channels where stock stays stuck out of sync (e.g. air-transport arms after
+	// non-forwarded EndTransport, or a loaded carrier holding a non-stock pose)
+	// stay overridden; once all channels clear, the entry retires to stock drawing.
+	bool PruneSettledReceive(Transport& transport, int tick)
+	{
+		if (!transport.hasPose || transport.blendStart < 0) return false;
+		const int settledAfter = transport.blendStart + (std::max)(0, transport.blendTicks) + kReceiveRetireTicks;
+		if (tick < settledAfter) return true;
+
+		const auto* stock = Pieces(transport.model);
+		const unsigned count = static_cast<unsigned>(transport.pieces.size());
+		bool anyOverride = false;
+		for (unsigned i = 0; i < count; ++i)
+		{
+			auto& state = transport.pieces[i];
+			if (!state.mask) continue;
+			const Pose currentStock = ReadPose(stock[i]);
+			const uint8_t differsFromStock = Changed(currentStock, state.pose);
+			const uint8_t stockMoved = i < transport.stockAtCommit.size()
+				? Changed(currentStock, transport.stockAtCommit[i]) : 0;
+			state.mask &= static_cast<uint8_t>(differsFromStock & ~stockMoved);
+			if (state.mask) anyOverride = true;
+		}
+		return anyOverride;
+	}
+
 	// Pre-call hooks on transport COB callbacks (TransportPickup, TransportDrop,
 	// BeginTransport, and all five EndTransport sites).
 	template<DWORD InlineX86StackBuffer::*Carrier>
@@ -539,7 +569,20 @@ namespace
 	int __stdcall CaptureAfterUnitUpdate(PInlineX86StackBuffer)
 	{
 		auto* ta = Session();
-		if (!ta || g_replay || !(ta->WorkStatusMask & 1)) return 0;
+		if (!ta) return 0;
+		for (auto it = g_receive.begin(); it != g_receive.end();)
+		{
+			const auto* unit = UnitAt(ta, it->first);
+			if (!Matches(it->second, unit) ||
+				(!g_replay && IsAuthority(ta->Players[unit->cOwnerID])) ||
+				(it->second.hasPose && !PruneSettledReceive(it->second, ta->GameTime)))
+			{
+				it = g_receive.erase(it);
+				continue;
+			}
+			++it;
+		}
+		if (g_replay || !(ta->WorkStatusMask & 1)) return 0;
 		for (auto it = g_send.begin(); it != g_send.end();)
 		{
 			auto* unit = UnitAt(ta, it->first);
@@ -820,9 +863,12 @@ namespace
 	void CommitFrame(Transport& transport, int tick)
 	{
 		const auto* stock = Pieces(transport.model);
-		std::vector<Pose> startPoses(transport.pieces.size());
-		for (unsigned i = 0; i < transport.pieces.size(); ++i)
+		const unsigned count = static_cast<unsigned>(transport.pieces.size());
+		std::vector<Pose> startPoses(count);
+		transport.stockAtCommit.resize(count);
+		for (unsigned i = 0; i < count; ++i)
 		{
+			transport.stockAtCommit[i] = ReadPose(stock[i]);
 			auto part = stock[i];
 			ApplyPose(part, DisplayedPose(transport, i, tick), transport.pieces[i].mask);
 			startPoses[i] = ReadPose(part);
@@ -1064,7 +1110,11 @@ namespace
 				const auto* unit = UnitAt(ta, slot);
 				if (Matches(it->second, unit) && it->second.hasPose &&
 					(g_replay || !IsAuthority(ta->Players[unit->cOwnerID])))
-					return MakeDrawModel(it->second, static_cast<ModelDrawContext*>(context));
+				{
+					if (PruneSettledReceive(it->second, g_tick))
+						return MakeDrawModel(it->second, static_cast<ModelDrawContext*>(context));
+					g_receive.erase(it);
+				}
 			}
 		}
 		return model;
