@@ -11,6 +11,7 @@
 #include "whiteboard.h"
 #include "pcxread.h"
 #include "tahook.h"
+#include "DrawnMove.h"
 #include "tafunctions.h"
 #include "Widgets/Button.h"
 #include "Widgets/IntegerField.h"
@@ -90,6 +91,11 @@ void Dialog::BuildControls()
 #endif
     AddControl(Controls, std::make_shared<Label>(132, PAGE_ROW(4), "Rotate Build Key"));
     AddControl(Controls, m_rotateBuildVirtualKeyField = std::make_shared<VirtualKeyField>(250, PAGE_ROW(4), 50, ROW_HEIGHT, VK_OEM_2, "RotateBuildKey"));
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+    // Held with the movement button to draw a formation (DrawnMove.cpp).
+    AddControl(Controls, std::make_shared<Label>(132, PAGE_ROW(5), "Formation Key"));
+    AddControl(Controls, m_drawnMoveVirtualKeyField = std::make_shared<VirtualKeyField>(250, PAGE_ROW(5), 50, ROW_HEIGHT, VK_MENU, "DrawnMoveKey"));
+#endif
     AddControl(Controls, std::make_shared<Label>(132, 166, "Mex-Snap Radius"));
     AddControl(Controls, m_mexSnapRadiusIntegerField = std::make_shared<IntegerField>(250, 166, 20, ROW_HEIGHT,
         CTAHook::GetDefaultMexSnapRadius(), 0, CTAHook::GetMaxMexSnapRadius(), "MexSnapRadius2"));
@@ -533,6 +539,11 @@ void Dialog::SetAll()
 	{
 		GUIExpander->myMinimap->Set (m_megaMapVirtualKeyField->m_vk);
 	}
+#endif
+
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+	if (m_drawnMoveVirtualKeyField)
+		DrawnMove::SetKey(m_drawnMoveVirtualKeyField->m_vk);
 #endif
 
 }

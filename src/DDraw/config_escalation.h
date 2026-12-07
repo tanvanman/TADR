@@ -2,8 +2,14 @@
 
 #define TDRAW_CONFIG_NAME "escalation"
 
+// Automated extractor reclaim/build placement; selected per mod.
+#define MEX_UPGRADE_ENABLE 1
+
 // Alt turns the line tool's row into a filled building grid (tahook.cpp). Needs TA_HOOK_ENABLE 1.
 #define GRID_BUILDING_ENABLE 1
+
+// Alt-drawn unit formations (DrawnMove.cpp). Needs TA_HOOK_ENABLE 1.
+#define DRAWN_MOVE_FORMATIONS_ENABLE 1
 
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 0

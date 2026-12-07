@@ -15,4 +15,5 @@ public:
 
 	int m_vk;
 	std::string m_registryKey;
+	const bool m_takesAlt;	// the default is Alt
 };
