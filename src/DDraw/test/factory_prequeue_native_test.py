@@ -25,7 +25,7 @@ import struct
 import subprocess
 import tempfile
 
-from factory_prequeue_test import SPANS
+from factory_prequeue_test import SPANS, check_engine as check_preflight_engine
 
 ROOT = Path(__file__).resolve().parent.parent
 REBASE = 0x20000000
@@ -42,6 +42,17 @@ TICK = bytes.fromhex('''
 # Actual card test. Its native rejection branch targets 41AC73.
 CARD_ADDRESS = 0x0041ABD9
 CARD = bytes.fromhex('8b 8d 10 01 00 00 c1 e9 04 f6 c1 01 0f 84 88 00 00 00')
+
+# GiveSelectUnits' complete per-unit loop. Its collection/recipient setup and
+# outer cleanup are outside this fixture. GiveUnit is a recording bridge; all
+# filtering, native iteration and the new per-unit hook execute unchanged.
+SHARE_ADDRESS = 0x0049343F
+SHARE = bytes.fromhex('''
+    8b 16 8b 82 10 01 00 00 83 e0 03 3c 02 74 3d 8b 82 8a 00 00 00 85 c0
+    75 33 8b 82 86 00 00 00 85 c0 75 29 66 8b 82 a6 00 00 00 bd 01 00 00
+    00 25 ff ff 00 00 8b c8 83 e1 1f d3 e5 c1 e8 05 85 2c 87 75 09 6a 00
+    53 52 e8 e5 50 ff ff 8b 44 24 18 83 c6 04 3b f0 75 a9
+''')
 
 # Independent literal disassembly through each original next-unit endpoint.
 # No surrounding game calls run. Relative branches retain their retail targets;
@@ -218,8 +229,15 @@ static const BYTE cardBytes[]={// CARD_BYTES
 };
 static void* tickEntry=reinterpret_cast<void*>(0x0048ae13u);
 static void* cardEntry=reinterpret_cast<void*>(0x0041abd9u);
+static const BYTE shareBytes[]={// SHARE_BYTES
+};
+static void* shareEntry=reinterpret_cast<void*>(0x0049343fu);
+static UnitStruct** shareBegin=nullptr;
+static UnitStruct** shareEnd=nullptr;
+static DWORD shareRestrictions[2]={};
+static std::vector<UnitStruct*> givenUnits;
 static DWORD beforeEsp=0,afterEsp=0;
-static DWORD resultEsi=0,resultEbp=0,resultEbx=0,resultEdi=0,resultEdx=0,resultEcx=0;
+static DWORD resultEsi=0,resultEbp=0,resultEbx=0,resultEdi=0,resultEdx=0,resultEcx=0,resultEax=0;
 // SELECTION_ARRAYS
 struct SelectionBlock {
     const char* name;unsigned address,gate,kind;const BYTE* bytes;std::size_t size;
@@ -268,6 +286,43 @@ __declspec(naked) DWORD __cdecl RunCard(UnitStruct*) {
         popad
         ret
     }
+}
+
+// The native loop reads its end pointer at [ESP+18h]. Supply that caller local
+// and otherwise retain the retail iterator, filters, GiveUnit call and branch.
+__declspec(naked) void __cdecl RunShare(){
+    __asm {
+        pushad
+        pushfd
+        sub esp,0x40
+        mov eax,shareEnd
+        mov dword ptr [esp+0x14],eax
+        mov esi,shareBegin
+        lea edi,shareRestrictions
+        mov ebx,0x3456789a
+        mov ebp,0x12345678
+        mov ecx,0x56789abc
+        mov eax,0x6789abcd
+        mov beforeEsp,esp
+        call dword ptr [shareEntry]
+        mov afterEsp,esp
+        mov resultEsi,esi
+        mov resultEdi,edi
+        mov resultEbx,ebx
+        mov resultEbp,ebp
+        mov resultEcx,ecx
+        mov resultEdx,edx
+        mov resultEax,eax
+        add esp,0x40
+        popfd
+        popad
+        ret
+    }
+}
+
+void __stdcall RecordGivenUnit(UnitStruct* unit,void* recipient,unsigned reason){
+    assert(recipient==reinterpret_cast<void*>(0x3456789au)&&reason==0);
+    givenUnits.push_back(unit);
 }
 
 // Caller-owned locals reproduce the retail stack offsets consumed by these
@@ -538,6 +593,82 @@ void NativeProductSelection(){
     FactoryPrequeue::Shutdown();Flush();
 }
 
+void CheckShare(std::vector<UnitStruct*> entries,const std::vector<UnitStruct*>& expected,
+    bool allStoppedAtHook=false){
+    assert(!entries.empty());
+    std::vector<std::vector<BYTE>> images;
+    for(auto* unit:entries)images.push_back(Image(*unit));
+    shareBegin=entries.data();shareEnd=shareBegin+entries.size();givenUnits.clear();
+    WORD fpBefore=0,fpAfter=0;
+    __asm fld1
+    __asm fnstsw fpBefore
+    RunShare();
+    __asm fnstsw fpAfter
+    __asm fstp st(0)
+    assert(beforeEsp==afterEsp&&fpBefore==fpAfter);
+    assert(givenUnits==expected);
+    assert(resultEsi==reinterpret_cast<DWORD>(shareEnd)&&resultEax==reinterpret_cast<DWORD>(shareEnd));
+    assert(resultEdi==reinterpret_cast<DWORD>(shareRestrictions)&&resultEbx==0x3456789au);
+    if(allStoppedAtHook){
+        assert(resultEbp==0x12345678u&&resultEcx==0x56789abcu);
+        assert(resultEdx==reinterpret_cast<DWORD>(entries.back()));
+    }
+    for(unsigned i=0;i<entries.size();++i)assert(Image(*entries[i])==images[i]);
+}
+
+void NativeSharingChanges(){
+    // Record the final GiveUnit invocation without creating packets or changing
+    // ownership. Every preceding instruction is the actual per-unit loop.
+    BYTE jump[5]={0xe9};const DWORD displacement=static_cast<DWORD>(
+        reinterpret_cast<std::uintptr_t>(RecordGivenUnit)-0x00488570u-5);
+    std::memcpy(jump+1,&displacement,4);
+    std::memcpy(reinterpret_cast<void*>(0x00488570u),jump,sizeof(jump));
+    FactoryPrequeue::Install();assert(g_installed);Flush();
+    unsigned shareIndex=kHookCount;
+    for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x00493441u)shareIndex=i;
+    assert(shareIndex<kHookCount&&g_hooks[shareIndex]);
+    g_hooks[shareIndex].reset();Flush();
+    // Negative control: the old native share path accepts fractional factories
+    // and detached products; the attached product is still blocked natively.
+    {Fixture f;CheckShare({f.Lab()},{f.Lab()});}
+    {Fixture f;auto* child=f.MakeProduct();child->TransporterUnit_p=nullptr;
+        CheckShare({child},{child});}
+    {Fixture f;auto* child=f.MakeProduct();CheckShare({child},{});}
+    FactoryPrequeue::Shutdown();FactoryPrequeue::Install();assert(g_installed);Flush();
+    for(bool product:{false,true})for(bool attached:{false,true}){
+        Fixture f;auto* unit=product?f.MakeProduct():f.Lab();
+        unit->TransporterUnit_p=attached?f.units+3:nullptr;
+        for(DWORD bits:{0u,0x80000000u,1u,0x3e800000u,0x3f400000u,0x3f800000u,
+                0x80000001u,0xbf000000u,0x7f800000u,0xff800000u,0x7f800001u,0x7fc00001u}){
+            std::memcpy(&unit->Nanoframe,&bits,sizeof(bits));
+            const bool unfinished=(bits&0x7fffffffu)!=0;
+            const std::vector<UnitStruct*> expected=!unfinished&&!attached
+                ?std::vector<UnitStruct*>{unit}:std::vector<UnitStruct*>{};
+            CheckShare({unit},expected,unfinished);
+        }
+    }
+    {Fixture f;auto* child=f.MakeProduct();UnitStruct units[6];
+        for(auto& unit:units){unit=f.units[2];unit.TransporterUnit_p=nullptr;unit.Nanoframe=0;}
+        units[1].Nanoframe=0.5f; // unfinished stationary factory
+        units[2]=*child;units[2].TransporterUnit_p=nullptr; // unfinished detached product
+        units[3]=*child; // unfinished attached product
+        units[5].Nanoframe=-0.0f;
+        CheckShare({units,units+1,units+2,units+3,units+4,units+5},
+            {units,units+4,units+5});}
+    // Finished units still encounter native flight, transported/carrying and
+    // recipient-type restrictions; a blocked entry never aborts later entries.
+    {Fixture f;UnitStruct units[6];
+        for(auto& unit:units){unit=*f.Lab();unit.Nanoframe=0;}
+        units[0].UnitSelected=(units[0].UnitSelected&~3u)|2u;
+        *reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(units+1)+0x8a)=1;
+        units[2].TransporterUnit_p=f.units+2;
+        units[3].UnitID=2;shareRestrictions[0]=1u<<2;
+        CheckShare({units,units+1,units+2,units+3,units+4,units+5},{units+4,units+5});
+        shareRestrictions[0]=0;}
+    FactoryPrequeue::Shutdown();Flush();
+    std::puts("Native sharing: unfinished factories/products refused, mixed completed entries shared, native restrictions and selection/progress preserved");
+}
+
 BYTE* ReserveNativeRegion(unsigned address){
     auto* requested=reinterpret_cast<BYTE*>(address);
     auto* memory=static_cast<BYTE*>(VirtualAlloc(requested,nativeRegionSize,
@@ -594,6 +725,7 @@ int __cdecl main(){
     std::memcpy(reinterpret_cast<void*>(0x0041abd9u),cardBytes,sizeof(cardBytes));
     for(const auto& block:selectionBlocks)
         std::memcpy(reinterpret_cast<void*>(block.address),block.bytes,block.size);
+    std::memcpy(reinterpret_cast<void*>(0x0049343fu),shareBytes,sizeof(shareBytes));
     const BYTE accepted[]={0xb8,0x01,0,0,0,0xc3};
     const BYTE rejected[]={0x31,0xc0,0xc3};
     std::memcpy(reinterpret_cast<void*>(0x0041abebu),accepted,sizeof(accepted));
@@ -602,7 +734,7 @@ int __cdecl main(){
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     Flush();
     {
-        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==28);
+        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==29);
         unsigned tickIndex=kHookCount;
         for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048ae31u)tickIndex=i;
         assert(tickIndex<kHookCount&&g_hooks[tickIndex]);
@@ -621,7 +753,7 @@ int __cdecl main(){
         for(const auto& span:nativeSpans)
             assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     }
-    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeProductSelection();
+    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeProductSelection();NativeSharingChanges();
     for(const auto& span:nativeSpans)
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     for(auto* memory:regions)assert(VirtualFree(memory,0,MEM_RELEASE));
@@ -632,6 +764,24 @@ int __cdecl main(){
 
 def byte_array(data):
     return ','.join(f'0x{value:02x}' for value in data)
+
+
+def check_engine(path):
+    check_preflight_engine(path)
+    data = path.read_bytes()
+    pe = struct.unpack_from('<I', data, 0x3c)[0]
+    optional = pe+24
+    optional_size = struct.unpack_from('<H', data, pe+20)[0]
+    image_base = struct.unpack_from('<I', data, optional+28)[0]
+    for i in range(struct.unpack_from('<H', data, pe+6)[0]):
+        header = optional+optional_size+40*i
+        virtual_size, rva, raw_size, raw_offset = struct.unpack_from('<IIII', data, header+8)
+        offset = SHARE_ADDRESS-image_base-rva
+        if 0 <= offset and offset+len(SHARE) <= min(raw_size, virtual_size):
+            assert data[raw_offset+offset:raw_offset+offset+len(SHARE)] == SHARE
+            print('Read-only native sharing-loop check: 87 reviewed instruction bytes matched')
+            return
+    raise AssertionError('Native sharing loop is outside PE file data')
 
 
 def emit(folder):
@@ -648,6 +798,10 @@ def emit(folder):
         table.append(f'    {{0x{address:08x}u,0x{address + REBASE:08x}u,reviewedSpan{index},span{index},sizeof(span{index})}},')
     assert len(TICK) == 0x48AE60 - TICK_ADDRESS
     assert len(CARD) == 0x41ABEB - CARD_ADDRESS
+    assert len(SHARE) == 0x493496 - SHARE_ADDRESS
+    for address in (0x493441,0x49348b):
+        expected = next(bytes.fromhex(encoded) for start, encoded in SPANS if start == address)
+        assert SHARE[address-SHARE_ADDRESS:address-SHARE_ADDRESS+len(expected)] == expected
     tick_guard = next(bytes.fromhex(encoded) for address, encoded in SPANS
                       if address == 0x0048AE31)
     assert TICK[0x48AE31 - TICK_ADDRESS:0x48AE36 - TICK_ADDRESS] == tick_guard
@@ -658,16 +812,17 @@ def emit(folder):
     source = source.replace('// SPAN_TABLE', '\n'.join(table))
     ranges = [(address, len(bytes.fromhex(encoded))) for address, encoded in SPANS]
     ranges.extend(((TICK_ADDRESS, len(TICK)), (CARD_ADDRESS, len(CARD)),
-                   (0x0041ABEB, 6), (0x0041AC73, 3)))
+                   (0x0041ABEB, 6), (0x0041AC73, 3), (SHARE_ADDRESS, len(SHARE)+1)))
     ranges.extend((address, len(data)+1) for _, address, _, _, _, data in SELECTION_BLOCKS)
     regions = sorted({point & ~0xffff for address, size in ranges
                       for point in (address, address + size - 1)})
-    assert regions == [0x00400000, 0x00410000, 0x00430000, 0x00480000, 0x004f0000]
+    assert regions == [0x00400000, 0x00410000, 0x00430000, 0x00480000, 0x00490000, 0x004f0000]
     source = source.replace('// REGION_BASES', ','.join(f'0x{base + REBASE:08x}u' for base in regions))
     relocated_tick = TICK[:16] + relocate_x87(TICK[16:30]) + TICK[30:]
     assert relocated_tick[:24] == TICK[:24] and relocated_tick[28:] == TICK[28:]
     source = source.replace('// TICK_BYTES', byte_array(relocated_tick))
     source = source.replace('// CARD_BYTES', byte_array(CARD))
+    source = source.replace('// SHARE_BYTES', byte_array(SHARE+b'\xc3'))
     selection_arrays, selection_table = [], []
     for index, (name, address, end, gate, kind, data) in enumerate(SELECTION_BLOCKS):
         assert len(data) == end-address
@@ -704,7 +859,10 @@ def emit(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--emit', type=Path)
+    parser.add_argument('--engine', type=Path, help='Read-only native PE and share-loop check')
     args = parser.parse_args()
+    if args.engine:
+        check_engine(args.engine)
     if args.emit:
         cpp, _ = emit(args.emit.resolve())
         print(f'Generated native fixture: {cpp}')

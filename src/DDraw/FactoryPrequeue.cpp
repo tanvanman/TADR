@@ -48,7 +48,7 @@ static_assert(offsetof(UnitDefStruct, UnitTypeMask_0) == 0x241, "Native definiti
 namespace
 {
     constexpr unsigned kMaximumSlots = 65535u;
-    constexpr unsigned kHookCount = 28u;
+    constexpr unsigned kHookCount = 29u;
     bool g_installed = false;
     std::unique_ptr<InlineSingleHook> g_hooks[kHookCount];
 
@@ -617,6 +617,27 @@ namespace
         return buffer ? OverrideGate(buffer, buffer->Ecx, 0x0048dd69u, 0x0048dd85u) : 0;
     }
 
+    int __stdcall ShareUnitProc(PInlineX86StackBuffer buffer)
+    {
+        if (!buffer || !buffer->Edx) return 0;
+        __try
+        {
+            const auto* unit = reinterpret_cast<const UnitStruct*>(buffer->Edx);
+            // Native remote sharing truncates the remaining fraction to an
+            // integer. A partial nanoframe would arrive complete. Filter each
+            // unfinished entry without clearing selection or changing its
+            // queue; finished entries retain every native sharing restriction.
+            // Integer inspection also preserves the caller's x87 state.
+            if (RemainingBits(*unit) & 0x7fffffffu)
+            {
+                buffer->rtnAddr_Pvoid = reinterpret_cast<void*>(0x0049348bu);
+                return X86STRACKBUFFERCHANGE;
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {}
+        return 0;
+    }
+
     // Only bypass the completion test. Owner/state checks before these sites
     // and the native transfer/transport checks after them continue unchanged.
     // Construction/production dispatch, build fraction, health and definitions
@@ -649,6 +670,7 @@ namespace
     constexpr unsigned char kProductSettingsEndBytes[] = {0xb8,0x05,0x00,0x00,0x00};
     constexpr unsigned char kProductSettingsLoadBytes[] = {0x81,0xec,0x64,0x01,0x00,0x00};
     constexpr unsigned char kProductRallyBytes[] = {0x33,0xdb,0x8b,0x45,0x16};
+    constexpr unsigned char kShareBytes[] = {0x8b,0x82,0x10,0x01,0x00,0x00};
 
     struct HookSite
     {
@@ -690,7 +712,9 @@ namespace
         {0x00402ed3u, kProductInheritSquadBytes, sizeof(kProductInheritSquadBytes), ProductInheritSquadProc},
         {0x00402effu, kProductSettingsEndBytes, sizeof(kProductSettingsEndBytes), ProductSettingsEndProc},
         {0x00402dd5u, kProductRallyBytes, sizeof(kProductRallyBytes), ProductRallyProc},
-        {0x0043a420u, kProductSettingsLoadBytes, sizeof(kProductSettingsLoadBytes), ProductSettingsLoadProc}
+        {0x0043a420u, kProductSettingsLoadBytes, sizeof(kProductSettingsLoadBytes), ProductSettingsLoadProc},
+        // After ShareGuard's entry hook, before the native per-unit filters.
+        {0x00493441u, kShareBytes, sizeof(kShareBytes), ShareUnitProc}
     };
 
     // Check each preceding comparison too: the branch must still be testing
@@ -767,6 +791,7 @@ namespace
     constexpr unsigned char kProductRallyContinue[] = {0x8b,0x8f,0x10,0x01,0x00,0x00};
     constexpr unsigned char kProductSettingsLoadCaller[] = {0x8d,0x94,0x24,0xd0,0x00,0x00,0x00,0x8b,0xc8,0x52,0x57,0x56,0xe8,0x87,0x2e,0xfb,0xff};
     constexpr unsigned char kProductSettingsLoadTdf[] = {0x56,0x8b,0xcb,0xe8,0xfa,0xa6,0x07,0x00,0x6a,0x00,0x8b,0xcb,0xe8,0x61,0xa7,0x07,0x00,0x8d,0x54,0x24,0x18,0x6a,0x3a,0x52,0x8b,0xcb,0xe8,0xc3,0xa7,0x07,0x00,0x83,0xf8,0x3a,0x0f,0x85,0x3b,0x04,0x00,0x00};
+    constexpr unsigned char kShareLoopContinue[] = {0x8b,0x44,0x24,0x18,0x83,0xc6,0x04,0x3b,0xf0,0x75,0xa9};
     const GuardSpan kProductSettingSpans[] =
     {
         {0x00402992u, kProductBirthContext, sizeof(kProductBirthContext)},
@@ -776,7 +801,8 @@ namespace
         {0x00402dd1u, kProductRallyContext, sizeof(kProductRallyContext)},
         {0x00402e6fu, kProductRallyContinue, sizeof(kProductRallyContinue)},
         {0x00487588u, kProductSettingsLoadCaller, sizeof(kProductSettingsLoadCaller)},
-        {0x0043a49eu, kProductSettingsLoadTdf, sizeof(kProductSettingsLoadTdf)}
+        {0x0043a49eu, kProductSettingsLoadTdf, sizeof(kProductSettingsLoadTdf)},
+        {0x0049348bu, kShareLoopContinue, sizeof(kShareLoopContinue)}
     };
 
     bool Bytes(unsigned address, const unsigned char* expected, std::size_t size)
@@ -876,7 +902,7 @@ namespace FactoryPrequeue
             IDDrawSurface::OutptTxt("[FactoryPrequeue] installation failed; left disabled");
             return;
         }
-        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v6");
+        IDDrawSurface::OutptTxt("[FactoryPrequeue] build=native-prequeue-v7");
     }
 
     void Shutdown()

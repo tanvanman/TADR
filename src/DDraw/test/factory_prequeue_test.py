@@ -56,6 +56,7 @@ SPANS = (
     (0x00402EFF, 'b8 05 00 00 00'),
     (0x00402DD5, '33 db 8b 45 16'),
     (0x0043A420, '81 ec 64 01 00 00'),
+    (0x00493441, '8b 82 10 01 00 00'),
     (0x0048D340, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048C84D, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0041ACF1, 'd9 85 04 01 00 00 d8 1d 88 cc 4f 00 df e0'),
@@ -106,6 +107,7 @@ SPANS = (
     (0x00402E6F, '8b 8f 10 01 00 00'),
     (0x00487588, '8d 94 24 d0 00 00 00 8b c8 52 57 56 e8 87 2e fb ff'),
     (0x0043A49E, '56 8b cb e8 fa a6 07 00 6a 00 8b cb e8 61 a7 07 00 8d 54 24 18 6a 3a 52 8b cb e8 c3 a7 07 00 83 f8 3a 0f 85 3b 04 00 00'),
+    (0x0049348B, '8b 44 24 18 83 c6 04 3b f0 75 a9'),
 )
 
 
@@ -179,7 +181,7 @@ constexpr int TAInGame=6,Player_LocalHuman=1;
 constexpr unsigned WATCH=0x40,builder=0x40;
 constexpr int INLINE_5BYTESLAGGERJMP=0x1002;
 constexpr int X86STRACKBUFFERCHANGE=0x7798FFAA;
-constexpr unsigned expectedHookCount=28;
+constexpr unsigned expectedHookCount=29;
 struct PlayerInfo { unsigned PropertyMask=0; };
 struct PlayerStruct {
     int PlayerActive=1,My_PlayerType=Player_LocalHuman;
@@ -377,7 +379,7 @@ struct Fixture {
 void EligibleAndReadOnly(){
     Fixture f;f.Check(f.Lab(),false);f.Install();f.Check(f.Lab(),true);
     assert(g_installed&&kHookCount==expectedHookCount&&liveHooks.size()==expectedHookCount);
-    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v6");
+    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v7");
     f.Check(f.units.data()+5,true); // The native pool end is inclusive.
     f.Lab()->UnitSelected|=0x10;f.Check(f.Lab(),true);
     for(std::uint32_t bits:{0x00000001u,0x007fffffu,0x00800000u,0x3f000000u,0x3f7fffffu,0x3f800000u}){
@@ -816,6 +818,40 @@ void ProductCompletionRouting(){
     }
 }
 
+void ShareSafetyRouting(){
+    for(bool product:{false,true})for(bool attached:{false,true}){
+        Fixture f;f.Install();auto* unit=product?f.Product():f.Lab();
+        unit->TransporterUnit_p=attached?f.units.data()+3:nullptr;
+        for(std::uint32_t bits:{0u,0x80000000u,1u,0x3e800000u,0x3f400000u,
+                0x3f800000u,0x80000001u,0xbf000000u,0x7f800000u,0xff800000u,
+                0x7f800001u,0x7fc00001u,0xffffffffu}){
+            std::memcpy(&unit->Nanoframe,&bits,sizeof(bits));
+            InlineX86StackBuffer actual;actual.Edx=reinterpret_cast<std::uintptr_t>(unit);
+            actual.Eax=0x1234;actual.Ebx=0x2345;actual.Ecx=0x3456;
+            actual.Esi=0x4567;actual.Edi=0x5678;actual.Ebp=0x6789;
+            actual.Esp=0x789a;actual.EFlags_Dw=0x246;auto expected=actual;
+            const bool incomplete=(bits&0x7fffffffu)!=0;
+            if(incomplete)expected.rtnAddr_Pvoid=reinterpret_cast<void*>(std::uintptr_t(0x0049348bu));
+            const auto before=f.Snapshot();
+            std::feclearexcept(FE_ALL_EXCEPT);std::feraiseexcept(FE_DIVBYZERO|FE_INVALID);
+            const int fpBefore=std::fetestexcept(FE_ALL_EXCEPT);
+            assert(ShareUnitProc(&actual)==(incomplete?X86STRACKBUFFERCHANGE:0));
+            assert(BytesOf(actual)==BytesOf(expected)&&f.Snapshot()==before);
+            assert(std::fetestexcept(FE_ALL_EXCEPT)==fpBefore);
+            std::feclearexcept(FE_ALL_EXCEPT);
+        }
+        // The safety check is independent of optional-selection eligibility:
+        // malformed/dead definitions, replay state or a disabled UI cannot
+        // allow a fractional nanoframe to reach the native give packet.
+        unit->Health=0;unit->UnitType=nullptr;shared.PlayingDemo=true;
+        unit->Nanoframe=0.5f;InlineX86StackBuffer actual;
+        actual.Edx=reinterpret_cast<std::uintptr_t>(unit);const auto before=f.Snapshot();
+        assert(ShareUnitProc(&actual)==X86STRACKBUFFERCHANGE&&f.Snapshot()==before);
+    }
+    InlineX86StackBuffer empty;const auto saved=BytesOf(empty);
+    assert(ShareUnitProc(&empty)==0&&BytesOf(empty)==saved&&ShareUnitProc(nullptr)==0);
+}
+
 void InstallationGuards(){
     Fixture f;
     for(const auto& span:nativeSpans)for(unsigned failure=0;failure<3;++failure){
@@ -865,9 +901,9 @@ void InstallationGuards(){
 int main(){
     EligibleAndReadOnly();RejectUnits();RejectWorlds();RoutersPreserveContext();
     FactoryProductEligibility();NativeImmediatePrefixes();ProductRoutersPreserveContext();
-    ProductSettingIntent();ProductCompletionRouting();InstallationGuards();
+    ProductSettingIntent();ProductCompletionRouting();ShareSafetyRouting();InstallationGuards();
     assert(liveHooks.empty()&&hookCreates==hookDeletes);
-    std::cout<<"Factory prequeue v6: factory/product eligibility, native null-target carrier routing, 28 UI/settings gates, 78 preflight spans and rollback passed\n";
+    std::cout<<"Factory prequeue v7: factory/product eligibility, carrier routing, unfinished-share safety, 29 hooks, 80 preflight spans and rollback passed\n";
 }
 #else
 int main(){

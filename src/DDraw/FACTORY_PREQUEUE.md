@@ -25,6 +25,12 @@ factories and products. Normal membership and Shift/additive rules remain;
 switching to an army removes a nonmatching unfinished factory immediately.
 There is no additional overlay or shortcut.
 
+Unfinished units cannot be gifted through the Share dialog. A mixed selection
+still shares its completed units normally and leaves unfinished entries selected
+with their construction and queues intact. TA's remote give packet cannot
+represent a fractional build state safely, so sharing becomes available only
+after construction finishes.
+
 ## Eligibility and configuration
 
 `FACTORY_PREQUEUE_ENABLE` is explicitly defined in all seven mod headers.
@@ -84,6 +90,13 @@ The new sites are separate from Recorder's build-menu hooks at `0x41AB5D` /
 `0x48C789`. The save-load reset at `0x43A420` belongs to the saved-order TDF
 constructor, separate from normal order insertion and packet decoding.
 
+A checked per-unit filter in GiveSelectUnits at `0x493441` skips unfinished
+entries through the native loop continuation at `0x49348B`. This is after
+ShareGuard's seven-byte entry hook at `0x4933E0`; it does not overlap that hook
+or change capture, ownership packets or selection. Completed entries retain
+the native flight, cargo, carrier and commander filters. Integer inspection
+accepts both zero representations without changing the x87 state.
+
 ## Validation limits
 
 The portable ASan/UBSan suites exercise production eligibility, factory/product
@@ -102,6 +115,10 @@ default Park/rally and individual orders overriding factory rallies, settings
 preservation, native fallback,
 registers, stack/x87 balance and unchanged construction fields. These fixtures
 do not run TA or simulate a complete battle.
+
+The share fixture executes the native per-unit loop against a mixed selection:
+unfinished factories and products are skipped, finished units still reach the
+give call, and selection, queued orders and build fractions remain unchanged.
 
 Windows builds cover enabled/disabled configurations and Windows 7 imports.
 In-game mouse targeting, factory scripts, construction-to-production behavior,
