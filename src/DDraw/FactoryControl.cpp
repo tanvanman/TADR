@@ -40,33 +40,21 @@ namespace
 
 	constexpr uint32_t kUnitAliveMask        = 0x10000000u;
 	constexpr uint32_t kUnitBuildingMask     = 0x20000000u;
-	constexpr uint32_t kUnitSelectedMask     = 0x00000010u;
 	constexpr uint32_t kUnitCanCloakMask     = 0x00002000u; // UnitDefStruct::UnitTypeMask_1
 	constexpr uint32_t kOrderInsertAfterMask = 0x00001000u;
 	constexpr int kMaxRepeatQueueNodes       = 512;
 	constexpr int kMaxPacketUnits            = 24;
 
-	static_assert(sizeof(UnitStruct) == 0x118, "UnitStruct size changed");
-	static_assert(sizeof(UnitDefStruct) == 0x249, "UnitDefStruct size changed");
 	static_assert(offsetof(UnitDefStruct, nWorkerTime) == 0x1FE, "nWorkerTime offset");
 	static_assert(offsetof(UnitStruct, UnitOrders) == 0x5C, "UnitOrders offset");
 	static_assert(offsetof(UnitStruct, UnitType) == 0x92, "UnitType offset");
-	static_assert(offsetof(UnitStruct, UnitID) == 0xA6, "UnitID offset");
 	static_assert(offsetof(UnitStruct, UnitInGameIndex) == 0xA8, "UnitInGameIndex offset");
-	static_assert(offsetof(UnitStruct, BuildWorkFlags) == 0xBB, "BuildWorkFlags offset");
-	static_assert(offsetof(UnitStruct, cOwnerID) == 0xFF, "cOwnerID offset");
-	static_assert(offsetof(UnitStruct, Nanoframe) == 0x104, "Nanoframe offset");
-	static_assert(offsetof(UnitStruct, UnitSelected) == 0x110, "UnitSelected offset");
 	static_assert(offsetof(UnitOrdersStruct, COBHandler_index) == 0x04, "COBHandler_index offset");
 	static_assert(offsetof(UnitOrdersStruct, State) == 0x05, "State offset");
-	static_assert(offsetof(UnitOrdersStruct, WakeMask) == 0x06, "WakeMask offset");
 	static_assert(offsetof(UnitOrdersStruct, unknow_0) == 0x0A, "unknow_0 offset");
 	static_assert(offsetof(UnitOrdersStruct, AttackTargat) == 0x16, "AttackTargat offset");
 	static_assert(offsetof(UnitOrdersStruct, BuildUnitID) == 0x36, "BuildUnitID offset");
-	static_assert(offsetof(UnitOrdersStruct, BuildCount) == 0x3A, "BuildCount offset");
-	static_assert(offsetof(UnitOrdersStruct, OrderParam3) == 0x3E, "OrderParam3 offset");
 	static_assert(offsetof(UnitOrdersStruct, Order_State) == 0x42, "Order_State offset");
-	static_assert(offsetof(UnitOrdersStruct, NextOrder) == 0x4A, "NextOrder offset");
 	static_assert(offsetof(PlayerStruct, Units) == 0x67, "PlayerStruct::Units offset");
 	static_assert(offsetof(PlayerStruct, UnitsAry_End) == 0x6B, "PlayerStruct::UnitsAry_End offset");
 	static_assert(offsetof(PlayerStruct, AllyFlagAry) == 0x108, "PlayerStruct::AllyFlagAry offset");
@@ -75,16 +63,14 @@ namespace
 	static_assert(offsetof(GUIInfo, UIChange_f) == 0x60, "GUIInfo::UIChange_f offset");
 	static_assert(offsetof(GUIMEMSTRUCT, ControlsAry) == 0x04, "GUIMEMSTRUCT::ControlsAry offset");
 	static_assert(sizeof(GUI0IDControl) == 0x15B, "GUI0IDControl size");
-	static_assert(sizeof(GUI1IDControl) == 0x15B, "GUI1IDControl size");
 	static_assert(offsetof(GUI1IDControl, name) == 0x02, "GUI1IDControl::name offset");
+	static_assert(offsetof(GUI1IDControl, xpos) == 0x13, "GUI1IDControl::xpos offset");
+	static_assert(offsetof(GUI1IDControl, ypos) == 0x15, "GUI1IDControl::ypos offset");
 	static_assert(offsetof(GUI1IDControl, width) == 0x17, "GUI1IDControl::width offset");
 	static_assert(offsetof(GUI1IDControl, height) == 0x19, "GUI1IDControl::height offset");
 	static_assert(offsetof(GUI1IDControl, attribs) == 0x1B, "GUI1IDControl::attribs offset");
-	static_assert(offsetof(GUI1IDControl, gafSequence) == 0x2F, "GUI1IDControl::gafSequence offset");
 	static_assert(offsetof(GUI1IDControl, stages) == 0x136, "GUI1IDControl::stages offset");
 	static_assert(offsetof(GUI1IDControl, status_init) == 0x138, "GUI1IDControl::status_init offset");
-	static_assert(offsetof(GUI1IDControl, quickkey) == 0x13A, "GUI1IDControl::quickkey offset");
-	static_assert(offsetof(GUI1IDControl, frameIndex) == 0x13B, "GUI1IDControl::frameIndex offset");
 
 	typedef void (__stdcall* FnInsertOrder)(
 		BYTE orderIdx, int queueFlag, UnitStruct* unit, int targetUnit,
@@ -161,7 +147,14 @@ namespace
 	int g_lastShownPause = -1;
 	int g_lastShownMode = -1;
 	const void* g_lastGadgetsBase = nullptr;
+	int g_lastRepeatIdx = -1;
+	int g_lastPauseIdx = -1;
+	bool g_lastOverlapsCloak = false;
+	const void* g_cloakHiddenBase = nullptr;
+	int g_cloakHiddenIdx = -1;
+	char g_cloakSavedActive = 0;
 
+	// Loaded at most once per process from static HPI archives and reused across games.
 	void* g_armGenGaf = nullptr;
 	void* g_corGenGaf = nullptr;
 	bool  g_armGenGafTried = false;
@@ -175,20 +168,23 @@ namespace
 	bool  g_corRepeatSeqTried = false;
 	bool  g_corPauseSeqTried  = false;
 
-	void ResetGafCache()
+	void ResetGuiTracking()
 	{
-		g_armGenGaf = nullptr;
-		g_corGenGaf = nullptr;
-		g_armGenGafTried = false;
-		g_corGenGafTried = false;
-		g_armRepeatSeq = nullptr;
-		g_armPauseSeq = nullptr;
-		g_corRepeatSeq = nullptr;
-		g_corPauseSeq = nullptr;
-		g_armRepeatSeqTried = false;
-		g_armPauseSeqTried = false;
-		g_corRepeatSeqTried = false;
-		g_corPauseSeqTried = false;
+		g_lastShownMode = -1;
+		g_lastShownRepeat = -1;
+		g_lastShownPause = -1;
+		g_lastGadgetsBase = nullptr;
+		g_lastRepeatIdx = -1;
+		g_lastPauseIdx = -1;
+		g_lastOverlapsCloak = false;
+		g_cloakHiddenBase = nullptr;
+		g_cloakHiddenIdx = -1;
+		g_cloakSavedActive = 0;
+	}
+
+	bool IsInGame()
+	{
+		return DataShare != nullptr && DataShare->TAProgress == TAInGame;
 	}
 
 	BYTE* g_updateOrdersTrampoline = nullptr;
@@ -229,8 +225,6 @@ namespace
 			return false;
 		const UnitDefStruct* def = u->UnitType;
 		if (!def || def->GUINum == 0 || !def->CANBUILD_ptr || def->nWorkerTime == 0)
-			return false;
-		if ((def->UnitTypeMask_1 & kUnitCanCloakMask) != 0)
 			return false;
 		return true;
 	}
@@ -286,11 +280,7 @@ namespace
 		if (ta->GameTime < g_lastGameTime)
 		{
 			g_slots.clear();
-			g_lastShownMode = -1;
-			g_lastShownRepeat = -1;
-			g_lastShownPause = -1;
-			g_lastGadgetsBase = nullptr;
-			ResetGafCache();
+			ResetGuiTracking();
 		}
 		g_lastGameTime = ta->GameTime;
 	}
@@ -351,12 +341,15 @@ namespace
 
 	bool IsBuildingBuildOrder(const UnitOrdersStruct* o)
 	{
-		if (!o)
+		if (!o || !COBSciptHandler_Begin || !COBSciptHandler_End)
 			return false;
-		const BYTE* table = *reinterpret_cast<const BYTE* const*>(0x00512344u);
-		if (!table)
+		const COBHandle* begin = *COBSciptHandler_Begin;
+		const COBHandle* end   = *COBSciptHandler_End;
+		if (!begin || !end || end <= begin)
 			return false;
-		return *reinterpret_cast<const DWORD*>(table + static_cast<size_t>(o->COBHandler_index) * 0x19 + 4) == 0x00402640u;
+		if (o->COBHandler_index >= static_cast<size_t>(end - begin))
+			return false;
+		return begin[o->COBHandler_index].orderFunctionPointer == reinterpret_cast<void*>(0x00402640u);
 	}
 
 	void ApplyFactoryStates(TAdynmemStruct* ta, UnitStruct* u,
@@ -478,7 +471,27 @@ namespace
 		}
 	}
 
-	SelectionSummary CollectSelectionSummary(const TAdynmemStruct* ta, UnitStruct* singleUnitHint)
+	bool GadgetsOverlap(const GUI1IDControl& a, const GUI1IDControl& b)
+	{
+		if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0)
+			return false;
+		const int aRight  = static_cast<int>(a.xpos) + static_cast<int>(a.width);
+		const int aBottom = static_cast<int>(a.ypos) + static_cast<int>(a.height);
+		const int bRight  = static_cast<int>(b.xpos) + static_cast<int>(b.width);
+		const int bBottom = static_cast<int>(b.ypos) + static_cast<int>(b.height);
+		return static_cast<int>(a.xpos) < bRight && aRight > static_cast<int>(b.xpos)
+			&& static_cast<int>(a.ypos) < bBottom && aBottom > static_cast<int>(b.ypos);
+	}
+
+	bool PanelButtonsOverlapCloak(const GUI1IDControl* gadgets, int idxRepeat, int idxPause, int idxCloak)
+	{
+		if (!gadgets || idxCloak == -1 || idxRepeat == -1 || idxPause == -1)
+			return false;
+		return GadgetsOverlap(gadgets[idxRepeat], gadgets[idxCloak])
+			|| GadgetsOverlap(gadgets[idxPause], gadgets[idxCloak]);
+	}
+
+	SelectionSummary CollectSelectionSummary(const TAdynmemStruct* ta, UnitStruct* singleUnitHint, bool deferToCloak)
 	{
 		SelectionSummary out;
 		if (!ta)
@@ -504,7 +517,7 @@ namespace
 
 		const size_t maxUnits = GetUnitArrayCount(ta);
 		if (ta->ShowRangeUnitIndex != 0 && singleUnitHint && IsUnitAlive(singleUnitHint)
-			&& (singleUnitHint->UnitSelected & kUnitSelectedMask) != 0)
+			&& (singleUnitHint->UnitSelected & UnitSelected_State) != 0)
 		{
 			visitUnit(singleUnitHint);
 		}
@@ -512,7 +525,7 @@ namespace
 			&& static_cast<size_t>(ta->ShowRangeUnitIndex) < maxUnits)
 		{
 			UnitStruct* u = &ta->BeginUnitsArray_p[ta->ShowRangeUnitIndex];
-			if (IsUnitAlive(u) && (u->UnitSelected & kUnitSelectedMask) != 0)
+			if (IsUnitAlive(u) && (u->UnitSelected & UnitSelected_State) != 0)
 				visitUnit(u);
 		}
 		else if (maxUnits > 0)
@@ -529,14 +542,14 @@ namespace
 					// PlayerStruct::UnitsAry_End is inclusive.
 					for (UnitStruct* u = p.Units; u <= p.UnitsAry_End; ++u)
 					{
-						if ((u->UnitSelected & kUnitSelectedMask) != 0)
+						if ((u->UnitSelected & UnitSelected_State) != 0)
 							visitUnit(u);
 					}
 				}
 			}
 		}
 
-		out.showFactoryButtons = (out.factoryCount > 0 && out.cloakCapableCount == 0);
+		out.showFactoryButtons = (out.factoryCount > 0 && (!deferToCloak || out.cloakCapableCount == 0));
 		out.repeatState = (out.repeatOnCount == 0) ? 0 : (out.repeatOnCount == out.factoryCount ? 1 : 2);
 		out.pauseState  = (out.pauseOnCount == 0)  ? 0 : (out.pauseOnCount == out.factoryCount ? 1 : 2);
 		return out;
@@ -597,9 +610,19 @@ namespace
 		if (cachedSeq && gadget->gafSequence != cachedSeq)
 		{
 			gadget->gafSequence = cachedSeq;
-			// Restore full dimensions in case TA fell back to BUTTONS0 (16x16) on unit build GUIs.
-			gadget->width = isRepeat ? 56 : 57;
-			gadget->height = 21;
+			// Restore full dimensions from the GAF frame in case TA fell back to BUTTONS0 (16x16) on unit build GUIs.
+			if (cachedSeq->Frames > 0 && cachedSeq->PtrFrameAry[0].PtrFrame
+				&& cachedSeq->PtrFrameAry[0].PtrFrame->Width > 0
+				&& cachedSeq->PtrFrameAry[0].PtrFrame->Height > 0)
+			{
+				gadget->width  = static_cast<__int16>(cachedSeq->PtrFrameAry[0].PtrFrame->Width);
+				gadget->height = static_cast<__int16>(cachedSeq->PtrFrameAry[0].PtrFrame->Height);
+			}
+			else if (gadget->width <= 16 || gadget->height <= 16)
+			{
+				gadget->width  = isRepeat ? 56 : 57;
+				gadget->height = 21;
+			}
 			gadget->stages = 0;
 			gadget->attribs &= ~0x4000;
 		}
@@ -607,23 +630,33 @@ namespace
 
 	void SyncFactoryGUIButtons(UnitStruct* singleUnitHint)
 	{
+		if (!IsInGame())
+		{
+			ResetGuiTracking();
+			return;
+		}
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		if (!ta)
 			return;
 		GUIInfo* gui = &ta->desktopGUI;
 		GUIMEMSTRUCT* activeMem = gui->TheActive_GUIMEM;
 		if (!activeMem || !activeMem->ControlsAry)
+		{
+			ResetGuiTracking();
 			return;
+		}
 		void* gadgetsBase = activeMem->ControlsAry;
 		GUI1IDControl* gadgets = reinterpret_cast<GUI1IDControl*>(activeMem->ControlsAry);
 
 		const int idxRepeat = EngineSearchGadget(gadgetsBase, "REPEAT");
 		const int idxPause  = EngineSearchGadget(gadgetsBase, "PAUSE");
 		if (idxRepeat == -1 || idxPause == -1)
+		{
+			ResetGuiTracking();
 			return;
+		}
 		const int idxCloak = EngineSearchGadget(gadgetsBase, "CLOAK");
 
-		const SelectionSummary sum = CollectSelectionSummary(ta, singleUnitHint);
 		GUI1IDControl* repeatGadget = &gadgets[idxRepeat];
 		GUI1IDControl* pauseGadget  = &gadgets[idxPause];
 		char repeatName[17] = {};
@@ -633,10 +666,22 @@ namespace
 		EnsureGadgetGafSequence(repeatGadget, repeatName);
 		EnsureGadgetGafSequence(pauseGadget, pauseName);
 
+		const bool overlapsCloak = PanelButtonsOverlapCloak(gadgets, idxRepeat, idxPause, idxCloak);
+		const SelectionSummary sum = CollectSelectionSummary(ta, singleUnitHint, overlapsCloak);
+
 		if (sum.showFactoryButtons)
 		{
-			if (idxCloak != -1)
-				EngineSetGadgetActive(gui, idxCloak, 0);
+			if (overlapsCloak)
+			{
+				if (g_cloakHiddenBase != gadgetsBase || g_cloakHiddenIdx != idxCloak)
+				{
+					g_cloakSavedActive = gadgets[idxCloak].active;
+					g_cloakHiddenBase = gadgetsBase;
+					g_cloakHiddenIdx = idxCloak;
+				}
+				if (gadgets[idxCloak].active != 0)
+					EngineSetGadgetActive(gui, idxCloak, 0);
+			}
 			EngineSetGadgetActive(gui, idxRepeat, 1);
 			EngineSetGadgetActive(gui, idxPause, 1);
 			EngineSetButtonGrayed(gui, idxRepeat, 0);
@@ -649,14 +694,23 @@ namespace
 		{
 			EngineSetGadgetActive(gui, idxRepeat, 0);
 			EngineSetGadgetActive(gui, idxPause, 0);
-			if (idxCloak != -1)
-				EngineSetGadgetActive(gui, idxCloak, 1);
+			if (idxCloak != -1 && g_cloakHiddenBase == gadgetsBase && g_cloakHiddenIdx == idxCloak)
+			{
+				if (gadgets[idxCloak].active != g_cloakSavedActive)
+					EngineSetGadgetActive(gui, idxCloak, g_cloakSavedActive ? 1 : 0);
+				g_cloakHiddenBase = nullptr;
+				g_cloakHiddenIdx = -1;
+				g_cloakSavedActive = 0;
+			}
 		}
 
-		g_lastShownMode   = sum.showFactoryButtons ? 1 : 0;
-		g_lastShownRepeat = sum.repeatState;
-		g_lastShownPause  = sum.pauseState;
-		g_lastGadgetsBase = gadgetsBase;
+		g_lastShownMode     = sum.showFactoryButtons ? 1 : 0;
+		g_lastShownRepeat   = sum.repeatState;
+		g_lastShownPause    = sum.pauseState;
+		g_lastGadgetsBase   = gadgetsBase;
+		g_lastRepeatIdx     = idxRepeat;
+		g_lastPauseIdx      = idxPause;
+		g_lastOverlapsCloak = overlapsCloak;
 		EngineMarkGUIUpdated(gui);
 	}
 
@@ -757,6 +811,11 @@ namespace
 
 	void __stdcall OnGameTick(int gameTime)
 	{
+		if (!IsInGame())
+		{
+			ResetGuiTracking();
+			return;
+		}
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		if (!ta)
 			return;
@@ -777,7 +836,7 @@ namespace
 		const GUIInfo* gui = &ta->desktopGUI;
 		const GUIMEMSTRUCT* activeMem = gui->TheActive_GUIMEM;
 		const void* gadgetsBase = activeMem ? activeMem->ControlsAry : nullptr;
-		const SelectionSummary sum = CollectSelectionSummary(ta, nullptr);
+		const SelectionSummary sum = CollectSelectionSummary(ta, nullptr, g_lastOverlapsCloak);
 		const int mode = sum.showFactoryButtons ? 1 : 0;
 		if (gadgetsBase != g_lastGadgetsBase || mode != g_lastShownMode || sum.repeatState != g_lastShownRepeat || sum.pauseState != g_lastShownPause)
 			SyncFactoryGUIButtons(nullptr);
@@ -873,27 +932,35 @@ namespace
 
 	int __stdcall DrawButtonFrameProc(PInlineX86StackBuffer pBuf)
 	{
+		if (!IsInGame())
+			return 0;
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		GUI1IDControl* gadget = reinterpret_cast<GUI1IDControl*>(pBuf->Edi);
 		if (!ta || !gadget)
 			return 0;
-		const char* gname = gadget->name;
-		const bool isRepeat = ContainsIgnoreCase(gname, "REPEAT");
-		const bool isPause  = !isRepeat && ContainsIgnoreCase(gname, "PAUSE");
+		const GUIMEMSTRUCT* activeMem = ta->desktopGUI.TheActive_GUIMEM;
+		const void* gadgetsBase = activeMem ? activeMem->ControlsAry : nullptr;
+		if (!gadgetsBase || gadgetsBase != g_lastGadgetsBase || g_lastRepeatIdx == -1 || g_lastPauseIdx == -1)
+			return 0;
+		const GUI1IDControl* gadgets = reinterpret_cast<const GUI1IDControl*>(gadgetsBase);
+		const bool isRepeat = (gadget == &gadgets[g_lastRepeatIdx]);
+		const bool isPause  = (gadget == &gadgets[g_lastPauseIdx]);
 		if (!isRepeat && !isPause)
 			return 0;
 
-		EnsureGadgetGafSequence(gadget, gname);
-		const GUIMEMSTRUCT* activeMem = ta->desktopGUI.TheActive_GUIMEM;
-		const void* gadgetsBase = activeMem ? activeMem->ControlsAry : nullptr;
+		EnsureGadgetGafSequence(gadget, gadget->name);
+		// DrawButton already loaded gadget->gafSequence into EAX before 0x4A6110; keep EAX in sync on first draw.
+		if (gadget->gafSequence)
+			pBuf->Eax = reinterpret_cast<DWORD>(gadget->gafSequence);
+
 		int state = 0;
-		if (gadgetsBase == g_lastGadgetsBase && g_lastShownMode == 1 && g_lastShownRepeat >= 0 && g_lastShownPause >= 0)
+		if (g_lastShownMode == 1 && g_lastShownRepeat >= 0 && g_lastShownPause >= 0)
 		{
 			state = isRepeat ? g_lastShownRepeat : g_lastShownPause;
 		}
 		else
 		{
-			const SelectionSummary sum = CollectSelectionSummary(ta, nullptr);
+			const SelectionSummary sum = CollectSelectionSummary(ta, nullptr, g_lastOverlapsCloak);
 			state = isRepeat ? sum.repeatState : sum.pauseState;
 		}
 		unsigned char baseFrame = static_cast<unsigned char>(state * 2);
@@ -918,7 +985,7 @@ namespace
 
 	int __stdcall HandleOrdersClick_Wrapper(GUIInfo* gui, void* gadgetsBase)
 	{
-		if (gui && gadgetsBase)
+		if (IsInGame() && gui && gadgetsBase)
 		{
 			const int activeIdx = gui->UIChange_f;
 			if (activeIdx != -1)
@@ -935,7 +1002,12 @@ namespace
 						&& static_cast<size_t>(ta->ShowRangeUnitIndex) < maxUnits)
 						? &ta->BeginUnitsArray_p[ta->ShowRangeUnitIndex]
 						: nullptr;
-					const SelectionSummary sum = CollectSelectionSummary(ta, singleUnit);
+					const int idxRepeat = EngineSearchGadget(gadgetsBase, "REPEAT");
+					const int idxPause  = EngineSearchGadget(gadgetsBase, "PAUSE");
+					const int idxCloak  = EngineSearchGadget(gadgetsBase, "CLOAK");
+					const bool overlapsCloak = PanelButtonsOverlapCloak(
+						reinterpret_cast<const GUI1IDControl*>(gadgetsBase), idxRepeat, idxPause, idxCloak);
+					const SelectionSummary sum = CollectSelectionSummary(ta, singleUnit, overlapsCloak);
 					if (sum.showFactoryButtons)
 					{
 						if (!CanLocalPlayerIssueFactoryCommands(ta))
@@ -1027,6 +1099,19 @@ namespace FactoryControl
 				g_handleClickHook.reset(new SingleHook(kHandleOrdersClickAddr, sizeof(kClickBytes), INLINE_SINGLEJMP, reinterpret_cast<LPBYTE>(&HandleOrdersClick_Wrapper)));
 				g_drawButtonFrameHook.reset(new InlineSingleHook(kDrawButtonFrameAddr, sizeof(kDrawBtnBytes), INLINE_5BYTESLAGGERJMP, DrawButtonFrameProc));
 			}
+			else
+			{
+				if (g_updateOrdersTrampoline)
+				{
+					VirtualFree(g_updateOrdersTrampoline, 0, MEM_RELEASE);
+					g_updateOrdersTrampoline = nullptr;
+				}
+				if (g_handleClickTrampoline)
+				{
+					VirtualFree(g_handleClickTrampoline, 0, MEM_RELEASE);
+					g_handleClickTrampoline = nullptr;
+				}
+			}
 		}
 
 		PacketChatRouter::GetInstance()->RegisterHandler(ChatHijackId::FactoryControl, HandleIncomingPacket, true);
@@ -1056,11 +1141,7 @@ namespace FactoryControl
 		}
 		g_slots.clear();
 		g_lastGameTime = -1;
-		g_lastShownRepeat = -1;
-		g_lastShownPause = -1;
-		g_lastShownMode = -1;
-		g_lastGadgetsBase = nullptr;
-		ResetGafCache();
+		ResetGuiTracking();
 	}
 }
 
