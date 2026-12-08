@@ -74,6 +74,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   reset inherited pitch/roll tilt when unloading transported units y n    n      n     y      n      n
   Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
   Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
+  Factory Repeat Queue and Pause Production buttons           y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -127,6 +128,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.8.3
+- Factory Repeat and Pause buttons: loop a factory's build queue, or pause its production without losing the unit in
+  progress (see NEW FEATURES IN DETAIL; thanks TAG_Venom)
 
 *2026.12.8.2
 - Faster weapon target search in big battles, most of all with permanent line of sight; units choose the same targets as
@@ -484,6 +489,20 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Factory Repeat Queue and Pause Production
+  Where a mod enables it and its Orders panel includes ARMREPEAT/ARMPAUSE
+  (CORREPEAT/CORPAUSE) gadgets, with matching entries in anims\ARMGEN.GAF and
+  anims\CORGEN.GAF, selected factories get two toggles. Repeat loops the build
+  queue: each finished unit is queued again, keeping unit order, quantities,
+  later queue edits and rally orders. Pause stops the factory's own nanolathe
+  and keeps new units from starting. The unit in progress neither decays nor
+  is refunded, assisting constructors can still finish it, and the factory
+  stays open until unpaused. With several factories selected, the buttons show
+  a mixed state when the factories differ. If the buttons overlap CLOAK, they
+  are hidden whenever a cloak-capable unit is selected, so Cloak stays
+  available. Each toggle is sent to the other players so their buttons and
+  replays show it; only the owner's own factories can be toggled.
 
 - Extractor upgrades
   Select a Moho or T3 extractor from a constructor's build menu and place its
