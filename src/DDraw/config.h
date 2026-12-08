@@ -209,7 +209,8 @@
 //
 // Faster simulation in big battles. One switch for all of them:
 //   * TargetCandidates.h -- the enemies-in-range search (0x40AD80), the same
-//     targets in the same order;
+//     targets in the same order; inside the weapon scan (0x4089A0) it passes
+//     over the units out of range from columns of their positions;
 //   * ParticleWalk.h -- the particle layers' tick (0x471EB0) in one pass, the
 //     same particles;
 //   * Pathfinder.h -- the ground units' pathfinder: each path is the engine's own
