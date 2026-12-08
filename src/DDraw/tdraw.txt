@@ -61,17 +61,17 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   COB opcode jump table (speed only, same behaviour)  [4]     n     y     n      n     n      n      n
   unit-picture cache sized from RAM above 2 GB  [4]           n     y     n      n     n      n      n
   allied queued-build overlays                                y     n     n      n     n      n      n
-  enhanced allied resource bars and replay totals             y     n     n      n     n      n      n
+  enhanced allied resource bars and replay totals             y     n     n      n     y      n      n
   five-colour unit health bar                                 n     y     n      n     n      n      n
   units under construction give no sight                      n     y     n      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
   Display-only remote repair/build health sync                y     n     n      n     n      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
-  air transports abort competing pickups once taken           y     n     n      n     n      n      n
-  Shift-queued loads evaluate projected transport capacity    y     n     n      n     n      n      n
-  loaded air transports hover instead of landing on Stop      y     n     n      n     n      n      n
-  reset inherited pitch/roll tilt when unloading transported units y n    n      n     n      n      n
+  air transports abort competing pickups once taken           y     n     n      n     y      n      n
+  Shift-queued loads evaluate projected transport capacity    y     n     n      n     y      n      n
+  loaded air transports hover instead of landing on Stop      y     n     n      n     y      n      n
+  reset inherited pitch/roll tilt when unloading transported units y n    n      n     y      n      n
   Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
   Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
 
@@ -127,6 +127,15 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.8
+- TA:Zero now gets the enhanced allied resource bars and replay totals panels, set up from the Ctrl-F2 Resources page
+  (tazero; see NEW FEATURES IN DETAIL)
+- TA:Zero now gets the air transport fixes: transports no longer stall or steal cargo when several try to pick up the same
+  unit, loaded airborne transports hover instead of landing on Stop, and unloaded units no longer stay tipped at the
+  transport's pitch/bank angle (tazero; thanks TAG_Venom)
+- TA:Zero: Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected
+  capacity (tazero; thanks TAG_Venom; see NEW FEATURES IN DETAIL)
 
 *2026.12.7.2
 - Constructors can replace lower-tier metal extractors by placing a higher-tier extractor over them from the build menu
