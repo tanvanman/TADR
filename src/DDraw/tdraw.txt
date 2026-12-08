@@ -128,6 +128,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.8.2
+- Faster weapon target search in big battles, most of all with permanent line of sight; units choose the same targets as
+  before (thanks Code-Herder)
+
 *2026.12.8
 - TA:Zero now gets the enhanced allied resource bars and replay totals panels, set up from the Ctrl-F2 Resources page
   (tazero; see NEW FEATURES IN DETAIL)
