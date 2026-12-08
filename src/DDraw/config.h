@@ -78,6 +78,14 @@
 #error "UNIT_ID_RECYCLE_OWNER_FIX must be 0 or 1"
 #endif
 
+// Factory Repeat Queue and Pause Production controls; see FactoryControl.h.
+#ifndef FACTORY_CONTROL_ENABLE
+#error "config_*.h must define FACTORY_CONTROL_ENABLE"
+#endif
+#if FACTORY_CONTROL_ENABLE != 0 && FACTORY_CONTROL_ENABLE != 1
+#error "FACTORY_CONTROL_ENABLE must be 0 or 1"
+#endif
+
 // ProCast-inspired economy panels. Mods explicitly opt in in config_*.h.
 // Opted-in builds offer a local Classic/New choice and replay totals settings.
 #ifndef MODERN_ALLY_RESOURCE_UI_ENABLE

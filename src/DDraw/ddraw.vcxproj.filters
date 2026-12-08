@@ -263,6 +263,9 @@
     <ClCompile Include="TransportUnloadOrientationFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FactoryControl.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="RepairHealthSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -730,6 +733,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportUnloadOrientationFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FactoryControl.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UnitStatusCounters.h">

@@ -24,6 +24,7 @@ namespace ChatHijackId {
     constexpr unsigned char ReplayEnd             = 0x32;  // TAF ordered replay completion fence
 
     // ---- 0x40..0x5F : reserved for gameplay extensions ---------------------
+    constexpr unsigned char FactoryControl        = 0x40;  // FactoryControl.cpp
     constexpr unsigned char RepairHealthSync      = 0x41;  // RepairHealthSync.cpp
     // ---- 0x60..0x7F : UI / HUD notifications -------------------------------
     constexpr unsigned char AlliedBuildQueue = 0x60;  // AlliedBuildQueueSync.cpp

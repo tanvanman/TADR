@@ -1098,7 +1098,10 @@ struct UnitStruct {
   char data9[14];
 
   short Kills;
-  char data17[50];
+  // 0xBA..0xBB: 16-bit order-controller pending-event mask (read at 0x43B7FE, cleared at 0x43B831).
+  unsigned char data17_0;              // 0xBA: low byte of pending-event mask
+  unsigned char BuildWorkFlags;        // 0xBB: high byte of pending-event mask; bit 0x80 set by Unit_BuildWork (0x41BA9D)
+  char data17_2[48];                   // 0xBC..0xEB
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -1189,7 +1192,8 @@ struct UnitOrdersStruct {
   short RemeberX;                    // 0x32
   short RemeberY;                    // 0x34
   unsigned int BuildUnitID;          // 0x36
-  char data4[8];                     // 0x3A
+  int BuildCount;                    // 0x3A
+  int OrderParam3;                   // 0x3E
   unsigned int Order_State;          // 0x42		// 0x40000: background order
   unsigned int StartTime;            // 0x46
   UnitOrdersStruct* NextOrder;       // 0x4A
@@ -1386,7 +1390,8 @@ typedef struct _GUI1IDControl
 	char fontnumber;
 	char active;
 	char commonattribs;
-	char gap_2B[8];
+	char gap_2B[4];
+	_GAFSequence * gafSequence;  // 0x2F
 	char help[128];
 	char gap_B3[1];
 	__int16 gaffile;
@@ -1394,7 +1399,8 @@ typedef struct _GUI1IDControl
 	char stages;
 	char status_curnt;
 	__int16 status_init;
-	__int16 quickkey;
+	unsigned char quickkey;      // 0x13A
+	unsigned char frameIndex;    // 0x13B
 	int grayedout;
 	__int16 field_140;
 	__int16 field_142;
@@ -2072,6 +2078,15 @@ static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the p
 static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
 static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");
+static_assert(offsetof(UnitStruct, BuildWorkFlags)            == 0xBB,    "UnitStruct.BuildWorkFlags");
+static_assert(offsetof(UnitOrdersStruct, BuildCount)          == 0x3A,    "UnitOrdersStruct.BuildCount");
+static_assert(offsetof(UnitOrdersStruct, OrderParam3)         == 0x3E,    "UnitOrdersStruct.OrderParam3");
+static_assert(sizeof(GUI1IDControl)                           == 0x15B,   "GUI1IDControl stride");
+static_assert(offsetof(GUI1IDControl, gafSequence)            == 0x2F,    "GUI1IDControl.gafSequence");
+static_assert(offsetof(GUI1IDControl, quickkey)               == 0x13A,   "GUI1IDControl.quickkey");
+static_assert(offsetof(GUI1IDControl, frameIndex)             == 0x13B,   "GUI1IDControl.frameIndex");
+static_assert(sizeof(COBHandle)                               == 0x19,    "COBHandle stride");
+static_assert(offsetof(COBHandle, orderFunctionPointer)       == 0x04,    "COBHandle.orderFunctionPointer");
 static_assert(sizeof(ParticleLayerStruct)                     == 0x10,    "particle layer stride");
 
 static_assert(offsetof(GUIInfo, BuildMenuDirectory) == 0x9B6, "Native build-menu directory moved");

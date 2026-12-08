@@ -59,6 +59,9 @@ using namespace std;
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
 #include "TransportUnloadOrientationFix.h"
+#if FACTORY_CONTROL_ENABLE
+#include "FactoryControl.h"
+#endif
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -362,6 +365,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
 #endif
+#if FACTORY_CONTROL_ENABLE
+		FactoryControl::Install();           // own bytes only: BuildingBuild 0x40278B/0x4027D9/0x4029CA/0x402B34, GetBuilt 0x402F31, Orders UI 0x41A120/0x41A490/0x4A6110
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
 #endif
@@ -396,6 +402,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Shutdown();
+#endif
+#if FACTORY_CONTROL_ENABLE
+		FactoryControl::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();
