@@ -13,6 +13,7 @@
 #include "ShareUnitSettings.h"
 #include "Profiler.h"
 #include "config.h"
+#include "PipeScenario.h"
 #if MEX_UPGRADE_ENABLE
 #include "MexUpgrade.h"
 #endif
@@ -1464,6 +1465,9 @@ static int __stdcall FreeGameData_Entry_Proc(PInlineX86StackBuffer)
 #endif
     // Drop CBuildGhost caches that hold pointers into TA's per-game pools.
     if (CBuildGhost* g = CBuildGhost::GetInstance()) g->OnGameTeardown();
+#ifdef TADR_DEBUG_PIPE
+    PipeScenarioLevelEnded();
+#endif
     return 0;
 }
 

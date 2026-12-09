@@ -414,6 +414,21 @@
     <ClCompile Include="DebugPipeServer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PipeCatalogue.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeDriving.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeGui.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeScenario.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="tasim_wire.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="tafstatusexporter.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -786,6 +801,18 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="DebugPipeServer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeDriving.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeJson.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeScenario.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="tasim_wire.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ZeroDamageMapWeapons.h">

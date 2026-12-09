@@ -16,6 +16,7 @@ using namespace std;
 #include "HudNotifications.h"
 #include "VoteReject.h"
 #include "DebugPipeServer.h"
+#include "PipeDriving.h"
 #include "LagSwitchGuard.h"
 #include "ConstructionKickout.h"
 #include "TenPlayerReplay.h"
@@ -552,6 +553,9 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 	}
 
 	PROFILE_SCOPE("Unlock.gui_total");
+#ifdef TADR_DEBUG_PIPE
+	PipeDriving::CountFrame();
+#endif
 	UpdateTAProcess ( );
 	{
 		PROFILE_SCOPE("Unlock.TAFExporter_FrameUpdate");
@@ -1272,6 +1276,13 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 {
     __try
 	{
+#ifdef TADR_DEBUG_PIPE
+		{
+			LRESULT piped;
+			if (PipeDriving::WindowMessage(WinProcWnd, Msg, wParam, lParam, &piped))
+				return piped;
+		}
+#endif
 		UpdateTAProcess ( );
 #if DRAWN_MOVE_FORMATIONS_ENABLE
         // An active formation drag gets input before any overlay can consume it.

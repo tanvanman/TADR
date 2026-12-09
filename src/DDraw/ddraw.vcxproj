@@ -369,6 +369,11 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="TargetCandidates.cpp" />
     <ClCompile Include="BuildWeaponSlotGuard.cpp" />
     <ClCompile Include="DebugPipeServer.cpp" />
+    <ClCompile Include="PipeCatalogue.cpp" />
+    <ClCompile Include="PipeDriving.cpp" />
+    <ClCompile Include="PipeGui.cpp" />
+    <ClCompile Include="PipeScenario.cpp" />
+    <ClCompile Include="tasim_wire.cpp" />
     <ClCompile Include="VoteDialog.cpp" />
     <ClCompile Include="ParticleWalk.cpp" />
     <ClCompile Include="ExactFpu.cpp" />
@@ -418,6 +423,10 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="PlayerMute.h" />
     <ClInclude Include="ChatFont.h" />
     <ClInclude Include="DebugPipeServer.h" />
+    <ClInclude Include="PipeDriving.h" />
+    <ClInclude Include="PipeJson.h" />
+    <ClInclude Include="PipeScenario.h" />
+    <ClInclude Include="tasim_wire.h" />
     <ClInclude Include="VoteDialog.h" />
     <ClInclude Include="LagSwitchGuard.h" />
     <ClInclude Include="VoteReject.h" />
