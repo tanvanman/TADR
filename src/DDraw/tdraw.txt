@@ -33,6 +33,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
                                                             prota  esc  mayhem  ota  tazero  bta  twilight
   mex snap radius, in tiles                                   3     0     3      0     3      1      3
   wreck snap radius, in tiles                                 1     1     1      0     1      1      1
+  orders for unfinished factories and their units             n     y     n      n     n      n      n
   construction units stay put while guarding a factory        y     y     y      n     y      y      y
   construction units reclaim-only / assist-only on patrol     y     y     y      n     y      y      y
   auto kickout of construction units blocking a builder       y     y     y      n     y      y      y
@@ -128,6 +129,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.9
+- Select unfinished factories and their units to queue production or give individual orders before construction finishes
+  (thanks Pconst167; see NEW FEATURES IN DETAIL)
 
 *2026.12.8.3
 - Factory Repeat and Pause buttons: loop a factory's build queue, or pause its production without losing the unit in
@@ -489,6 +494,16 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Orders for unfinished factories and their units
+  Once construction of your factory has begun you can select it and use its
+  normal build menu to queue production, which starts when the factory is
+  finished. You can also select the unit a factory is currently building and
+  give it orders, settings or a squad number; constructors show their build
+  pages. Queued work starts when the unit leaves the factory and replaces the
+  factory's rally orders for that unit. Movement/fire settings and squads you
+  set on it are kept instead of being copied from the factory. Unfinished units
+  cannot be given away with the Share dialog.
 
 - Factory Repeat Queue and Pause Production
   Where a mod enables it and its Orders panel includes ARMREPEAT/ARMPAUSE
