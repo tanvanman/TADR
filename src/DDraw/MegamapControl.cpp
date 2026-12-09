@@ -5,6 +5,7 @@
 #include "hook/hook.h"
 #include "dialog.h"
 #include "tamem.h"
+#include "FactoryPrequeue.h"
 #include "tafunctions.h"
 #include "PCX.H"
 #include "gameredrawer.h"
@@ -758,7 +759,7 @@ BOOL MegaMapControl::LeftUp (int x, int y, bool shift)
 				
 				if (0!=(0x20& Begin[MouseUnit].UnitSelected))
 				{
-					if (0.0F==(Begin[MouseUnit].Nanoframe))
+					if (0.0F==(Begin[MouseUnit].Nanoframe) || FactoryPrequeue::CanSelect(&Begin[MouseUnit]))
 					{
 						if (shift)
 						{

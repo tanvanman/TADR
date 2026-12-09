@@ -4,6 +4,7 @@
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
+#include "FactoryPrequeue.h"
 #include "tafunctions.h"
 #include "hook\hook.h"
 #include "hook\etc.h"
@@ -505,7 +506,7 @@ int ExternQuickKey::SelectOnlyInScreenSameTypeUnit (BOOL FirstSelect_Flag)
 
 		if (0!=(0x20& Current->UnitSelected))
 		{
-			if (0.0F==(Current->Nanoframe))
+			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 			{
 				//ID= ;
 				if (MatchInTypeAry ( Current->UnitID, SelectedUnitTypeIDAry_Dw))
@@ -558,7 +559,7 @@ int ExternQuickKey::SelectOnlyInScreenWeaponUnit (unsigned int SelectWay_Mask)
 
 			if (0!=(UnitValid2_State& Current->UnitSelected))
 			{
-				if (0.0F==(Current->Nanoframe))
+				if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 				{
 					if ((NULL!=Current->Owner_PlayerPtr1))
 					{
@@ -607,7 +608,7 @@ int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool s
 	{
 		if (0!=((UnitValid2_State)& Current->UnitSelected))
 		{
-			if (0.0F==(Current->Nanoframe))
+			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 			{
 				//ID= ;
 				if ((NULL!=Current->Owner_PlayerPtr1))//&&(Player_LocalHuman==Current->ValidOwner_PlayerPtr->My_PlayerType))
@@ -706,7 +707,7 @@ int ExternQuickKey::FilterSelectedUnitProc (TAUnitType NeededType) //只会在�
 	{
 		if ((0!=((UnitSelected_State)& Current->UnitSelected))&&(0!=((UnitValid2_State)& Current->UnitSelected)))
 		{
-			if (0.0F==(Current->Nanoframe))
+			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
 			{
 				//ID= ;
 				if ((NULL!=Current->Owner_PlayerPtr1))//&&(Player_LocalHuman==Current->ValidOwner_PlayerPtr->My_PlayerType))

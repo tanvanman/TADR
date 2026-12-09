@@ -1113,9 +1113,14 @@ struct UnitStruct {
   unsigned char LosSightFrameIdx;
   char data19;                 //0xF9
   unsigned char RecentDamage;  //0xFA
-  unsigned char Height;		//0xfb: byte 0 of a 4-byte transfer-cooldown timer (UNITS_GiveUnit sets +0xfb=0x96, +0xfc/+0xfe=0)
-  short int  OwnerIndex ;	//0xfc: NOT owner slot (always 0 except transfer timer); use cOwnerID (+0xff)
-  char data28;				//0xfe
+  union {
+    unsigned int TransferCooldown; // 0xFB: UNITS_GiveUnit sets this timer to 150
+    struct {
+      unsigned char Height;        // 0xFB: legacy byte alias
+      short int OwnerIndex;        // 0xFC: legacy timer alias, not owner slot
+      char data28;                 // 0xFE: legacy timer alias
+    };
+  };
   // 0xff: the slot of the player who OWNS this unit (Ghidra: cOwnerID). This is
   // what UNITS_KillAllForPlayer is passed on a commander death. Formerly named
   // myLos_PlayerID here, which misread it as a LOS field -- ownership is merely

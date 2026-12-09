@@ -64,6 +64,7 @@
     <ClCompile Include="StartPositions.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FactoryPrequeue.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="UnitIcon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -472,6 +473,7 @@
     <ClInclude Include="EconomyPanels.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="FactoryPrequeue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="cincome.h">
       <Filter>Header Files</Filter>
     </ClInclude>
