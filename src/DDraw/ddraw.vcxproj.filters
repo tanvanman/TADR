@@ -423,6 +423,9 @@
     <ClCompile Include="PipeGui.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PipeIsolation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PipeScenario.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -804,6 +807,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PipeDriving.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeIsolation.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PipeJson.h">

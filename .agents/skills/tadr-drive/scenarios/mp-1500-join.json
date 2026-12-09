@@ -1,0 +1,60 @@
+{
+  "format": "ta-scenario/1",
+  "description": "The joiner's half of a 1500-a-side network game on Town & Country: 1499 units of its own (with its commander, the 1500 cap; owner 0 is the peer that applies it) on a ring 2800 world units round the centre, all sent onto the centre to meet the host's. Start the game with tadr-cli mp start ... --map 'Town & Country' --unit-limit 1500, then apply each half on its own peer.",
+  "seed": 20260924,
+  "on_error": "abort",
+  "setup": {
+    "map": "Town & Country",
+    "unit_limit": 1500,
+    "clear_existing": false,
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    }
+  },
+  "groups": [
+    {
+      "id": "join_army",
+      "owner": 0,
+      "at": [
+        6585,
+        5966
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 39,
+        "spacing": 34,
+        "jitter": 4
+      },
+      "composition": [
+        {
+          "type": "CORAK",
+          "count": 719
+        },
+        {
+          "type": "CORTHUD",
+          "count": 480
+        },
+        {
+          "type": "CORSTORM",
+          "count": 300
+        }
+      ],
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            4320,
+            4320
+          ]
+        }
+      ]
+    }
+  ],
+  "camera": {
+    "at": [
+      6585,
+      5966
+    ]
+  }
+}

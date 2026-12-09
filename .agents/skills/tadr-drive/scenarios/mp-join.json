@@ -1,0 +1,53 @@
+{
+  "format": "ta-scenario/1",
+  "description": "The joiner's half of a small network fight on Two Continents: 30 kbots of its own, owner 0 being the peer that applies it, sent at the host's 30 on level ground at least 3000 world units from every start position of the map. Apply each half on its own peer (tadr-cli mp start ... --map 'Two Continents', then tadr-cli scenario apply).",
+  "seed": 20260927,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "res": "1024x768",
+    "clear_existing": false,
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    }
+  },
+  "groups": [
+    {
+      "id": "join_wave",
+      "owner": 0,
+      "at": [
+        6728,
+        7040
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 6,
+        "spacing": 40,
+        "jitter": 6
+      },
+      "composition": [
+        {
+          "type": "CORAK",
+          "count": 30
+        }
+      ],
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            6328,
+            7040
+          ]
+        }
+      ]
+    }
+  ],
+  "camera": {
+    "at": [
+      6528,
+      7040
+    ],
+    "pin": true
+  }
+}

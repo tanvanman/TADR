@@ -1,0 +1,65 @@
+{
+  "format": "ta-scenario/1",
+  "description": "One kbot walk: ARMPW walks 300 units east and stops (walk cycle start and stop). One unit, owned by the human seat; the AI seat holds a distant unit so the mission does not end.",
+  "seed": 7,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "res": "1024x768",
+    "unit_limit": 500,
+    "clear_existing": true,
+    "switches": {
+      "shootall": false,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "pw",
+      "type": "ARMPW",
+      "owner": 0,
+      "pos": [
+        2600,
+        1200
+      ],
+      "facing": 90,
+      "orders": [
+        {
+          "cmd": "move",
+          "to": [
+            2900,
+            1200
+          ]
+        }
+      ]
+    },
+    {
+      "id": "far",
+      "type": "CORAK",
+      "owner": 1,
+      "pos": [
+        4200,
+        2400
+      ],
+      "facing": 45,
+      "stance": "hold"
+    }
+  ],
+  "camera": {
+    "center_on": "pw"
+  }
+}
