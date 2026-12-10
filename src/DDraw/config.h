@@ -600,3 +600,17 @@
 #if DRAWN_MOVE_FORMATIONS_ENABLE && !TA_HOOK_ENABLE
 #error "DRAWN_MOVE_FORMATIONS_ENABLE requires TA_HOOK_ENABLE 1"
 #endif
+
+// MegamapDoubleClickOrderFix: on the megamap, the second press of a double-click (WM_LBUTTONDBLCLK)
+// is handled as a press where a single press would be an order click, instead of DoubleClick()
+// deselecting every unit and leaving the prepared order armed with nothing selected. Changes which
+// orders a player's clicks give, so every mod chooses it explicitly. See MegamapControl.cpp.
+#ifndef MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE
+#error "config_*.h must define MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE"
+#endif
+#if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE != 0 && MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE != 1
+#error "MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE must be 0 or 1"
+#endif
+#if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE && !USEMEGAMAP
+#error "MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE requires USEMEGAMAP 1"
+#endif

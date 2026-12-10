@@ -434,6 +434,44 @@ void MegaMapControl::Set (int VirtualKey)
 	MegaMapVirtulKey= VirtualKey;
 }
 
+#if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE
+// The second press of a double-click arrives as WM_LBUTTONDBLCLK (TA's window class has
+// CS_DBLCLKS). DoubleClick() deselected the units and kept the prepared order, so the megamap
+// then ignored clicks and drags until Esc or a right click. Where a single press would issue
+// the prepared order, handle the second press as one, unless Shift is held. The mouse interface
+// option plays no part.
+enum { DBLCLICK_NATIVE, DBLCLICK_PRESS, DBLCLICK_DROP };
+
+static int RouteDoubleClick (LPARAM lParam, bool shift)
+{
+	// The line tool takes its presses before the megamap, but only WM_LBUTTONDOWN, so it
+	// never sees this one. Placing a single building here would leave the row half laid:
+	// drop the press, as the battlefield does (TA's battle input reads no WM_LBUTTONDBLCLK).
+	CTAHook * lineTool= static_cast<CTAHook *>(LocalShare->TAHook);
+	if (lineTool
+		&&lineTool->LineToolTakesPress ( lParam))
+	{
+		return DBLCLICK_DROP;
+	}
+
+	// The same test SelectDown makes before it issues the order.
+	if ((STOP!=(*TAmainStruct_PtrPtr)->PrepareOrder_Type)
+		&&(0<CountSelectedUnits ( )))
+	{
+		// With Shift the first press queued the order and left it prepared. A second Shift order
+		// on the same spot makes TA remove the matching queued order (a building site, above all),
+		// so the quick second press would undo the first: drop it, as the line tool's is dropped.
+		if (shift)
+		{
+			return DBLCLICK_DROP;
+		}
+		return DBLCLICK_PRESS;
+	}
+
+	return DBLCLICK_NATIVE;
+}
+#endif
+
 bool MegaMapControl::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
 	bool LBMD;
@@ -554,6 +592,23 @@ bool MegaMapControl::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 
 					break;
 				case WM_LBUTTONDBLCLK:
+#if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE
+					{
+						const int route= RouteDoubleClick ( lParam, shift);
+						if (DBLCLICK_PRESS==route)
+						{// the same as WM_LBUTTONDOWN above
+							if (! SelectDown ( xPos, yPos, false, shift))
+							{
+								LeftDown ( xPos, yPos, shift);
+							}
+							break;
+						}
+						if (DBLCLICK_DROP==route)
+						{
+							break;
+						}
+					}
+#endif
 					DoubleClick ( xPos, yPos, shift);
 					break;
 				case WM_LBUTTONUP:
