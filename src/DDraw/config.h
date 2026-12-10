@@ -600,3 +600,13 @@
 #if DRAWN_MOVE_FORMATIONS_ENABLE && !TA_HOOK_ENABLE
 #error "DRAWN_MOVE_FORMATIONS_ENABLE requires TA_HOOK_ENABLE 1"
 #endif
+
+// BallisticDivZeroGuard: stops the divide by zero at 0x49CF19 (UnitScript_FireWeaponBallistic) by
+// moving a burnblow shot's pitch out of the band where MulCos is 0. Changes only shots that crash
+// today. See BallisticDivZeroGuard.h.
+#ifndef BALLISTIC_DIVZERO_GUARD_ENABLE
+#error "config_*.h must define BALLISTIC_DIVZERO_GUARD_ENABLE"
+#endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE != 0 && BALLISTIC_DIVZERO_GUARD_ENABLE != 1
+#error "BALLISTIC_DIVZERO_GUARD_ENABLE must be 0 or 1"
+#endif

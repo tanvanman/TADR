@@ -258,6 +258,9 @@
     <ClCompile Include="NanoframeNoLos.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="BallisticDivZeroGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="LoadedVtolStopFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -723,6 +726,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="NanoframeNoLos.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="BallisticDivZeroGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VtolPickupContentionFix.h">

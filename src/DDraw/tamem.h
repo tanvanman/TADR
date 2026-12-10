@@ -1021,17 +1021,23 @@ struct UnitStruct {
   };
   char data1[12];
   WeaponStruct *Weapon1;
-  char data2[10];
+  char data2[6];
+  short Weapon1Heading;      // 0x1A: slot+0x16, fired heading (recorder nAngle)
+  short Weapon1Pitch;        // 0x1C: slot+0x18, fired pitch (recorder nTrajectoryResult)
   char Weapon1Dotte;
   char Weapon1Valid;
   char data3_[12];
   WeaponStruct *Weapon2;
-  char data4[10];
+  char data4[6];
+  short Weapon2Heading;      // 0x36
+  short Weapon2Pitch;        // 0x38
   char Weapon2Dotte;
   char Weapon2Valid;
   char data4_[12];
   WeaponStruct *Weapon3;
-  char data5[10];
+  char data5[6];
+  short Weapon3Heading;      // 0x52
+  short Weapon3Pitch;        // 0x54
   char Weapon3Dotte;
   char Weapon3Valid;
   char Data5_[4];
@@ -2067,6 +2073,11 @@ static_assert(sizeof(WeaponStruct)                            == 0x115,  "Weapon
 static_assert(offsetof(UnitStruct, Weapon1)                   == 0x10,   "UnitWeapons[0].p_Weapon");
 static_assert(offsetof(UnitStruct, Weapon2)                   == 0x2C,   "UnitWeapons[1].p_Weapon");
 static_assert(offsetof(UnitStruct, Weapon3)                   == 0x48,   "UnitWeapons[2].p_Weapon");
+static_assert(offsetof(UnitStruct, Weapon1Pitch)              == 0x1C,   "UnitWeapons[0].nTrajectoryResult");
+static_assert(offsetof(UnitStruct, Weapon2Pitch)              == 0x38,   "UnitWeapons[1].nTrajectoryResult");
+static_assert(offsetof(UnitStruct, Weapon3Pitch)              == 0x54,   "UnitWeapons[2].nTrajectoryResult");
+static_assert(offsetof(UnitStruct, Weapon1Dotte)              == 0x1E,   "UnitWeapons[0] flags byte");
+static_assert(offsetof(UnitStruct, Weapon3Valid)              == 0x57,   "UnitWeapons[2] last byte");
 static_assert(offsetof(WeaponStruct, EdgeEffectivnes)         == 0xD8,   "WeaponTypedef.edgeeffectiveness");
 static_assert(offsetof(TAdynmemStruct, NumProjectiles)        == 0x141F3, "PROJECTILES_ARRAY_Count");
 static_assert(offsetof(TAdynmemStruct, FeatureMapSizeX)       == 0x14233, "TNTMemStruct.TilesWidth");

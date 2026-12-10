@@ -56,6 +56,7 @@ using namespace std;
 #include "DrawnMove.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "BallisticDivZeroGuard.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -355,6 +356,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE
+		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
+#endif
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE
 		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
 #endif
@@ -392,6 +396,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
+#endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE
+		BallisticDivZeroGuard::Shutdown();
 #endif
 		FactoryPrequeue::Shutdown();
 

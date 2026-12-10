@@ -2314,16 +2314,12 @@ LONG CALLBACK VectoredHandler(
 	}
 	// ---- Ballistic projectile divide-by-zero (0x49CF19) ----
 	//
-	// UNITS_FireProjectile_Ballistic (entry 0x49CDE0) computes:
-	//   horizSpeedComponent = TurnZLookup(elevAngle) * muzzleVelocity  → stored in EBP (FPO fn)
-	//   arrivalTick = GameTime + horizRange / EBP                       ← CRASH if EBP==0
-	//
-	// EBP is zero in two cases:
-	//   A) weaponDef->muzzleVelocity (+0x68) == 0  (weaponvelocity=0 in TDF)
-	//   B) elevAngle == 0x800 (90° straight up → cos(90°)=0, e.g. target directly overhead)
-	//
-	// Fix: hook before 0x49CF19; if EBP==0, jump to non-ballistic fallback at 0x49CF29
-	// which uses weaponDef[+0xE6] as a fixed travel time instead of dividing.
+	// UNITS_FireProjectile_Ballistic (entry 0x49CDE0), burnblow weapons only:
+	//   EBP = MulCos(slot pitch, weaponvelocity)   (0x49CE99)
+	//   end time = GameTime + hypot / EBP           (idiv ebp at 0x49CF19)
+	// MulCos is 0 for every speed when the pitch is in 0x3FE0-0x405F or 0xBFE0-0xC05F (its table's
+	// zero entries). weaponvelocity 0 faults earlier, at 0x49CE6A. BallisticDivZeroGuard prevents
+	// this fault where its switch is on; this report covers the builds where it is off.
 	else if (ExceptionInfo->ExceptionRecord->ExceptionCode == EXCEPTION_INT_DIVIDE_BY_ZERO &&
 		(uintptr_t)ExceptionInfo->ExceptionRecord->ExceptionAddress == 0x49CF19u)
 	{
@@ -2352,8 +2348,9 @@ LONG CALLBACK VectoredHandler(
 				short elevAngle = *(short*)(pWeaponSlot + 0x18);  // nTrajectoryResult
 				fprintf(f, "UnitWeapon.nTrajectoryResult(+0x18) = %d (0x%04X)%s\n",
 					(int)elevAngle, (unsigned short)elevAngle,
-					elevAngle == (short)0x800
-						? " <-- 90deg (cos=0): target directly overhead or geometry overflow"
+					(((unsigned short)elevAngle >= 0x3FE0u && (unsigned short)elevAngle <= 0x405Fu) ||
+					 ((unsigned short)elevAngle >= 0xBFE0u && (unsigned short)elevAngle <= 0xC05Fu))
+						? " <-- in a band where MulCos = 0 (about +/-90deg)"
 						: "");
 
 				// Weapon definition (UnitWeapon+0x0C = p_Weapon)
@@ -2367,12 +2364,12 @@ LONG CALLBACK VectoredHandler(
 							? " <-- ZERO: weaponvelocity=0 in TDF/FBI (case A)"
 							: "");
 
-					// Weapon flags: bit 23 = ballistic flag
-					if (!SafeIsBadReadPtr((void*)((uintptr_t)weaponDef + 0x10C), 8))
+					// WeaponTypeMask: bit 1 = ballistic, bit 23 = burnblow
+					if (!SafeIsBadReadPtr((void*)((uintptr_t)weaponDef + 0x111), 4))
 					{
 						unsigned flags = *(unsigned*)((uintptr_t)weaponDef + 0x111);
-						fprintf(f, "WeaponDef flags(+0x111) = 0x%08X  ballistic(bit23)=%d\n",
-							flags, (flags >> 23) & 1);
+						fprintf(f, "WeaponDef flags(+0x111) = 0x%08X  ballistic(bit1)=%d burnblow(bit23)=%d\n",
+							flags, (flags >> 1) & 1, (flags >> 23) & 1);
 					}
 				}
 				else
