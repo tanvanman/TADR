@@ -95,10 +95,12 @@ display (Linux). A failed walk stops every peer it launched.
 ## Scenarios on a network game
 
 Each peer applies its own half: `owner` 0 is always the peer that applies it, and TADR announces
-each unit to the other peers from inside its create. A network game refuses the keys whose writes
-the peers would never see — a unit's `facing`, `health`, `nanoframe`, `fire` and `stock`, and more
-(`references/scenarios.md`, *What TADR refuses in a network game*) — so the network halves carry
-none of them. Keep every army clear of the map's start positions: TA seats the players at
+each unit to the other peers from inside its create. A network game applies only to what the
+applying machine runs: a unit for another machine's seat, any feature, an order to another
+machine's unit and another seat's `metal`/`energy` are refused by name, and so are the keys whose
+writes the peers would never see — a unit's `facing`, `health`, `nanoframe`, `fire`, `stock` and
+`kills`, and more (`references/scenarios.md`, *What TADR refuses in a network game*). The network
+halves carry none of them. Keep every army clear of the map's start positions: TA seats the players at
 different starts from game to game, and a commander that dies ends the game for its player.
 
 - `mp-host` / `mp-join`: 30 ARMPW against 30 CORAK on Two Continents, on level ground at least

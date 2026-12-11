@@ -197,8 +197,8 @@ the order mapper `ScriptAction_Type2Index` `0x43F0E0` as its command type:
 
 The mapper says "this unit cannot take that order" (`0x4401DC..0x4401E7`), and the apply reports
 that order as failed by name. What the mapper accepts and the unit then ignores is counted as
-issued; `tadr-cli roster` is the oracle. There is no ownership check: a scenario orders units of any
-seat.
+issued; `tadr-cli roster` is the oracle. A skirmish orders units of any seat; a network game only
+those of the seats this machine runs (*What TADR refuses in a network game*).
 
 ## Orders to live units — `tadr-cli order`, `sel` and `@index`
 
@@ -231,6 +231,12 @@ tadr-cli order p1 --unit 7 buildweapon count 5
 `setup.switches` sets bits of `SoftwareDebugMode`, the u16 at `TAdynmemStruct+0x37F2F`, at the
 apply; the result reports the word before and after. `tadr-cli switches p1 radar=on` sets the same bits
 in any game.
+
+In a network game each machine has its own word, and nothing sends it. `doubleshot`, `halfshot` and
+`shootall` change only this machine's own units' shots: the shooter's machine works out the damage
+and sends the amount (`0x499EB0` damages for a local owner's projectile only), so the peers stay in
+step. `drop` stops this machine timing out a peer that went silent, so its player list can differ
+from the others' if one does.
 
 | name | bit | | name | bit |
 |---|---|---|---|---|
@@ -305,13 +311,26 @@ instance must not be running, and the file must name `setup.map` and `setup.play
 
 ## What TADR refuses in a network game
 
-In a network game (`main+0x2A44` bit 0) the apply refuses, each as an error naming the key, the
-keys whose writes the other peers would never see: `clear_features`, `objective`, a seat's `ai`
-and `storage`, `buildweapon` orders, and a unit's `fire`, `stock`, `health`, `nanoframe` and
-`facing` (TADR announces a unit to the peers from inside its create, `0x456050`, before those are
-written). `cloaked` on a unit of a seat another peer controls is refused, and share levels for a
-remote seat are skipped with a log line. `clear_existing` keeps the units of seats another
-machine runs (`kept_remote`, above).
+**In a network game the apply acts only on what this machine runs.** A seat is this machine's when
+its record is active and a local human or AI (type 1 or 2). The engine sends a unit's create,
+hits, death and shots only from such a seat (the sender `0x451DF0` refuses any other source), and
+runs orders and movement only for its units. Anything the apply did to another machine's seat or
+unit would stay on this machine alone. So in a network game (`main+0x2A44` bit 0) the apply
+refuses each of these as an error that names it; `on_error: skip` applies the rest:
+
+- **a unit whose `owner` is a seat another machine runs**: its create would exist here only;
+- **every `features[]` entry**: the spawn sends nothing, and every peer makes its own features;
+- **orders to a unit of another machine's seat**, in a scenario and from `tadr-cli order`
+  (`--unit`, `--sel`), each by its index; the others of the order are still given;
+- **a seat's `metal` and `energy`** when another machine runs it (its machine streams them);
+- the keys whose writes the other peers would never see: `clear_features`, `objective`, a seat's
+  `ai` and `storage`, `buildweapon` orders, an order's `after`, a unit's `at=` and `slot=`, and a
+  unit's `fire`, `stock`, `health`, `nanoframe`, `facing` and `kills` (TADR announces a unit to
+  the peers from inside its create, `0x456050`, before those are written).
+
+`cloaked` and share levels on a seat this machine does not run are refused too (share levels with
+a log line), and `clear_existing` keeps the units of seats another machine runs (`kept_remote`,
+above). To set up both sides of a network game, apply each side's half on its own machine.
 
 Other refusals in any game, by name: an unknown unit or feature type, a point outside the map, a
 seat not in the game or not seated at the level start, `stock` on a type without a stockpile

@@ -467,6 +467,38 @@ static PlayerStruct* player_at(TAdynmemStruct* ta, int slot)
     return readable(pl, sizeof *pl) ? pl : 0;
 }
 
+/* A network game, main+0x2A44 bit 0 (the pump's test, 0x453D4B). */
+static int network_game(const TAdynmemStruct* ta)
+{
+    return ta->WorkStatusMask & 1;
+}
+
+/* A seat this machine runs, a local human or AI: an active record of type 1 or 2. It is the one
+   source the sender 0x451DF0 accepts (0x451E7E..0x451EA5, DISASSEMBLED), so it is the only seat
+   whose units' creates (0x09), hits, deaths (0x0C), shots and script starts reach the peers; and
+   the unit tick runs orders, the mover and AutoAim only for a unit of such a seat
+   (0x48AEB5..0x48AECD). In a network game the apply acts on another machine's seat nowhere:
+   whatever it wrote would stay on this machine's copy alone. */
+static int seat_runs_here(const PlayerStruct* p)
+{
+    return p && p->PlayerActive != 0 &&
+           (p->My_PlayerType == Player_LocalHuman || p->My_PlayerType == Player_LocalAI);
+}
+
+/* The same test for a unit, through its player pointer +0x96, which Send_UnitDeath 0x4864B0 reads
+   for the same decision (0x48664B..0x48666D). The pointer is engine data, so it is taken only when
+   it is one of the ten records of main's Players[]; anything else reads as not run here. */
+static int unit_runs_here(const TAdynmemStruct* ta, const UnitStruct* u)
+{
+    const PlayerStruct* p = u->Owner_PlayerPtr0;
+    int                 k;
+
+    for (k = 0; k < 10; k++)
+        if (p == &ta->Players[k])
+            return seat_runs_here(p);
+    return 0;
+}
+
 /* The absolute slot index of position p of the owner's block, the index 0x485F50's eighth argument
    asks for; 0 when it is not one. The create forms the slot as base + 0x118 x index and takes it only
    inside the block [+0x67, +0x6B] (0x48600B..0x486030, DISASSEMBLED); this asks the same, plus the
@@ -559,7 +591,7 @@ static int resolve_setup(TAdynmemStruct* ta)
     const char* why = 0;
     int         bad = 0, i;
 
-    if (ta->WorkStatusMask & 1)
+    if (network_game(ta))
         why = "a network game: the other peers would not see it";
 
     /* asked by no key, so withheld without an error where the keys are refused */
@@ -606,6 +638,15 @@ static int resolve_setup(TAdynmemStruct* ta)
                 g_wire.pl[i].hasstore = 0;
                 bad++;
             }
+            /* the seat's own machine streams its resources, which overwrite this copy */
+            if ((g_wire.pl[i].metal != TASIM_WIRE_UNSET || g_wire.pl[i].energy != TASIM_WIRE_UNSET) &&
+                !seat_runs_here(player_at(ta, g_wire.pl[i].slot)))
+            {
+                scn_err("player %d: metal and energy refused: another machine runs this seat",
+                        g_wire.pl[i].slot);
+                g_wire.pl[i].metal = g_wire.pl[i].energy = TASIM_WIRE_UNSET;
+                bad++;
+            }
         }
         for (i = 0; i < g_wire.norders; i++)
             if (g_wire.orders[i].after > 0 || g_wire.orders[i].cmd == TASIM_CMD_BUILDWEAPON)
@@ -636,6 +677,24 @@ static int resolve_setup(TAdynmemStruct* ta)
                 g_wire.units[i].health = g_wire.units[i].nano = g_wire.units[i].facing = TASIM_WIRE_UNSET;
                 bad++;
             }
+            /* the kill count, written after the create's 0x09 like those three; every peer
+               increments its own copy at a death (the destructor), so a written one stays
+               different there for good */
+            if (g_wire.units[i].kills != TASIM_WIRE_UNSET)
+            {
+                scn_err("unit %d: kills refused: %s", i, why);
+                g_wire.units[i].kills = TASIM_WIRE_UNSET;
+                bad++;
+            }
+            /* resolve_all leaves it unresolved: its create's 0x09 would be refused by the sender,
+               so the unit would exist on this machine alone. This also keeps every write the
+               apply makes to a unit it created -- stance included -- on a seat run here. */
+            if (!seat_runs_here(player_at(ta, g_wire.units[i].owner)))
+            {
+                scn_err("unit %d (%.20s): refused: another machine runs player %d's seat",
+                        i, g_wire.units[i].type, g_wire.units[i].owner);
+                bad++;
+            }
             /* resolve_all leaves such a unit unresolved: made at the apply, or in the first free
                slot, it would be another situation than the wire's */
             if (g_wire.units[i].at || g_wire.units[i].slot != TASIM_WIRE_UNSET)
@@ -643,6 +702,14 @@ static int resolve_setup(TAdynmemStruct* ta)
                 scn_err("unit %d: at= and slot= refused: %s", i, why);
                 bad++;
             }
+        }
+        /* The spawn 0x423C50 sends nothing (no call to 0x451DF0 in it): every peer makes the
+           map's features at the level load and a wreck in its own destructor. resolve_all leaves
+           each feature unresolved. */
+        for (i = 0; i < g_wire.nfeats; i++)
+        {
+            scn_err("feature %d (%.20s): refused: %s", i, g_wire.feats[i].type, why);
+            bad++;
         }
         return bad;
     }
@@ -769,7 +836,8 @@ static int resolve_all(TAdynmemStruct* ta)
             continue;
         }
 
-        if (g_keys_refused && (wu->at || wu->slot != TASIM_WIRE_UNSET))
+        if (g_keys_refused &&
+            (wu->at || wu->slot != TASIM_WIRE_UNSET || !seat_runs_here(player_at(ta, wu->owner))))
         {
             bad++;                           /* resolve_setup said why */
             continue;
@@ -806,6 +874,12 @@ static int resolve_all(TAdynmemStruct* ta)
     {
         const TASIM_WIRE_FEAT* wf = &g_wire.feats[i];
         scn_feat* fe = &g_feats[i];
+
+        if (g_keys_refused)
+        {
+            bad++;                           /* resolve_setup said why */
+            continue;
+        }
 
         /* Only a definition the level loaded: LoadFeature 0x4224B0 searches the TDF index
            [0x511FB4], which the level load frees and zeroes (0x4223E0 at 0x4918DE; 0x422452)
@@ -1002,21 +1076,6 @@ static int resolve_all(TAdynmemStruct* ta)
    the engine being right; the in-play callback then stops, and the pipe holds
    the next scenario_apply until its waiter gives up. */
 
-/* Send_UnitDeath's own test for "this machine announces the unit's death". The
-   player pointer is engine data, so it is taken only when it is one of the ten
-   records of main's Players[]; anything else reads as not local. */
-static int unit_death_is_sent(const TAdynmemStruct* ta, const UnitStruct* u)
-{
-    const PlayerStruct* p = u->Owner_PlayerPtr0;
-    int                 k;
-
-    for (k = 0; k < 10; k++)
-        if (p == &ta->Players[k])
-            return p->PlayerActive != 0 &&
-                   (p->My_PlayerType == Player_LocalHuman || p->My_PlayerType == Player_LocalAI);
-    return 0;
-}
-
 static void snapshot_existing(TAdynmemStruct* ta)
 {
     UnitStruct* beg = ta->BeginUnitsArray_p;
@@ -1039,7 +1098,7 @@ static void snapshot_existing(TAdynmemStruct* ta)
         if (!(u->UnitSelected & 0x10000000u))
             continue;
 
-        if ((ta->WorkStatusMask & 1) && !unit_death_is_sent(ta, u))
+        if (network_game(ta) && !unit_runs_here(ta, u))
         {
             g_kept_remote++;
             continue;
@@ -1149,9 +1208,9 @@ static void apply_share(PlayerStruct* pl, int i)
     unsigned char bits;
     int k;
     if (!info) return;
-    if (pl->My_PlayerType == Player_RemoteHuman) {
+    if (!seat_runs_here(pl)) {
         if (g_wire.pl[i].share[0] != TASIM_WIRE_UNSET || g_wire.pl[i].share[1] != TASIM_WIRE_UNSET)
-            scnlogf("scenario: player %d's share levels refused: another peer controls it",
+            scnlogf("scenario: player %d's share levels refused: this machine does not run it",
                     g_wire.pl[i].slot);
         return;
     }
@@ -1429,10 +1488,10 @@ static void cloak_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u, int i)
        record's orders only for type 1 or 2 (0x48AEB5..0x48AECD), the economy pass skips type 3
        (0x4017CF), and the order root sends nothing to the peers. On another peer's unit it would
        leave this copy's bit 11 and order node out of step with the owner's. */
-    if (!pl || pl->My_PlayerType == Player_RemoteHuman)
+    if (!seat_runs_here(pl))
     {
         g_failed++;
-        scn_err("unit %d (%.20s): cloaked refused: another peer controls player %d",
+        scn_err("unit %d (%.20s): cloaked refused: this machine does not run player %d",
                 i, wu->type, wu->owner);
         return;
     }
@@ -2605,6 +2664,27 @@ static void issue_orders(void)
                         "first %d were ordered", i, SCN_MAX_SEL, SCN_MAX_SEL);
                 g_ord_fail++;
             }
+        }
+
+        /* The order root sends nothing, and a unit of another machine's seat runs no order
+           (seat_runs_here): its copy's list would change here alone. Each such subject is
+           refused and counted; the rest are ordered. */
+        if (network_game(ta))
+        {
+            int kept = 0, had = nsubj;
+
+            for (s = 0; s < nsubj; s++)
+                if (unit_runs_here(ta, subj[s]))
+                    subj[kept++] = subj[s];
+                else
+                {
+                    g_ord_fail++;
+                    scn_err("order %d: unit @%d (%.20s) refused: another machine runs its seat", i,
+                            slot_of(ta, subj[s]), sname);
+                }
+            nsubj = kept;
+            if (!nsubj && had)
+                continue;
         }
 
         if (!nsubj)

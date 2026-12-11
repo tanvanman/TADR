@@ -89,7 +89,7 @@ These are what `tadr-cli`'s verbs use.
 | `roster` | Play | `OK {"eye":[x,y],"me":p,"units":[…],"alive":n}` |
 | `eye [<x> <y>\|release]` | Any | `OK pinned` / `OK free`. While pinned, the eye and the scroll target are written at every in-play frame, inside TADR's own camera range: from 0 (or the centring the small-map camera gives an undersized axis) to the scroll extent (main+0x1422B/+0x1422F, map size less 32 and 128) less the view. A move rebuilds the frame's visible-unit list (0x48BAE0). |
 | `switches [name=0\|1…]` | Any | `OK {"ok":1,"before":b,"after":a,"bits":{…}}`. The read, the change and the write happen in one visit. |
-| `write_bytes <hex addr> <hex>` | Any | `OK`, or `ERR unwritable`. At most 64 bytes, into committed writable memory. |
+| `write_bytes <hex addr> <hex>` | Any | `OK`, or `ERR unwritable`. At most 64 bytes, into committed writable memory. In a network game it changes this machine's memory only: nothing reaches the other peers. |
 | `scenario_apply <wire file>` | Play (job) | `OK {…}`: `tadr-cli scenario apply`'s answer, at the apply. Scheduled creates (a unit's `at=`) run on at later in-play frames, and a later apply cancels those still pending. The file is relative to the game folder; an order's `after=` is refused (`PipeScenario.cpp`, THE OPEN HOLE). |
 
 `input` cannot drive the recorder's hotkeys (`tplayx.dll`'s `WH_KEYBOARD` hook, `src/Recorder/plugins/KeyboardHook.pas`). The hook sees only keyboard messages taken from the queue, and an injected key reaches the window procedure as the pipe's own message. Its modifier tests also read `GetAsyncKeyState` through `tplayx.dll`'s own imports, and `input` patches only the exe's and `tdraw.dll`'s.

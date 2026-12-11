@@ -200,13 +200,23 @@ tadr-cli mp check h1                           # pause, compare every unit by sl
   can take a remote commander's slot. Each game is named after its host's instance and joined by
   that name, so games run side by side: on Linux each on a DirectPlay port it leases, on Windows
   all on the system's one name server.
-- **`mp check`** exits 0 on `AGREE`, 1 on `DISAGREE` with each problem by slot. A network game
-  refuses a scenario's `facing`, `health` and `nanoframe`; each peer applies its own half, owner 0
-  being itself.
-- **`clear_existing` removes only this machine's units in a network game**: those of the seats it
-  runs, whose deaths the engine announces to every peer. The units of seats another machine runs
-  are kept and counted as `kept_remote` in the result. To empty the whole game, apply a scenario
-  on every peer. A skirmish clears every unit.
+- **`mp check`** exits 0 on `AGREE`, 1 on `DISAGREE` with each problem by slot.
+- **In a network game, `scenario apply` and `order` act only on what this machine runs**: the seats
+  that are its local human or AI, and their units. The engine sends unit creates, hits, deaths and
+  shots only from such a seat, so anything done to another machine's seat would exist on this
+  machine alone. Each peer applies its own half, `owner` 0 being itself. Refused by name, and the
+  rest applied under `on_error: skip`:
+  - a unit for another machine's seat, every feature, and an order to another machine's unit;
+  - another seat's `metal`/`energy`, `cloaked` and share levels;
+  - the keys the peers would never see: a unit's `facing`, `health`, `nanoframe`, `fire`, `stock`
+    and `kills`, `at=`/`slot=`, delayed and `buildweapon` orders, `clear_features`, `objective`,
+    a seat's `ai` and `storage`.
+- **`clear_existing` removes only this machine's units in a network game**: those whose deaths it
+  announces. The others are kept and counted as `kept_remote`. To empty the whole game, apply a
+  scenario on every peer. A skirmish clears every unit.
+- **`switches` and `write_bytes` change this machine only.** `doubleshot`, `halfshot` and
+  `shootall` act on its own units' shots and keep the peers in step; `drop` stops it timing out a
+  silent peer (`references/scenarios.md`, *Engine switches*).
 
 All of it, and what the check has shown at 30 and at 1500 units a side: `references/multiplayer.md`.
 
