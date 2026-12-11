@@ -92,6 +92,8 @@ These are what `tadr-cli`'s verbs use.
 | `write_bytes <hex addr> <hex>` | Any | `OK`, or `ERR unwritable`. At most 64 bytes, into committed writable memory. |
 | `scenario_apply <wire file>` | Play (job) | `OK {…}`: `tadr-cli scenario apply`'s answer, at the apply. Scheduled creates (a unit's `at=`) run on at later in-play frames, and a later apply cancels those still pending. The file is relative to the game folder; an order's `after=` is refused (`PipeScenario.cpp`, THE OPEN HOLE). |
 
+`input` cannot drive the recorder's hotkeys (`tplayx.dll`'s `WH_KEYBOARD` hook, `src/Recorder/plugins/KeyboardHook.pas`). The hook sees only keyboard messages taken from the queue, and an injected key reaches the window procedure as the pipe's own message. Its modifier tests also read `GetAsyncKeyState` through `tplayx.dll`'s own imports, and `input` patches only the exe's and `tdraw.dll`'s.
+
 ## TADR's own commands (`DebugPipeServer.cpp`)
 
 These are the commands TADR's own tests drive. The engine-touching ones are queued as Any.
