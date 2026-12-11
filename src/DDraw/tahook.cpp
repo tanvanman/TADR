@@ -1347,7 +1347,9 @@ bool CTAHook::GridRequested() const
 	// A line key bound to Alt cannot also choose the shape: it keeps drawing rows.
 	return !LineKeyIsAlt() && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 }
+#endif
 
+#if GRID_BUILDING_ENABLE || MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE
 // True when Message() will take this button-down for the row, grid or ring tool.
 bool CTAHook::LineToolTakesPress(LPARAM lParam) const
 {
@@ -1355,7 +1357,9 @@ bool CTAHook::LineToolTakesPress(LPARAM lParam) const
 		&& (GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0
 		&& (WriteLine || LOWORD(lParam) > 127);
 }
+#endif
 
+#if GRID_BUILDING_ENABLE
 void CTAHook::CalculateGrid()
 {
 	XMatrix[0] = YMatrix[0] = -1;

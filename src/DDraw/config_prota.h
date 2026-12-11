@@ -232,3 +232,6 @@
 
 // Factory Repeat Queue and Pause Production controls; see FactoryControl.h.
 #define FACTORY_CONTROL_ENABLE 1
+
+// Megamap: the second press of a double-click gives the order a single press would; see MegamapControl.cpp.
+#define MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE 0
