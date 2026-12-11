@@ -103,7 +103,10 @@ string), `seed`, `on_error`, `setup`, `groups`, `units`, `features`, `camera`.
 
 **`clear_existing`** kills silently (`UNITS_KillUnit` mode 0: no explosion, no wreck), over a
 snapshot taken before the creates, with `ActiveCommanderDeath` (`main+0x37EF6`) parked at 0 so a
-commander's kill does not take its side. A seat left with no unit at all is a defeat: the game goes
+commander's kill does not take its side. In a network game it clears only the units this machine
+runs (a local human or AI seat): their deaths reach every peer, through the engine's own death
+message, and a unit of another machine's seat would die on this one alone. Those are kept, and
+the result counts them as `kept_remote`. To clear a whole network game, apply on every peer. A seat left with no unit at all is a defeat: the game goes
 to its end screen, the in-play callback stops, and the next `scenario apply` waits until it times
 out. Keep a unit for every seat, or set `objective: "off"`.
 
@@ -307,7 +310,8 @@ keys whose writes the other peers would never see: `clear_features`, `objective`
 and `storage`, `buildweapon` orders, and a unit's `fire`, `stock`, `health`, `nanoframe` and
 `facing` (TADR announces a unit to the peers from inside its create, `0x456050`, before those are
 written). `cloaked` on a unit of a seat another peer controls is refused, and share levels for a
-remote seat are skipped with a log line.
+remote seat are skipped with a log line. `clear_existing` keeps the units of seats another
+machine runs (`kept_remote`, above).
 
 Other refusals in any game, by name: an unknown unit or feature type, a point outside the map, a
 seat not in the game or not seated at the level start, `stock` on a type without a stockpile

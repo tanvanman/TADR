@@ -262,6 +262,8 @@ static const char* g_keys_refused;
 
 /* results filled by the apply pass */
 static int      g_applied, g_failed, g_cleared, g_ord_ok, g_ord_fail;
+static int      g_kept_remote;   /* units the clear left: a network game's, of seats this machine
+                                    does not run (snapshot_existing) */
 static unsigned g_sw_before, g_sw_after;
 static int      g_gametime, g_cap, g_limit_live, g_perplayer_live;
 static int      g_cam_x, g_cam_y, g_cam_h, g_cam_have, g_eye_x, g_eye_y, g_eye_have;
@@ -382,6 +384,7 @@ static void arena_reset(void)
     g_sched_result = g_sched_ord_result = 0;
     g_ncleared_slots = 0;
     g_applied = g_failed = g_cleared = g_ord_ok = g_ord_fail = 0;
+    g_kept_remote = 0;
     g_nclear = 0;
     g_sw_before = g_sw_after = 0;
     g_gametime = 0; g_cap = 0; g_limit_live = 0; g_perplayer_live = 0;
@@ -985,10 +988,35 @@ static int resolve_all(TAdynmemStruct* ta)
      only calls UNITS_KillAllForPlayer when it is non-zero, so clearing a
      skirmish's starting commanders would otherwise take the whole side with it.
 
+   In a network game the sweep takes only the units this machine runs: those
+   whose death the engine announces. Send_UnitDeath 0x4864B0 sends the 0x0C
+   death record only when the unit's player record (+0x96) is active and of
+   type 1 or 2, a local human or AI (0x48664B..0x48666D, DISASSEMBLED), and every
+   peer then destroys its copy. A unit of another machine's seat would die here
+   alone, so it is kept and counted (kept_remote). The commander kill-all is the
+   sender's alone for a local owner (0x48667E..0x4866B3), so parking
+   ActiveCommanderDeath here is enough on every peer.
+
    What this cannot prevent: a scenario that leaves a player with no units at all
    is a defeat, and TA goes to ENDMSN.GUI where Game_MainLoopTick stops. That is
    the engine being right; the in-play callback then stops, and the pipe holds
    the next scenario_apply until its waiter gives up. */
+
+/* Send_UnitDeath's own test for "this machine announces the unit's death". The
+   player pointer is engine data, so it is taken only when it is one of the ten
+   records of main's Players[]; anything else reads as not local. */
+static int unit_death_is_sent(const TAdynmemStruct* ta, const UnitStruct* u)
+{
+    const PlayerStruct* p = u->Owner_PlayerPtr0;
+    int                 k;
+
+    for (k = 0; k < 10; k++)
+        if (p == &ta->Players[k])
+            return p->PlayerActive != 0 &&
+                   (p->My_PlayerType == Player_LocalHuman || p->My_PlayerType == Player_LocalAI);
+    return 0;
+}
+
 static void snapshot_existing(TAdynmemStruct* ta)
 {
     UnitStruct* beg = ta->BeginUnitsArray_p;
@@ -1010,6 +1038,12 @@ static void snapshot_existing(TAdynmemStruct* ta)
 
         if (!(u->UnitSelected & 0x10000000u))
             continue;
+
+        if ((ta->WorkStatusMask & 1) && !unit_death_is_sent(ta, u))
+        {
+            g_kept_remote++;
+            continue;
+        }
 
         if (g_nclear >= SCN_MAX_CLEAR)
         {
@@ -2982,8 +3016,8 @@ static void write_result(JOUT* f)
     jp(f, ",\"seed\":%u", g_wire.seed);
     jp(f, ",\"requested\":{\"units\":%d,\"features\":%d,\"orders\":%d}",
             g_wire.nunits, g_wire.nfeats, g_wire.norders);
-    jp(f, ",\"applied\":%d,\"failed\":%d,\"cleared\":%d", g_applied, g_failed,
-            g_cleared);
+    jp(f, ",\"applied\":%d,\"failed\":%d,\"cleared\":%d,\"kept_remote\":%d", g_applied,
+            g_failed, g_cleared, g_kept_remote);
     jp(f, ",\"orders\":{\"issued\":%d,\"failed\":%d}", g_ord_ok, g_ord_fail);
     jp(f, ",\"delayed\":%d,\"features_cleared\":%s", g_delayed_result,
             g_feat_cleared ? "true" : "false");
@@ -3211,8 +3245,8 @@ static std::string apply_wire(const std::string& text)
         apply_now();
         place_camera(&f);
         UNITS_ListVisible();                 /* the draw that follows reads the list at this eye */
-        scnlogf("scenario: applied=%d failed=%d cleared=%d orders=%d/%d errors=%d",
-                g_applied, g_failed, g_cleared, g_ord_ok, g_ord_ok + g_ord_fail,
+        scnlogf("scenario: applied=%d failed=%d cleared=%d kept_remote=%d orders=%d/%d errors=%d",
+                g_applied, g_failed, g_cleared, g_kept_remote, g_ord_ok, g_ord_ok + g_ord_fail,
                 g_errs.n + g_errs.dropped);
     }
 

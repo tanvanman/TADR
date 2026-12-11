@@ -203,6 +203,10 @@ tadr-cli mp check h1                           # pause, compare every unit by sl
 - **`mp check`** exits 0 on `AGREE`, 1 on `DISAGREE` with each problem by slot. A network game
   refuses a scenario's `facing`, `health` and `nanoframe`; each peer applies its own half, owner 0
   being itself.
+- **`clear_existing` removes only this machine's units in a network game**: those of the seats it
+  runs, whose deaths the engine announces to every peer. The units of seats another machine runs
+  are kept and counted as `kept_remote` in the result. To empty the whole game, apply a scenario
+  on every peer. A skirmish clears every unit.
 
 All of it, and what the check has shown at 30 and at 1500 units a side: `references/multiplayer.md`.
 

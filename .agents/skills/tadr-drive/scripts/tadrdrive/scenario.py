@@ -1067,6 +1067,9 @@ def _scn_apply_lines(res: dict, exp: dict):
              f"({nu} unit{'' if nu == 1 else 's'} + "
              f"{nf} feature{'' if nf == 1 else 's'}), "
              f"{res.get('failed', 0)} failed, {res.get('cleared', 0)} cleared"]
+    if res.get("kept_remote"):
+        lines.append(f"kept {res['kept_remote']} units of seats another machine runs "
+                     f"(a network game clears only this machine's)")
     orders = res.get("orders") or {}
     if orders.get("issued") or orders.get("failed"):
         lines.append(f"orders: {orders.get('issued', 0)} issued, "

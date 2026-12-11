@@ -2028,7 +2028,9 @@ static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map ti
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
+static_assert(offsetof(PlayerStruct, PlayerActive)            == 0x00,   "PlayerStruct.PlayerActive");
 static_assert(offsetof(PlayerStruct, LastUnitStateTick)       == 0x18,   "PlayerStruct.LastUnitStateTick");
+static_assert(offsetof(PlayerStruct, My_PlayerType)           == 0x73,   "PlayerStruct.My_PlayerType");
 static_assert(offsetof(PlayerStruct, PlayerRes)               == 0x8C,   "PlayerStruct.PlayerRes");
 static_assert(offsetof(PlayerStruct, DisplayTimer)            == 0xF8,   "PlayerStruct.DisplayTimer");
 static_assert(offsetof(PlayerStruct, WholeUnitsCounters)      == 0x140,  "PlayerStruct.WholeUnitsCounters");
