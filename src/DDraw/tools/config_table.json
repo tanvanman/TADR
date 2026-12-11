@@ -46,7 +46,8 @@
     {"label": "reset inherited pitch/roll tilt when unloading transported units", "macros": ["TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE"], "kind": "bool"},
     {"label": "Build ghost hides extra effect pieces (grav/fx/energy/..", "macros": ["BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE"], "kind": "bool"},
     {"label": "Alt-drag draws a line formation for selected units", "macros": ["DRAWN_MOVE_FORMATIONS_ENABLE"], "kind": "bool"},
-    {"label": "Factory Repeat Queue and Pause Production buttons", "macros": ["FACTORY_CONTROL_ENABLE"], "kind": "bool"}
+    {"label": "Factory Repeat Queue and Pause Production buttons", "macros": ["FACTORY_CONTROL_ENABLE"], "kind": "bool"},
+    {"label": "Megamap quick second click gives the prepared order", "macros": ["MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",
