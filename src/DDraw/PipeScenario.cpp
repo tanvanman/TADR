@@ -38,135 +38,59 @@
 #include <string.h>
 #include <vector>
 #include "PipeJson.h"
+#include "tamem.h"
+#include "tafunctions.h"
 #include "PipeScenario.h"
 #include "tasim_wire.h"     /* the wire's parser, shared with Impure and tasim */
 
-/* ---------------------------------------------------------------- engine layout */
+/* ---------------------------------------------------------------- engine layout
+   The engine's records are tamem.h's (TAdynmemStruct, PlayerStruct, UnitStruct, UnitDefStruct,
+   FeatureStruct, UnitOrdersStruct, WeaponStruct). What this file relies on about their fields:
+   - BeginUnitsArray_p .. EndOfUnitsArray_p: EndOfUnitsArray_p is the LAST slot itself, begin +
+     count*0x118 - 0x118 (stored at 0x4855CF..0x4855D6; the engine's own walks end with jbe,
+     0x401F12, 0x48BD38), so a walk runs while u <= end and holds (end - begin) / 0x118 + 1 slots.
+     UnitArraySlots is the array's slot count, stored at 0x4854EF; slot 0 is no player's (its
+     +0x96 is NULL, 0x485880), so a block's first slot is 1 or more (DISASSEMBLED).
+   - PlayerStruct.Units .. UnitsAry_End: a player's block of the array, INCLUSIVE.
+   - PlayerStruct.PlayerRes.fPlayerEnergyStorage / fPlayerMetalStorage: the base storages, which
+     the economy pass 0x401941 adds to the storages it recomputes while AddPlayerStorage_word
+     bit 0 is set (0x401988..0x4019AA, 0x496F5D). Its production and expense fields are the last
+     pass's sums (0x4019C6, 0x4019DD, 0x401A05, 0x401A2D).
+   - PlayerStruct.PlayerAryIndex: the record's own seat, 10 for a free record (0x4646B4, 0x46434D).
+   - PlayerStruct.SQUADS_p: the control groups, 10 x 0x20, or NULL. PlayerStruct.AiConfig: the AI
+     object, 0x3D bytes (ctor 0x408CB0), which tamem.h gives no type (AI_SCAN below).
+   - PlayerInfoStruct.SharedBits: SharedMetal shares metal, SharedEnergy energy.
+   - TAdynmemStruct.WorkStatusMask bit 0: a network game (the pump's test, 0x453D4B).
+   - TAdynmemStruct.PlayerUnitsNumber_Skim: the unit array's count a player, the cap in force (the
+     game start copies MaxUnitNumberPerPlayer, a network game the host's value).
+   - UnitStruct.UnitID: the def index; 0 is a free slot (the allocator's test at 0x486036).
+   - UnitStruct.Turn.Y: the heading, a full circle 0x10000; TA's build default is 0x8000 and it
+     increases counter-clockwise from above.
+   - UnitStruct.Nanoframe: the fraction of the build REMAINING.
+   - UnitStruct.UnitSelected: alive 0x10000000; 0x20 is written below for a nanoframe but the draw
+     path never reads it (under construction is Nanoframe alone), and 0x20000000 is the structure
+     bit; the stance is (0xC0000) >> 18: 0 hold, 1 maneuver, 2 roam.
+   - UnitStruct.WeaponSlots[0].Weapon is UnitDefStruct.weapon1 as the slot init 0x49E070 copies it
+     (0x49E0B0). */
 
-#define TA_MAINPP     0x00511DE8u  /* TAdynmemStruct**                            */
+#define UNIT_STRIDE   sizeof(UnitStruct)
+#define U_FIRE_MASK   0x00300000u  /* UnitSelected bits 20-21: the fire state, 0 hold, 1 return,
+                                      2 at will (Standing_FireOrder's store 0x403123; engine/units.md) */
+#define U_STATE_KEPT  0x0000B0C0u  /* UnitSelected bits 6, 7, 12, 13, 15: every store the create
+                                      makes keeps them (fresh_unit)                              */
+#define WD_STOCKPILE  0x10000000u  /* WeaponTypeMask bit 28 `stockpile` (0x42EA5F)             */
+#define SCN_LIST_MAX  256          /* nodes walked of one order list, at most                  */
+#define AI_SCAN       0x39         /* the AI object's weapon scan cursor, a unit or 0          */
+#define OBJ_ARMED     0x88         /* the level objective's u32: the end tests run while it is
+                                      non-zero (the objective has no type in tamem.h)            */
 
-#define OFF_PLAYERS   0x1B63       /* PlayerStruct Players[10], stride 0x14B      */
-#define PL_STRIDE     0x14B
-#define PL_ACTIVE     0x00         /* int  PlayerActive                           */
-#define PL_TYPE       0x73         /* char My_PlayerType (0 = empty slot)         */
-#define PL_ENERGY     0x8C         /* float fCurrentEnergy  (PlayerRes + 0x00)    */
-#define PL_METAL      0x98         /* float fCurrentMetal   (PlayerRes + 0x0C)    */
-#define PL_EINCOME    0x90         /* float energy income, expense, metal income  */
-#define PL_EEXPENSE   0x94         /*   and expense: the last economy pass's sums */
-#define PL_MINCOME    0x9C         /*   (0x4019C6, 0x4019DD, 0x401A05, 0x401A2D)  */
-#define PL_MEXPENSE   0xA0
-#define PL_MAXENERGY  0xA4         /* float fMaxEnergyStorage                     */
-#define PL_MAXMETAL   0xA8         /* float fMaxMetalStorage                      */
-#define PL_INFO       0x27         /* PlayerInfo*                                 */
-#define PL_SHARE_M    0xE4         /* float: the metal share level                */
-#define PL_SHARE_E    0xE8         /* float: the energy share level               */
-#define PI_SHARE      0x97         /* u16: bit 2 shares metal, bit 4 energy       */
-#define PL_FIRSTUNIT  0x67         /* UnitStruct* first/last of this player's     */
-#define PL_LASTUNIT   0x6B         /* units, INCLUSIVE, stepping UNIT_STRIDE      */
-#define PL_BASESTORE_E 0xDC        /* float base energy storage, and              */
-#define PL_BASESTORE_M 0xE0        /* float base metal storage: the economy pass
-                                      0x401941 adds them to the storages it
-                                      recomputes while +0x149 bit 0 is set
-                                      (0x401988..0x4019AA, DISASSEMBLED)          */
-#define PL_SELF       0x146        /* u8 the record's own seat, 10 = a free record
-                                      (0x4646B4, 0x46434D)                        */
-#define PL_BASEFLAG   0x149        /* u8 bit 0: base storage in force (0x496F5D)  */
-#define PL_ALIVE      0x144        /* u16 the live unit count                     */
-#define PL_AIOBJ      0x74         /* the AI object, 0x3D bytes (ctor 0x408CB0)   */
-#define PL_GROUPS     0x78         /* the control groups, 10 x 0x20, or NULL      */
-#define AI_SCAN       0x39         /* its weapon scan's cursor, a unit or 0       */
-
-#define OFF_MAPPXW    0x14223      /* int MapWidth  (world units)                 */
-#define OFF_MAPPXH    0x14227      /* int MapHeight                               */
-#define OFF_FMAPX     0x14233      /* int FeatureMapSizeX (tiles, 16 units each)  */
-#define OFF_FMAPY     0x14237
-#define OFF_FMAP      0x14287      /* FeatureStruct* FeatureMap, stride 0x0D      */
-#define FM_STRIDE     0x0D
-#define FM_HEIGHT     0x04         /* unsigned char height                        */
-#define FM_DEF        0x08         /* u16 the cell's feature def word (engine/map.md) */
-
-#define OFF_WATCHED   0x2A42       /* u8 watched player id — whose selection it is */
-#define OFF_NETWORK   0x2A44       /* bit 0: a network game (the pump's test, 0x453D4B) */
-#define OFF_OBJECTIVE 0x391ED      /* the level's objective: level_objective   */
-#define OBJ_ARMED     0x88         /* u32: the end tests run while it is non-zero */
-
-#define OFF_BEGIN     0x14357      /* UnitStruct* BeginUnitsArray_p               */
-#define OFF_END       0x1435B      /* UnitStruct* EndOfUnitsArray_p: the LAST slot
-                                      itself, begin + count*0x118 - 0x118 (stored at
-                                      0x4855CF..0x4855D6; the engine's own walks end
-                                      with jbe, 0x401F12, 0x48BD38), so a walk runs
-                                      while u <= end and holds (end - begin) / 0x118
-                                      + 1 slots (DISASSEMBLED)                     */
-#define UNIT_STRIDE   0x118
-#define OFF_USLOTS    0x14351      /* u16 the array's slot count, stored at 0x4854EF;
-                                      slot 0 is no player's (its +0x96 is NULL,
-                                      0x485880), so a block's first slot is 1 or more */
-
-#define OFF_UCOUNT    0x1438F      /* unsigned UNITINFOCount                      */
-#define OFF_UDEFS     0x1439B      /* UnitDefStruct*, stride 0x249                */
-#define UD_STRIDE     0x249
-#define UD_NAME       0x20         /* char UnitName[0x20]  "ARMPW"                */
-#define UD_ESTORE     0x1E2        /* float energystorage, and                    */
-#define UD_MSTORE     0x1E6        /* float metalstorage (engine/keys.md)         */
-#define UD_BITS       0x241        /* u32 the def's flag word: bit 24 (0x486159) */
-#define UD_WEAPON0    0x1EE        /* WeaponDef* of slot 0, which the slot init
-                                      0x49E070 copies to the slot's +0xC (0x49E0B0) */
-
-#define OFF_LIMIT     0x37EEA      /* u16 ActualUnitLimit                         */
-#define OFF_PERPLAYER 0x37EEC      /* u16 MaxUnitNumberPerPlayer                  */
-#define OFF_ARRAYCAP  0x37EE6      /* u16 the unit array's count a player: the cap
-                                      in force (the game start copies +0x37EEC, a
-                                      network game the host's value)              */
-#define OFF_CMDRDEATH 0x37EF6      /* u32 ActiveCommanderDeath (0 = game goes on) */
-#define OFF_SWITCHES  0x37F2F      /* u16 SoftwareDebugMode                       */
-#define OFF_GAMETIME  0x38A47      /* int GameTime                                */
-
-#define U_TURN        0x64         /* Volume_Word{bank, heading, pitch}           */
-#define U_HEADING     0x66         /* full circle 0x10000, TA's build default is  */
-#define U_XPOS        0x6C         /*   0x8000 and it increases CCW from above    */
-#define U_ZPOS        0x70         /* altitude, whole world units                 */
-#define U_YPOS        0x74         /* map depth, whole world units                */
-#define U_ORDERS      0x5C         /* UnitOrdersStruct* UnitOrders                */
-#define U_INGAMEIDX   0xA8         /* short UnitInGameIndex — recycled on death   */
-#define U_UDEF        0x92         /* UnitDefStruct* — a live unit's own type     */
-#define U_HEALTHPCTA  0xF6         /* char HealthPerA                             */
-#define U_HEALTHPCTB  0xF7
-#define U_OWNER       0xFF         /* unsigned char cOwnerID                      */
-#define U_NANOFRAME   0x104        /* float, fraction of the build REMAINING      */
-#define U_HEALTH      0x108        /* short                                       */
-#define U_KILLS       0xB8         /* u16                                         */
-#define U_TYPEWORD    0xA6         /* u16 the def index; 0 = a free slot (the
-                                      allocator's test at 0x486036)               */
-#define U_STATE       0x110        /* alive 0x10000000; 0x20 is written below for  */
-                                   /* a nanoframe but the DRAW path never reads it */
-                                   /* — under construction is +0x104 alone, and    */
-                                   /* 0x20000000 is the STRUCTURE bit              */
-                                   /* stance (0xC0000)>>18: 0 hold 1 manv 2 roam  */
-#define U_FIRE_MASK   0x00300000u  /* +0x110 bits 20-21: the fire state, 0 hold,
-                                      1 return, 2 at will (Standing_FireOrder's
-                                      store 0x403123; engine/units.md)            */
-#define U_WSLOT       0x04         /* three weapon slots, stride 0x1C: +0x8 aim   */
-#define WS_STRIDE     0x1C         /*   complete, +0x16/+0x18 aim heading, pitch  */
-#define WS_AIMED      0x08         /*   (engine/weapons.md, units.md)             */
-#define WS_AIMHEAD    0x16
-#define WS_AIMPITCH   0x18
-#define WS_WEAPON     0x0C         /* WeaponDef*, written only by the slot init   */
-#define WS_STOCK      0x1A         /* u8 the stockpile count; slot 0's is +0x1E   */
-#define WS_FLAGS      0x1B         /* bit 4 set at init: the slots Standing_Fire-
-                                      Order clears (0x40313F)                     */
-#define WD_FLAGS      0x111        /* u32 the weapon's booleans (engine/weapons.md) */
-#define WD_STOCKPILE  0x10000000u  /*   bit 28 `stockpile` (0x42EA5F)             */
-#define U_SUBORDERS   0x60         /* the second order list: BuildWeapon's nodes  */
-#define ON_ACTION     0x04         /* an order node's action byte                 */
-#define ON_P1         0x36         /*   its first parameter: BuildWeapon's slot   */
-#define ON_COUNT      0x3A         /*   BuildWeapon's missiles still to build     */
-#define ON_NEXT       0x4A         /*   the next node (engine/orders.md)          */
-#define SCN_LIST_MAX  256          /* nodes walked of one list, at most           */
-#define U_LASTHIT     0xF5         /* u8 the kind of the last hit                 */
-#define U_WATER       0x10A        /* u32 the water state 0..4 (0x43DB50)         */
-#define U_STATE_KEPT  0x0000B0C0u  /* +0x110 bits 6, 7, 12, 13, 15: every store
-                                      the create makes keeps them (fresh_unit)    */
-#define UO_POS        0x22         /* Position_Dword Pos in UnitOrdersStruct      */
+/* The bytes from a to b, two pointers into the unit array. A byte count, so that a pointer off a
+   record boundary shows as a remainder of UNIT_STRIDE instead of being rounded by a typed
+   subtraction; every pointer the code below forms from one is first tested this way. */
+static size_t unit_bytes(const UnitStruct* a, const UnitStruct* b)
+{
+    return (size_t)((const char*)b - (const char*)a);
+}
 
 /* Engine calls. Every address is from the merged community corpus
    (tools/ta_symbols.txt) and every signature from the vendored TADR corpus; the
@@ -299,7 +223,7 @@ static TASIM_WIRE_ERRS  g_errs;
    after every parse (results_reset). */
 typedef struct {
     int   defIdx;                                 /* resolved UNITINFO index     */
-    void* unit;                                   /* the created UnitStruct*     */
+    UnitStruct* unit;                             /* the created unit            */
     int   ax, ay, ah;                             /* where it actually landed    */
     int   engineIdx;
     int   ok;
@@ -318,7 +242,7 @@ typedef struct {
 
 static std::vector<scn_unit> g_units;
 static std::vector<scn_feat> g_feats(SCN_MAX_FEATS);
-static std::vector<char*>    g_clearlist;
+static std::vector<UnitStruct*> g_clearlist;
 static int                   g_nclear;
 
 /* what the fields read back the instant after the write, still on the same tick */
@@ -352,7 +276,7 @@ static int      g_ncleared_slots;
 
 /* live map extents, reloaded every apply */
 static int   map_w, map_h, fmap_x, fmap_y;
-static char* fmap;
+static FeatureStruct* fmap;
 
 static unsigned g_frame;                          /* the pipe's frame count at the apply */
 
@@ -433,10 +357,10 @@ static void jstr(JOUT* f, const char* src, size_t cap)
     jc(f, '"');
 }
 
-static char* ta_base(void)
+static TAdynmemStruct* ta_base(void)
 {
-    char* ta = *(char**)TA_MAINPP;
-    return readable(ta, OFF_GAMETIME + 4) ? ta : 0;
+    TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+    return readable(ta, offsetof(TAdynmemStruct, GameTime) + sizeof ta->GameTime) ? ta : 0;
 }
 
 /* the wire, its errors and every result, to an empty apply's */
@@ -494,13 +418,13 @@ static void results_reset(void)
    The wire is read before (PipeScenarioApply, at the drain that runs it), and the arena is sized
    once per apply, at the parse (arena_size). */
 
-static void load_map_extents(char* ta)
+static void load_map_extents(TAdynmemStruct* ta)
 {
-    map_w  = *(int*)(ta + OFF_MAPPXW);
-    map_h  = *(int*)(ta + OFF_MAPPXH);
-    fmap_x = *(int*)(ta + OFF_FMAPX);
-    fmap_y = *(int*)(ta + OFF_FMAPY);
-    fmap   = *(char**)(ta + OFF_FMAP);
+    map_w  = ta->MapWidth;
+    map_h  = ta->MapHeight;
+    fmap_x = ta->FeatureMapSizeX;
+    fmap_y = ta->FeatureMapSizeY;
+    fmap   = ta->FeatureMap;
 }
 
 /* TADR's own height rule: feature cells are 16 world units, and the cell's
@@ -518,10 +442,10 @@ static int ground_at(int x, int y)
 
     idx = (long)gx + (long)gy * fmap_x;
 
-    if (!readable(fmap + idx * FM_STRIDE, FM_STRIDE))
+    if (!readable(&fmap[idx], sizeof fmap[idx]))
         return 0;
 
-    return *(unsigned char*)(fmap + idx * FM_STRIDE + FM_HEIGHT);
+    return fmap[idx].height;
 }
 
 static int in_map(int x, int y)
@@ -529,15 +453,15 @@ static int in_map(int x, int y)
     return x >= 0 && y >= 0 && x < map_w && y < map_h;
 }
 
-static char* player_at(char* ta, int slot)
+static PlayerStruct* player_at(TAdynmemStruct* ta, int slot)
 {
-    char* pl;
+    PlayerStruct* pl;
 
     if (slot < 0 || slot > 9)
         return 0;
 
-    pl = ta + OFF_PLAYERS + (size_t)slot * PL_STRIDE;
-    return readable(pl, PL_STRIDE) ? pl : 0;
+    pl = &ta->Players[slot];
+    return readable(pl, sizeof *pl) ? pl : 0;
 }
 
 /* The absolute slot index of position p of the owner's block, the index 0x485F50's eighth argument
@@ -545,26 +469,26 @@ static char* player_at(char* ta, int slot)
    inside the block [+0x67, +0x6B] (0x48600B..0x486030, DISASSEMBLED); this asks the same, plus the
    slot count main+0x14351 and the bitsets' bound SCN_SLOT_MAX, from values that are DATA: the block's
    ends are bounded to the array and its stride before any index is formed. 0 is never a block's
-   (OFF_USLOTS), and is what the create reads as "the first free slot". */
+   (UnitArraySlots), and is what the create reads as "the first free slot". */
 
-static unsigned slot_index(char* ta, int owner, int p)
+static unsigned slot_index(TAdynmemStruct* ta, int owner, int p)
 {
-    char*    pl = player_at(ta, owner);
-    char*    beg = *(char**)(ta + OFF_BEGIN);
-    char*    end = *(char**)(ta + OFF_END);
-    unsigned count = *(unsigned short*)(ta + OFF_USLOTS);
-    char*    first;
-    char*    last;
+    PlayerStruct*    pl = player_at(ta, owner);
+    UnitStruct*    beg = ta->BeginUnitsArray_p;
+    UnitStruct*    end = ta->EndOfUnitsArray_p;
+    unsigned count = ta->UnitArraySlots;
+    UnitStruct*    first;
+    UnitStruct*    last;
     size_t   idx;
 
     if (!pl || p < 0 || !beg || end < beg)
         return 0;
-    first = *(char**)(pl + PL_FIRSTUNIT);
-    last  = *(char**)(pl + PL_LASTUNIT);
-    if (first < beg || last > end || last < first || (size_t)(first - beg) % UNIT_STRIDE ||
-        (size_t)(last - beg) % UNIT_STRIDE || (size_t)p > (size_t)(last - first) / UNIT_STRIDE)
+    first = pl->Units;
+    last  = pl->UnitsAry_End;
+    if (first < beg || last > end || last < first || (size_t)unit_bytes(beg, first) % UNIT_STRIDE ||
+        (size_t)unit_bytes(beg, last) % UNIT_STRIDE || (size_t)p > (size_t)unit_bytes(first, last) / UNIT_STRIDE)
         return 0;
-    idx = (size_t)(first - beg) / UNIT_STRIDE + (size_t)p;
+    idx = (size_t)unit_bytes(beg, first) / UNIT_STRIDE + (size_t)p;
     return idx && idx < count && idx <= SCN_SLOT_MAX ? (unsigned)idx : 0;
 }
 
@@ -576,10 +500,10 @@ static unsigned heading_of(int degrees)
     return (unsigned)(h & 0xFFFF);
 }
 
-static int unit_type_index(char* ta, const char* name)
+static int unit_type_index(TAdynmemStruct* ta, const char* name)
 {
-    unsigned count = *(unsigned*)(ta + OFF_UCOUNT);
-    char*    defs  = *(char**)(ta + OFF_UDEFS);
+    unsigned count = ta->UNITINFOCount;
+    UnitDefStruct* defs = ta->UnitDef;
     unsigned i;
 
     if (!defs || count > 16384u)
@@ -587,12 +511,12 @@ static int unit_type_index(char* ta, const char* name)
 
     for (i = 0; i < count; i++)
     {
-        const char* rec = defs + (size_t)i * UD_STRIDE;
+        const UnitDefStruct* rec = &defs[i];
 
-        if (!readable(rec, UD_STRIDE))
+        if (!readable(rec, sizeof *rec))
             return -1;
 
-        if (!lstrcmpiA(rec + UD_NAME, name))
+        if (!lstrcmpiA(rec->UnitName, name))
             return (int)i;
     }
 
@@ -605,14 +529,14 @@ static int unit_type_index(char* ta, const char* name)
    0x434FF0, which frees main+0x391ED (0x43500E) and nulls it (0x43501C), called from
    SetGameMode 0x434AB0 (0x434AD6) and 0x434B90 (0x434BCF) at a game-mode change. So the
    pointer read here, at the apply visit, is this level's own for the whole visit. */
-static char* level_objective(char* ta)
+static char* level_objective(TAdynmemStruct* ta)
 {
     char* obj;
 
-    if (!readable(ta + OFF_OBJECTIVE, 4))
+    if (!readable(&ta->LevelObjective, sizeof ta->LevelObjective))
         return 0;
 
-    obj = *(char**)(ta + OFF_OBJECTIVE);
+    obj = (char*)ta->LevelObjective;
     return readable(obj, OBJ_ARMED + 4) ? obj : 0;
 }
 
@@ -627,12 +551,12 @@ static char* level_objective(char* ta)
    are the console's own AI command 0x416280 (seat below 10, the record active, +0x146 not
    10, +0x73 in 1..3; DISASSEMBLED), narrowed to an AI seat (type 2) and never the
    controlled seat. Each refused key is dropped, so `onerror=skip` applies the rest. */
-static int resolve_setup(char* ta)
+static int resolve_setup(TAdynmemStruct* ta)
 {
     const char* why = 0;
     int         bad = 0, i;
 
-    if (ta[OFF_NETWORK] & 1)
+    if (ta->WorkStatusMask & 1)
         why = "a network game: the other peers would not see it";
 
     /* asked by no key, so withheld without an error where the keys are refused */
@@ -730,9 +654,9 @@ static int resolve_setup(char* ta)
     for (i = 0; i < g_wire.npl; i++)
     {
         int   s  = g_wire.pl[i].slot;
-        char* pl = player_at(ta, s);
+        PlayerStruct* pl = player_at(ta, s);
 
-        if ((g_wire.pl[i].aioff || g_wire.pl[i].hasstore) && (!pl || !*(int*)(pl + PL_ACTIVE)))
+        if ((g_wire.pl[i].aioff || g_wire.pl[i].hasstore) && (!pl || !pl->PlayerActive))
         {
             scn_err("player %d is not in this game: its ai and storage keys are dropped", s);
             g_wire.pl[i].aioff = g_wire.pl[i].hasstore = 0;
@@ -741,11 +665,11 @@ static int resolve_setup(char* ta)
         }
 
         if (g_wire.pl[i].aioff &&
-            (*(unsigned char*)(pl + PL_SELF) == 10 || *(unsigned char*)(pl + PL_TYPE) != 2 ||
-             s == *(unsigned char*)(ta + OFF_WATCHED)))
+            (pl->PlayerAryIndex == 10 || pl->My_PlayerType != 2 ||
+             s == (unsigned char)ta->LocalHumanPlayer_PlayerID))
         {
             scn_err("player %d: ai off refused: not an AI seat other than the controlled one "
-                    "(type %d)", s, *(unsigned char*)(pl + PL_TYPE));
+                    "(type %d)", s, pl->My_PlayerType);
             g_wire.pl[i].aioff = 0;
             bad++;
         }
@@ -759,15 +683,16 @@ static int resolve_setup(char* ta)
    (0x402BDE) and builds for whatever slot 0 holds (engine/orders.md), so the applier asks this before every
    stock write and every buildweapon order: a unit with no weapon in slot 0 would make it read through
    NULL on its first step. */
-static int stockpile_weapon(const char* w)
+static int stockpile_weapon(const WeaponStruct* w)
 {
-    return w && readable(w + WD_FLAGS, 4) && (*(const unsigned*)(w + WD_FLAGS) & WD_STOCKPILE);
+    return w && readable(&w->WeaponTypeMask, sizeof w->WeaponTypeMask) &&
+           (w->WeaponTypeMask & WD_STOCKPILE);
 }
 
 /* Layer 3: resolve everything against the LIVE game before creating anything.
    The CLI already checked these names against a catalogue, but the file is on
    disk and can be stale — a mod reload, a different game, an edited wire. */
-static int resolve_all(char* ta)
+static int resolve_all(TAdynmemStruct* ta)
 {
     int bad = resolve_setup(ta), i;
 
@@ -797,8 +722,7 @@ static int resolve_all(char* ta)
         /* the def's slot 0 weapon is the one the slot init copies (0x49E0B0); defIdx is
            bounded by the def count (unit_type_index) */
         if (wu->stock != TASIM_WIRE_UNSET &&
-            !stockpile_weapon(*(const char**)(*(char**)(ta + OFF_UDEFS) +
-                                              (size_t)u->defIdx * UD_STRIDE + UD_WEAPON0)))
+            !stockpile_weapon(ta->UnitDef[u->defIdx].weapon1))
         {
             scn_err("unit %d (%.20s): stock wants a stockpile weapon in slot 0", i, wu->type);
             bad++;
@@ -813,7 +737,7 @@ static int resolve_all(char* ta)
             continue;
         }
 
-        if (!*(int*)(player_at(ta, wu->owner) + PL_ACTIVE))
+        if (!player_at(ta, wu->owner)->PlayerActive)
         {
             scn_err("unit %d (%.20s): player slot %d is not in this game",
                     i, wu->type, wu->owner);
@@ -834,8 +758,7 @@ static int resolve_all(char* ta)
            without the table changing: 0x463C60 is handed 0 at 0x447CC2 and 0x447CFA in the
            network code, leaving the table allocated [INFERRED: that these are a peer's leave],
            and the join sets 3 (0x450B16) on a record the level start may not have seated. */
-        if (!*(unsigned char*)(player_at(ta, wu->owner) + PL_TYPE) ||
-            !*(char**)(player_at(ta, wu->owner) + PL_GROUPS))
+        if (!player_at(ta, wu->owner)->My_PlayerType || !player_at(ta, wu->owner)->SQUADS_p)
         {
             scn_err("unit %d (%.20s): player slot %d has no seat in this game",
                     i, wu->type, wu->owner);
@@ -855,7 +778,7 @@ static int resolve_all(char* ta)
         if (wu->slot != TASIM_WIRE_UNSET)
         {
             unsigned idx = slot_index(ta, wu->owner, wu->slot);
-            char*    rec = idx ? *(char**)(ta + OFF_BEGIN) + (size_t)idx * UNIT_STRIDE : 0;
+            UnitStruct*    rec = idx ? ta->BeginUnitsArray_p + idx : 0;
 
             if (!idx || !readable(rec, UNIT_STRIDE))
             {
@@ -864,7 +787,7 @@ static int resolve_all(char* ta)
                 bad++;
                 continue;
             }
-            if (*(unsigned short*)(rec + U_TYPEWORD))
+            if (rec->UnitID)
             {
                 scn_err("unit %d (%.20s): slot %d of player %d (index %u) holds a unit", i,
                         wu->type, wu->slot, wu->owner, idx);
@@ -918,10 +841,10 @@ static int resolve_all(char* ta)
        refused by name. */
     {
         int want[10];
-        char* beg = *(char**)(ta + OFF_BEGIN);
-        char* end = *(char**)(ta + OFF_END);
+        UnitStruct* beg = ta->BeginUnitsArray_p;
+        UnitStruct* end = ta->EndOfUnitsArray_p;
         int array_ok = readable(beg, UNIT_STRIDE) && end >= beg &&
-                       (size_t)(end - beg) <= (size_t)UNIT_STRIDE * SCN_SLOT_MAX;
+                       (size_t)unit_bytes(beg, end) <= (size_t)UNIT_STRIDE * SCN_SLOT_MAX;
 
         for (i = 0; i < 10; i++)
             want[i] = 0;
@@ -933,32 +856,32 @@ static int resolve_all(char* ta)
 
         for (i = 0; i < 10; i++)
         {
-            char* pl = want[i] ? player_at(ta, i) : 0;
-            char *first, *last, *u;
+            PlayerStruct* pl = want[i] ? player_at(ta, i) : 0;
+            UnitStruct *first, *last, *u;
             int   block, freed = 0, cleared = 0, occupied = 0, room;
 
             if (!want[i])
                 continue;
 
             /* the block's ends are DATA: bounded to the array and its stride before the walk */
-            first = pl ? *(char**)(pl + PL_FIRSTUNIT) : 0;
-            last  = pl ? *(char**)(pl + PL_LASTUNIT) : 0;
+            first = pl ? pl->Units : 0;
+            last  = pl ? pl->UnitsAry_End : 0;
             if (!array_ok || !first || first < beg || last < first || last > end ||
-                (size_t)(first - beg) % UNIT_STRIDE || (size_t)(last - beg) % UNIT_STRIDE)
+                (size_t)unit_bytes(beg, first) % UNIT_STRIDE || (size_t)unit_bytes(beg, last) % UNIT_STRIDE)
             {
                 scn_err("player %d: its unit block is not one of the unit array's", i);
                 bad++;
                 continue;
             }
-            block = (int)((last - first) / UNIT_STRIDE) + 1;
+            block = (int)(unit_bytes(first, last) / UNIT_STRIDE) + 1;
 
-            for (u = first; u <= last; u += UNIT_STRIDE)
+            for (u = first; u <= last; u++)
             {
                 if (!readable(u, UNIT_STRIDE))
                     break;
-                if (*(unsigned short*)(u + U_TYPEWORD))
+                if (u->UnitID)
                 {
-                    if (g_wire.clear && (*(unsigned*)(u + U_STATE) & 0x10000000u))
+                    if (g_wire.clear && (u->UnitSelected & 0x10000000u))
                         cleared++;
                     else
                         occupied++;
@@ -1066,26 +989,26 @@ static int resolve_all(char* ta)
    is a defeat, and TA goes to ENDMSN.GUI where Game_MainLoopTick stops. That is
    the engine being right; the in-play callback then stops, and the pipe holds
    the next scenario_apply until its waiter gives up. */
-static void snapshot_existing(char* ta)
+static void snapshot_existing(TAdynmemStruct* ta)
 {
-    char* beg = *(char**)(ta + OFF_BEGIN);
-    char* end = *(char**)(ta + OFF_END);
-    char* u;
+    UnitStruct* beg = ta->BeginUnitsArray_p;
+    UnitStruct* end = ta->EndOfUnitsArray_p;
+    UnitStruct* u;
 
     g_nclear = 0;
 
     if (!readable(beg, UNIT_STRIDE) || end < beg)
         return;
 
-    if ((size_t)(end - beg) > (size_t)UNIT_STRIDE * SCN_SLOT_MAX)
+    if ((size_t)unit_bytes(beg, end) > (size_t)UNIT_STRIDE * SCN_SLOT_MAX)
         return;
 
-    for (u = beg; u <= end; u += UNIT_STRIDE)
+    for (u = beg; u <= end; u++)
     {
         if (!readable(u, UNIT_STRIDE))
             break;
 
-        if (!(*(unsigned*)(u + U_STATE) & 0x10000000u))
+        if (!(u->UnitSelected & 0x10000000u))
             continue;
 
         if (g_nclear >= SCN_MAX_CLEAR)
@@ -1099,28 +1022,36 @@ static void snapshot_existing(char* ta)
     }
 }
 
-static void clear_snapshot(char* ta)
+static void clear_snapshot(TAdynmemStruct* ta)
 {
-    unsigned saved = *(unsigned*)(ta + OFF_CMDRDEATH);
-    char*    beg = *(char**)(ta + OFF_BEGIN);
-    int      i;
+    unsigned    saved = ta->ActiveCommanderDeath;
+    UnitStruct* beg = ta->BeginUnitsArray_p;
+    int         i;
 
-    *(unsigned*)(ta + OFF_CMDRDEATH) = 0;
+    ta->ActiveCommanderDeath = 0;
 
-    for (i = 0; i < g_nclear; i++)
+    /* The restore is a termination handler: a fault in a kill is caught by the pipe's guard
+       (DebugPipeServer.cpp, ProcessGuarded) outside this function, and the unwind to it runs the
+       __finally, so the game never goes on with commander death off. */
+    __try
     {
-        char* u = g_clearlist[i];
+        for (i = 0; i < g_nclear; i++)
+        {
+            UnitStruct* u = g_clearlist[i];
 
-        if (!readable(u, UNIT_STRIDE) || !(*(unsigned*)(u + U_STATE) & 0x10000000u))
-            continue;
+            if (!readable(u, UNIT_STRIDE) || !(u->UnitSelected & 0x10000000u))
+                continue;
 
-        /* snapshot_existing took u from the array on a stride boundary, so this is its slot */
-        g_cleared_slot[g_ncleared_slots++] = (int)((u - beg) / UNIT_STRIDE);
-        UNITS_KillUnit(u, 0);
-        g_cleared++;
+            /* snapshot_existing took u from the array on a stride boundary, so this is its slot */
+            g_cleared_slot[g_ncleared_slots++] = (int)(unit_bytes(beg, u) / UNIT_STRIDE);
+            UNITS_KillUnit(u, 0);
+            g_cleared++;
+        }
     }
-
-    *(unsigned*)(ta + OFF_CMDRDEATH) = saved;
+    __finally
+    {
+        ta->ActiveCommanderDeath = saved;
+    }
 }
 
 /* `clearfeat 1`: every feature of the level goes, through the engine's own BurnAll walker
@@ -1144,7 +1075,7 @@ static void clear_features(void)
    players phase (0x4650C9, 0x4650E1, 0x46516D, 0x46586F; tagpu_replay.c over tk_live), so a
    write here, between two steps, is never seen half-done. resolve_setup refused a NULL
    objective, and level_objective's lifetime holds for the visit. */
-static void apply_objective(char* ta)
+static void apply_objective(TAdynmemStruct* ta)
 {
     char* obj = level_objective(ta);
 
@@ -1159,9 +1090,9 @@ static void apply_objective(char* ta)
     g_objective_done = g_wire.objective;
 }
 
-static void apply_switches(char* ta)
+static void apply_switches(TAdynmemStruct* ta)
 {
-    unsigned short* sw = (unsigned short*)(ta + OFF_SWITCHES);
+    unsigned short* sw = &ta->SoftwareDebugMode;
 
     g_sw_before = *sw;
     *sw = (unsigned short)((g_sw_before | g_wire.sw_set) & ~g_wire.sw_clr);
@@ -1175,32 +1106,32 @@ static void apply_switches(char* ta)
    ai_autoshare), so a level set for a remote record (+0x73 = 3) would act nowhere and is refused.
    Nothing is broadcast: in a network game the other peers' copies of the bits stay as they were,
    and the gives arrive as the engine sends them. */
-static void apply_share(char* pl, int i)
+static void apply_share(PlayerStruct* pl, int i)
 {
-    static const int off[2] = { PL_SHARE_M, PL_SHARE_E }, cap[2] = { PL_MAXMETAL, PL_MAXENERGY };
-    static const unsigned short bit[2] = { 2, 4 };
-    unsigned char* info = *(unsigned char**)(pl + PL_INFO);
-    unsigned short bits;
+    float* const level_of[2] = { &pl->ShareMetal, &pl->ShareEnergy };
+    const float storage_of[2] = { pl->PlayerRes.fMaxMetalStorage, pl->PlayerRes.fMaxEnergyStorage };
+    static const unsigned char bit[2] = { SharedMetal, SharedEnergy };
+    PlayerInfoStruct* info = pl->PlayerInfo;
+    unsigned char bits;
     int k;
     if (!info) return;
-    if (pl[PL_TYPE] == 3) {
+    if (pl->My_PlayerType == Player_RemoteHuman) {
         if (g_wire.pl[i].share[0] != TASIM_WIRE_UNSET || g_wire.pl[i].share[1] != TASIM_WIRE_UNSET)
             scnlogf("scenario: player %d's share levels refused: another peer controls it",
                     g_wire.pl[i].slot);
         return;
     }
-    memcpy(&bits, info + PI_SHARE, 2);
+    bits = (unsigned char)info->SharedBits;
     for (k = 0; k < 2; k++) {
-        float level, storage;
+        float level;
         if (g_wire.pl[i].share[k] == TASIM_WIRE_UNSET) continue;
-        memcpy(&storage, pl + cap[k], 4);
         level = g_wire.pl[i].share[k] < 0 ? 0.0f : (float)g_wire.pl[i].share[k];
-        if (level > storage) level = storage;
-        memcpy(pl + off[k], &level, 4);
-        if (g_wire.pl[i].share[k] < 0) bits &= (unsigned short)~bit[k];
+        if (level > storage_of[k]) level = storage_of[k];
+        *level_of[k] = level;
+        if (g_wire.pl[i].share[k] < 0) bits &= (unsigned char)~bit[k];
         else bits |= bit[k];
     }
-    memcpy(info + PI_SHARE, &bits, 2);
+    info->SharedBits = (char)bits;
 }
 
 /* Player resources. TA's economy pass 0x401360, once every 30 ticks for each local player,
@@ -1224,7 +1155,7 @@ static void apply_share(char* pl, int i)
 
    The result reports the read-back from the SAME tick beside a second read taken when the
    file is written: requested, wrote, and what survived. */
-static void apply_players(char* ta)
+static void apply_players(TAdynmemStruct* ta)
 {
     int i;
 
@@ -1236,22 +1167,22 @@ static void apply_players(char* ta)
 
     for (i = 0; i < g_wire.npl; i++)
     {
-        char* pl = player_at(ta, g_wire.pl[i].slot);
+        PlayerStruct* pl = player_at(ta, g_wire.pl[i].slot);
 
         if (!pl)
             continue;
 
         if (g_wire.pl[i].hasstore)
         {
-            *(unsigned char*)(pl + PL_BASEFLAG) |= 1;
-            *(float*)(pl + PL_BASESTORE_E) = g_wire.pl[i].estore;
-            *(float*)(pl + PL_BASESTORE_M) = g_wire.pl[i].mstore;
-            if (*(float*)(pl + PL_MAXENERGY) < g_wire.pl[i].estore)
-                *(float*)(pl + PL_MAXENERGY) = g_wire.pl[i].estore;
-            if (*(float*)(pl + PL_MAXMETAL) < g_wire.pl[i].mstore)
-                *(float*)(pl + PL_MAXMETAL) = g_wire.pl[i].mstore;
-            g_pl_got_estore[i] = *(float*)(pl + PL_BASESTORE_E);
-            g_pl_got_mstore[i] = *(float*)(pl + PL_BASESTORE_M);
+            pl->AddPlayerStorage_word |= 1;
+            pl->PlayerRes.fPlayerEnergyStorage = g_wire.pl[i].estore;
+            pl->PlayerRes.fPlayerMetalStorage = g_wire.pl[i].mstore;
+            if (pl->PlayerRes.fMaxEnergyStorage < g_wire.pl[i].estore)
+                pl->PlayerRes.fMaxEnergyStorage = g_wire.pl[i].estore;
+            if (pl->PlayerRes.fMaxMetalStorage < g_wire.pl[i].mstore)
+                pl->PlayerRes.fMaxMetalStorage = g_wire.pl[i].mstore;
+            g_pl_got_estore[i] = pl->PlayerRes.fPlayerEnergyStorage;
+            g_pl_got_mstore[i] = pl->PlayerRes.fPlayerMetalStorage;
         }
 
         /* The console's AI toggle on an AI seat (0x4162FE): the setter with type 1. The
@@ -1268,19 +1199,19 @@ static void apply_players(char* ta)
         if (g_wire.pl[i].metal != TASIM_WIRE_UNSET)
         {
             float want = (float)g_wire.pl[i].metal;
-            if (*(float*)(pl + PL_MAXMETAL) < want)
-                *(float*)(pl + PL_MAXMETAL) = want;
-            *(float*)(pl + PL_METAL) = want;
-            g_pl_got_metal[i] = (int)*(float*)(pl + PL_METAL);
+            if (pl->PlayerRes.fMaxMetalStorage < want)
+                pl->PlayerRes.fMaxMetalStorage = want;
+            pl->PlayerRes.fCurrentMetal = want;
+            g_pl_got_metal[i] = (int)pl->PlayerRes.fCurrentMetal;
         }
 
         if (g_wire.pl[i].energy != TASIM_WIRE_UNSET)
         {
             float want = (float)g_wire.pl[i].energy;
-            if (*(float*)(pl + PL_MAXENERGY) < want)
-                *(float*)(pl + PL_MAXENERGY) = want;
-            *(float*)(pl + PL_ENERGY) = want;
-            g_pl_got_energy[i] = (int)*(float*)(pl + PL_ENERGY);
+            if (pl->PlayerRes.fMaxEnergyStorage < want)
+                pl->PlayerRes.fMaxEnergyStorage = want;
+            pl->PlayerRes.fCurrentEnergy = want;
+            g_pl_got_energy[i] = (int)pl->PlayerRes.fCurrentEnergy;
         }
 
         apply_share(pl, i);
@@ -1289,12 +1220,12 @@ static void apply_players(char* ta)
 
 static void dress_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u)
 {
-    char*    p = (char*)u->unit;
-    unsigned state = *(unsigned*)(p + U_STATE);
-    int      maxhp = *(short*)(p + U_HEALTH);   /* created fullHp: this is the max */
+    UnitStruct* p = u->unit;
+    unsigned state = p->UnitSelected;
+    int      maxhp = p->Health;   /* created fullHp: this is the max */
 
     if (wu->facing != TASIM_WIRE_UNSET)
-        *(unsigned short*)(p + U_HEADING) = (unsigned short)heading_of(wu->facing);
+        p->Turn.Y = (unsigned short)heading_of(wu->facing);
 
     if (wu->stance != TASIM_WIRE_UNSET && wu->stance >= 0 && wu->stance <= 2)
         state = (state & ~0x000C0000u) | ((unsigned)wu->stance << 18);
@@ -1304,10 +1235,10 @@ static void dress_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u)
         /* `nanoframe` is the percentage BUILT; the engine's field is the fraction
            REMAINING (research/notes/build-state.md), 0.0 = finished. */
         int pct = wu->nano < 0 ? 0 : (wu->nano > 100 ? 100 : wu->nano);
-        *(float*)(p + U_NANOFRAME) = (float)(100 - pct) / 100.0f;
-        *(short*)(p + U_HEALTH) = (short)(maxhp * pct / 100);
-        *(unsigned char*)(p + U_HEALTHPCTA) = (unsigned char)pct;
-        *(unsigned char*)(p + U_HEALTHPCTB) = (unsigned char)pct;
+        p->Nanoframe = (float)(100 - pct) / 100.0f;
+        p->Health = (short)(maxhp * pct / 100);
+        p->HealthPerA = (unsigned char)pct;
+        p->HealthPerB = (unsigned char)pct;
         if (pct < 100)
             state |= 0x20u;
         else
@@ -1317,19 +1248,19 @@ static void dress_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u)
     if (wu->health != TASIM_WIRE_UNSET)
     {
         int pct = wu->health < 1 ? 1 : (wu->health > 100 ? 100 : wu->health);
-        *(short*)(p + U_HEALTH) = (short)(maxhp * pct / 100);
-        *(unsigned char*)(p + U_HEALTHPCTA) = (unsigned char)pct;
-        *(unsigned char*)(p + U_HEALTHPCTB) = (unsigned char)pct;
+        p->Health = (short)(maxhp * pct / 100);
+        p->HealthPerA = (unsigned char)pct;
+        p->HealthPerB = (unsigned char)pct;
     }
 
     /* the kill count +0xB8, a u16 every engine reader zero-extends; its
        one increment is the destructor's, so a unit's veterancy is its
        kills, and this sets it without a fight */
     if (wu->kills != TASIM_WIRE_UNSET)
-        *(unsigned short*)(p + U_KILLS) =
+        p->Kills =
             (unsigned short)(wu->kills < 0 ? 0 : (wu->kills > 65535 ? 65535 : wu->kills));
 
-    *(unsigned*)(p + U_STATE) = state;
+    p->UnitSelected = state;
 
     /* The fire state as Standing_FireOrder 0x403100 writes it: the two bits (0x403123), then for
        hold fire and return fire the clear of every slot with +0x1B bit 4 (0x40312C..0x403150).
@@ -1339,13 +1270,13 @@ static void dress_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u)
     if (wu->fire != TASIM_WIRE_UNSET && wu->fire >= 0 && wu->fire <= 2)
     {
         int k;
-        *(unsigned*)(p + U_STATE) =
-            (*(unsigned*)(p + U_STATE) & ~U_FIRE_MASK) | ((unsigned)wu->fire << 20);
+        p->UnitSelected =
+            (p->UnitSelected & ~U_FIRE_MASK) | ((unsigned)wu->fire << 20);
         if (wu->fire <= 1)
             for (k = 0; k < 3; k++)
-                if (*(unsigned char*)(p + U_WSLOT + k * WS_STRIDE + WS_FLAGS) & 0x10)
+                if (p->WeaponSlots[k].Flags & 0x10)
                     WEAPON_ClearTarget(p, k);
-        u->fire_got = (int)((*(unsigned*)(p + U_STATE) & U_FIRE_MASK) >> 20);
+        u->fire_got = (int)((p->UnitSelected & U_FIRE_MASK) >> 20);
     }
 
     /* Slot 0's stock byte, 0..TASIM_WIRE_STOCK_MAX: the slot init stores 0 (0x49E0C8), BuildWeapon
@@ -1353,17 +1284,17 @@ static void dress_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u)
        shot (0x49E45B); each of the two then relabels the build menu (0x41C150), as this does.
        resolve_all asked the def's slot 0 weapon; the slot's own is asked again here. */
     if (wu->stock != TASIM_WIRE_UNSET && wu->stock >= 0 && wu->stock <= TASIM_WIRE_STOCK_MAX &&
-        stockpile_weapon(*(const char**)(p + U_WSLOT + WS_WEAPON)))
+        stockpile_weapon(p->WeaponSlots[0].Weapon))
     {
-        *(unsigned char*)(p + U_WSLOT + WS_STOCK) = (unsigned char)wu->stock;
+        p->WeaponSlots[0].Stockpile = (unsigned char)wu->stock;
         WEAPON_StockShown(p);
-        u->stock_got = *(unsigned char*)(p + U_WSLOT + WS_STOCK);
+        u->stock_got = p->WeaponSlots[0].Stockpile;
     }
 
-    u->ax = *(unsigned short*)(p + U_XPOS);
-    u->ay = *(unsigned short*)(p + U_YPOS);
-    u->ah = *(unsigned short*)(p + U_ZPOS);
-    u->engineIdx = *(short*)(p + U_INGAMEIDX);
+    u->ax = p->XPos;
+    u->ay = p->YPos;
+    u->ah = p->ZPos;
+    u->engineIdx = p->UnitInGameIndex;
 }
 
 /* A created unit's record as a level load leaves it, where the create does not write it. The
@@ -1397,29 +1328,28 @@ static void dress_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u)
    fix_mover_stamp), in a reload as in a fresh launch (engine/units.md, *The hover wave*).
    BOUNDED: u is the create's own return, checked readable over the stride (create_units); its
    def +0x92 is the engine's type table entry the create just set (0x485A75). */
-static void fresh_unit(char* u, int finished)
+static void fresh_unit(UnitStruct* u, int finished)
 {
-    const char* def = *(const char**)(u + U_UDEF);
+    const UnitDefStruct* def = u->UnitType;
     int         i;
 
     for (i = 0; i < 3; i++)
     {
-        char* s = u + U_WSLOT + i * WS_STRIDE;
-        *(unsigned*)(s + WS_AIMED) = 0;
-        *(unsigned short*)(s + WS_AIMHEAD) = 0;
-        *(unsigned short*)(s + WS_AIMPITCH) = 0;
+        u->WeaponSlots[i].AimComplete = 0;
+        u->WeaponSlots[i].AimHeading = 0;
+        u->WeaponSlots[i].AimPitch = 0;
     }
-    if (!finished || !readable(def + UD_BITS, 4) ||
-        !(*(const unsigned*)(def + UD_BITS) & 0x01000000u))
-        *(unsigned char*)(u + U_LASTHIT) = 0;
-    *(unsigned*)(u + U_WATER) = 0;
-    *(unsigned*)(u + U_STATE) &= ~U_STATE_KEPT;
+    if (!finished || !readable(&def->UnitTypeMask_0, sizeof def->UnitTypeMask_0) ||
+        !(def->UnitTypeMask_0 & 0x01000000u))
+        u->LastDamageType = 0;
+    memset(u->TerrainLevel, 0, sizeof u->TerrainLevel);
+    u->UnitSelected &= ~U_STATE_KEPT;
 }
 
 #define SCN_FINISHED 1                    /* the create's sixth argument: a finished unit, which
                                              dress_unit then makes a nanoframe where the wire asks */
 
-static int  sched_slot_ok(char* ta, unsigned idx);
+static int  sched_slot_ok(TAdynmemStruct* ta, unsigned idx);
 static int  sched_add(int ord, int alt);
 static int  sched_add_order(const TASIM_WIRE_ORDER* o);
 static void sched_counted(int made);
@@ -1429,14 +1359,14 @@ static void sched_counted(int made);
    wire's (fresh_unit, dress_unit). 0 when the engine refused it, or returned another record. */
 static int create_one(const TASIM_WIRE_UNIT* wu, scn_unit* u, int alt, unsigned idx, int fresh)
 {
-    char* want = idx ? *(char**)(*(char**)TA_MAINPP + OFF_BEGIN) + (size_t)idx * UNIT_STRIDE : 0;
+    UnitStruct* want = idx ? (*TAmainStruct_PtrPtr)->BeginUnitsArray_p + idx : 0;
 
     /* In a network game the create has announced the unit before dress_unit runs, which is why
        resolve_setup refuses the keys whose writes the peers would miss. */
-    u->unit = UNITS_CreateUnit(wu->owner, u->defIdx, wu->x << 16, alt << 16, wu->y << 16,
+    u->unit = (UnitStruct*)UNITS_CreateUnit(wu->owner, u->defIdx, wu->x << 16, alt << 16, wu->y << 16,
                                SCN_FINISHED, 1, (int)idx);
 
-    if (!u->unit || (want && (char*)u->unit != want) || !readable(u->unit, UNIT_STRIDE))
+    if (!u->unit || (want && u->unit != want) || !readable(u->unit, UNIT_STRIDE))
     {
         u->unit = 0;
         u->ok = 0;
@@ -1444,7 +1374,7 @@ static int create_one(const TASIM_WIRE_UNIT* wu, scn_unit* u, int alt, unsigned 
     }
 
     if (fresh)
-        fresh_unit((char*)u->unit, SCN_FINISHED);
+        fresh_unit(u->unit, SCN_FINISHED);
     dress_unit(wu, u);
     return 1;
 }
@@ -1459,13 +1389,13 @@ static int create_one(const TASIM_WIRE_UNIT* wu, scn_unit* u, int alt, unsigned 
 static void cloak_unit(const TASIM_WIRE_UNIT* wu, scn_unit* u, int i)
 {
     unsigned char act = 0;
-    char* pl = player_at(ta_base(), wu->owner);
+    PlayerStruct* pl = player_at(ta_base(), wu->owner);
 
     /* The order runs and the cost is paid only where the owner is local: the unit tick runs a
        record's orders only for type 1 or 2 (0x48AEB5..0x48AECD), the economy pass skips type 3
        (0x4017CF), and the order root sends nothing to the peers. On another peer's unit it would
        leave this copy's bit 11 and order node out of step with the owner's. */
-    if (!pl || pl[PL_TYPE] == 3)
+    if (!pl || pl->My_PlayerType == Player_RemoteHuman)
     {
         g_failed++;
         scn_err("unit %d (%.20s): cloaked refused: another peer controls player %d",
@@ -1499,7 +1429,7 @@ static void cloak_units(void)
 
 static void create_units(void)
 {
-    char* ta = *(char**)TA_MAINPP;
+    TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
     int   i;
 
     for (i = 0; i < g_wire.nunits; i++)
@@ -1609,7 +1539,7 @@ static void create_features(void)
            feature object only for a def without +0xFE bit 0 (0x423D96) and returns it,
            else 0 (the local zeroed at 0x423C60). Its sprite branch writes the def into the
            anchor cell's +8 at 0x423EE5, so that word is the placement fact. DISASSEMBLED. */
-        if (!fe->feat && *(unsigned short*)((char*)plot + 8) != (unsigned short)fe->defIdx)
+        if (!fe->feat && ((FeatureStruct*)plot)->FeatureDefIndex != (unsigned short)fe->defIdx)
         {
             fe->ok = 0;
             g_failed++;
@@ -1639,12 +1569,12 @@ static void create_features(void)
    `expect` is for — the caller says what it believes is in the slot (the type
    name the roster reported) and a mismatch is an error instead of an order to
    whatever moved in. */
-static char* live_by_index(char* ta, int idx, const char* expect, const char** why)
+static UnitStruct* live_by_index(TAdynmemStruct* ta, int idx, const char* expect, const char** why)
 {
-    char* beg = *(char**)(ta + OFF_BEGIN);
-    char* end = *(char**)(ta + OFF_END);
-    char* u;
-    char* def;
+    UnitStruct* beg = ta->BeginUnitsArray_p;
+    UnitStruct* end = ta->EndOfUnitsArray_p;
+    UnitStruct* u;
+    UnitDefStruct* def;
 
     *why = 0;
 
@@ -1660,13 +1590,13 @@ static char* live_by_index(char* ta, int idx, const char* expect, const char** w
        BELOW the array. `main+0x1435B` is also INCLUSIVE: the engine's own sweep at
        0x48BD22 does `add eax,0x118 / cmp eax,[main+0x1435B] / jbe`, so the unit
        AT `end` is real and `<=` is the right comparison. */
-    if (idx < 0 || (size_t)idx > (size_t)(end - beg) / UNIT_STRIDE)
+    if (idx < 0 || (size_t)idx > (size_t)unit_bytes(beg, end) / UNIT_STRIDE)
     {
         *why = "index is outside the unit array";
         return 0;
     }
 
-    u = beg + (size_t)idx * UNIT_STRIDE;
+    u = beg + idx;
 
     if (!readable(u, UNIT_STRIDE))
     {
@@ -1675,7 +1605,7 @@ static char* live_by_index(char* ta, int idx, const char* expect, const char** w
     }
 
     {
-        unsigned st = *(unsigned*)(u + U_STATE);
+        unsigned st = u->UnitSelected;
 
         if (!(st & 0x10000000u))
         {
@@ -1696,15 +1626,15 @@ static char* live_by_index(char* ta, int idx, const char* expect, const char** w
 
     if (expect && expect[0])
     {
-        def = *(char**)(u + U_UDEF);
+        def = u->UnitType;
 
-        if (!readable(def, UD_NAME + TASIM_WIRE_NAMELEN))
+        if (!readable(def, offsetof(UnitDefStruct, UnitName) + TASIM_WIRE_NAMELEN))
         {
             *why = "that unit has no readable definition";
             return 0;
         }
 
-        if (lstrcmpiA(def + UD_NAME, expect) != 0)
+        if (lstrcmpiA(def->UnitName, expect) != 0)
         {
             *why = "the slot holds a different unit than expected "
                    "(the index was recycled)";
@@ -1719,15 +1649,15 @@ static char* live_by_index(char* ta, int idx, const char* expect, const char** w
    unit range at PlayerStruct+0x67..+0x6B, inclusive, stepping the unit stride,
    keeping the alive and unexcluded ones whose state carries the selected bit.
    Same three tests CorretCursor_InGame and our own order overlay make. */
-static int live_selected(char* ta, char** out, int max)
+static int live_selected(TAdynmemStruct* ta, UnitStruct** out, int max)
 {
-    unsigned char watched = *(unsigned char*)(ta + OFF_WATCHED);
-    char* player;
-    char* beg = *(char**)(ta + OFF_BEGIN);
-    char* end = *(char**)(ta + OFF_END);
-    char* first;
-    char* last;
-    char* u;
+    unsigned char watched = (unsigned char)ta->LocalHumanPlayer_PlayerID;
+    PlayerStruct* player;
+    UnitStruct* beg = ta->BeginUnitsArray_p;
+    UnitStruct* end = ta->EndOfUnitsArray_p;
+    UnitStruct* first;
+    UnitStruct* last;
+    UnitStruct* u;
     int   n = 0;
 
     /* `main+0x2A42` is a byte and nothing here has established a bound on it, so
@@ -1738,13 +1668,13 @@ static int live_selected(char* ta, char** out, int max)
     if (watched >= 10)
         return 0;
 
-    player = ta + OFF_PLAYERS + (size_t)watched * PL_STRIDE;
+    player = &ta->Players[watched];
 
-    if (!readable(player, PL_STRIDE))
+    if (!readable(player, sizeof *player))
         return 0;
 
-    first = *(char**)(player + PL_FIRSTUNIT);
-    last  = *(char**)(player + PL_LASTUNIT);
+    first = player->Units;
+    last  = player->UnitsAry_End;
 
     if (!readable(beg, UNIT_STRIDE) || end < beg)
         return 0;
@@ -1753,21 +1683,21 @@ static int live_selected(char* ta, char** out, int max)
        ORDERS_NewMainOrder2Unit, so it has to be a unit — inside the array, and on
        a stride boundary. */
     if (first < beg || last > end || last < first ||
-        (size_t)(first - beg) % UNIT_STRIDE != 0 ||
-        (size_t)(last - beg) % UNIT_STRIDE != 0)
+        (size_t)unit_bytes(beg, first) % UNIT_STRIDE != 0 ||
+        (size_t)unit_bytes(beg, last) % UNIT_STRIDE != 0)
         return 0;
 
     if (!readable(first, UNIT_STRIDE))
         return 0;
 
-    for (u = first; u <= last && n < max; u += UNIT_STRIDE)
+    for (u = first; u <= last && n < max; u++)
     {
         unsigned st;
 
         if (!readable(u, UNIT_STRIDE))
             break;
 
-        st = *(unsigned*)(u + U_STATE);
+        st = u->UnitSelected;
 
         if (!(st & 0x10000000u) || (st & 0x4000u))
             continue;
@@ -1780,13 +1710,13 @@ static int live_selected(char* ta, char** out, int max)
 }
 
 /* WHERE a live unit is, in the whole world units the order path wants. */
-static void live_pos(char* u, int* x, int* alt, int* y)
+static void live_pos(UnitStruct* u, int* x, int* alt, int* y)
 {
     /* Signed: field-notes.md and six other modules read these as short, and a
        negative coordinate read unsigned becomes ~65535. */
-    *x   = *(short*)(u + U_XPOS);
-    *alt = *(short*)(u + U_ZPOS);
-    *y   = *(short*)(u + U_YPOS);
+    *x   = u->XPos;
+    *alt = u->ZPos;
+    *y   = u->YPos;
 }
 
 #define SCN_MAX_SEL 512
@@ -1826,12 +1756,12 @@ static int buildweapon_action(void)
    slot 0 as in every stock creator (engine/orders.md). BOUNDED: the count is 1..TASIM_WIRE_STOCK_MAX,
    never 0 or below, which would take the removal path; the unit's slot 0 holds a stockpile
    weapon, which BuildWeapon reads unconditionally. */
-static int issue_buildweapon(char* unit, int count)
+static int issue_buildweapon(UnitStruct* unit, int count)
 {
     int act;
 
     if (count < 1 || count > TASIM_WIRE_STOCK_MAX ||
-        !stockpile_weapon(*(const char**)(unit + U_WSLOT + WS_WEAPON)) ||
+        !stockpile_weapon(unit->WeaponSlots[0].Weapon) ||
         !(act = buildweapon_action()))
         return 0;
 
@@ -1841,22 +1771,22 @@ static int issue_buildweapon(char* unit, int count)
 
 /* What slot 0's BuildWeapon nodes on +0x60 still have to build, summed: the result's read-back of a
    buildweapon order. The list is the game thread's, walked on it, at most SCN_LIST_MAX nodes. */
-static int buildweapon_queued(char* unit)
+static int buildweapon_queued(UnitStruct* unit)
 {
     const int   act = buildweapon_action();
-    const char* n = *(const char**)(unit + U_SUBORDERS);
-    int         k, sum = 0;
+    const UnitOrdersStruct* n = unit->BackgroundOrder;
+    int                     k, sum = 0;
 
-    for (k = 0; act && n && k < SCN_LIST_MAX && readable(n, ON_NEXT + 4); k++)
+    for (k = 0; act && n && k < SCN_LIST_MAX && readable(n, sizeof *n); k++)
     {
-        if (*(const unsigned char*)(n + ON_ACTION) == (unsigned)act && !*(const int*)(n + ON_P1))
-            sum += *(const int*)(n + ON_COUNT);
-        n = *(const char* const*)(n + ON_NEXT);
+        if (n->COBHandler_index == (unsigned)act && !n->BuildUnitID)
+            sum += n->BuildCount;
+        n = n->NextOrder;
     }
     return sum;
 }
 
-static int issue_one(int cmd, char* unit, void* target, int* pos, int count, int shift)
+static int issue_one(int cmd, UnitStruct* unit, void* target, int* pos, int count, int shift)
 {
     int   index = -1;
     char* resolved;
@@ -1947,15 +1877,15 @@ static struct { int of, issued, refused, deaths, cleared, skipped; } g_dl;
 static unsigned char g_slotbits[SCN_SLOT_MAX / 8 + 1];
 
 /* The slot of a unit pointer the apply holds, or -1 when it is not a slot of the array. */
-static int slot_of(char* ta, char* u)
+static int slot_of(TAdynmemStruct* ta, UnitStruct* u)
 {
-    char* beg = *(char**)(ta + OFF_BEGIN);
-    char* end = *(char**)(ta + OFF_END);
+    UnitStruct* beg = ta->BeginUnitsArray_p;
+    UnitStruct* end = ta->EndOfUnitsArray_p;
 
-    if (!u || u < beg || u > end || (size_t)(u - beg) % UNIT_STRIDE)
+    if (!u || u < beg || u > end || (size_t)unit_bytes(beg, u) % UNIT_STRIDE)
         return -1;
 
-    return (int)((u - beg) / UNIT_STRIDE);
+    return (int)(unit_bytes(beg, u) / UNIT_STRIDE);
 }
 
 /* The unit in `slot` when it is still the unit the entry watched, else 0. BOUNDED: the slot
@@ -1963,40 +1893,40 @@ static int slot_of(char* ta, char* u)
    before any address is formed. A unit whose death is pending (+0x110 bit 14, which the next
    step's reaper turns into the death, 0x48AFB9..0x48AFD1) still has its alive bit; it is dead
    here, so its order is counted under deaths and never issued. */
-static char* watched_unit(char* beg, char* end, int slot, unsigned short type,
+static UnitStruct* watched_unit(UnitStruct* beg, UnitStruct* end, int slot, unsigned short type,
                           unsigned char owner)
 {
-    char* u;
+    UnitStruct* u;
 
-    if (!beg || slot < 0 || (size_t)slot > (size_t)(end - beg) / UNIT_STRIDE)
+    if (!beg || slot < 0 || (size_t)slot > (size_t)unit_bytes(beg, end) / UNIT_STRIDE)
         return 0;
 
-    u = beg + (size_t)slot * UNIT_STRIDE;
+    u = beg + slot;
 
-    if ((*(unsigned*)(u + U_STATE) & (0x10000000u | U_DYING)) != 0x10000000u ||
-        *(unsigned short*)(u + U_TYPEWORD) != type || *(unsigned char*)(u + U_OWNER) != owner)
+    if ((u->UnitSelected & (0x10000000u | U_DYING)) != 0x10000000u ||
+        (unsigned short)u->UnitID != type || u->cOwnerID != owner)
         return 0;
 
     return u;
 }
 
 /* The def word of feature cell `cell`, bounded by the live grid's own size. */
-static int feat_cell_def(char* ta, int cell, unsigned short* def)
+static int feat_cell_def(TAdynmemStruct* ta, int cell, unsigned short* def)
 {
-    int   fx = *(int*)(ta + OFF_FMAPX);
-    int   fy = *(int*)(ta + OFF_FMAPY);
-    char* fm = *(char**)(ta + OFF_FMAP);
-    char* c;
+    int   fx = ta->FeatureMapSizeX;
+    int   fy = ta->FeatureMapSizeY;
+    FeatureStruct* fm = ta->FeatureMap;
+    FeatureStruct* c;
 
     if (!fm || fx <= 0 || fy <= 0 || cell < 0 || (long long)cell >= (long long)fx * fy)
         return 0;
 
-    c = fm + (size_t)cell * FM_STRIDE;
+    c = &fm[cell];
 
-    if (!readable(c, FM_STRIDE))
+    if (!readable(c, sizeof *c))
         return 0;
 
-    *def = *(unsigned short*)(c + FM_DEF);
+    *def = c->FeatureDefIndex;
     return 1;
 }
 
@@ -2024,7 +1954,7 @@ static int delay_drop_other_level(void)
 
 /* An entry for subject `u` of order `o`, due at `base`, the GameTime of the subject's create,
    plus its after. 0 when the table is full. */
-static int delay_add(char* ta, const TASIM_WIRE_ORDER* o, int base, char* u, char* target,
+static int delay_add(TAdynmemStruct* ta, const TASIM_WIRE_ORDER* o, int base, UnitStruct* u, UnitStruct* target,
                      const int* pos)
 {
     scn_delayed* d;
@@ -2054,15 +1984,15 @@ static int delay_add(char* ta, const TASIM_WIRE_ORDER* o, int base, char* u, cha
     memcpy(d->pos, pos, sizeof d->pos);
     d->due = base + o->after;
     d->slot = slot_of(ta, u);
-    d->type = *(unsigned short*)(u + U_TYPEWORD);
-    d->owner = *(unsigned char*)(u + U_OWNER);
+    d->type = (unsigned short)u->UnitID;
+    d->owner = u->cOwnerID;
     d->tslot = d->cell = -1;
 
     if (o->kind == TASIM_TGT_UNIT && target)
     {
         d->tslot = slot_of(ta, target);
-        d->ttype = *(unsigned short*)(target + U_TYPEWORD);
-        d->towner = *(unsigned char*)(target + U_OWNER);
+        d->ttype = (unsigned short)target->UnitID;
+        d->towner = target->cOwnerID;
     }
     else if (o->kind == TASIM_TGT_FEAT && o->a >= 0 && o->a < g_wire.nfeats && fmap_x > 0)
     {
@@ -2113,15 +2043,15 @@ static void delay_cancel_cleared(void)
    visit, so the apply's creates come after the watch has seen this tick's deaths. */
 static void delay_watch(void)
 {
-    char* ta;
-    char* beg;
-    char* end;
+    TAdynmemStruct* ta;
+    UnitStruct* beg;
+    UnitStruct* end;
     int   now, i, n;
 
     if (!g_ndelay || !(ta = ta_base()))
         return;
 
-    now = *(int*)(ta + OFF_GAMETIME);
+    now = ta->GameTime;
 
     if (delay_drop_other_level() || now == g_dl_last)
         return;
@@ -2137,8 +2067,8 @@ static void delay_watch(void)
     }
 
     g_dl_last = now;
-    beg = *(char**)(ta + OFF_BEGIN);
-    end = *(char**)(ta + OFF_END);
+    beg = ta->BeginUnitsArray_p;
+    end = ta->EndOfUnitsArray_p;
 
     if (!readable(beg, UNIT_STRIDE) || end < beg || !readable(end, UNIT_STRIDE))
         beg = end = 0;
@@ -2146,8 +2076,8 @@ static void delay_watch(void)
     for (i = n = 0; i < g_ndelay; i++)
     {
         scn_delayed*   d = &g_delay[i];
-        char*          u = watched_unit(beg, end, d->slot, d->type, d->owner);
-        char*          t = 0;
+        UnitStruct*          u = watched_unit(beg, end, d->slot, d->type, d->owner);
+        UnitStruct*          t = 0;
         unsigned short def;
         int            pos[3];
 
@@ -2272,13 +2202,13 @@ static struct { int of, made, refused, skipped, issued, delayed, ord_refused, or
      a slot as well (THE OPEN HOLE above);
    - no pending delayed entry watches it, as subject or unit target: the watch would take a new
      unit of the same type and owner for the one it watched (the invariant above). */
-static int sched_slot_ok(char* ta, unsigned idx)
+static int sched_slot_ok(TAdynmemStruct* ta, unsigned idx)
 {
-    char* rec = *(char**)(ta + OFF_BEGIN) + (size_t)idx * UNIT_STRIDE;
+    UnitStruct* rec = ta->BeginUnitsArray_p + idx;
     int   i;
 
     if (!idx || idx > SCN_SLOT_MAX || !readable(rec, UNIT_STRIDE) ||
-        *(unsigned short*)(rec + U_TYPEWORD) ||
+        rec->UnitID ||
         (g_sc_cleared[idx >> 3] & (1u << (idx & 7))))
         return 0;
 
@@ -2324,14 +2254,14 @@ static void sched_cancel(const char* why)
 
 /* At the head of every apply: what an earlier apply left pending is cancelled, and the table is
    this apply's. */
-static void sched_begin(char* ta)
+static void sched_begin(TAdynmemStruct* ta)
 {
     sched_cancel("a later apply");
     g_nsched = g_nsched_ord = 0;
     memset(&g_sc, 0, sizeof g_sc);
     memset(g_sc_cleared, 0, sizeof g_sc_cleared);
     g_sc_level = s_levelGen;
-    g_sc_last = *(int*)(ta + OFF_GAMETIME);
+    g_sc_last = ta->GameTime;
     g_sc_apply = g_sc_last;
     g_sc_next = 0x7FFFFFFF;
 }
@@ -2433,9 +2363,9 @@ static int sched_add_order(const TASIM_WIRE_ORDER* o)
 }
 
 /* A row's create, at its due visit: 1 made, 0 refused with a line naming why. */
-static int sched_create(char* ta, scn_sched* e, int now)
+static int sched_create(TAdynmemStruct* ta, scn_sched* e, int now)
 {
-    char*       pl = player_at(ta, e->wu.owner);
+    PlayerStruct*       pl = player_at(ta, e->wu.owner);
     unsigned    idx = 0;
     const char* why = 0;
 
@@ -2443,8 +2373,8 @@ static int sched_create(char* ta, scn_sched* e, int now)
         (!(idx = slot_index(ta, e->wu.owner, e->wu.slot)) || !sched_slot_ok(ta, idx)))
         why = "its slot is not one a create may ask for (sched_slot_ok)";
     /* the seat test resolve_all made at the apply, again: the create indexes +0x78 */
-    else if (!pl || !*(int*)(pl + PL_ACTIVE) || !*(unsigned char*)(pl + PL_TYPE) ||
-             !*(char**)(pl + PL_GROUPS))
+    else if (!pl || !pl->PlayerActive || !pl->My_PlayerType ||
+             !pl->SQUADS_p)
         why = "its player has no seat now";
     else if (!create_one(&e->wu, &e->u, e->alt, idx, g_sc_fresh))
         why = "the engine refused it";
@@ -2463,7 +2393,7 @@ static int sched_create(char* ta, scn_sched* e, int now)
    unit of its own create tick. */
 static void sched_watch(void)
 {
-    char* ta;
+    TAdynmemStruct* ta;
     int   now, i;
 
     if (!g_sc_pending || !(ta = ta_base()))
@@ -2475,7 +2405,7 @@ static void sched_watch(void)
         return;
     }
 
-    now = *(int*)(ta + OFF_GAMETIME);
+    now = ta->GameTime;
 
     if (now == g_sc_last)
         return;
@@ -2540,7 +2470,7 @@ static void sched_watch(void)
 
         if (!q->after)
         {
-            if (issue_one(q->cmd, (char*)s->u.unit, t ? t->u.unit : 0, pos, q->count, q->queue))
+            if (issue_one(q->cmd, s->u.unit, t ? t->u.unit : 0, pos, q->count, q->queue))
                 g_sc.issued++;
             else
             {
@@ -2557,7 +2487,7 @@ static void sched_watch(void)
         o.a = q->count;
         o.queue = q->queue;
         o.after = q->after;
-        if (delay_add(ta, &o, now, (char*)s->u.unit, t ? (char*)t->u.unit : 0, pos))
+        if (delay_add(ta, &o, now, s->u.unit, t ? t->u.unit : 0, pos))
             g_sc.delayed++;
         else
         {
@@ -2573,13 +2503,13 @@ static void sched_watch(void)
 
 static void issue_orders(void)
 {
-    char* ta = *(char**)TA_MAINPP;
+    TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
     int i;
 
     for (i = 0; i < g_wire.norders; i++)
     {
         TASIM_WIRE_ORDER*  o = &g_wire.orders[i];
-        char*       subj[SCN_MAX_SEL];
+        UnitStruct*       subj[SCN_MAX_SEL];
         const char* sname = "";
         const char* why = 0;
         int         nsubj = 0, s;
@@ -2614,11 +2544,11 @@ static void issue_orders(void)
             scn_unit* u = &g_units[o->uord];
             sname = wu->type;
             if (u->unit)
-                subj[nsubj++] = (char*)u->unit;
+                subj[nsubj++] = u->unit;
         }
         else if (o->subj == TASIM_SUBJ_LIVE)
         {
-            char* u = live_by_index(ta, o->uord, o->sexp, &why);
+            UnitStruct* u = live_by_index(ta, o->uord, o->sexp, &why);
             sname = o->sexp[0] ? o->sexp : "that unit";
             if (u)
                 subj[nsubj++] = u;
@@ -2664,7 +2594,7 @@ static void issue_orders(void)
         else if (o->kind == TASIM_TGT_UNIT && o->tlive)
         {
             int x, alt, y;
-            char* t = live_by_index(ta, o->a, o->texp, &why);
+            UnitStruct* t = live_by_index(ta, o->a, o->texp, &why);
             if (!t)
             {
                 g_ord_fail++;
@@ -2722,7 +2652,7 @@ static void issue_orders(void)
         if (o->after > 0)
         {
             for (s = 0; s < nsubj; s++)
-                if (!delay_add(ta, o, g_gametime, subj[s], (char*)target, pos))
+                if (!delay_add(ta, o, g_gametime, subj[s], (UnitStruct*)target, pos))
                 {
                     g_ord_fail++;
                     scn_err("order %d: %d delayed orders are pending already", i,
@@ -2754,15 +2684,15 @@ static void issue_orders(void)
                the engine relocating or clamping a target. */
             if (!g_probe_have && havepos)
             {
-                char* ord = *(char**)(subj[s] + U_ORDERS);
+                const UnitOrdersStruct* ord = subj[s]->UnitOrders;
                 g_probe_pass[0] = pos[0] >> 16;
                 g_probe_pass[1] = pos[1] >> 16;
                 g_probe_pass[2] = pos[2] >> 16;
-                if (readable(ord, UO_POS + 12))
+                if (readable(&ord->Pos, sizeof ord->Pos))
                 {
-                    g_probe_stored[0] = *(int*)(ord + UO_POS)       >> 16;
-                    g_probe_stored[1] = *(int*)(ord + UO_POS + 4)   >> 16;
-                    g_probe_stored[2] = *(int*)(ord + UO_POS + 8)   >> 16;
+                    g_probe_stored[0] = (short)ord->Pos.X;
+                    g_probe_stored[1] = (short)ord->Pos.Z;
+                    g_probe_stored[2] = (short)ord->Pos.Y;
                     g_probe_have = 1;
                 }
             }
@@ -2839,12 +2769,12 @@ static void resolve_camera(void)
    (its end the last slot, inclusive) and on a stride boundary, and a unit's def is taken by its
    type word below UNITINFOCount, which for a live unit names the def +0x92 points at
    (engine/units.md, the +0x92 row). */
-static void reset_pass_results(char* ta)
+static void reset_pass_results(TAdynmemStruct* ta)
 {
-    char*    beg   = *(char**)(ta + OFF_BEGIN);
-    char*    end   = *(char**)(ta + OFF_END);
-    char*    defs  = *(char**)(ta + OFF_UDEFS);
-    unsigned count = *(unsigned*)(ta + OFF_UCOUNT);
+    UnitStruct*    beg   = ta->BeginUnitsArray_p;
+    UnitStruct*    end   = ta->EndOfUnitsArray_p;
+    UnitDefStruct* defs = ta->UnitDef;
+    unsigned count = ta->UNITINFOCount;
     int      i;
 
     if (!g_fresh_reset)
@@ -2852,57 +2782,57 @@ static void reset_pass_results(char* ta)
 
     for (i = 0; i < g_wire.npl; i++)
     {
-        char* pl = player_at(ta, g_wire.pl[i].slot);
-        char* first;
-        char* last;
-        char* u;
+        PlayerStruct* pl = player_at(ta, g_wire.pl[i].slot);
+        UnitStruct* first;
+        UnitStruct* last;
+        UnitStruct* u;
         float emax = 0.0f, mmax = 0.0f;
 
         /* a free record or an inactive one gets no economy pass (0x465508..0x465523) and
            owns no units to sum */
-        if (!pl || !*(int*)(pl + PL_ACTIVE) || *(unsigned char*)(pl + PL_SELF) == 10)
+        if (!pl || !pl->PlayerActive || pl->PlayerAryIndex == 10)
             continue;
 
-        first = *(char**)(pl + PL_FIRSTUNIT);
-        last  = *(char**)(pl + PL_LASTUNIT);
+        first = pl->Units;
+        last  = pl->UnitsAry_End;
 
         if (defs && count <= 16384u && readable(beg, UNIT_STRIDE) && end >= beg &&
             first >= beg && last <= end && first <= last &&
-            (size_t)(first - beg) % UNIT_STRIDE == 0 && (size_t)(last - beg) % UNIT_STRIDE == 0)
+            (size_t)unit_bytes(beg, first) % UNIT_STRIDE == 0 && (size_t)unit_bytes(beg, last) % UNIT_STRIDE == 0)
         {
-            for (u = first; u <= last; u += UNIT_STRIDE)
+            for (u = first; u <= last; u++)
             {
-                unsigned       st = *(unsigned*)(u + U_STATE);
-                unsigned short t  = *(unsigned short*)(u + U_TYPEWORD);
-                char*          d;
+                unsigned       st = u->UnitSelected;
+                unsigned short t  = (unsigned short)u->UnitID;
+                UnitDefStruct*          d;
 
                 if ((st & (0x10000000u | U_DYING)) != 0x10000000u ||
-                    *(float*)(u + U_NANOFRAME) != 0.0f || t >= count)
+                    u->Nanoframe != 0.0f || t >= count)
                     continue;
 
-                d = defs + (size_t)t * UD_STRIDE;
-                mmax += *(float*)(d + UD_MSTORE);
-                emax += *(float*)(d + UD_ESTORE);
+                d = &defs[t];
+                mmax += d->metalstorage;
+                emax += d->energystorage;
             }
         }
 
-        if (*(unsigned char*)(pl + PL_BASEFLAG) & 1)
+        if (pl->AddPlayerStorage_word & 1)
         {
-            emax += *(float*)(pl + PL_BASESTORE_E);
-            mmax += *(float*)(pl + PL_BASESTORE_M);
+            emax += pl->PlayerRes.fPlayerEnergyStorage;
+            mmax += pl->PlayerRes.fPlayerMetalStorage;
         }
 
-        if (g_wire.pl[i].energy != TASIM_WIRE_UNSET && emax < *(float*)(pl + PL_ENERGY))
-            emax = *(float*)(pl + PL_ENERGY);
-        if (g_wire.pl[i].metal != TASIM_WIRE_UNSET && mmax < *(float*)(pl + PL_METAL))
-            mmax = *(float*)(pl + PL_METAL);
+        if (g_wire.pl[i].energy != TASIM_WIRE_UNSET && emax < pl->PlayerRes.fCurrentEnergy)
+            emax = pl->PlayerRes.fCurrentEnergy;
+        if (g_wire.pl[i].metal != TASIM_WIRE_UNSET && mmax < pl->PlayerRes.fCurrentMetal)
+            mmax = pl->PlayerRes.fCurrentMetal;
 
-        *(float*)(pl + PL_EINCOME)   = 0.0f;
-        *(float*)(pl + PL_EEXPENSE)  = 0.0f;
-        *(float*)(pl + PL_MINCOME)   = 0.0f;
-        *(float*)(pl + PL_MEXPENSE)  = 0.0f;
-        *(float*)(pl + PL_MAXENERGY) = emax;
-        *(float*)(pl + PL_MAXMETAL)  = mmax;
+        pl->PlayerRes.fEnergyProducton   = 0.0f;
+        pl->PlayerRes.fEnergyExpense  = 0.0f;
+        pl->PlayerRes.fMetalProduction   = 0.0f;
+        pl->PlayerRes.fMetalExpense  = 0.0f;
+        pl->PlayerRes.fMaxEnergyStorage = emax;
+        pl->PlayerRes.fMaxMetalStorage  = mmax;
     }
 }
 
@@ -2932,7 +2862,7 @@ static void reset_pass_results(char* ta)
    the players phase that runs the scan and this apply's visit run on the game thread, between
    two steps, so a pointer read here is the live object or NULL; the store is one dword the scan
    reads and writes on that same thread. */
-static void reset_weapon_scans(char* ta)
+static void reset_weapon_scans(TAdynmemStruct* ta)
 {
     int i;
 
@@ -2941,8 +2871,8 @@ static void reset_weapon_scans(char* ta)
 
     for (i = 0; i < 10; i++)
     {
-        char* pl = player_at(ta, i);
-        char* ai = pl ? *(char**)(pl + PL_AIOBJ) : 0;
+        PlayerStruct* pl = player_at(ta, i);
+        char* ai = pl ? (char*)pl->AiConfig : 0;
 
         if (ai && readable(ai + AI_SCAN, 4))
             *(char**)(ai + AI_SCAN) = 0;
@@ -2951,7 +2881,7 @@ static void reset_weapon_scans(char* ta)
 
 static void apply_now(void)
 {
-    char* ta = ta_base();
+    TAdynmemStruct* ta = ta_base();
     int   bad;
 
     if (!ta)
@@ -2962,16 +2892,16 @@ static void apply_now(void)
 
     sched_begin(ta);
     load_map_extents(ta);
-    g_gametime = *(int*)(ta + OFF_GAMETIME);
-    g_limit_live = *(unsigned short*)(ta + OFF_LIMIT);
-    g_perplayer_live = *(unsigned short*)(ta + OFF_PERPLAYER);
+    g_gametime = ta->GameTime;
+    g_limit_live = ta->ActualUnitLimit;
+    g_perplayer_live = ta->MaxUnitNumberPerPlayer;
 
     {
-        char* beg = *(char**)(ta + OFF_BEGIN);
-        char* end = *(char**)(ta + OFF_END);
+        UnitStruct* beg = ta->BeginUnitsArray_p;
+        UnitStruct* end = ta->EndOfUnitsArray_p;
         if (readable(beg, UNIT_STRIDE) && end >= beg &&
-            (size_t)(end - beg) <= (size_t)UNIT_STRIDE * SCN_SLOT_MAX)
-            g_cap = (int)((end - beg) / UNIT_STRIDE) + 1;
+            (size_t)unit_bytes(beg, end) <= (size_t)UNIT_STRIDE * SCN_SLOT_MAX)
+            g_cap = (int)(unit_bytes(beg, end) / UNIT_STRIDE) + 1;
     }
 
     if (map_w <= 0 || map_h <= 0)
@@ -3124,11 +3054,11 @@ static void write_result(JOUT* f)
 
     if (g_wire.npl)
     {
-        char* ta = ta_base();
+        TAdynmemStruct* ta = ta_base();
         jp(f, ",\"players\":{");
         for (i = 0; i < g_wire.npl; i++)
         {
-            char* pl = ta ? player_at(ta, g_wire.pl[i].slot) : 0;
+            PlayerStruct* pl = ta ? player_at(ta, g_wire.pl[i].slot) : 0;
             jp(f, "%s\"%d\":{", i ? "," : "", g_wire.pl[i].slot);
             jp(f, "\"requested\":{\"metal\":%d,\"energy\":%d}",
                     g_wire.pl[i].metal == TASIM_WIRE_UNSET ? -1 : g_wire.pl[i].metal,
@@ -3138,7 +3068,7 @@ static void write_result(JOUT* f)
                     g_pl_got_energy[i] == TASIM_WIRE_UNSET ? -1 : g_pl_got_energy[i]);
             if (pl)
                 jp(f, ",\"now\":{\"metal\":%d,\"energy\":%d}",
-                        (int)*(float*)(pl + PL_METAL), (int)*(float*)(pl + PL_ENERGY));
+                        (int)pl->PlayerRes.fCurrentMetal, (int)pl->PlayerRes.fCurrentEnergy);
             if (g_wire.pl[i].hasstore && g_pl_got_mstore[i] >= 0.0f)
                 jp(f, ",\"storage\":[%.9g,%.9g]", (double)g_pl_got_mstore[i],
                         (double)g_pl_got_estore[i]);
@@ -3184,8 +3114,8 @@ static void write_result(JOUT* f)
    tables grown to hold them. TA's thread, in play: the caller's Step runs at the in-play callback. */
 static void arena_size(void)
 {
-    char*  ta = *(char**)TA_MAINPP;
-    int    slots = readable(ta, OFF_GAMETIME + 4) ? *(unsigned short*)(ta + OFF_USLOTS) : 0;
+    TAdynmemStruct*  ta = *TAmainStruct_PtrPtr;
+    int    slots = readable(ta, offsetof(TAdynmemStruct, GameTime) + sizeof ta->GameTime) ? ta->UnitArraySlots : 0;
     size_t n = (size_t)slots;
 
     s_maxUnits = s_maxOrders = slots;
@@ -3216,19 +3146,12 @@ static void arena_size(void)
    (PipeDriving::ClampEye, which the pin uses too), and written with the
    scroll target the eye eases to, at the apply's visit, between two steps, where the pin writes
    them too. A `pin` then holds exactly the eye reported here, through the pipe's `eye`. */
-#define OFF_VIEW_W     0x37E37     /* u32 the world view's size                   */
-#define OFF_VIEW_H     0x37E3B
-#define OFF_EYE_X      0x1431F     /* i32 the camera eye                          */
-#define OFF_EYE_Y      0x14323
-#define OFF_SCROLLTO_X 0x14327     /* i32 the scroll target the eye eases to      */
-#define OFF_SCROLLTO_Y 0x1432B
-
 static void place_camera(const PipeFrame* f)
 {
-    char* ta = ta_base();
+    TAdynmemStruct* ta = ta_base();
     int   gw, gh, ex, ey;
 
-    if (!g_cam_have || !ta || !readable(ta + OFF_VIEW_W, 8) || !readable(ta + OFF_EYE_X, 0x10))
+    if (!g_cam_have || !ta || !readable(&ta->GameScreenWidth, 8) || !readable(&ta->EyeBallMapXPos, 0x10))
         return;
 
     gw = f && f->game_width  > 0 ? f->game_width  : 640;
@@ -3239,10 +3162,10 @@ static void place_camera(const PipeFrame* f)
 
     PipeDriving::ClampEye(&ex, &ey);
 
-    *(int*)(ta + OFF_EYE_X) = ex;
-    *(int*)(ta + OFF_EYE_Y) = ey;
-    *(int*)(ta + OFF_SCROLLTO_X) = ex;
-    *(int*)(ta + OFF_SCROLLTO_Y) = ey;
+    ta->EyeBallMapXPos = ex;
+    ta->EyeBallMapYPos = ey;
+    ta->MapXScrollingTo = ex;
+    ta->MapYScrollingTo = ey;
 
     g_eye_x = ex;
     g_eye_y = ey;

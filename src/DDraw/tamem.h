@@ -540,7 +540,8 @@ struct TAdynmemStruct{
 	int EyeBallMapYPos;   //0x14323
 	int MapXScrollingTo; //0x14327
 	int MapYScrollingTo; //0x1432B
-	char data24[0x24];
+	char data24[0x22];
+	unsigned short UnitArraySlots; //0x14351: the unit array's slot count, stored at 0x4854EF
 	unsigned int  UnitsCounter;
 	UnitStruct *BeginUnitsArray_p ;//UnitStruct *
 	UnitStruct *EndOfUnitsArray_p; //0x1435B UnitStruct *
@@ -658,7 +659,7 @@ struct TAdynmemStruct{
 	unsigned int  field_391CB;
 	char field_391CF[26];
 	GameingState *GameingState_Ptr; //0x391E9
-	int data34;
+	void *LevelObjective; //0x391ED: the level's objective (its +0x88 dword arms the end tests)
 	int State_GUI_CallBack;//0x0391F1
 	LPVOID GUI_CallBack;
 	void* COMIXFontHandle;
@@ -776,7 +777,8 @@ struct FeatureDefStruct {
 	short Damage;
 	float Energy;
 	float Metal;
-	char unknownField_F4[6];
+	unsigned short FeatureDead; // 0xF4: the index of the def FeatureDead names
+	char unknownField_F6[4];
 	char Height;
 	char SpreadChance;
 	char Reproduce;
@@ -1014,26 +1016,45 @@ enum UnitSelectState
 	UnitInSight_State		 = 0x40
 };
 
+// One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
+// copies the def's weapon to +0x0C (0x49E0B0) and sets bit 4 of +0x1B; Standing_FireOrder
+// clears the targets of the slots with that bit (0x40313F) (engine/weapons.md, units.md).
+struct UnitWeaponSlot {
+  char data0[8];
+  unsigned int AimComplete;    // 0x08: non-zero once the aim script has finished
+  WeaponStruct *Weapon;        // 0x0C: written only by the slot init
+  char data10[6];
+  unsigned short AimHeading;   // 0x16
+  unsigned short AimPitch;     // 0x18
+  unsigned char Stockpile;     // 0x1A: the stockpile count (Weapon1Dotte for slot 0)
+  unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0
+};
+
 struct UnitStruct {
   union {
     int IsUnit;   // non-zero in a slot that holds a unit
     void *Mover;  // 0x00: the unit's mover object (its course at +0, its movement class at +4)
   };
-  char data1[12];
-  WeaponStruct *Weapon1;
-  char data2[10];
-  char Weapon1Dotte;
-  char Weapon1Valid;
-  char data3_[12];
-  WeaponStruct *Weapon2;
-  char data4[10];
-  char Weapon2Dotte;
-  char Weapon2Valid;
-  char data4_[12];
-  WeaponStruct *Weapon3;
-  char data5[10];
-  char Weapon3Dotte;
-  char Weapon3Valid;
+  union {
+    struct {
+      char data1[12];
+      WeaponStruct *Weapon1;
+      char data2[10];
+      char Weapon1Dotte;
+      char Weapon1Valid;
+      char data3_[12];
+      WeaponStruct *Weapon2;
+      char data4[10];
+      char Weapon2Dotte;
+      char Weapon2Valid;
+      char data4_[12];
+      WeaponStruct *Weapon3;
+      char data5[10];
+      char Weapon3Dotte;
+      char Weapon3Valid;
+    };
+    UnitWeaponSlot WeaponSlots[3]; // 0x04: the same bytes, one record a slot
+  };
   char Data5_[4];
   UnitOrdersStruct *UnitOrders;			//0x5c
   UnitOrdersStruct *BackgroundOrder;	//0x60
@@ -2067,6 +2088,24 @@ static_assert(sizeof(WeaponStruct)                            == 0x115,  "Weapon
 static_assert(offsetof(UnitStruct, Weapon1)                   == 0x10,   "UnitWeapons[0].p_Weapon");
 static_assert(offsetof(UnitStruct, Weapon2)                   == 0x2C,   "UnitWeapons[1].p_Weapon");
 static_assert(offsetof(UnitStruct, Weapon3)                   == 0x48,   "UnitWeapons[2].p_Weapon");
+static_assert(sizeof(UnitWeaponSlot)                          == 0x1C,   "UnitWeaponSlot stride");
+static_assert(offsetof(UnitWeaponSlot, AimComplete)           == 0x08,   "UnitWeaponSlot.AimComplete");
+static_assert(offsetof(UnitWeaponSlot, Weapon)                == 0x0C,   "UnitWeaponSlot.Weapon");
+static_assert(offsetof(UnitWeaponSlot, AimHeading)            == 0x16,   "UnitWeaponSlot.AimHeading");
+static_assert(offsetof(UnitWeaponSlot, AimPitch)              == 0x18,   "UnitWeaponSlot.AimPitch");
+static_assert(offsetof(UnitWeaponSlot, Stockpile)             == 0x1A,   "UnitWeaponSlot.Stockpile");
+static_assert(offsetof(UnitWeaponSlot, Flags)                 == 0x1B,   "UnitWeaponSlot.Flags");
+static_assert(offsetof(UnitStruct, WeaponSlots)               == 0x04,   "UnitStruct.WeaponSlots");
+static_assert(offsetof(UnitStruct, Weapon1Dotte)              == 0x1E,   "UnitWeapons[0].Stockpile");
+static_assert(offsetof(UnitStruct, Data5_)                    == 0x58,   "UnitStruct weapon slots end");
+static_assert(offsetof(UnitStruct, UnitOrders)                == 0x5C,   "UnitStruct.UnitOrders");
+static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
+static_assert(offsetof(TAdynmemStruct, BeginUnitsArray_p)     == 0x14357,"TAdynmemStruct.BeginUnitsArray_p");
+static_assert(offsetof(TAdynmemStruct, LevelObjective)        == 0x391ED,"TAdynmemStruct.LevelObjective");
+static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynmemStruct.State_GUI_CallBack");
+static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
+static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");
+static_assert(offsetof(FeatureDefStruct, FeatureMask)         == 0xFE,   "FeatureDefStruct.FeatureMask");
 static_assert(offsetof(WeaponStruct, EdgeEffectivnes)         == 0xD8,   "WeaponTypedef.edgeeffectiveness");
 static_assert(offsetof(TAdynmemStruct, NumProjectiles)        == 0x141F3, "PROJECTILES_ARRAY_Count");
 static_assert(offsetof(TAdynmemStruct, FeatureMapSizeX)       == 0x14233, "TNTMemStruct.TilesWidth");

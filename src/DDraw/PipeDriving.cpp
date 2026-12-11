@@ -17,36 +17,15 @@
 
 // Engine addresses. Every one is the same in the retail 3.1 exe and the 3.9.02 exe TADR runs on
 // (a whole-image compare differs at six code sites, none of these).
-static const unsigned TA_MAIN_PP = 0x00511DE8;   // TAdynmemStruct**
 static const unsigned TA_GFX_PP = 0x0051FBD0;    // the graphics globals the input rings live in
-static const unsigned OFF_SCREEN_W = 0x37E1F;    // u32 logical screen, main+
-static const unsigned OFF_SCREEN_H = 0x37E23;
-static const unsigned OFF_VIEW_W = 0x37E37;      // u32 the world view's size
-static const unsigned OFF_VIEW_H = 0x37E3B;
-static const unsigned OFF_LOADFLAGS = 0x38D75;   // u16 the level load's handshake bits
-static const unsigned OFF_STATE = 0x391F1;       // i32 State_GUI_CallBack: 5 loading, 6 in play
-static const unsigned OFF_EYE_X = 0x1431F;       // i32 camera eye
-static const unsigned OFF_EYE_Y = 0x14323;
-static const unsigned OFF_SCROLLTO_X = 0x14327;  // i32 the scroll target the eye eases to
-static const unsigned OFF_SCROLLTO_Y = 0x1432B;
-static const unsigned OFF_WATCHED = 0x2A42;      // u8 the order driver's player
-static const unsigned OFF_SWITCHES = 0x37F2F;    // u16 SoftwareDebugMode: the cheat and debug bits
-static const unsigned OFF_UCOUNT = 0x1438F;      // u32 UNITINFOCount
-static const unsigned OFF_UDEFS = 0x1439B;       // UnitDefStruct*, stride 0x249
-static const unsigned OFF_UBEGIN = 0x14357;      // UnitStruct* the unit array
-static const unsigned OFF_USLOTS = 0x14351;      // u16 its slot count (what 0x4854A0 allocated)
-static const unsigned UD_STRIDE = 0x249, UD_NAME = 0x20;
-static const unsigned UNIT_STRIDE = 0x118;
-static const unsigned U_X = 0x6A, U_Z = 0x6E, U_Y = 0x72;   // i32 16.16: x, altitude, map depth
-static const unsigned U_TYPEIDX = 0xA6, U_INDEX = 0xA8, U_OWNER = 0xFF, U_NANO = 0x104;
-static const unsigned U_STATE = 0x110, ST_ALIVE = 0x10000000;
+static const unsigned ST_ALIVE = 0x10000000;   // UnitStruct.UnitSelected: the slot holds a live unit
 // The input rings (graphics globals): the window procedure 0x4B5CC0 pushes, the frame pops.
 static const unsigned MR_CAP = 0x186, MR_HEAD = 0x18E, MR_TAIL = 0x192, MR_MAXCAP = 4096;
 static const unsigned KR_CAP = 0xF2, KR_HEAD = 0x16E, KR_TAIL = 0x172, KR_MAXCAP = 30;
 
-static char* Main()
+static TAdynmemStruct* Main()
 {
-	return *(char**)TA_MAIN_PP;
+	return *TAmainStruct_PtrPtr;
 }
 
 // Committed and readable: a pointer taken out of engine memory is a value until this says so.
@@ -138,12 +117,12 @@ void PipeDriving::CountFrame()
 static PipeFrame Frame()
 {
 	PipeFrame f = {};
-	char* m = Main();
+	TAdynmemStruct* m = Main();
 	f.frame_counter = s_frames;
-	if (Readable(m + OFF_SCREEN_W, 8))
+	if (Readable(&m->ScreenWidth, sizeof m->ScreenWidth) && Readable(&m->ScreenHeight, sizeof m->ScreenHeight))
 	{
-		f.game_width = (int)*(unsigned*)(m + OFF_SCREEN_W);
-		f.game_height = (int)*(unsigned*)(m + OFF_SCREEN_H);
+		f.game_width = (int)m->ScreenWidth;
+		f.game_height = (int)m->ScreenHeight;
 	}
 	f.vp_w = f.game_width;
 	f.vp_h = f.game_height;
@@ -841,16 +820,16 @@ void PipeDriving::OnTick()
 {
 	if (!s_eyePinned)
 		return;
-	char* m = Main();
-	if (!Readable(m + OFF_VIEW_W, 8) || !Readable(m + OFF_EYE_X, 0x10))
+	TAdynmemStruct* m = Main();
+	if (!Readable(&m->GameScreenWidth, 8) || !Readable(&m->EyeBallMapXPos, 0x10))
 		return;
 	int x = s_eyeX, y = s_eyeY;
 	ClampEye(&x, &y);
-	bool moved = *(int*)(m + OFF_EYE_X) != x || *(int*)(m + OFF_EYE_Y) != y;
-	*(int*)(m + OFF_EYE_X) = x;
-	*(int*)(m + OFF_EYE_Y) = y;
-	*(int*)(m + OFF_SCROLLTO_X) = x;
-	*(int*)(m + OFF_SCROLLTO_Y) = y;
+	bool moved = m->EyeBallMapXPos != x || m->EyeBallMapYPos != y;
+	m->EyeBallMapXPos = x;
+	m->EyeBallMapYPos = y;
+	m->MapXScrollingTo = x;
+	m->MapYScrollingTo = y;
 	if (moved)
 		ListVisibleUnits();
 }
@@ -863,40 +842,40 @@ void PipeDriving::OnTick()
 
 static std::string Roster()
 {
-	char* m = Main();
+	TAdynmemStruct* m = Main();
 	std::string out = "OK {";
-	if (!Readable(m + OFF_UDEFS, 4))
+	if (!Readable(&m->UnitDef, sizeof m->UnitDef))
 		return "ERR no game structure";
-	char* units = *(char**)(m + OFF_UBEGIN);
-	unsigned slots = *(unsigned short*)(m + OFF_USLOTS);
-	unsigned count = *(unsigned*)(m + OFF_UCOUNT);
-	char* defs = *(char**)(m + OFF_UDEFS);
-	int eyeX = *(int*)(m + OFF_EYE_X), eyeY = *(int*)(m + OFF_EYE_Y);
-	jp(&out, "\"eye\":[%d,%d],\"me\":%d,\"units\":[", eyeX, eyeY, *(unsigned char*)(m + OFF_WATCHED));
+	UnitStruct* units = m->BeginUnitsArray_p;
+	unsigned slots = m->UnitArraySlots;
+	unsigned count = m->UNITINFOCount;
+	UnitDefStruct* defs = m->UnitDef;
+	int eyeX = m->EyeBallMapXPos, eyeY = m->EyeBallMapYPos;
+	jp(&out, "\"eye\":[%d,%d],\"me\":%d,\"units\":[", eyeX, eyeY, (unsigned char)m->LocalHumanPlayer_PlayerID);
 	int alive = 0;
 	for (unsigned i = 0; units && i < slots; i++)
 	{
-		char* u = units + (size_t)i * UNIT_STRIDE;
-		if (!Readable(u, UNIT_STRIDE) || !(*(unsigned*)(u + U_STATE) & ST_ALIVE))
+		UnitStruct* u = &units[i];
+		if (!Readable(u, sizeof *u) || !(u->UnitSelected & ST_ALIVE))
 			continue;
-		unsigned owner = *(unsigned char*)(u + U_OWNER);
-		int type = *(short*)(u + U_TYPEIDX);
+		unsigned owner = u->cOwnerID;
+		int type = (short)u->UnitID;
 		if (owner >= 10 || type < 0 || (unsigned)type >= count)
 			continue;
-		const char* def = defs + (size_t)type * UD_STRIDE;
-		if (!Readable(def, UD_STRIDE))
+		const UnitDefStruct* def = &defs[type];
+		if (!Readable(def, sizeof *def))
 			continue;
 		char name[0x21];
-		memcpy(name, def + UD_NAME, 0x20);
+		memcpy(name, def->UnitName, 0x20);
 		name[0x20] = 0;
 		for (char* c = name; *c; c++)
 			if ((unsigned char)*c < 0x20 || (unsigned char)*c >= 0x7F || *c == '"' || *c == '\\')
 				*c = '?';
-		int wx = (short)(*(int*)(u + U_X) >> 16), wz = (short)(*(int*)(u + U_Z) >> 16), wy = (short)(*(int*)(u + U_Y) >> 16);
+		int wx = (short)u->XPos, wz = (short)u->ZPos, wy = (short)u->YPos;
 		jp(&out, "%s{\"id\":%d,\"type\":\"%s\",\"owner\":%u,\"engine_index\":%u,\"world\":[%d,%d],\"height\":%d,"
 			"\"screen\":[%d,%d],\"nano\":%.2f}", alive ? "," : "", alive + 1, name, owner,
-			*(unsigned short*)(u + U_INDEX), wx, wy, wz, wx - eyeX + 128, wy - wz / 2 - eyeY + 32,
-			*(float*)(u + U_NANO));
+			(unsigned short)u->UnitInGameIndex, wx, wy, wz, wx - eyeX + 128, wy - wz / 2 - eyeY + 32,
+			u->Nanoframe);
 		alive++;
 	}
 	jp(&out, "],\"alive\":%d}", alive);
@@ -917,10 +896,10 @@ static const struct { const char* name; unsigned bit; } s_switches[] = {
 
 static std::string Switches(std::istringstream& iss)
 {
-	char* m = Main();
-	if (!Writable(m + OFF_SWITCHES, 2))
+	TAdynmemStruct* m = Main();
+	if (!Writable(&m->SoftwareDebugMode, sizeof m->SoftwareDebugMode))
 		return "OK {\"ok\":0,\"note\":\"no game structure yet\"}";
-	unsigned short* sw = (unsigned short*)(m + OFF_SWITCHES);
+	unsigned short* sw = (unsigned short*)&m->SoftwareDebugMode;
 	unsigned before = *sw, after = before;
 	std::string t, bad;
 	while (iss >> t)
@@ -1005,10 +984,10 @@ bool PipeDriving::Loading()
 	// bit 1 its last store at 0x497C5F, both cleared only by the in-play entry's bulk store at
 	// 0x498480, after state 6) saying it has started and not finished, whatever state a path left.
 	// x86 keeps the loader's stores in order, so its last one seen means every earlier one is.
-	char* m = Main();
-	if (!Readable(m + OFF_STATE, 4) || !Readable(m + OFF_LOADFLAGS, 2))
+	TAdynmemStruct* m = Main();
+	if (!Readable(&m->State_GUI_CallBack, 4) || !Readable(&m->LoadFlags, sizeof m->LoadFlags))
 		return false;
-	return *(int*)(m + OFF_STATE) == 5 || (*(unsigned short*)(m + OFF_LOADFLAGS) & 3) == 1;
+	return m->State_GUI_CallBack == 5 || (m->LoadFlags & 3) == 1;
 }
 
 void PipeDriving::AfterFault()
