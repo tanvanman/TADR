@@ -77,6 +77,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
   Factory Repeat Queue and Pause Production buttons           y     n     n      n     n      n      n
   Megamap quick second click gives the prepared order         n     y     n      n     n      n      n
+  Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -130,6 +131,9 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.12
+- Fixed a crash when a Juggernaut or Goliath fired almost straight up at a nearby target (escalation; thanks RDKL)
 
 *2026.12.11
 - Megamap: a quick second click no longer drops your order or locks the megamap until Esc (both mouse interfaces; thanks
