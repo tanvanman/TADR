@@ -614,3 +614,13 @@
 #if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE && !USEMEGAMAP
 #error "MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE requires USEMEGAMAP 1"
 #endif
+
+// BallisticDivZeroGuard: stops the divide by zero at 0x49CF19 (UnitScript_FireWeaponBallistic) by
+// moving a burnblow shot's pitch out of the band where MulCos is 0. Changes only shots that crash
+// today. See BallisticDivZeroGuard.h.
+#ifndef BALLISTIC_DIVZERO_GUARD_ENABLE
+#error "config_*.h must define BALLISTIC_DIVZERO_GUARD_ENABLE"
+#endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE != 0 && BALLISTIC_DIVZERO_GUARD_ENABLE != 1
+#error "BALLISTIC_DIVZERO_GUARD_ENABLE must be 0 or 1"
+#endif

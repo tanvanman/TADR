@@ -224,3 +224,7 @@
 
 // Megamap: the second press of a double-click gives the order a single press would; see MegamapControl.cpp.
 #define MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE 0
+
+// Burnblow shells whose pitch would divide by zero at 0x49CF19 are fired at the nearest pitch that
+// does not; see BallisticDivZeroGuard.h.
+#define BALLISTIC_DIVZERO_GUARD_ENABLE 0
