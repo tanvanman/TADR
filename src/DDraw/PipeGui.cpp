@@ -428,8 +428,7 @@ void PipeGuiSnapshot(const PipeFrame* f, JOUT* out)
     if (total > MAX_GADGETS)
     {
         char b[96];
-        _snprintf(b, sizeof b, "ui: totalgadgets=%d clamped to %d", total, MAX_GADGETS);
-        b[sizeof b - 1] = 0;
+        _snprintf_s(b, sizeof b, _TRUNCATE, "ui: totalgadgets=%d clamped to %d", total, MAX_GADGETS);
         ulog(b);
         total = MAX_GADGETS;
     }
