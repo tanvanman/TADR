@@ -288,11 +288,14 @@ typedef struct _GUIInfo
 	int field_58;
 	int field_5C;
 	int UIChange_f;  // index into TheActive_GUIMEM->ControlsAry that was fiddled, or -1
-	int PressedGadgetIndex; // Native GUI mouse capture, or -1.
+	// The gadget holding the GUI's input, or -1: the gadget the mouse handler captures (its store
+	// at 0x4AA3CE; 0x4AA67B, 0x4AA7A9 and 0x4A9673 release it), and the text field being edited,
+	// which 0x49FC50 sets beside EditCaret.
+	int PressedGadgetIndex;
 	int field_68;
 	int field_6C;
 	int field_70;
-	int field_74;
+	int EditCaret;   // the edited field's caret, a character offset (0x49FCD5, 0x4A0AB6, 0x4AB6E3)
 	int SliderThumbDragging;
 	char field_7C[60];
 	char  field_B8[2042];
@@ -1511,11 +1514,12 @@ typedef struct _GUI2IDControl
 	char field_B3[7];
 	__int16 selected_i;
 	__int16 top_i;
-	__int16 field_BE;
+	__int16 maxtop;          // 0xBE: the largest top_i, count less the rows shown
 	__int16 count;
-	char field_C2[16];
+	char* itemtext;          // 0xC2: the items, one blob separated by '\0' or '\n' (0x4B6AF0), when attribs bit 0x10
+	char field_C6[12];
 	int unk_3;
-	int unk_0;
+	unsigned char* itemflags; // 0xD6: a byte per item, bit 0 enabled, when attribs bit 0x800 (0x4A33A8)
 	__int16 itemheight;
 	char field_DC[2];
 	int unk_1;
@@ -1548,12 +1552,11 @@ typedef struct _GUI3_4IDControl
 	char commonattribs;
 	char field_2B[8];
 	char help[128];
-	char field_B3[43];
-	char field_DE[24];
-	char text[64];
+	char field_B3[3];
+	char text[128];          // 0xB6: a field's text, inline (0x4A0A61 copies into it, 0x49FCC5 measures it)
 	__int16 range;
-	char maxchars;
-	char gap_139[3];
+	__int16 maxchars;        // 0x138: a field's length limit, a word at every access (0x4A0ACC, 0x4A60D9)
+	char gap_13A[2];
 	int thick;
 	__int16 knobpos;
 	__int16 knobsize;
@@ -1586,8 +1589,8 @@ typedef struct _GUI5IDControl
 	char commonattribs;
 	char field_2B[8];
 	char help[128];
-	char field_B3[67];
-	char text[64];
+	char field_B3[3];
+	char text[128];          // 0xB6: the label's text, at the same place as a field's and a button's
 	char link[16];
 	char gap_146[1];
 	char unk_0;
@@ -1740,10 +1743,14 @@ typedef struct _TAProgramStruct
 	int InputBuffer[30];
 	int Total_InputBuffer;
 	int ReadCount_InputBuffer;
-	char field_176[20];
+	char field_176[16];
+	// The mouse ring 0x4C2BD0 sets up: MouseEvents_Max entries of 24 bytes at MOUSE_EVENTS. The
+	// window procedure's push (0x4C2E3A..0x4C2E82) writes at MouseEvents_Write and advances it;
+	// the frame's pop (0x4C2DA6..0x4C2DBF) reads at MouseEvents_Read.
+	int MouseEvents_Max;
 	int MOUSE_EVENTS;
-	int field_18E;
-	int field_192;
+	int MouseEvents_Write;
+	int MouseEvents_Read;
 	POINT CursorPos_Buf[3];
 	char field_1AE;
 	char field_1AF[3];
@@ -2108,6 +2115,53 @@ static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynm
 static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
 static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");
 static_assert(offsetof(FeatureDefStruct, FeatureMask)         == 0xFE,   "FeatureDefStruct.FeatureMask");
+static_assert(offsetof(TAdynmemStruct, desktopGUI)            == 0x519,  "TAdynmemStruct.desktopGUI");
+static_assert(offsetof(GUIInfo, TheActive_GUIMEM)             == 0x18,   "GUIInfo.TheActive_GUIMEM");
+static_assert(offsetof(GUIInfo, UIChange_f)                   == 0x60,   "GUIInfo.UIChange_f");
+static_assert(offsetof(GUIInfo, PressedGadgetIndex)           == 0x64,   "GUIInfo.PressedGadgetIndex");
+static_assert(offsetof(GUIInfo, EditCaret)                    == 0x74,   "GUIInfo.EditCaret");
+static_assert(offsetof(GUIMEMSTRUCT, per_active)              == 0x00,   "GUIMEMSTRUCT.per_active");
+static_assert(offsetof(GUIMEMSTRUCT, ControlsAry)             == 0x04,   "GUIMEMSTRUCT.ControlsAry");
+static_assert(sizeof(GUI0IDControl)                           == 0x15B,  "gadget record stride");
+static_assert(sizeof(GUI1IDControl)                           == 0x15B,  "GUI1IDControl stride");
+static_assert(sizeof(GUI2IDControl)                           == 0x15B,  "GUI2IDControl stride");
+static_assert(sizeof(GUI3_4IDControl)                         == 0x15B,  "GUI3_4IDControl stride");
+static_assert(sizeof(GUI5IDControl)                           == 0x15B,  "GUI5IDControl stride");
+static_assert(offsetof(GUI0IDControl, xpos)                   == 0x13,   "GUI0IDControl.xpos");
+static_assert(offsetof(GUI0IDControl, attribs)                == 0x1B,   "GUI0IDControl.attribs");
+static_assert(offsetof(GUI0IDControl, active)                 == 0x29,   "GUI0IDControl.active");
+static_assert(offsetof(GUI0IDControl, help)                   == 0x33,   "GUI0IDControl.help");
+static_assert(offsetof(GUI0IDControl, totalgadgets)           == 0xB6,   "GUI0IDControl.totalgadgets");
+static_assert(offsetof(GUI0IDControl, crdefault)              == 0xCC,   "GUI0IDControl.crdefault");
+static_assert(offsetof(GUI0IDControl, escdefault)             == 0xDC,   "GUI0IDControl.escdefault");
+static_assert(offsetof(GUI0IDControl, defaultfocus)           == 0xEC,   "GUI0IDControl.defaultfocus");
+static_assert(offsetof(GUI1IDControl, text)                   == 0xB6,   "GUI1IDControl.text");
+static_assert(offsetof(GUI1IDControl, stages)                 == 0x136,  "GUI1IDControl.stages");
+static_assert(offsetof(GUI1IDControl, status_curnt)           == 0x137,  "GUI1IDControl.status_curnt");
+static_assert(offsetof(GUI1IDControl, quickkey)               == 0x13A,  "GUI1IDControl.quickkey");
+static_assert(offsetof(GUI1IDControl, grayedout)              == 0x13C,  "GUI1IDControl.grayedout");
+static_assert(offsetof(GUI2IDControl, selected_i)             == 0xBA,   "GUI2IDControl.selected_i");
+static_assert(offsetof(GUI2IDControl, maxtop)                 == 0xBE,   "GUI2IDControl.maxtop");
+static_assert(offsetof(GUI2IDControl, count)                  == 0xC0,   "GUI2IDControl.count");
+static_assert(offsetof(GUI2IDControl, itemtext)               == 0xC2,   "GUI2IDControl.itemtext");
+static_assert(offsetof(GUI2IDControl, itemflags)              == 0xD6,   "GUI2IDControl.itemflags");
+static_assert(offsetof(GUI2IDControl, itemheight)             == 0xDA,   "GUI2IDControl.itemheight");
+static_assert(offsetof(GUI3_4IDControl, text)                 == 0xB6,   "GUI3_4IDControl.text");
+static_assert(offsetof(GUI3_4IDControl, range)                == 0x136,  "GUI3_4IDControl.range");
+static_assert(offsetof(GUI3_4IDControl, maxchars)             == 0x138,  "GUI3_4IDControl.maxchars");
+static_assert(offsetof(GUI3_4IDControl, thick)                == 0x13C,  "GUI3_4IDControl.thick");
+static_assert(offsetof(GUI3_4IDControl, knobpos)              == 0x140,  "GUI3_4IDControl.knobpos");
+static_assert(offsetof(GUI3_4IDControl, knobsize)             == 0x142,  "GUI3_4IDControl.knobsize");
+static_assert(offsetof(GUI3_4IDControl, scrollbarDisabled)    == 0x157,  "GUI3_4IDControl.scrollbarDisabled");
+static_assert(offsetof(GUI5IDControl, text)                   == 0xB6,   "GUI5IDControl.text");
+static_assert(offsetof(GUI5IDControl, link)                   == 0x136,  "GUI5IDControl.link");
+static_assert(offsetof(TAProgramStruct, Max_InputBuffer)      == 0xF2,   "TAProgramStruct.Max_InputBuffer");
+static_assert(offsetof(TAProgramStruct, Total_InputBuffer)    == 0x16E,  "TAProgramStruct.Total_InputBuffer");
+static_assert(offsetof(TAProgramStruct, ReadCount_InputBuffer) == 0x172, "TAProgramStruct.ReadCount_InputBuffer");
+static_assert(offsetof(TAProgramStruct, MouseEvents_Max)      == 0x186,  "TAProgramStruct.MouseEvents_Max");
+static_assert(offsetof(TAProgramStruct, MOUSE_EVENTS)         == 0x18A,  "TAProgramStruct.MOUSE_EVENTS");
+static_assert(offsetof(TAProgramStruct, MouseEvents_Write)    == 0x18E,  "TAProgramStruct.MouseEvents_Write");
+static_assert(offsetof(TAProgramStruct, MouseEvents_Read)     == 0x192,  "TAProgramStruct.MouseEvents_Read");
 static_assert(offsetof(WeaponStruct, EdgeEffectivnes)         == 0xD8,   "WeaponTypedef.edgeeffectiveness");
 static_assert(offsetof(TAdynmemStruct, NumProjectiles)        == 0x141F3, "PROJECTILES_ARRAY_Count");
 static_assert(offsetof(TAdynmemStruct, FeatureMapSizeX)       == 0x14233, "TNTMemStruct.TilesWidth");

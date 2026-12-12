@@ -17,11 +17,10 @@
 
 // Engine addresses. Every one is the same in the retail 3.1 exe and the 3.9.02 exe TADR runs on
 // (a whole-image compare differs at six code sites, none of these).
-static const unsigned TA_GFX_PP = 0x0051FBD0;    // the graphics globals the input rings live in
 static const unsigned ST_ALIVE = 0x10000000;   // UnitStruct.UnitSelected: the slot holds a live unit
-// The input rings (graphics globals): the window procedure 0x4B5CC0 pushes, the frame pops.
-static const unsigned MR_CAP = 0x186, MR_HEAD = 0x18E, MR_TAIL = 0x192, MR_MAXCAP = 4096;
-static const unsigned KR_CAP = 0xF2, KR_HEAD = 0x16E, KR_TAIL = 0x172, KR_MAXCAP = 30;
+// The input rings are TAProgramStruct's (tamem.h): the window procedure 0x4B5CC0 pushes, the frame
+// pops. These bound the capacities read back, which are engine data until checked.
+static const int MR_MAXCAP = 4096, KR_MAXCAP = 30;
 
 static TAdynmemStruct* Main()
 {
@@ -726,14 +725,14 @@ private:
 	// either ring's fields do not describe a ring (before 0x4C2BD0 has set them up).
 	static bool Rings(int* mouse, int* key)
 	{
-		char* g = *(char**)TA_GFX_PP;
-		if (!Readable(g, MR_TAIL + 4))
+		const TAProgramStruct* g = TAProgramStruct_PtrPtr ? *TAProgramStruct_PtrPtr : NULL;
+		if (!Readable(g, offsetof(TAProgramStruct, MouseEvents_Read) + sizeof g->MouseEvents_Read))
 			return false;
-		int mcap = *(int*)(g + MR_CAP), mh = *(int*)(g + MR_HEAD), mt = *(int*)(g + MR_TAIL);
-		int kcap = *(int*)(g + KR_CAP), kh = *(int*)(g + KR_HEAD), kt = *(int*)(g + KR_TAIL);
-		if (mcap < 3 || mcap > (int)MR_MAXCAP || mh < 0 || mh >= mcap || mt < 0 || mt >= mcap)
+		int mcap = g->MouseEvents_Max, mh = g->MouseEvents_Write, mt = g->MouseEvents_Read;
+		int kcap = g->Max_InputBuffer, kh = g->Total_InputBuffer, kt = g->ReadCount_InputBuffer;
+		if (mcap < 3 || mcap > MR_MAXCAP || mh < 0 || mh >= mcap || mt < 0 || mt >= mcap)
 			return false;
-		if (kcap < 1 || kcap > (int)KR_MAXCAP || kh < 0 || kh >= kcap || kt < 0 || kt >= kcap)
+		if (kcap < 1 || kcap > KR_MAXCAP || kh < 0 || kh >= kcap || kt < 0 || kt >= kcap)
 			return false;
 		*mouse = (mh - mt + mcap) % mcap;
 		*key = (kh - kt + kcap) % kcap;

@@ -7,9 +7,13 @@
 #include <windows.h>
 #include <stdio.h>
 #include "PipeJson.h"
+#include "tamem.h"
+#include "tafunctions.h"
 
 
-#define TA_MAINPP   0x00511DE8u   /* TAdynmemStruct** */
+/* The GUI's records are tamem.h's: GUIInfo, GUIMEMSTRUCT and the GUI*IDControl gadget records,
+   whose offsets are held there by static_asserts. The font chain the listbox measures with has
+   no type in the tree, so its offsets stay here. */
 #define TA_GFXP     0x0051FBA4u   /* the draw context the GUI renders through */
 #define GFX_FONTSET 0x14          /* -> font set                             */
 #define FS_FONT     0x0C          /* -> the font the listbox measures with    */
@@ -17,65 +21,10 @@
 #define FONT_GLYPHS 0x28          /* glyph[i] = *(void**)(font + i*8 + 0x28)  */
 #define GLYPH_H     0x02          /* i16                                      */
 
-#define OFF_GUIINFO 0x519         /* GUIInfo, inline in main            */
-#define GI_ACTIVE   0x18          /* GUIMEMSTRUCT* TheActive_GUIMEM     */
-#define GI_UICHANGE 0x60          /* int, last actuated gadget index    */
-#define GI_EDIT     0x64          /* active type-3 editor index, or -1  */
-#define GI_CARET    0x74          /* editor character offset           */
-
-#define GM_PREV     0x00          /* GUIMEMSTRUCT* per_active           */
-#define GM_CTRLS    0x04          /* GUI0IDControl* ControlsAry         */
-
-#define STRIDE      0x15B         /* gadget record, pack(1)             */
-
-/* common header */
-#define G_ID        0x00
-#define G_ASSOC     0x01
-#define G_NAME      0x02          /* char[16] */
-#define G_XPOS      0x13          /* i16 */
-#define G_YPOS      0x15
-#define G_WIDTH     0x17
-#define G_HEIGHT    0x19
-#define G_ATTRIBS   0x1B          /* i32 */
-#define G_ACTIVE    0x29          /* u8; zero => engine skips the gadget */
-#define G_HELP      0x33          /* char[128] */
-
-/* panel (id 0) */
-#define P_TOTAL     0xB6          /* i16 totalgadgets */
-#define P_CRDEF     0xCC          /* char[16] gadget Enter activates   */
-#define P_ESCDEF    0xDC          /* char[16] gadget Escape activates  */
-#define P_FOCUS     0xEC          /* char[16] default focus            */
-
-/* button (id 1, id 12) */
-#define B_TEXT      0xB6          /* char[128] */
-#define B_STAGES    0x136         /* u8  */
-#define B_STATUS    0x137         /* u8  current stage */
-#define B_QUICKKEY  0x13A         /* i16 */
-#define B_GRAYED    0x13C         /* i32 */
-
-/* listbox (id 2) */
-#define L_SELECTED  0xBA          /* i16 selected item                        */
-#define L_TOP       0xBC          /* i16 first visible item (scroll position) */
-#define L_MAXTOP    0xBE          /* i16 largest legal top = count - visible   */
-#define L_COUNT     0xC0          /* i16 item count                            */
-#define L_TEXT      0xC2          /* char* flat item blob, \0/\n separated     */
-#define L_ITEMH     0xDA          /* i16 */
-#define L_FLAGS     0xD6          /* u8* one byte per item, bit0 = enabled    */
-#define L_ATTR_TEXT 0x10          /* attribs bit: items are the +0xC2 blob    */
-#define L_ATTR_ICON 0xA0          /* attribs bits: items are pictures, no text */
-#define L_ATTR_FLAG 0x800         /* attribs bit: +0xD6 is a real flag array  */
-
-/* textfield (id 3) */
-#define F_MAXCHARS  0x138         /* i16 */
-
-/* slider (id 4) */
-#define S_RANGE     0x136         /* i16 pixel span the knob travels          */
-#define S_THICK     0x13C         /* i32 scale the value is expressed in      */
-#define S_KNOBPOS   0x140         /* i16 knob offset in pixels                */
-#define S_KNOBSIZE  0x142         /* i16 */
-#define S_ALTPROC   0x157         /* non-zero => the mouse handler bails out  */
-#define S_ATTR_HORZ 0x01          /* attribs bit: knob travels along x        */
-#define S_ATTR_DEAF 0x10          /* attribs bit: ignore the mouse entirely   */
+#define L_ATTR_TEXT 0x10          /* listbox attribs bit: items are the itemtext blob   */
+#define L_ATTR_FLAG 0x800         /* listbox attribs bit: itemflags is a real flag array */
+#define S_ATTR_HORZ 0x01          /* slider attribs bit: knob travels along x           */
+#define S_ATTR_DEAF 0x10          /* slider attribs bit: ignore the mouse entirely      */
 
 #define MAX_GADGETS 512
 #define MAX_STACK   16
@@ -206,13 +155,13 @@ static void jfield_str(JOUT* f, const char* key, const char* src, size_t cap)
    .GUI corpus exactly one gadget does — otherwise the height of the glyph 'I'
    in the GUI font plus 3. That is what GUI_ListboxBuild computes at 0x4A1C0D,
    mirrored here rather than called: every step is a plain read. */
-static int row_pitch(const char* g)
+static int row_pitch(const GUI2IDControl* g)
 {
     char* gfx;
     char* fontset;
     char* font;
     char* glyph;
-    int   ih = *(short*)(g + L_ITEMH);
+    int   ih = g->itemheight;
 
     if (ih > 0)
         return ih;
@@ -291,10 +240,10 @@ static const char* item_at(const char* blob, size_t avail, int k,
     }
 }
 
-static int item_count(const char* g, const char** blob, size_t* avail)
+static int item_count(const GUI2IDControl* g, const char** blob, size_t* avail)
 {
-    int count = *(short*)(g + L_COUNT);
-    int attr  = *(int*)(g + G_ATTRIBS);
+    int count = g->count;
+    int attr  = g->attribs;
 
     if (!(attr & L_ATTR_TEXT) || count < 0)
         return -1;                       /* unknown: not a text list at all */
@@ -302,13 +251,13 @@ static int item_count(const char* g, const char** blob, size_t* avail)
     if (count > MAX_ITEMS)
         count = MAX_ITEMS;
 
-    *blob  = *(const char**)(g + L_TEXT);
+    *blob  = g->itemtext;
     *avail = count ? readable_span(*blob, MAX_BLOB) : 0;
 
     return (count && !*avail) ? -1 : count;
 }
 
-static void write_items(JOUT* out, const char* g)
+static void write_items(JOUT* out, const GUI2IDControl* g)
 {
     const char* blob;
     size_t avail;
@@ -361,11 +310,11 @@ static void write_items(JOUT* out, const char* g)
    tests bit 0 of each byte to grey a row out (0x4A21F4). Only RESTRICT2.GUI
    uses it, and there it is what says which units are available, so a row's flag
    is the difference between a selection landing and quietly doing nothing. */
-static void write_itemflags(JOUT* out, const char* g)
+static void write_itemflags(JOUT* out, const GUI2IDControl* g)
 {
-    const unsigned char* flags = *(const unsigned char**)(g + L_FLAGS);
-    int count = *(short*)(g + L_COUNT);
-    int attr  = *(int*)(g + G_ATTRIBS);
+    const unsigned char* flags = g->itemflags;
+    int count = g->count;
+    int attr  = g->attribs;
     int k;
 
     if (!(attr & L_ATTR_FLAG) || count <= 0 || !readable(flags, (size_t)count))
@@ -387,40 +336,40 @@ static void write_itemflags(JOUT* out, const char* g)
 
 void PipeGuiSnapshot(const PipeFrame* f, JOUT* out)
 {
-    char*  main_p;
-    char*  gi;
-    char*  top;
-    char*  ctrls;
-    char*  level;
+    TAdynmemStruct*      main_p;
+    GUIInfo*             gi;
+    GUIMEMSTRUCT*        top;
+    GUIMEMSTRUCT*        level;
+    GUI0IDControl*       ctrls;
     int    total, i, depth, px, py;
 
 
-    main_p = *(char**)TA_MAINPP;
+    main_p = *TAmainStruct_PtrPtr;
 
-    if (!readable(main_p, OFF_GUIINFO + 0x100))
+    if (!readable(main_p, offsetof(TAdynmemStruct, desktopGUI) + sizeof(GUIInfo)))
     {
         jp(out, "{\"ok\":false,\"error\":\"no game struct\"}");
         goto done;
     }
 
-    gi  = main_p + OFF_GUIINFO;
-    top = *(char**)(gi + GI_ACTIVE);
+    gi  = &main_p->desktopGUI;
+    top = gi->TheActive_GUIMEM;
 
-    if (!readable(top, 0x20))
+    if (!readable(top, offsetof(GUIMEMSTRUCT, ControlsAry) + sizeof(top->ControlsAry)))
     {
         jp(out, "{\"ok\":false,\"error\":\"no active gui\"}");
         goto done;
     }
 
-    ctrls = *(char**)(top + GM_CTRLS);
+    ctrls = top->ControlsAry;
 
-    if (!readable(ctrls, STRIDE))
+    if (!readable(ctrls, sizeof(GUI0IDControl)))
     {
         jp(out, "{\"ok\":false,\"error\":\"no controls array\"}");
         goto done;
     }
 
-    total = *(short*)(ctrls + P_TOTAL);
+    total = ctrls->totalgadgets;
 
     if (total < 0)
         total = 0;
@@ -448,44 +397,46 @@ void PipeGuiSnapshot(const PipeFrame* f, JOUT* out)
             f ? f->vp_w : 0, f ? f->vp_h : 0);
 
     jp(out, ",\"gui\":");
-    jstr(out, ctrls + G_NAME, 16);
+    jstr(out, ctrls->name, sizeof ctrls->name);
 
-    jfield_str(out, "enter", ctrls + P_CRDEF,  16);
-    jfield_str(out, "esc",   ctrls + P_ESCDEF, 16);
-    jfield_str(out, "focus", ctrls + P_FOCUS,  16);
+    jfield_str(out, "enter", ctrls->crdefault,    sizeof ctrls->crdefault);
+    jfield_str(out, "esc",   ctrls->escdefault,   sizeof ctrls->escdefault);
+    jfield_str(out, "focus", ctrls->defaultfocus, sizeof ctrls->defaultfocus);
 
-    jp(out, ",\"uichange\":%d", *(int*)(gi + GI_UICHANGE));
+    jp(out, ",\"uichange\":%d", gi->UIChange_f);
 
     /* Inline main-block values, copied on its owning game thread at the flip.
-       Indices are output data; neither is used to address the gadget array. */
+       Indices are output data; neither is used to address the gadget array.
+       edit_index is the gadget holding the GUI's input: the field being edited, or
+       the gadget a mouse button is held on (tamem.h, GUIInfo::PressedGadgetIndex). */
     jp(out, ",\"edit_index\":%d,\"caret\":%d",
-            *(int*)(gi + GI_EDIT), *(int*)(gi + GI_CARET));
+            gi->PressedGadgetIndex, gi->EditCaret);
 
     /* The panel record's own rect. Shell menus are full-screen panels at 0,0 so
        their gadget coords read as absolute; the in-game panel is not, and this is
        the candidate origin its gadgets are measured from. */
     jp(out, ",\"panel\":[%d,%d,%d,%d]",
-            *(short*)(ctrls + G_XPOS), *(short*)(ctrls + G_YPOS),
-            *(short*)(ctrls + G_WIDTH), *(short*)(ctrls + G_HEIGHT));
+            ctrls->xpos, ctrls->ypos, ctrls->width, ctrls->height);
 
     /* breadcrumb: the screens this one covers, top-down. Only the top GUI is
        interactive, so they are named but their gadgets are deliberately not
        listed — see gui-gadgets.md §1.3. */
     jp(out, ",\"under\":[");
-    level = *(char**)(top + GM_PREV);
+    level = top->per_active;
 
-    for (depth = 0; depth < MAX_STACK && readable(level, 0x20); depth++)
+    for (depth = 0; depth < MAX_STACK
+            && readable(level, offsetof(GUIMEMSTRUCT, ControlsAry) + sizeof(level->ControlsAry)); depth++)
     {
-        char* lc = *(char**)(level + GM_CTRLS);
+        const GUI0IDControl* lc = level->ControlsAry;
 
-        if (!readable(lc, STRIDE))
+        if (!readable(lc, sizeof(GUI0IDControl)))
             break;
 
         if (depth)
             jc(out, ',');
 
-        jstr(out, lc + G_NAME, 16);
-        level = *(char**)(level + GM_PREV);
+        jstr(out, lc->name, sizeof lc->name);
+        level = level->per_active;
     }
 
     jp(out, "],\"gadgets\":[");
@@ -497,70 +448,78 @@ void PipeGuiSnapshot(const PipeFrame* f, JOUT* out)
        points are therefore screen-space; "panel" above keeps the raw origin so
        nothing is lost. Measured live 2026-09-01: ARMSOLAR raw [0,27,64,64] +
        (0,128) lands on the solar icon in a `tacli shot`. */
-    px = *(short*)(ctrls + G_XPOS);
-    py = *(short*)(ctrls + G_YPOS);
+    px = ctrls->xpos;
+    py = ctrls->ypos;
 
     for (i = 1; i <= total; i++)
     {
-        char* g = ctrls + (size_t)i * STRIDE;
+        const GUI0IDControl* g = &ctrls[i];
         int   id, x, y, w, h;
 
-        if (!readable(g, STRIDE))
+        if (!readable(g, sizeof *g))
             break;
 
-        id = *(unsigned char*)(g + G_ID);
-        x  = px + *(short*)(g + G_XPOS);
-        y  = py + *(short*)(g + G_YPOS);
-        w  = *(short*)(g + G_WIDTH);
-        h  = *(short*)(g + G_HEIGHT);
+        id = (unsigned char)g->id;
+        x  = px + g->xpos;
+        y  = py + g->ypos;
+        w  = g->width;
+        h  = g->height;
 
         if (i > 1)
             jc(out, ',');
 
         jp(out, "{\"i\":%d,\"id\":%d,\"type\":\"%s\"", i, id, type_name(id));
         jp(out, ",\"name\":");
-        jstr(out, g + G_NAME, 16);
-        jp(out, ",\"assoc\":%d", *(unsigned char*)(g + G_ASSOC));
+        jstr(out, g->name, sizeof g->name);
+        jp(out, ",\"assoc\":%d", (unsigned char)g->assoc);
         jp(out, ",\"rect\":[%d,%d,%d,%d]", x, y, w, h);
         jp(out, ",\"click\":[%d,%d]", x + w / 2, y + h / 2);
-        jp(out, ",\"active\":%d", *(unsigned char*)(g + G_ACTIVE));
-        jp(out, ",\"attribs\":%d", *(int*)(g + G_ATTRIBS));
+        jp(out, ",\"active\":%d", (unsigned char)g->active);
+        jp(out, ",\"attribs\":%d", g->attribs);
         /* Always empty in practice: GUI_ParseCommonFields reads the TDF's help
            text into +0x33 and then memsets the field before re-copying it
            through the (usually absent) translation table — 0x4AD49B. The offset
            is right, the engine wipes the value. gui-gadgets.md §7. */
-        jfield_str(out, "help", g + G_HELP, 128);
+        jfield_str(out, "help", g->help, sizeof g->help);
 
         /* Past +0x33 the type structs are a union over the same bytes — +0xB6 is
-           totalgadgets in a panel but text[128] in a button — so nothing below
-           may be read without switching on id first. */
+           totalgadgets in a panel but text[128] in a button — so the record is taken
+           as its type's struct only after switching on id. */
         if (id == 1 || id == 12)
         {
-            jfield_str(out, "text", g + B_TEXT, 128);
-            jp(out, ",\"stages\":%d",   *(unsigned char*)(g + B_STAGES));
-            jp(out, ",\"stage\":%d",    *(unsigned char*)(g + B_STATUS));
-            jp(out, ",\"quickkey\":%d", *(unsigned char*)(g + B_QUICKKEY));
-            jp(out, ",\"grayed\":%d",   *(int*)(g + B_GRAYED) ? 1 : 0);
+            const GUI1IDControl* b = (const GUI1IDControl*)g;
+
+            jfield_str(out, "text", b->text, sizeof b->text);
+            jp(out, ",\"stages\":%d",   (unsigned char)b->stages);
+            jp(out, ",\"stage\":%d",    (unsigned char)b->status_curnt);
+            jp(out, ",\"quickkey\":%d", b->quickkey);
+            jp(out, ",\"grayed\":%d",   b->grayedout ? 1 : 0);
         }
         else if (id == 2)
         {
-            jp(out, ",\"selected\":%d",   *(short*)(g + L_SELECTED));
-            jp(out, ",\"top\":%d",        *(short*)(g + L_TOP));
-            jp(out, ",\"maxtop\":%d",     *(short*)(g + L_MAXTOP));
-            jp(out, ",\"count\":%d",      *(short*)(g + L_COUNT));
-            jp(out, ",\"itemheight\":%d", *(short*)(g + L_ITEMH));
-            jp(out, ",\"rowpitch\":%d", row_pitch(g));
-            write_items(out, g);
-            write_itemflags(out, g);
+            const GUI2IDControl* l = (const GUI2IDControl*)g;
+
+            jp(out, ",\"selected\":%d",   l->selected_i);
+            jp(out, ",\"top\":%d",        l->top_i);
+            jp(out, ",\"maxtop\":%d",     l->maxtop);
+            jp(out, ",\"count\":%d",      l->count);
+            jp(out, ",\"itemheight\":%d", l->itemheight);
+            jp(out, ",\"rowpitch\":%d", row_pitch(l));
+            write_items(out, l);
+            write_itemflags(out, l);
         }
         else if (id == 3)
         {
-            jfield_str(out, "text", g + B_TEXT, 128);
-            jp(out, ",\"maxchars\":%d", *(short*)(g + F_MAXCHARS));
+            const GUI3_4IDControl* t = (const GUI3_4IDControl*)g;
+
+            jfield_str(out, "text", t->text, sizeof t->text);
+            jp(out, ",\"maxchars\":%d", t->maxchars);
         }
         else if (id == 5)
         {
-            jfield_str(out, "text", g + B_TEXT, 128);
+            const GUI5IDControl* t = (const GUI5IDControl*)g;
+
+            jfield_str(out, "text", t->text, sizeof t->text);
         }
         else if (id == 4)
         {
@@ -572,18 +531,19 @@ void PipeGuiSnapshot(const PipeFrame* f, JOUT* out)
                volume to 32". range/thick can both be rewritten at load time by
                the screen that owns the slider, so neither may be taken from the
                .GUI file. */
-            int  rng   = *(short*)(g + S_RANGE);
-            int  pos   = *(short*)(g + S_KNOBPOS);
-            int  thick = *(int*)(g + S_THICK);
-            int  attr  = *(int*)(g + G_ATTRIBS);
+            const GUI3_4IDControl* sl = (const GUI3_4IDControl*)g;
+            int  rng   = sl->range;
+            int  pos   = sl->knobpos;
+            int  thick = sl->thick;
+            int  attr  = sl->attribs;
 
             jp(out, ",\"pos\":%d",      pos);
             jp(out, ",\"range\":%d",    rng);
-            jp(out, ",\"knobsize\":%d", *(short*)(g + S_KNOBSIZE));
+            jp(out, ",\"knobsize\":%d", sl->knobsize);
             jp(out, ",\"thick\":%d",    thick);
             jp(out, ",\"horizontal\":%d", (attr & S_ATTR_HORZ) ? 1 : 0);
             jp(out, ",\"nomouse\":%d",
-                    ((attr & S_ATTR_DEAF) || *(unsigned char*)(g + S_ALTPROC)) ? 1 : 0);
+                    ((attr & S_ATTR_DEAF) || sl->scrollbarDisabled) ? 1 : 0);
 
             if (rng > 1)
                 jp(out, ",\"value\":%d", (int)(((long long)pos * thick) / (rng - 1)));
