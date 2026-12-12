@@ -132,6 +132,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.12.2
+- Developer tooling: tadr-cli drives TADR debug-pipe builds from the command line; release builds are unchanged (thanks
+  Code-Herder)
+
 *2026.12.12
 - Fixed a crash when a Juggernaut or Goliath fired almost straight up at a nearby target (escalation; thanks RDKL)
 
