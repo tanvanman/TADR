@@ -3,6 +3,9 @@
 
 #include "iddraw.h"           
 #include "iddrawsurface.h"
+#ifdef TADR_DEBUG_PIPE
+#include "PipeIsolation.h"
+#endif
 #include <stdio.h>
 #include <string>
 //---------------------------------------------------------------------------
@@ -170,6 +173,9 @@ HRESULT __stdcall IDDraw::SetCooperativeLevel(HWND arg1, DWORD arg2)
         LocalShare->GuiThreadId = GetWindowThreadProcessId(arg1, NULL);
         std::string log = "SetCooperativeLevel, GUI theadid = " + std::to_string(LocalShare->GuiThreadId);
         OutptTxt(log.c_str());
+#ifdef TADR_DEBUG_PIPE
+        PipeIsolation::NameWindow(arg1);
+#endif
     }
 
     if (Windowed == false) {

@@ -90,6 +90,7 @@ using namespace std;
 #include "ReclaimAssist.h"
 #ifdef TADR_DEBUG_PIPE
 #include "DebugPipeServer.h"
+#include "PipeIsolation.h"
 #endif
 
 #include "TAConfig.h"
@@ -209,6 +210,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 	if(reason==DLL_PROCESS_ATTACH)
 	{
 		IDDrawSurface::OutptTxt("Process Attached.  config=" TDRAW_CONFIG_NAME);
+#ifdef TADR_DEBUG_PIPE
+		PipeIsolation::AtProcessAttach();
+#endif
 #if DRAWN_MOVE_FORMATIONS_ENABLE
 		DrawnMove::LogBuild();
 #endif
