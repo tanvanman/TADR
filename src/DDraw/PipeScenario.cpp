@@ -473,16 +473,21 @@ static int network_game(const TAdynmemStruct* ta)
     return ta->WorkStatusMask & 1;
 }
 
-/* A seat this machine runs, a local human or AI: an active record of type 1 or 2. It is the one
-   source the sender 0x451DF0 accepts (0x451E7E..0x451EA5, DISASSEMBLED), so it is the only seat
-   whose units' creates (0x09), hits, deaths (0x0C), shots and script starts reach the peers; and
-   the unit tick runs orders, the mover and AutoAim only for a unit of such a seat
-   (0x48AEB5..0x48AECD). In a network game the apply acts on another machine's seat nowhere:
-   whatever it wrote would stay on this machine's copy alone. */
+/* A seat this machine runs and sends for: an active record of type 1 or 2 whose byte at +0x22
+   is zero. That is the one source the sender 0x451DF0 accepts (0x451E7E..0x451EA5, DISASSEMBLED:
+   PlayerActive, +0x73 in {1,2}, then +0x22 == 0, else the reject at 0x451FB5), so it is the only
+   seat whose units' creates (0x09), hits, deaths (0x0C), shots and script starts reach the peers;
+   and the unit tick runs orders, the mover and AutoAim only for a unit of a type-1/2 seat
+   (0x48AEB5..0x48AECD). In a network game the apply acts on any other seat nowhere: whatever it
+   wrote would stay on this machine's copy alone. The +0x22 byte is the high byte of field_21, as
+   EconomyPanels.cpp and GiveCommands.cpp read it. */
+static_assert(offsetof(PlayerStruct, field_21) == 0x21 && sizeof(PlayerStruct::field_21) == 2,
+              "PlayerStruct::field_21 moved (the byte read at +0x22 is its high byte)");
 static int seat_runs_here(const PlayerStruct* p)
 {
     return p && p->PlayerActive != 0 &&
-           (p->My_PlayerType == Player_LocalHuman || p->My_PlayerType == Player_LocalAI);
+           (p->My_PlayerType == Player_LocalHuman || p->My_PlayerType == Player_LocalAI) &&
+           (static_cast<unsigned short>(p->field_21) >> 8) == 0;
 }
 
 /* The same test for a unit, through its player pointer +0x96, which Send_UnitDeath 0x4864B0 reads

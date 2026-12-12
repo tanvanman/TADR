@@ -312,8 +312,9 @@ instance must not be running, and the file must name `setup.map` and `setup.play
 ## What TADR refuses in a network game
 
 **In a network game the apply acts only on what this machine runs.** A seat is this machine's when
-its record is active and a local human or AI (type 1 or 2). The engine sends a unit's create,
-hits, death and shots only from such a seat (the sender `0x451DF0` refuses any other source), and
+its record is active, a local human or AI (type 1 or 2), and its byte `+0x22` is zero. The engine
+sends a unit's create, hits, death and shots only from such a seat (the sender `0x451DF0` tests
+those three and refuses any other source), and
 runs orders and movement only for its units. Anything the apply did to another machine's seat or
 unit would stay on this machine alone. So in a network game (`main+0x2A44` bit 0) the apply
 refuses each of these as an error that names it; `on_error: skip` applies the rest:
