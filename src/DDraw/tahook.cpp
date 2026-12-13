@@ -1371,52 +1371,10 @@ void CTAHook::CalculateGrid()
 	FootPrintX = std::max(1, static_cast<int>(GetFootX()));
 	FootPrintY = std::max(1, static_cast<int>(GetFootY()));
 
-	// Fill toward the constructors' side, whichever way the corners were set.
-	// This only reads live local slots; it does not change selection or orders.
-	int builderX = StartX, builderY = StartY;
-	long long totalX = 0, totalY = 0;
-	long long groundX = 0, groundY = 0;
-	int builders = 0;
-	int groundBuilders = 0;
-	PlayerStruct* owner = &TAdynmem->Players[TAdynmem->LocalHumanPlayer_PlayerID];
-	if (owner->Units && owner->UnitsAry_End && owner->Units <= owner->UnitsAry_End)
-	{
-		for (UnitStruct* unit = owner->Units; unit <= owner->UnitsAry_End; ++unit)
-		{
-			if (unit->UnitID == 0 || unit->Owner_PlayerPtr0 != owner || !unit->UnitType
-				|| !(unit->UnitSelected & UnitSelected_State)
-				|| !(unit->UnitSelected & 0x10000000) || (unit->UnitSelected & 0x4000)
-				// CANBUILD_ptr is an optional AI plan, not constructor capability.
-				|| !(unit->UnitType->UnitTypeMask_0 & builder))
-				continue;
-			totalX += unit->XPos;
-			totalY += unit->YPos;
-			++builders;
-			if (unit->IsUnit && unit->Nanoframe == 0.0f
-				&& (unit->UnitType->UnitTypeMask_0 & canmove)
-				&& !(unit->UnitType->UnitTypeMask_0 & canfly))
-			{
-				groundX += unit->XPos;
-				groundY += unit->YPos;
-				++groundBuilders;
-			}
-		}
-	}
-	if (groundBuilders)
-	{
-		builderX = static_cast<int>(groundX / groundBuilders);
-		builderY = static_cast<int>(groundY / groundBuilders);
-	}
-	else if (builders)
-	{
-		builderX = static_cast<int>(totalX / builders);
-		builderY = static_cast<int>(totalY / builders);
-	}
-
 	// XMatrix holds 1000 entries and the last one is the terminator.
 	std::vector<BuildRectangleGeometry::Point> points;
 	if (!BuildRectangleGeometry::Generate(StartX, StartY, EndX, EndY,
-		FootPrintX, FootPrintY, Spacing, builderX, builderY, 999, points))
+		FootPrintX, FootPrintY, Spacing, 999, points))
 		return;
 	for (size_t i = 0; i < points.size(); ++i)
 	{
