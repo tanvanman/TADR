@@ -239,3 +239,6 @@
 // Burnblow shells whose pitch would divide by zero at 0x49CF19 are fired at the nearest pitch that
 // does not; see BallisticDivZeroGuard.h.
 #define BALLISTIC_DIVZERO_GUARD_ENABLE 0
+
+// Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
+#define TRANSPORT_ANIMATIONS_ENABLE 1

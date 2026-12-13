@@ -375,6 +375,9 @@
     <ClCompile Include="TransportedExplosions.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="TransportAnimations.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="AreaDamageOverflow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -870,6 +873,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportedExplosions.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TransportAnimations.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AreaDamageOverflow.h">

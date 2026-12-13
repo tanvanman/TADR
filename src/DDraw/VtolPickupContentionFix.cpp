@@ -9,6 +9,9 @@
 
 #include "hook/hook.h"
 #include "iddrawsurface.h"
+#if TRANSPORT_ANIMATIONS_ENABLE
+#include "TransportAnimations.h"
+#endif
 
 namespace
 {
@@ -91,6 +94,9 @@ namespace
 
 		if (VtolPickupContentionFix::NeedsEndTransportOnAbort(order) && carrier->UnkPTR2 != nullptr)
 		{
+#if TRANSPORT_ANIMATIONS_ENABLE
+			TransportAnimations::NotifyTransportScript(carrier);
+#endif
 			reinterpret_cast<CobStartScriptFn>(kCobStartScriptAddr)(
 				carrier->UnkPTR2, "EndTransport", 0, 0);
 		}
