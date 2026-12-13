@@ -63,9 +63,10 @@ namespace
 
 	const unsigned int kUnitStateAlive = 0x10000000u;
 	const unsigned int kUnitStateDying = 0x20000000u;
-	const unsigned int kUnitDefVtolMask = 0x800u;           // UnitDefStruct::UnitTypeMask_0 bit 11 (canfly / VTOL)
-	const unsigned int kUnitDefCanLoadMask = 0x100u;        // UnitDefStruct::UnitTypeMask_1 bit 8
 	const unsigned int kMouseEventShiftKey = 0x04u;         // MOUSEEVENT::fwKeys MK_SHIFT bit
+	// UnitOrdersStruct::Order_State (+0x42) bit set when 0x43B7C0 spawns a unit's
+	// DefaultMissionType (UnitDef+0x230), propagated by 0x43AC60/0x43ACB0/0x4384A0,
+	// and stripped whenever a new player order is queued in 0x43ADC0.
 	const unsigned int kOrderFlagDefaultMission = 0x4000u;
 	const unsigned int kMaxTransportWalk = 4096u;
 	const unsigned int kMaxOrderWalk = 4096u;
@@ -226,6 +227,15 @@ namespace
 		return &ta->BeginUnitsArray_p[slot];
 	}
 
+	bool IsValidLiveTarget(const TAdynmemStruct* ta, const UnitStruct* target)
+	{
+		return target != nullptr
+			&& IsUnitInArray(ta, target)
+			&& target->UnitType != nullptr
+			&& (target->UnitSelected & kUnitStateAlive) != 0
+			&& (target->UnitSelected & kUnitStateDying) == 0;
+	}
+
 	bool IsLiveSelectedTransport(const UnitStruct* unit, int localId)
 	{
 		if (!unit || !unit->UnitType)
@@ -238,7 +248,7 @@ namespace
 			return false;
 		if (unit->Nanoframe != 0.0f)
 			return false;
-		if ((unit->UnitType->UnitTypeMask_1 & kUnitDefCanLoadMask) == 0)
+		if ((unit->UnitType->UnitTypeMask_1 & UNITINFOMASK_1::canload) == 0)
 			return false;
 		return unit->UnitType->transportcapacity > 0;
 	}
@@ -462,6 +472,7 @@ namespace
 			reinterpret_cast<CanTransportUnitFn>(kCanTransportUnitAddr);
 		std::vector<CarriedCargoInfo> carried;
 
+		const bool targetValid = IsValidLiveTarget(ta, target);
 		for (size_t i = 0; i < transports.size(); ++i)
 		{
 			UnitStruct* t = transports[i];
@@ -482,7 +493,7 @@ namespace
 				cand.effX = ScaledFixedX(t);
 				cand.effDepth = ScaledFixedDepth(t);
 			}
-			cand.canTransportTarget = (target != nullptr && target != t)
+			cand.canTransportTarget = (targetValid && target != t)
 				? (canTransportFn(t, target) != 0)
 				: false;
 			const bool allowProjectedFromFull =
@@ -585,7 +596,7 @@ namespace
 
 		// Only non-VTOL transports re-attach the same cargo across internal pieces (crane -> deck).
 		const bool preserveSameCarrierSeq =
-			(carrier->UnitType != nullptr && (carrier->UnitType->UnitTypeMask_0 & kUnitDefVtolMask) == 0);
+			(carrier->UnitType != nullptr && (carrier->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::canfly) == 0);
 		g_pickupHistory.OnUnitAttached(
 			cargoSlot,
 			reinterpret_cast<std::uintptr_t>(cargo),
@@ -600,7 +611,7 @@ namespace
 		unsigned int orderIntent,
 		UnitStruct* target)
 	{
-		if (!ta || !target)
+		if (!IsValidLiveTarget(ta, target))
 			return false;
 		ResolveMissionIntentFn resolveFn =
 			reinterpret_cast<ResolveMissionIntentFn>(kResolveMissionIntentAddr);
@@ -694,7 +705,7 @@ namespace
 		if (isExplicitLoad)
 		{
 			UnitStruct* target = ResolveUnitBySlot(ta, ta->MouseOverUnit);
-			if (!target)
+			if (!IsValidLiveTarget(ta, target))
 				return 0;
 
 			const bool blocked =
@@ -748,7 +759,7 @@ namespace
 		g_session.Sync(mode, sortedSlots);
 
 		UnitStruct* target = ResolveUnitBySlot(ta, ta->MouseOverUnit);
-		if (!target)
+		if (!IsValidLiveTarget(ta, target))
 		{
 			return mode == SessionMode::ExplicitLoad;
 		}

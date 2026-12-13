@@ -2,11 +2,20 @@
 
 #define TDRAW_CONFIG_NAME "tazero"
 
+// Automated extractor reclaim/build placement; selected per mod.
+#define MEX_UPGRADE_ENABLE 0
+
 // Alt turns the line tool's row into a filled building grid (tahook.cpp). Needs TA_HOOK_ENABLE 1.
 #define GRID_BUILDING_ENABLE 0
 
+// Alt-drawn unit formations (DrawnMove.cpp). Needs TA_HOOK_ENABLE 1.
+#define DRAWN_MOVE_FORMATIONS_ENABLE 0
+
 // Allied projectile collision is a mod build choice, never an INI preference.
 #define ALLIED_PROJECTILE_COLLISION_ENABLE 1
+
+// Opt in to TAG_Venom's compact economy/replay panels (Ctrl-F2 preferences).
+#define MODERN_ALLY_RESOURCE_UI_ENABLE 1
 
 //
 // Snap radii
@@ -77,6 +86,10 @@
 
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
+
+// Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
+// (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
+#define BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE 1
 
 //
 // BuildWeaponSlotGuard -- stockpile-weapon divide-by-zero fix + weapon-slot bounds
@@ -209,17 +222,30 @@
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
 
+// Select unfinished factories/products and queue orders during construction.
+#define FACTORY_PREQUEUE_ENABLE 0
+
 // Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
-#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0
+#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 1
 
 // Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
-#define TRANSPORT_QUEUE_CAPACITY_ENABLE 0
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 1
 
 // Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
-#define LOADED_VTOL_STOP_FIX_ENABLE 0
+#define LOADED_VTOL_STOP_FIX_ENABLE 1
 
 // Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
-#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 1
+
+// Factory Repeat Queue and Pause Production controls; see FactoryControl.h.
+#define FACTORY_CONTROL_ENABLE 0
+
+// Megamap: the second press of a double-click gives the order a single press would; see MegamapControl.cpp.
+#define MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE 0
+
+// Burnblow shells whose pitch would divide by zero at 0x49CF19 are fired at the nearest pitch that
+// does not; see BallisticDivZeroGuard.h.
+#define BALLISTIC_DIVZERO_GUARD_ENABLE 0
 
 // Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
 #define MULTI_TRANSPORT_ORDERS_ENABLE 0

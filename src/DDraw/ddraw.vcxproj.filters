@@ -64,9 +64,14 @@
     <ClCompile Include="StartPositions.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FactoryPrequeue.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="UnitIcon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="DrawnMove.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="MexUpgrade.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="ddraw.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -253,6 +258,9 @@
     <ClCompile Include="NanoframeNoLos.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="BallisticDivZeroGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="LoadedVtolStopFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -260,6 +268,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="MultiTransportOrders.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="FactoryControl.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="RepairHealthSync.cpp">
@@ -409,6 +420,24 @@
     <ClCompile Include="DebugPipeServer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PipeCatalogue.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeDriving.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeGui.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeIsolation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeScenario.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="tasim_wire.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="tafstatusexporter.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -468,6 +497,7 @@
     <ClInclude Include="EconomyPanels.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="FactoryPrequeue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="cincome.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -477,9 +507,17 @@
     <ClInclude Include="BuildRectangleGeometry.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="DrawnMove.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="DrawnMoveGeometry.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ddraw.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="MexUpgrade.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="MexUpgradeMenu.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="Dialog.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -711,6 +749,9 @@
     <ClInclude Include="NanoframeNoLos.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="BallisticDivZeroGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="VtolPickupContentionFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -727,6 +768,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="MultiTransportOrdersCore.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FactoryControl.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UnitStatusCounters.h">
@@ -775,6 +819,21 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="DebugPipeServer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeDriving.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeIsolation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeJson.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeScenario.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="tasim_wire.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ZeroDamageMapWeapons.h">

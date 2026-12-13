@@ -49,6 +49,10 @@ class CTAHook
     //void SendQueued();
     void WriteDTLine();
     void CalculateLine();
+#if MEX_UPGRADE_ENABLE
+    bool IsExtractorRowBuild() const;
+    void RefreshExtractorRowPriority();
+#endif
 #if GRID_BUILDING_ENABLE
     // Grid building: with Alt held, the line tool lays a filled grid instead of a row.
     bool LineKeyIsAlt() const;
@@ -174,6 +178,9 @@ class CTAHook
 #if GRID_BUILDING_ENABLE
 	// For ConstructionKickout, which sees the mouse first and also uses Alt by default.
 	bool GridRequested() const;
+#endif
+#if GRID_BUILDING_ENABLE || MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE
+	// Also for the megamap, whose double-click press the line tool never sees.
 	bool LineToolTakesPress(LPARAM lParam) const;
 #endif
 

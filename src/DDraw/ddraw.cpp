@@ -52,13 +52,19 @@ using namespace std;
 #include "WeaponFiredExt.h"
 #include "UnitIdentity.h"
 #include "ReloadBars.h"
+#include "FactoryPrequeue.h"
+#include "DrawnMove.h"
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
+#include "BallisticDivZeroGuard.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
 #include "TransportUnloadOrientationFix.h"
 #include "MultiTransportOrders.h"
+#if FACTORY_CONTROL_ENABLE
+#include "FactoryControl.h"
+#endif
 #include "UnitStatusCounters.h"
 #include "EngineLimits.h"
 #include "RepairHealthSync.h"
@@ -85,6 +91,7 @@ using namespace std;
 #include "ReclaimAssist.h"
 #ifdef TADR_DEBUG_PIPE
 #include "DebugPipeServer.h"
+#include "PipeIsolation.h"
 #endif
 
 #include "TAConfig.h"
@@ -204,6 +211,12 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 	if(reason==DLL_PROCESS_ATTACH)
 	{
 		IDDrawSurface::OutptTxt("Process Attached.  config=" TDRAW_CONFIG_NAME);
+#ifdef TADR_DEBUG_PIPE
+		PipeIsolation::AtProcessAttach();
+#endif
+#if DRAWN_MOVE_FORMATIONS_ENABLE
+		DrawnMove::LogBuild();
+#endif
 
 		/* 
 			dplayx.dll TA Patch loader - https://github.com/FunkyFr3sh/Total-Annihilation-Patch-Loader 
@@ -286,6 +299,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		UnitStatusCounters::Install();
 		ReloadBars::Install();
+		FactoryPrequeue::Install();
 #if HEALTH_BAR_COLORS_ENABLE
 		HealthBarColors::Install();          // own bytes only: the 5-byte entry of Unit_DrawHealthBar 0x46A430 (ReloadBars and UnitStatusCounters hook its caller, 0x469CB1 / 0x469CF9)
 #endif
@@ -347,6 +361,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE
+		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
+#endif
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE
 		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
 #endif
@@ -361,6 +378,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
+#endif
+#if FACTORY_CONTROL_ENABLE
+		FactoryControl::Install();           // own bytes only: BuildingBuild 0x40278B/0x4027D9/0x4029CA/0x402B34, GetBuilt 0x402F31, Orders UI 0x41A120/0x41A490/0x4A6110
 #endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();
@@ -385,6 +405,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
 #endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE
+		BallisticDivZeroGuard::Shutdown();
+#endif
+		FactoryPrequeue::Shutdown();
+
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE
 		VtolPickupContentionFix::Shutdown();
 #endif
@@ -399,6 +424,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Shutdown();
+#endif
+#if FACTORY_CONTROL_ENABLE
+		FactoryControl::Shutdown();
 #endif
 		ReloadBars::Shutdown();
 		UnitStatusCounters::Shutdown();

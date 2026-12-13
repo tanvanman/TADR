@@ -24,6 +24,8 @@ public:
 	bool IsKickoutOverrideKeyPressed();
 	bool IsUnitBeingKickedOut(UnitStruct* unit);
 	static std::vector<UnitStruct*> GetUnitsAtBuildPos(int x0, int y0, int z0, int footX, int footY);
+	static bool CanEvacuate(const UnitStruct* unit, int playerIndex);
+	static void ResetBuildSquareColor();
 	static bool IsUnitControlledByPlayerOrCheats(UnitStruct* unit);
 	static ordertype::ORDERTYPE GetOrderType(UnitOrdersStruct* orders);
 	static bool ShouldKickout(UnitStruct* unit, int x, int y, int footX, int footY);

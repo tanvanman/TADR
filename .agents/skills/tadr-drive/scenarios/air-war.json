@@ -1,0 +1,51 @@
+{
+  "format": "ta-scenario/1",
+  "description": "200 aircraft over two flak-defended bases 600 units apart, both inside the pinned frame. Bases sit at x 2700 and x 3300 either side of the camera, the squadrons enter from x 1750 and x 4250, and the flak keeps firing while they circle. The two air forces mirror each other, every aircraft armed: 56 fighters, 24 gunships (ARMBRAWL, CORAPE) and 20 bombers a side, each ordered to attack the other base.",
+  "seed": 20260911,
+  "on_error": "abort",
+
+  "setup": {
+    "map": "Two Continents",
+    "res": "1024x768",
+    "unit_limit": 500,
+    "clear_existing": false,
+    "los": "permanent",
+    "mapping": true,
+    "switches": {"shootall": true, "noshake": true},
+    "players": [
+      {"slot": 0, "controller": "human", "side": "arm",  "color": 0, "metal": 10000, "energy": 10000},
+      {"slot": 1, "controller": "ai",    "side": "core", "color": 1, "metal": 10000, "energy": 10000},
+      {"slot": 2, "controller": "off"}
+    ]
+  },
+
+  "groups": [
+    { "id": "arm_base", "owner": 0, "at": [2700, 1500],
+      "pattern": {"kind": "grid", "cols": 7, "spacing": 64, "jitter": 0},
+      "composition": [{"type": "ARMSOLAR", "count": 20}, {"type": "ARMJETH", "count": 16},
+                      {"type": "ARMLLT", "count": 6}],
+      "facing": 90 },
+
+    { "id": "core_base", "owner": 1, "at": [3300, 1500],
+      "pattern": {"kind": "grid", "cols": 7, "spacing": 64, "jitter": 0},
+      "composition": [{"type": "CORSOLAR", "count": 20}, {"type": "CORCRASH", "count": 16},
+                      {"type": "CORLLT", "count": 6}],
+      "facing": 270 },
+
+    { "id": "arm_air", "owner": 0, "at": [1750, 1500],
+      "pattern": {"kind": "grid", "cols": 10, "spacing": 70, "jitter": 12},
+      "composition": [{"type": "ARMFIG", "count": 56}, {"type": "ARMBRAWL", "count": 24},
+                      {"type": "ARMTHUND", "count": 20}],
+      "facing": 90,
+      "orders": [{"cmd": "attack", "to": [3300, 1500]}] },
+
+    { "id": "core_air", "owner": 1, "at": [4250, 1500],
+      "pattern": {"kind": "grid", "cols": 10, "spacing": 70, "jitter": 12},
+      "composition": [{"type": "CORVAMP", "count": 56}, {"type": "CORAPE", "count": 24},
+                      {"type": "CORSHAD", "count": 20}],
+      "facing": 270,
+      "orders": [{"cmd": "attack", "to": [2700, 1500]}] }
+  ],
+
+  "camera": { "at": [3000, 1500], "pin": true }
+}

@@ -331,11 +331,13 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="ReloadBars.cpp" />
     <ClCompile Include="HealthBarColors.cpp" />
     <ClCompile Include="NanoframeNoLos.cpp" />
+    <ClCompile Include="BallisticDivZeroGuard.cpp" />
     <ClCompile Include="VtolPickupContentionFix.cpp" />
     <ClCompile Include="TransportQueueCapacity.cpp" />
     <ClCompile Include="LoadedVtolStopFix.cpp" />
     <ClCompile Include="TransportUnloadOrientationFix.cpp" />
     <ClCompile Include="MultiTransportOrders.cpp" />
+    <ClCompile Include="FactoryControl.cpp" />
     <ClCompile Include="UnitStatusCounters.cpp" />
     <ClCompile Include="RepairHealthSync.cpp" />
     <ClCompile Include="AlliedBuildQueueSync.cpp" />
@@ -369,6 +371,12 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="TargetCandidates.cpp" />
     <ClCompile Include="BuildWeaponSlotGuard.cpp" />
     <ClCompile Include="DebugPipeServer.cpp" />
+    <ClCompile Include="PipeCatalogue.cpp" />
+    <ClCompile Include="PipeDriving.cpp" />
+    <ClCompile Include="PipeGui.cpp" />
+    <ClCompile Include="PipeIsolation.cpp" />
+    <ClCompile Include="PipeScenario.cpp" />
+    <ClCompile Include="tasim_wire.cpp" />
     <ClCompile Include="VoteDialog.cpp" />
     <ClCompile Include="ParticleWalk.cpp" />
     <ClCompile Include="ExactFpu.cpp" />
@@ -400,12 +408,14 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="ReloadBars.h" />
     <ClInclude Include="HealthBarColors.h" />
     <ClInclude Include="NanoframeNoLos.h" />
+    <ClInclude Include="BallisticDivZeroGuard.h" />
     <ClInclude Include="VtolPickupContentionFix.h" />
     <ClInclude Include="TransportQueueCapacity.h" />
     <ClInclude Include="LoadedVtolStopFix.h" />
     <ClInclude Include="TransportUnloadOrientationFix.h" />
     <ClInclude Include="MultiTransportOrders.h" />
     <ClInclude Include="MultiTransportOrdersCore.h" />
+    <ClInclude Include="FactoryControl.h" />
     <ClInclude Include="UnitStatusCounters.h" />
     <ClInclude Include="RepairHealthSync.h" />
     <ClInclude Include="RepairHealthSyncState.h" />
@@ -419,6 +429,11 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="PlayerMute.h" />
     <ClInclude Include="ChatFont.h" />
     <ClInclude Include="DebugPipeServer.h" />
+    <ClInclude Include="PipeDriving.h" />
+    <ClInclude Include="PipeIsolation.h" />
+    <ClInclude Include="PipeJson.h" />
+    <ClInclude Include="PipeScenario.h" />
+    <ClInclude Include="tasim_wire.h" />
     <ClInclude Include="VoteDialog.h" />
     <ClInclude Include="LagSwitchGuard.h" />
     <ClInclude Include="VoteReject.h" />
@@ -484,6 +499,9 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="TenPlayerReplay.cpp" />
     <ClCompile Include="TPacket.cpp" />
     <ClCompile Include="UnitIcon.cpp" />
+    <ClCompile Include="FactoryPrequeue.cpp" />
+    <ClCompile Include="DrawnMove.cpp" />
+    <ClCompile Include="MexUpgrade.cpp" />
     <ClCompile Include="ddraw.cpp">
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -615,9 +633,14 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="changequeue.h" />
     <ClInclude Include="EconomyPanels.h" />
     <ClInclude Include="cincome.h" />
+    <ClInclude Include="FactoryPrequeue.h" />
     <ClInclude Include="commanderwarp.h" />
     <ClInclude Include="BuildRectangleGeometry.h" />
+    <ClInclude Include="DrawnMove.h" />
+    <ClInclude Include="DrawnMoveGeometry.h" />
     <ClInclude Include="ddraw.h" />
+    <ClInclude Include="MexUpgrade.h" />
+    <ClInclude Include="MexUpgradeMenu.h" />
     <ClInclude Include="Dialog.h" />
     <ClInclude Include="ElementHandler.h" />
     <ClInclude Include="ExternQuickKey.h" />

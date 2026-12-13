@@ -1,6 +1,7 @@
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
+#include "FactoryPrequeue.h"
 #include "tafunctions.h"
 #include "TenPlayerReplay.h"
 #include "stdio.h"
@@ -137,7 +138,7 @@ int CountSelectedUnits (void)
 		{
 			if (0!=(0x20& Start->UnitSelected))
 			{
-				if (0.0F==(Start->Nanoframe))
+				if (0.0F==(Start->Nanoframe) || FactoryPrequeue::CanSelect(Start))
 				{
 					if (0!=(0x10& Start->UnitSelected))
 					{
@@ -390,7 +391,7 @@ void DeselectUnits(void)
 		{
 			if (0!=(0x20& Start->UnitSelected))
 			{
-				if (0.0F==(Start->Nanoframe))
+				if (0.0F==(Start->Nanoframe) || FactoryPrequeue::CanSelect(Start))
 				{
 					Start->UnitSelected= (Start->UnitSelected)& (0xFFFFFFEF);
 				}

@@ -8,108 +8,293 @@
 #include "tahook.h"
 #include "UnitDefExtensions.h"
 #include "unitrotate.h"
+#include "PipeDriving.h"
+#include "PipeJson.h"
 
 #include <windows.h>
 #include <string>
 #include <sstream>
 #include <vector>
 #include <cstring>
+#include <memory>
 
 // -----------------------------------------------------------------------
-// Pending command: written by pipe thread, executed by render thread.
+// The queue. The pipe thread queues a command and waits for its reply; TA's
+// own thread runs it at a drain (PipeDriving.h, THE THREAD RULE). Both hold
+// a reference, and whichever lets go last frees it, so a waiter that gave up
+// never leaves the drainer writing into freed memory.
 // -----------------------------------------------------------------------
+// A command's state moves once, by compare-exchange, so exactly one side decides whether it runs:
+// the drainer (QUEUED -> RUNNING) or a waiter that gave up first (QUEUED -> CANCELLED). A command
+// that is RUNNING always answers, even after its waiter's bound.
+enum : LONG { QUEUED, RUNNING, CANCELLED };
+
 struct PendingCmd
 {
     std::string line;
     std::string response;
     HANDLE      doneEvent;
+    std::unique_ptr<PipeJob> job;
+    volatile LONG state;
+    volatile LONG abandoned;    // the waiter's bound passed while it was RUNNING
+    volatile LONG progress;     // counts the drains at which its job advanced
+    volatile LONG refs;
 };
+
+static void Release(PendingCmd* cmd)
+{
+    if (InterlockedDecrement(&cmd->refs) == 0)
+    {
+        CloseHandle(cmd->doneEvent);
+        delete cmd;
+    }
+}
 
 static CRITICAL_SECTION       g_queueCs;
 static std::vector<PendingCmd*> g_queue;
 
 static volatile bool g_running = false;
 static HANDLE        g_thread  = NULL;
+static bool          g_draining = false;   // TA's thread only
+
+static void Finish(PendingCmd* cmd)
+{
+    SetEvent(cmd->doneEvent);
+    Release(cmd);
+}
 
 // -----------------------------------------------------------------------
-// DrainQueue: called from the render thread (VoteReject::Tick).
-//   Executes all queued commands and signals the pipe thread when done.
+// One command at one drain: run it if it may run here, step its job.
 // -----------------------------------------------------------------------
-void DebugPipeServer::DrainQueue()
+enum { DONE, KEEP, DROPPED };
+
+static int Process(PendingCmd* cmd, PipePoint at)
 {
+    if (!cmd->job)
+    {
+        if (cmd->state == CANCELLED)
+        {
+            Release(cmd);
+            return DROPPED;
+        }
+        std::istringstream peek(cmd->line);
+        std::string name;
+        peek >> name;
+        PipeWhere where = PipeWhere::Any;
+        DWORD timeout;
+        const bool driving = PipeDriving::Knows(name, &where, &timeout);
+        const bool notInGame = where == PipeWhere::Play && at != PipePoint::Tick
+            && DataShare->TAProgress != TAInGame;
+        if (!notInGame)
+        {
+            if (where == PipeWhere::Play && at != PipePoint::Tick)
+                return KEEP;
+            if (PipeDriving::Loading() && !PipeDriving::LoaderSafe(name))
+                return KEEP;                    // THE LOADER (PipeDriving.h)
+        }
+        if (InterlockedCompareExchange(&cmd->state, RUNNING, QUEUED) != QUEUED)
+        {
+            Release(cmd);                       // its waiter gave up before it ran: it never runs
+            return DROPPED;
+        }
+        if (notInGame)
+            cmd->response = "ERR not in a game";
+        else if (driving)
+            cmd->response = PipeDriving::Execute(cmd->line, at, cmd->job);
+        else
+            cmd->response = DebugPipeServer::ExecuteCommand(cmd->line);
+        if (!cmd->job)
+        {
+            Finish(cmd);
+            return DONE;
+        }
+    }
+    if (cmd->abandoned)
+    {
+        cmd->job->Abandon();
+        cmd->response = "ERR ABANDONED: its waiter's bound passed without progress";
+        Finish(cmd);
+        return DONE;
+    }
+    const unsigned before = cmd->job->Progress();
+    if (cmd->job->Step(at, cmd->response))
+    {
+        Finish(cmd);
+        return DONE;
+    }
+    if (cmd->job->Progress() != before)
+        InterlockedIncrement(&cmd->progress);
+    return KEEP;
+}
+
+static int FaultFilter(EXCEPTION_POINTERS* ep, DWORD* code, void** addr)
+{
+    *code = ep->ExceptionRecord->ExceptionCode;
+    *addr = ep->ExceptionRecord->ExceptionAddress;
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+// A fault in a command (an access violation, or a C++ exception, which /EHsc raises as one) stops
+// here, not in _WinProc's __except or TA's crash handler: the drain finishes and the queue lives.
+static int ProcessGuarded(PendingCmd* cmd, PipePoint at, DWORD* code, void** addr)
+{
+    __try
+    {
+        return Process(cmd, at);
+    }
+    __except (FaultFilter(GetExceptionInformation(), code, addr))
+    {
+        return -1;
+    }
+}
+
+static void Faulted(PendingCmd* cmd, DWORD code, void* addr)
+{
+    PipeDriving::AfterFault();
+    char buf[160];
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE, "ERR fault 0x%08lX at 0x%p in `%.40s`",
+        code, addr, cmd->line.c_str());
+    IDDrawSurface::OutptFmtTxt("[DebugPipe] %s", buf);
+    if (cmd->job)
+        cmd->job->Abandon();
+    cmd->job.reset();
+    if (cmd->state == QUEUED && InterlockedCompareExchange(&cmd->state, RUNNING, QUEUED) != QUEUED)
+    {
+        Release(cmd);
+        return;
+    }
+    cmd->response = buf;
+    Finish(cmd);
+}
+
+// -----------------------------------------------------------------------
+// DrainQueue: TA's thread, at a frame (Unlock, VoteReject::Tick), at the
+//   wake message, or at the in-play frame callback. A command meant for
+//   another point, or a job not yet done, stays queued, in order.
+// -----------------------------------------------------------------------
+void DebugPipeServer::DrainQueue(PipePoint at)
+{
+    // Unlock can run on the loader thread while a level loads; only the thread
+    // that owns TA's window runs commands
+    if (g_draining || !PipeDriving::OnGameThread())
+        return;
+    g_draining = true;
+
     EnterCriticalSection(&g_queueCs);
     std::vector<PendingCmd*> batch;
     batch.swap(g_queue);
     LeaveCriticalSection(&g_queueCs);
 
+    std::vector<PendingCmd*> keep;
     for (PendingCmd* cmd : batch)
     {
-        cmd->response = ExecuteCommand(cmd->line);
-        SetEvent(cmd->doneEvent);
+        DWORD code = 0;
+        void* addr = NULL;
+        int r = ProcessGuarded(cmd, at, &code, &addr);
+        if (r == KEEP)
+            keep.push_back(cmd);
+        else if (r < 0)
+            Faulted(cmd, code, addr);
     }
+
+    if (!keep.empty())
+    {
+        EnterCriticalSection(&g_queueCs);
+        g_queue.insert(g_queue.begin(), keep.begin(), keep.end());
+        LeaveCriticalSection(&g_queueCs);
+    }
+    g_draining = false;
 }
 
 // -----------------------------------------------------------------------
-// Commands that are safe to execute directly on the pipe thread (no
-// render-thread synchronisation needed — they only read state that
-// changes slowly or not at all during a frame).
+// Upstream's commands that run on the pipe thread: TADR's shared progress
+// word, a read through ReadProcessMemory, and PostMessage, which any thread
+// may call. Everything else of upstream's calls the engine or reads its
+// structures or TADR's, and goes through the queue.
 // -----------------------------------------------------------------------
 static bool IsDirectCommand(const std::string& cmd)
 {
     return cmd == "get_progress"
-        || cmd == "find_unit_idx"
-        || cmd == "dump_unit_name"
         || cmd == "dump_bytes"
-        || cmd == "get_unit_ext_string"
-        || cmd == "get_unit_ext_int"
-        || cmd == "get_rotate_state"
-        || cmd == "set_mouse_map_pos"
-        || cmd == "press_key"
         || cmd == "post_key"
-        || cmd == "click"
-        || cmd == "send_input_key"
-        || cmd == "send_char"
-        || cmd == "inject_slash_key"
-        || cmd == "ta_key_down"
-        || cmd == "ta_key_press"
-        || cmd == "get_submenu"
-        || cmd == "list_ude_keys"
-        || cmd == "set_build_unit"
-        || cmd == "check_rotatable"
-        || cmd == "mash_s"
-        || cmd == "drive_to_game";
+        || cmd == "click";
 }
 
 // -----------------------------------------------------------------------
-// PostAndWait: enqueue a command from the pipe thread and block until
-//   the render thread executes it (timeout 5 s).
+// PostAndWait: run a command where it belongs and wait for its reply. While
+//   it waits it wakes TA's thread every 100 ms, which drains the queue from
+//   the window procedure in every state the message loop runs in.
 // -----------------------------------------------------------------------
 static std::string PostAndWait(const std::string& line)
 {
-    // Peek the command name. If it's in the direct-execution set, run it
-    // straight here — the render-thread drain loop isn't reliably called
-    // during TA's title / loading / menu states, so the queue would just
-    // time out.
     std::istringstream peek(line);
     std::string cmdName;
     peek >> cmdName;
-    if (IsDirectCommand(cmdName))
+    PipeWhere where = PipeWhere::Any;
+    DWORD timeout = 5000;
+    const bool driving = PipeDriving::Knows(cmdName, &where, &timeout);
+    if (driving && where == PipeWhere::Direct)
     {
-        return DebugPipeServer::ExecuteCommand(line);
+        std::unique_ptr<PipeJob> none;
+        return PipeDriving::Execute(line, PipePoint::Wake, none);
     }
+    if (!driving && IsDirectCommand(cmdName))
+        return DebugPipeServer::ExecuteCommand(line);
 
     PendingCmd* cmd = new PendingCmd;
     cmd->line       = line;
-    cmd->doneEvent  = CreateEventA(NULL, FALSE, FALSE, NULL);
+    cmd->doneEvent  = CreateEventA(NULL, TRUE, FALSE, NULL);
+    cmd->state      = QUEUED;
+    cmd->abandoned  = 0;
+    cmd->progress   = 0;
+    cmd->refs       = 2;
 
     EnterCriticalSection(&g_queueCs);
     g_queue.push_back(cmd);
     LeaveCriticalSection(&g_queueCs);
 
-    WaitForSingleObject(cmd->doneEvent, 5000);
-    std::string resp = cmd->response;
-    CloseHandle(cmd->doneEvent);
-    delete cmd;
+    // The bound counts from the job's last advance, so a long input batch that keeps moving
+    // is not cut off by its length.
+    std::string resp;
+    DWORD mark = GetTickCount();
+    LONG seen = 0;
+    char buf[160];
+    for (;;)
+    {
+        PipeDriving::Wake();
+        if (WaitForSingleObject(cmd->doneEvent, 100) == WAIT_OBJECT_0)
+        {
+            resp = cmd->response;
+            break;
+        }
+        const LONG p = cmd->progress;
+        if (p != seen)
+        {
+            seen = p;
+            mark = GetTickCount();
+        }
+        if (GetTickCount() - mark < timeout)
+            continue;
+        if (InterlockedCompareExchange(&cmd->state, CANCELLED, QUEUED) == QUEUED)
+        {
+            _snprintf_s(buf, sizeof(buf), _TRUNCATE, "ERR timeout after %lu ms: not run", timeout);
+            resp = buf;
+            break;
+        }
+        // it is running: its answer, or its job's abandonment, decides what happened
+        InterlockedExchange(&cmd->abandoned, 1);
+        PipeDriving::Wake();
+        if (WaitForSingleObject(cmd->doneEvent, 10000) == WAIT_OBJECT_0)
+            resp = cmd->response;
+        else
+        {
+            _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+                "ERR timeout after %lu ms: running, and TA's thread has not answered since", timeout);
+            resp = buf;
+        }
+        break;
+    }
+    Release(cmd);
     return resp;
 }
 
@@ -508,6 +693,17 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
         return "OK";
     }
 
+    // exit_game
+    //   End TotalA.exe with ExitProcess, as quitting from the menu does: every DLL's
+    //   DLL_PROCESS_DETACH runs, so each module's Shutdown() writes its last lines to
+    //   tdrawlog.txt (a killed process writes none). Queued, so it runs on the thread that
+    //   drains the queue, never the pipe thread. No reply comes back: the pipe closes.
+    if (cmd == "exit_game")
+    {
+        IDDrawSurface::OutptTxt("[DebugPipe] exit_game: ExitProcess(0)");
+        ExitProcess(0);
+    }
+
     // get_progress
     if (cmd == "get_progress")
     {
@@ -532,7 +728,11 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
             addr = (unsigned)strtoul(addrStr.c_str(), nullptr, 16);
         char buf[256] = "OK ";
         char* p = buf + 3;
-        BYTE* src = (BYTE*)addr;
+        // read through ReadProcessMemory, which fails on an unmapped page instead of faulting
+        BYTE src[64];
+        SIZE_T got = 0;
+        if (!count || !ReadProcessMemory(GetCurrentProcess(), (LPCVOID)addr, src, count, &got) || got != count)
+            return "ERR unreadable";
         for (unsigned i = 0; i < count && (p + 3) < buf + sizeof(buf); ++i)
         {
             _snprintf_s(p, 4, _TRUNCATE, "%02X ", src[i]);
@@ -889,12 +1089,24 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
 // PipeThreadProc: wait for a client, read line commands, dispatch.
 //   Recreates the pipe after each client disconnects.
 // -----------------------------------------------------------------------
+static const char* PipeName()
+{
+    static char name[128] = "";
+    if (!name[0])
+    {
+        char v[96];
+        DWORD n = GetEnvironmentVariableA("TADR_PIPE_NAME", v, sizeof(v));
+        _snprintf_s(name, sizeof(name), _TRUNCATE, "\\\\.\\pipe\\%s", n && n < sizeof(v) ? v : "tadr-debug");
+    }
+    return name;
+}
+
 DWORD WINAPI DebugPipeServer::PipeThreadProc(LPVOID)
 {
     while (g_running)
     {
         HANDLE pipe = CreateNamedPipeA(
-            "\\\\.\\pipe\\tadr-debug",
+            PipeName(),
             PIPE_ACCESS_DUPLEX,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
             1,      // max instances
@@ -963,8 +1175,9 @@ void DebugPipeServer::Start()
 {
     InitializeCriticalSection(&g_queueCs);
     g_running = true;
+    PipeDriving::Start();
     g_thread  = CreateThread(NULL, 0, PipeThreadProc, NULL, 0, NULL);
-    IDDrawSurface::OutptFmtTxt("[DebugPipe] server started on \\\\.\\pipe\\tadr-debug");
+    IDDrawSurface::OutptFmtTxt("[DebugPipe] server started on %s", PipeName());
 }
 
 void DebugPipeServer::Stop()

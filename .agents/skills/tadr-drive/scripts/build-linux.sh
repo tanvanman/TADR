@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Build TADR's tdraw.dll (src/DDraw/ddraw.vcxproj, ReleasePublic|Win32) on Linux with msvc-wine's
+# cl/link (https://github.com/mstorsjo/msvc-wine), without msbuild, which needs .NET under Wine.
+# The flags mirror the project's ReleasePublic settings plus msbuild's v143 defaults.
+#
+#   build-linux.sh <tadr-checkout> <config> [-DNAME[=VALUE] ...]
+#     config: ota prota escalation tazero bta mayhem twilight
+#     -> src/DDraw/Public/<config><suffix>/tdraw.dll (+ .map), objects in src/DDraw/Release/<config><suffix>/
+#     each -D adds a define and a suffix to the output folder (-DTADR_DEBUG_PIPE: -tadr_debug_pipe),
+#     so a pipe build sits beside the plain one
+#   build-linux.sh <tadr-checkout> --relay
+#     -> src/DDraw/Release/tadrpipe/tadrpipe.exe, the line relay to the debug pipe
+#
+# MSVC_BIN is msvc-wine's x86 bin folder and MSVC_WINEPREFIX the prefix it runs in; the defaults are
+# where msvc-wine's own install script puts them under ~/.local/opt.
+set -euo pipefail
+
+TADR="$(cd "$1" && pwd)"; CONF="$2"; shift 2
+EXTRA=("$@")
+MSVC="${MSVC_BIN:-$HOME/.local/opt/msvc/bin/x86}"
+export WINEPREFIX="${MSVC_WINEPREFIX:-$HOME/.local/opt/msvc-wineprefix}" WINEDEBUG=-all
+JOBS="${JOBS:-8}"
+[ -x "$MSVC/cl" ] || { echo "no msvc-wine at $MSVC (set MSVC_BIN)" >&2; exit 2; }
+
+DDRAW="$TADR/src/DDraw"
+if [ "$CONF" = "--relay" ]; then
+	mkdir -p "$DDRAW/Release/tadrpipe"
+	cd "$DDRAW/Release/tadrpipe"
+	"$MSVC/cl" /nologo /O2 /EHsc /MT "$TADR/src/DebugPipeClient/tadrpipe.cpp" /Fe:tadrpipe.exe
+	echo "OK: $DDRAW/Release/tadrpipe/tadrpipe.exe"
+	exit 0
+fi
+
+DEF="TDRAW_CONFIG_$(echo "$CONF" | tr a-z A-Z)"
+SUFFIX=""; for d in "${EXTRA[@]}"; do SUFFIX="$SUFFIX-$(echo "${d#-D}" | cut -d= -f1 | tr A-Z a-z)"; done
+OBJ="Release/$CONF$SUFFIX"; OUT="Public/$CONF$SUFFIX"
+cd "$DDRAW"; mkdir -p "$OBJ" "$OUT"
+
+CLFLAGS=(/c /nologo /W3 /WX- /O2 /Ob1 /GF /Gm- /EHsc /MT /GS /Gy /fp:precise
+         /Zc:wchar_t /Zc:forScope /Zc:inline /Gz /TP /FS
+         /DWIN32 /DNDEBUG /D_WINDOWS /D_USRDLL /DDDRAW_EXPORTS /D_WINDLL /D_MBCS
+         /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 /D_STL_WIN32_WINNT=0x0601 "/D$DEF")
+for d in "${EXTRA[@]}"; do CLFLAGS+=("/D${d#-D}"); done
+
+# The sources the project compiles, in project order (no file is excluded from the build).
+mapfile -t SRCS < <(grep -o '<ClCompile Include="[^"]*"' ddraw.vcxproj | sed 's/.*Include="//; s/"$//; s#\\#/#g')
+NEWEST_H=$(find . \( -iname '*.h' -o -iname '*.hpp' \) -printf '%T@\n' | sort -n | tail -1)
+
+todo=()
+for s in "${SRCS[@]}"; do
+	o="$OBJ/$(echo "$s" | tr '/' '_' | sed 's/\.[^.]*$//').obj"
+	if [ ! -f "$o" ] || [ "$s" -nt "$o" ] || awk -v a="$(stat -c %Y "$o")" -v b="$NEWEST_H" 'BEGIN{exit !(b>a)}'; then
+		todo+=("$s|$o")
+	fi
+done
+echo "tdraw $CONF$SUFFIX: ${#todo[@]} of ${#SRCS[@]} sources to compile"
+
+export MSVC
+[ ${#todo[@]} -eq 0 ] || printf '%s\n' "${todo[@]}" | xargs -P "$JOBS" -I{} bash -c '
+	s="${1%%|*}"; o="${1##*|}"; shift
+	rm -f "$o"                  # a failed compile must leave no object behind to be linked
+	"$MSVC/cl" "$@" "/Fo$o" "$s" 2>&1 | grep -v -E "^[^ ]+\.(cpp|CPP|c)\s*$" || true
+	[ -f "$o" ] && [ "$o" -nt "$s" ] || { echo "COMPILE FAILED: $s"; exit 255; }
+' _ {} "${CLFLAGS[@]}"
+
+"$MSVC/rc" /nologo /DNDEBUG "/D$DEF" /l 0x0409 "/fo$OBJ/ddraw.res" ddraw.rc
+
+objs=(); for s in "${SRCS[@]}"; do objs+=("$OBJ/$(echo "$s" | tr '/' '_' | sed 's/\.[^.]*$//').obj"); done
+"$MSVC/link" /nologo /DLL /MACHINE:X86 /INCREMENTAL:NO /DEF:tdraw.def "/OUT:$OUT/tdraw.dll" \
+	"/MAP:$OUT/tdraw.map" "/IMPLIB:$OBJ/ddraw.lib" \
+	"${objs[@]}" "$OBJ/ddraw.res" \
+	imm32.lib user32.lib kernel32.lib gdi32.lib advapi32.lib winspool.lib comdlg32.lib shell32.lib \
+	ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib
+echo "OK: $DDRAW/$OUT/tdraw.dll"

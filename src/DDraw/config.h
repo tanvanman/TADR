@@ -39,6 +39,22 @@
 #include "config_twilight.h"
 #endif
 
+#ifndef FACTORY_PREQUEUE_ENABLE
+#error "Each mod config must define FACTORY_PREQUEUE_ENABLE"
+#elif FACTORY_PREQUEUE_ENABLE != 0 && FACTORY_PREQUEUE_ENABLE != 1
+#error "FACTORY_PREQUEUE_ENABLE must be 0 or 1"
+#endif
+
+// Each mod explicitly opts in or out of automated extractor upgrades.
+#ifndef MEX_UPGRADE_ENABLE
+#error "Each mod config must define MEX_UPGRADE_ENABLE"
+#elif MEX_UPGRADE_ENABLE != 0 && MEX_UPGRADE_ENABLE != 1
+#error "MEX_UPGRADE_ENABLE must be 0 or 1"
+#endif
+#if MEX_UPGRADE_ENABLE && !TA_HOOK_ENABLE
+#error "MEX_UPGRADE_ENABLE requires TA_HOOK_ENABLE"
+#endif
+
 // Keep looping menu audio in TA's tracked sound slots. Override per config if needed.
 #ifndef MENU_HUM_TRACKED_LOOPING
 #define MENU_HUM_TRACKED_LOOPING 1
@@ -66,6 +82,14 @@
 #endif
 #if UNIT_ID_RECYCLE_OWNER_FIX != 0 && UNIT_ID_RECYCLE_OWNER_FIX != 1
 #error "UNIT_ID_RECYCLE_OWNER_FIX must be 0 or 1"
+#endif
+
+// Factory Repeat Queue and Pause Production controls; see FactoryControl.h.
+#ifndef FACTORY_CONTROL_ENABLE
+#error "config_*.h must define FACTORY_CONTROL_ENABLE"
+#endif
+#if FACTORY_CONTROL_ENABLE != 0 && FACTORY_CONTROL_ENABLE != 1
+#error "FACTORY_CONTROL_ENABLE must be 0 or 1"
 #endif
 
 // ProCast-inspired economy panels. Mods explicitly opt in in config_*.h.
@@ -199,7 +223,8 @@
 //
 // Faster simulation in big battles. One switch for all of them:
 //   * TargetCandidates.h -- the enemies-in-range search (0x40AD80), the same
-//     targets in the same order;
+//     targets in the same order; inside the weapon scan (0x4089A0) it passes
+//     over the units out of range from columns of their positions;
 //   * ParticleWalk.h -- the particle layers' tick (0x471EB0) in one pass, the
 //     same particles;
 //   * Pathfinder.h -- the ground units' pathfinder: each path is the engine's own
@@ -563,6 +588,41 @@
 #endif
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 0 && TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE != 1
 #error "TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE must be 0 or 1"
+#endif
+
+// Alt-drawn unit formations (DrawnMove.cpp), using the TA hook's input and overlay.
+#ifndef DRAWN_MOVE_FORMATIONS_ENABLE
+#error "config_*.h must define DRAWN_MOVE_FORMATIONS_ENABLE"
+#endif
+#if DRAWN_MOVE_FORMATIONS_ENABLE != 0 && DRAWN_MOVE_FORMATIONS_ENABLE != 1
+#error "DRAWN_MOVE_FORMATIONS_ENABLE must be 0 or 1"
+#endif
+#if DRAWN_MOVE_FORMATIONS_ENABLE && !TA_HOOK_ENABLE
+#error "DRAWN_MOVE_FORMATIONS_ENABLE requires TA_HOOK_ENABLE 1"
+#endif
+
+// MegamapDoubleClickOrderFix: on the megamap, the second press of a double-click (WM_LBUTTONDBLCLK)
+// is handled as a press where a single press would be an order click, instead of DoubleClick()
+// deselecting every unit and leaving the prepared order armed with nothing selected. Changes which
+// orders a player's clicks give, so every mod chooses it explicitly. See MegamapControl.cpp.
+#ifndef MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE
+#error "config_*.h must define MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE"
+#endif
+#if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE != 0 && MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE != 1
+#error "MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE must be 0 or 1"
+#endif
+#if MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE && !USEMEGAMAP
+#error "MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE requires USEMEGAMAP 1"
+#endif
+
+// BallisticDivZeroGuard: stops the divide by zero at 0x49CF19 (UnitScript_FireWeaponBallistic) by
+// moving a burnblow shot's pitch out of the band where MulCos is 0. Changes only shots that crash
+// today. See BallisticDivZeroGuard.h.
+#ifndef BALLISTIC_DIVZERO_GUARD_ENABLE
+#error "config_*.h must define BALLISTIC_DIVZERO_GUARD_ENABLE"
+#endif
+#if BALLISTIC_DIVZERO_GUARD_ENABLE != 0 && BALLISTIC_DIVZERO_GUARD_ENABLE != 1
+#error "BALLISTIC_DIVZERO_GUARD_ENABLE must be 0 or 1"
 #endif
 
 // MultiTransportOrders: coordinated per-click Load (nearest eligible unassigned transport) and

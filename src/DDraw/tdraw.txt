@@ -33,9 +33,11 @@ mitigation, the local ".mute" command, and every bug fix not named here.
                                                             prota  esc  mayhem  ota  tazero  bta  twilight
   mex snap radius, in tiles                                   3     0     3      0     3      1      3
   wreck snap radius, in tiles                                 1     1     1      0     1      1      1
+  orders for unfinished factories and their units             n     y     n      n     n      n      n
   construction units stay put while guarding a factory        y     y     y      n     y      y      y
   construction units reclaim-only / assist-only on patrol     y     y     y      n     y      y      y
   auto kickout of construction units blocking a builder       y     y     y      n     y      y      y
+  extractor replacement building                              n     y     n      n     n      n      n
   patrol reclaim thresholds, +setreclaimmetal/energy  [1]     y     y     y      n     y      y      y
   percentage share thresholds, +setsharemetal 50%             y     y     y      n     y      y      y
   auto-share surplus split among all allies                   n     y     n      n     n      n      n
@@ -60,17 +62,22 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   COB opcode jump table (speed only, same behaviour)  [4]     n     y     n      n     n      n      n
   unit-picture cache sized from RAM above 2 GB  [4]           n     y     n      n     n      n      n
   allied queued-build overlays                                y     n     n      n     n      n      n
-  enhanced allied resource bars and replay totals             y     n     n      n     n      n      n
+  enhanced allied resource bars and replay totals             y     n     n      n     y      n      n
   five-colour unit health bar                                 n     y     n      n     n      n      n
   units under construction give no sight                      n     y     n      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
   Display-only remote repair/build health sync                y     n     n      n     n      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
-  air transports abort competing pickups once taken           y     n     n      n     n      n      n
-  Shift-queued loads evaluate projected transport capacity    y     n     n      n     n      n      n
-  loaded air transports hover instead of landing on Stop      y     n     n      n     n      n      n
-  reset inherited pitch/roll tilt when unloading transported units y n    n      n     n      n      n
+  air transports abort competing pickups once taken           y     n     n      n     y      n      n
+  Shift-queued loads evaluate projected transport capacity    y     n     n      n     y      n      n
+  loaded air transports hover instead of landing on Stop      y     n     n      n     y      n      n
+  reset inherited pitch/roll tilt when unloading transported units y n    n      n     y      n      n
+  Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
+  Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
+  Factory Repeat Queue and Pause Production buttons           y     n     n      n     n      n      n
+  Megamap quick second click gives the prepared order         n     y     n      n     n      n      n
+  Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -124,6 +131,50 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.12.2
+- Developer tooling: tadr-cli drives TADR debug-pipe builds from the command line; release builds are unchanged (thanks
+  Code-Herder)
+
+*2026.12.12
+- Fixed a crash when a Juggernaut or Goliath fired almost straight up at a nearby target (escalation; thanks RDKL)
+
+*2026.12.11
+- Megamap: a quick second click no longer drops your order or locks the megamap until Esc (both mouse interfaces; thanks
+  RDKL)
+
+*2026.12.9
+- Select unfinished factories and their units to queue production or give individual orders before construction finishes
+  (thanks Pconst167; see NEW FEATURES IN DETAIL)
+
+*2026.12.8.3
+- Factory Repeat and Pause buttons: loop a factory's build queue, or pause its production without losing the unit in
+  progress (see NEW FEATURES IN DETAIL; thanks TAG_Venom)
+
+*2026.12.8.2
+- Faster weapon target search in big battles, most of all with permanent line of sight; units choose the same targets as
+  before (thanks Code-Herder)
+
+*2026.12.8
+- TA:Zero now gets the enhanced allied resource bars and replay totals panels, set up from the Ctrl-F2 Resources page
+  (tazero; see NEW FEATURES IN DETAIL)
+- TA:Zero now gets the air transport fixes: transports no longer stall or steal cargo when several try to pick up the same
+  unit, loaded airborne transports hover instead of landing on Stop, and unloaded units no longer stay tipped at the
+  transport's pitch/bank angle (tazero; thanks TAG_Venom)
+- TA:Zero: Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected
+  capacity (tazero; thanks TAG_Venom; see NEW FEATURES IN DETAIL)
+
+*2026.12.7.2
+- Constructors can replace lower-tier metal extractors by placing a higher-tier extractor over them from the build menu
+  (escalation; thanks Pconst167; see NEW FEATURES IN DETAIL)
+
+*2026.12.7
+- Hold Alt and drag with your move button to draw a line or curve, and your selected units spread along it (escalation;
+  thanks RDKL; see NEW FEATURES IN DETAIL)
+
+*2026.12.6.7
+- The build-placement ghost also hides effect pieces named with grav, fx, energy, gib or shock (tazero; thanks
+  Sircrashalot)
 
 *2026.12.6.6
 - Fix unloaded units remaining tipped over at the transport's pitch/bank angle (prota; thanks TAG_Venom)
@@ -456,6 +507,55 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Orders for unfinished factories and their units
+  Once construction of your factory has begun you can select it and use its
+  normal build menu to queue production, which starts when the factory is
+  finished. You can also select the unit a factory is currently building and
+  give it orders, settings or a squad number; constructors show their build
+  pages. Queued work starts when the unit leaves the factory and replaces the
+  factory's rally orders for that unit. Movement/fire settings and squads you
+  set on it are kept instead of being copied from the factory. Unfinished units
+  cannot be given away with the Share dialog.
+
+- Factory Repeat Queue and Pause Production
+  Where a mod enables it and its Orders panel includes ARMREPEAT/ARMPAUSE
+  (CORREPEAT/CORPAUSE) gadgets, with matching entries in anims\ARMGEN.GAF and
+  anims\CORGEN.GAF, selected factories get two toggles. Repeat loops the build
+  queue: each finished unit is queued again, keeping unit order, quantities,
+  later queue edits and rally orders. Pause stops the factory's own nanolathe
+  and keeps new units from starting. The unit in progress neither decays nor
+  is refunded, assisting constructors can still finish it, and the factory
+  stays open until unpaused. With several factories selected, the buttons show
+  a mixed state when the factories differ. If the buttons overlap CLOAK, they
+  are hidden whenever a cloak-capable unit is selected, so Cloak stays
+  available. Each toggle is sent to the other players so their buttons and
+  replays show it; only the owner's own factories can be toggled.
+
+- Extractor upgrades
+  Select a Moho or T3 extractor from a constructor's build menu and place its
+  footprint over your own lower-tier extractors. The constructor reclaims every
+  eligible extractor under the footprint, from the outer edge inward, and then
+  builds the chosen extractor. Shift queues the group, and Shift-clicking the
+  same type and position again cancels it. Your own other buildings or
+  unfinished extractors under the footprint turn it red. Rows, grids and both
+  map views are supported. Clicks with no build item selected keep their normal
+  meaning. Players can turn the feature off for themselves with
+  MexUpgrade=FALSE in [Preferences].
+
+- Drawn formations
+  Select two or more mobile units, hold the Formation Key (default Alt) and
+  drag with the movement button on empty ground, then release: left button in
+  the left-click interface, right button in the right-click interface. After
+  Move (M), use the left button in either. Each unit gets its own move order to
+  a point along the line. A formation replaces current orders; hold Shift as
+  you release to queue it. A short Alt-click is still one group move. Esc (with
+  Alt released) cancels the drawing and keeps the selection. Works on the
+  battlefield and the full-screen megamap, not the small minimap.
+  The key is set under Ctrl+F2 Controls, "Formation Key", and must differ from
+  the Autoclick Key. In [Preferences], DrawnMoveFormations = FALSE turns it off
+  and DrawnMovePreview = FALSE hides the green destination squares; restart to
+  apply.
 
 - Projected transport capacity for Shift-queued loads
   When you Shift-queue a Load order on a transport, the capacity check now walks

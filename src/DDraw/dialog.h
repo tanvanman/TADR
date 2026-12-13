@@ -109,6 +109,7 @@ public:
 	std::shared_ptr <VirtualKeyField> m_whiteboardVirtualKeyField;
 	std::shared_ptr <VirtualKeyField> m_megaMapVirtualKeyField;
 	std::shared_ptr <VirtualKeyField> m_rotateBuildVirtualKeyField;
+	std::shared_ptr <VirtualKeyField> m_drawnMoveVirtualKeyField;	// built only with DRAWN_MOVE_FORMATIONS_ENABLE
 	std::shared_ptr <Button>          m_buildMenuRotationOverlayButton;
 #if ALLIED_BUILD_QUEUE_ENABLE
 	std::shared_ptr <Button>          m_showAlliedBuildQueuesButton;

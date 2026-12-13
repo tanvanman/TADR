@@ -13,6 +13,9 @@
 #include "hook/hook.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
+#if MEX_UPGRADE_ENABLE
+#include "MexUpgrade.h"
+#endif
 
 #include <cctype>
 #include <climits>
@@ -233,8 +236,14 @@ static const unsigned int kBuildRectHookAddr = 0x469f30;
 // from, so dropping the hook would silently disable them too.
 static bool g_previewDisabled = false;
 
-static int __stdcall BuildRectAfterHookProc(PInlineX86StackBuffer)
+static int __stdcall BuildRectAfterHookProc(PInlineX86StackBuffer registers)
 {
+#if MEX_UPGRADE_ENABLE
+    // Reuse the native queue marker for newly issued reclaim/build groups.
+    MexUpgrade::DrawFeedback(GetTA(), reinterpret_cast<OFFSCREEN*>(registers->Esp + 0x34));
+#else
+    (void)registers;
+#endif
     // Overlay rects first — VisualizeMexSnapPreview moves CircleSelect_Pos1
     // to the snap target via TestBuildSpot, which the cursor ghost reads.
     if (LocalShare && LocalShare->TAHook)
@@ -418,7 +427,16 @@ namespace
                std::strstr(lower, "muzzle") ||
                std::strstr(lower, "fire")  ||
                std::strstr(lower, "flame") ||
-               std::strstr(lower, "wake");
+               std::strstr(lower, "wake")
+#if BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE
+               // TA:Zero names its effect pieces differently; too broad for other mods.
+               || std::strstr(lower, "grav")
+               || std::strstr(lower, "fx")
+               || std::strstr(lower, "energy")
+               || std::strstr(lower, "gib")
+               || std::strstr(lower, "shock")
+#endif
+               ;
     }
 
     // Parse a "PreviewPieces=" FBI value into a lowercase set of piece names
