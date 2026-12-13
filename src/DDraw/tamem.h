@@ -906,6 +906,16 @@ struct CobHeader {
 	unsigned char* ByteCodeStart;
 	char* NameArray;				// back-to-back null terminated strings
 };
+static_assert(offsetof(CobHeader, StaticVariablesCount) == 0x10, "CobHeader::StaticVariablesCount moved");
+
+// A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
+// recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
+// points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
+struct CobScriptObject {
+	char data0[0x10];
+	int* StaticVariables;			// 0x10: CobHeader::StaticVariablesCount words, from the heap at 0x4B0769
+};
+static_assert(offsetof(CobScriptObject, StaticVariables) == 0x10, "CobScriptObject::StaticVariables moved");
 
 struct UnitDefStruct {
 	/* 0x000 */ char Name[0x20];
@@ -1024,6 +1034,7 @@ static_assert(sizeof(UnitDefStruct)                == 0x249, "UnitDefStruct size
 // The engine treats nMaxHP + data8 as one dword (HealthBarColors, RepairRateFix read it that way).
 static_assert(offsetof(UnitDefStruct, nMaxHP)      == 0x1FA, "UnitDefStruct::nMaxHP moved");
 static_assert(offsetof(UnitDefStruct, data8)       == 0x1FC, "UnitDefStruct::data8 moved");
+static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cobDataPtr moved");
 
 enum UnitSelectState
 {
