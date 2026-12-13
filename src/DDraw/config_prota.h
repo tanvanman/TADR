@@ -239,3 +239,6 @@
 // Burnblow shells whose pitch would divide by zero at 0x49CF19 are fired at the nearest pitch that
 // does not; see BallisticDivZeroGuard.h.
 #define BALLISTIC_DIVZERO_GUARD_ENABLE 0
+
+// Make guard retaliation respect Hold Fire, Hold Position, Maneuver leash, and Roam; see GuardStandingOrders.h.
+#define GUARD_STANDING_ORDERS_ENABLE 1

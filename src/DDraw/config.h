@@ -624,3 +624,14 @@
 #if BALLISTIC_DIVZERO_GUARD_ENABLE != 0 && BALLISTIC_DIVZERO_GUARD_ENABLE != 1
 #error "BALLISTIC_DIVZERO_GUARD_ENABLE must be 0 or 1"
 #endif
+
+// GuardStandingOrders: makes guard retaliation in Follow_Ground (0x004063F1) and VTOL_Follow
+// (0x0040FD97) honour Hold Fire, Hold Position (shoot reachable attackers in range without moving),
+// Maneuver (chase up to nManeuverLeashLength then resume guarding without a Move_Ground detour),
+// and Roam (unleashed). See GuardStandingOrders.h.
+#ifndef GUARD_STANDING_ORDERS_ENABLE
+#error "config_*.h must define GUARD_STANDING_ORDERS_ENABLE"
+#endif
+#if GUARD_STANDING_ORDERS_ENABLE != 0 && GUARD_STANDING_ORDERS_ENABLE != 1
+#error "GUARD_STANDING_ORDERS_ENABLE must be 0 or 1"
+#endif
