@@ -246,3 +246,7 @@
 // Burnblow shells whose pitch would divide by zero at 0x49CF19 are fired at the nearest pitch that
 // does not; see BallisticDivZeroGuard.h.
 #define BALLISTIC_DIVZERO_GUARD_ENABLE 0
+
+// Clear stale Attacker_p (+0xF0) pointers on unit death and require live attackers in guard retaliation;
+// see StaleAttackerGuard.h.
+#define STALE_ATTACKER_GUARD_ENABLE 0
