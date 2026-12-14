@@ -132,6 +132,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*????.??.??
+- Fixed the Spacebar status/unit-count bar failing to open when Windows uptime is between 24.85 and 49.71 days (thanks
+  TAG_Venom)
+
 *2026.12.12.2
 - Developer tooling: tadr-cli drives TADR debug-pipe builds from the command line; release builds are unchanged (thanks
   Code-Herder)

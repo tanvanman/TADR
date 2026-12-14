@@ -260,6 +260,34 @@ namespace
     const BYTE MexPreparedSuccessBytes[] = {0x6A,0x00,0x68,0x60,0x96,0x50,0x00};
     const BYTE MexPreparedExitBytes[] = {0x5E,0x59,0xC2,0x04,0x00};
 #endif
+    // Spacebar status-bar 24.85-day uptime fix by TAG_Venom.
+    // DrawPopupButtomDialog (0x4689C0) compares its static next-poll tick
+    // [0x51E544] (initialized to 0) against timeGetTime() via signed JGE at
+    // 0x4689DA. When system uptime is 24.85..49.71 days (common with Windows
+    // Fast Startup), timeGetTime() is negative as int32_t, so (int32_t)0 >=
+    // (int32_t)now is always true and Spacebar never opens the bottom strip.
+    // Replace CMP [0x51E544],EAX / JGE with wrap-safe SUB EAX,[0x51E544] / JS
+    // and seed [0x51E544] to the current tick. EAX is dead on every outgoing
+    // path (0x4689E6 calls 0x4B6560; 0x468AC0 loads 0x511DE8; 0x468CD6 returns
+    // void to 0x469FA4 which loads 0x511DE8).
+    const DWORD SpacebarTimerCheckAddr = 0x004689D5u;
+    const DWORD SpacebarTimerPatchAddr = 0x004689DAu;
+    const DWORD SpacebarTimerTickAddr  = 0x0051E544u;
+    const DWORD SpacebarTimerClockAddr = 0x004B6560u;
+    const BYTE SpacebarTimerExpected[] = {
+        0xE8, 0x86, 0xDB, 0x04, 0x00,                   // call 0x4B6560 (timeGetTime)
+        0x39, 0x05, 0x44, 0xE5, 0x51, 0x00,             // cmp  [0x51E544], eax
+        0x0F, 0x8D, 0xD2, 0x00, 0x00, 0x00,             // jge  0x468AB8
+        0xE8, 0x75, 0xDB, 0x04, 0x00,                   // call 0x4B6560 (timeGetTime)
+        0x83, 0xC0, 0x0F,                               // add  eax, 0x0F
+        0x6A, 0x20,                                     // push VK_SPACE
+        0xA3, 0x44, 0xE5, 0x51, 0x00                    // mov  [0x51E544], eax
+    };
+    BYTE SpacebarTimerPatch[] = {
+        0x2B, 0x05, 0x44, 0xE5, 0x51, 0x00,             // sub  eax, [0x51E544]
+        0x0F, 0x88, 0xD2, 0x00, 0x00, 0x00              // js   0x468AB8
+    };
+
     // Map-selection preview fix by TAG_Venom.
     const DWORD MapPreviewCopyCallAddr = 0x004666C0u;
     // PUSH 0, PUSH 0, LEA EDX,[ESP+68], PUSH EDI, PUSH EDX, CALL DrawFrame.
@@ -2835,6 +2863,17 @@ TABugFixing::TABugFixing ()
             IDDrawSurface::OutptTxt("[MexUpgrade] disabled: required native input hooks unavailable");
     }
 #endif
+
+    if (memcmp(reinterpret_cast<const void*>(SpacebarTimerCheckAddr),
+        SpacebarTimerExpected, sizeof(SpacebarTimerExpected)) == 0)
+    {
+        *reinterpret_cast<DWORD*>(SpacebarTimerTickAddr) =
+            reinterpret_cast<DWORD (__stdcall*)()>(SpacebarTimerClockAddr)();
+        m_hooks.push_back(std::make_unique<SingleHook>(SpacebarTimerPatchAddr,
+            sizeof(SpacebarTimerPatch), INLINE_UNPROTECTEVINMENT, SpacebarTimerPatch));
+        FlushInstructionCache(GetCurrentProcess(),
+            reinterpret_cast<const void*>(SpacebarTimerPatchAddr), sizeof(SpacebarTimerPatch));
+    }
 
     if (memcmp(reinterpret_cast<const void*>(MapPreviewCopyCallAddr - 10u),
         MapPreviewCopyContext, sizeof(MapPreviewCopyContext)) == 0)
