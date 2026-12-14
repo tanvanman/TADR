@@ -20,6 +20,22 @@ static_assert(offsetof(UnitOrdersStruct, mask) == 0x4E, "UnitOrdersStruct::mask 
 
 namespace
 {
+	// ApplyUnitDamage (0x00489CE0), storing non-null attacker into victim->Attacker_p.
+	// Disjoint from RepairHealthSync (0x00489CE0) and VeterancyHack (0x00489C16).
+	const DWORD kDamageSetAttackerAddr = 0x00489DBAu;
+	// 00489DBA: mov [esi+0xF0], ebx (6 bytes, position-independent)
+	const BYTE kExpectedDamageSetAttackerBytes[6] = {
+		0x89, 0x9E, 0xF0, 0x00, 0x00, 0x00
+	};
+
+	// LoadUnit (0x00487080), restoring Attacker_p when loading a saved game.
+	// Disjoint from unitrotate (0x0048718E).
+	const DWORD kSaveLoadSetAttackerAddr = 0x00487212u;
+	// 00487212: mov [esi+0xF0], eax (6 bytes, position-independent)
+	const BYTE kExpectedSaveLoadSetAttackerBytes[6] = {
+		0x89, 0x86, 0xF0, 0x00, 0x00, 0x00
+	};
+
 	// ApplyUnitDeath (0x004866D0), immediately after `push esi; call ClearUnitRefs` (0x00486D74..0x00486D79).
 	// Disjoint from TransportedExplosions (0x00486D55) and TABugFix::FixFactoryExplosionsRecycleUnitId (0x00486DC1).
 	const DWORD kDeathClearAttackerAddr = 0x00486D7Au;
@@ -45,6 +61,9 @@ namespace
 		0x8B, 0x81, 0xF0, 0x00, 0x00, 0x00
 	};
 
+	StaleAttackerGuard::AttackerTracker g_tracker;
+	std::unique_ptr<InlineSingleHook> g_damageSetAttackerHook;
+	std::unique_ptr<InlineSingleHook> g_saveLoadSetAttackerHook;
 	std::unique_ptr<InlineSingleHook> g_deathClearAttackerHook;
 	std::unique_ptr<InlineSingleHook> g_followGroundAttackerHook;
 	std::unique_ptr<InlineSingleHook> g_vtolFollowAttackerHook;
@@ -61,12 +80,32 @@ namespace
 		return false;
 	}
 
+	int __stdcall DamageSetAttackerProc(PInlineX86StackBuffer buf)
+	{
+		// At 0x00489DBA: Esi = damaged UnitStruct* victim, Ebx = non-null UnitStruct* attacker.
+		TAdynmemStruct* const taPtr = *reinterpret_cast<TAdynmemStruct**>(0x00511DE8u);
+		const UnitStruct* const victim = reinterpret_cast<const UnitStruct*>(buf->Esi);
+		const UnitStruct* const attacker = reinterpret_cast<const UnitStruct*>(buf->Ebx);
+		g_tracker.OnSetAttacker(taPtr, victim, attacker);
+		return 0;
+	}
+
+	int __stdcall SaveLoadSetAttackerProc(PInlineX86StackBuffer buf)
+	{
+		// At 0x00487212: Esi = loaded UnitStruct* victim, Eax = loaded UnitStruct* attacker (may be null).
+		TAdynmemStruct* const taPtr = *reinterpret_cast<TAdynmemStruct**>(0x00511DE8u);
+		const UnitStruct* const victim = reinterpret_cast<const UnitStruct*>(buf->Esi);
+		const UnitStruct* const attacker = reinterpret_cast<const UnitStruct*>(buf->Eax);
+		g_tracker.OnSetAttacker(taPtr, victim, attacker);
+		return 0;
+	}
+
 	int __stdcall DeathClearAttackerProc(PInlineX86StackBuffer buf)
 	{
 		// At 0x00486D7A: Esi = dying UnitStruct* victim.
 		TAdynmemStruct* const taPtr = *reinterpret_cast<TAdynmemStruct**>(0x00511DE8u);
 		const UnitStruct* const victim = reinterpret_cast<const UnitStruct*>(buf->Esi);
-		StaleAttackerGuard::ClearAttackerReferences(taPtr, victim);
+		g_tracker.ClearAttackerReferences(taPtr, victim);
 		return 0;
 	}
 
@@ -76,9 +115,15 @@ namespace
 		// 0x004064C2 reloads Eax from [Ebx+0x16] and expects the same stack depth as 0x00406381.
 		UnitStruct* const guardedUnit = reinterpret_cast<UnitStruct*>(buf->Eax);
 		UnitOrdersStruct* const guardOrder = reinterpret_cast<UnitOrdersStruct*>(buf->Ebx);
+		const bool hadAttacker = (guardedUnit != nullptr && guardedUnit->Attacker_p != nullptr);
 		if (StaleAttackerGuard::SanitizeGuardAttacker(guardedUnit, guardOrder))
 			return 0;
 
+		if (hadAttacker)
+		{
+			TAdynmemStruct* const taPtr = *reinterpret_cast<TAdynmemStruct**>(0x00511DE8u);
+			g_tracker.OnSetAttacker(taPtr, guardedUnit, nullptr);
+		}
 		buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(kFollowGroundSkipRetaliateAddr);
 		return X86STRACKBUFFERCHANGE;
 	}
@@ -89,9 +134,15 @@ namespace
 		// 0x0040FE68 reloads Edx from [Ebx+0x16] and expects the same stack depth as 0x0040FD29.
 		UnitStruct* const guardedUnit = reinterpret_cast<UnitStruct*>(buf->Ecx);
 		UnitOrdersStruct* const guardOrder = reinterpret_cast<UnitOrdersStruct*>(buf->Ebx);
+		const bool hadAttacker = (guardedUnit != nullptr && guardedUnit->Attacker_p != nullptr);
 		if (StaleAttackerGuard::SanitizeGuardAttacker(guardedUnit, guardOrder))
 			return 0;
 
+		if (hadAttacker)
+		{
+			TAdynmemStruct* const taPtr = *reinterpret_cast<TAdynmemStruct**>(0x00511DE8u);
+			g_tracker.OnSetAttacker(taPtr, guardedUnit, nullptr);
+		}
 		buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(kVtolFollowSkipRetaliateAddr);
 		return X86STRACKBUFFERCHANGE;
 	}
@@ -104,13 +155,25 @@ namespace StaleAttackerGuard
 		if (g_installed)
 			return;
 
-		if (!HasExpectedBytes(kDeathClearAttackerAddr, kExpectedDeathClearAttackerBytes, sizeof(kExpectedDeathClearAttackerBytes))
+		if (!HasExpectedBytes(kDamageSetAttackerAddr, kExpectedDamageSetAttackerBytes, sizeof(kExpectedDamageSetAttackerBytes))
+			|| !HasExpectedBytes(kSaveLoadSetAttackerAddr, kExpectedSaveLoadSetAttackerBytes, sizeof(kExpectedSaveLoadSetAttackerBytes))
+			|| !HasExpectedBytes(kDeathClearAttackerAddr, kExpectedDeathClearAttackerBytes, sizeof(kExpectedDeathClearAttackerBytes))
 			|| !HasExpectedBytes(kFollowGroundAttackerAddr, kExpectedFollowGroundAttackerBytes, sizeof(kExpectedFollowGroundAttackerBytes))
 			|| !HasExpectedBytes(kVtolFollowAttackerAddr, kExpectedVtolFollowAttackerBytes, sizeof(kExpectedVtolFollowAttackerBytes)))
 		{
 			return;
 		}
 
+		g_damageSetAttackerHook.reset(new InlineSingleHook(
+			kDamageSetAttackerAddr,
+			static_cast<int>(sizeof(kExpectedDamageSetAttackerBytes)),
+			INLINE_5BYTESLAGGERJMP,
+			DamageSetAttackerProc));
+		g_saveLoadSetAttackerHook.reset(new InlineSingleHook(
+			kSaveLoadSetAttackerAddr,
+			static_cast<int>(sizeof(kExpectedSaveLoadSetAttackerBytes)),
+			INLINE_5BYTESLAGGERJMP,
+			SaveLoadSetAttackerProc));
 		g_deathClearAttackerHook.reset(new InlineSingleHook(
 			kDeathClearAttackerAddr,
 			static_cast<int>(sizeof(kExpectedDeathClearAttackerBytes)),
@@ -137,6 +200,9 @@ namespace StaleAttackerGuard
 		g_vtolFollowAttackerHook.reset();
 		g_followGroundAttackerHook.reset();
 		g_deathClearAttackerHook.reset();
+		g_saveLoadSetAttackerHook.reset();
+		g_damageSetAttackerHook.reset();
+		g_tracker.Reset();
 		g_installed = false;
 	}
 }

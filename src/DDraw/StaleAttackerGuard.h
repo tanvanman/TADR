@@ -1,5 +1,9 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 #include "config.h"
 #include "tamem.h"
 
@@ -21,11 +25,22 @@
 //     WakeMask |= 0x18, the next tick fires retaliation against the recycled slot.
 //
 // Fix:
-//   1. Hook ApplyUnitDeath at 0x00486D7A (6 bytes, immediately after ClearUnitRefs at 0x00486D75
-//      and after all legitimate reads of victim->Attacker_p for cargo damage, kill attribution,
-//      and reclaim refund): walk [BeginUnitsArray_p .. EndOfUnitsArray_p] (inclusive) and null
-//      every Attacker_p that points to the dying unit.
-//   2. Hook FollowGroundOrder at 0x00406381 (6 bytes) and VtolFollowOrder at 0x0040FD29 (6 bytes):
+//   1. Maintain a slot-indexed reverse list (AttackerTracker) of which units currently point to
+//      each attacker in UnitStruct::Attacker_p (+0xF0), updated in O(1) at the two non-null
+//      writers for surviving units: ApplyUnitDamage (0x00489DBA, 6 bytes) and LoadUnit save-game
+//      restore (0x00487212, 6 bytes).
+//   2. Hook ApplyUnitDeath at 0x00486D7A (6 bytes, immediately after ClearUnitRefs at 0x00486D75
+//      and after the dying unit's own reads of victim->Attacker_p for cargo damage, kill
+//      attribution, and reclaim refund): walk only the reverse list for the dying unit and null
+//      each referencing unit's Attacker_p, bounding mass wipeouts (such as KillAllForPlayer) to
+//      O(active Attacker_p edges) instead of O(N^2) full-array scans.
+//      Note on death-packet killer slot: UNITS_Send_UnitDeath (0x0048662E) reads victim->Attacker_p
+//      to populate the 0x0C packet's killer slot. If the killer's own ApplyUnitDeath runs between
+//      a victim taking fatal damage and its 0x0C packet being sent, victim->Attacker_p is already
+//      nulled and the 0x0C packet carries killer slot 0. Receivers then skip incrementing the dead
+//      killer's unit kill count and any reclaim refund for that death; player-level kill credit
+//      (+0xF4) is unaffected, and every client processes the same 0x0C packet so this cannot desync.
+//   3. Hook FollowGroundOrder at 0x00406381 (6 bytes) and VtolFollowOrder at 0x0040FD29 (6 bytes):
 //      require Attacker_p to be non-null, alive (UnitStateMask bit 28 / 0x10000000), and typed
 //      (UnitID != 0). Otherwise clear any stale Attacker_p and stale 0x10 bit in order->mask and
 //      skip directly to the repair/assist/follow branch (0x004064C2 / 0x0040FE68).
@@ -46,27 +61,182 @@ namespace StaleAttackerGuard
 			&& attacker->UnitID != 0;
 	}
 
-	inline unsigned ClearAttackerReferences(TAdynmemStruct* taPtr, const UnitStruct* victim)
+	// Slot-indexed reverse index: attacker slot -> doubly-linked list of victim slots whose
+	// Attacker_p points to that attacker. Zero per-hit heap allocations and O(1) link/unlink.
+	class AttackerTracker
 	{
-		if (taPtr == nullptr || victim == nullptr)
-			return 0;
+	public:
+		static const int kMaxTrackedSlots = 1 << 20;
 
-		UnitStruct* const begin = taPtr->BeginUnitsArray_p;
-		UnitStruct* const end = taPtr->EndOfUnitsArray_p;
-		if (begin == nullptr || end == nullptr || begin > end)
-			return 0;
-
-		unsigned cleared = 0;
-		for (UnitStruct* u = begin; u <= end; ++u)
+		void Reset()
 		{
-			if (u->Attacker_p == victim)
+			m_begin = nullptr;
+			m_count = 0;
+			m_head.clear();
+			m_prev.clear();
+			m_next.clear();
+			m_attacker.clear();
+		}
+
+		void OnSetAttacker(
+			TAdynmemStruct* taPtr,
+			const UnitStruct* victim,
+			const UnitStruct* attacker)
+		{
+			if (!EnsureSynced(taPtr))
+				return;
+
+			const int victimIdx = SlotIndex(victim);
+			if (victimIdx < 0)
+				return;
+
+			const int attackerIdx = (attacker != nullptr) ? SlotIndex(attacker) : -1;
+			if (m_attacker[victimIdx] == attackerIdx)
+				return;
+
+			UnlinkVictim(victimIdx);
+			if (attackerIdx >= 0)
+				LinkVictim(victimIdx, attackerIdx);
+		}
+
+		unsigned ClearAttackerReferences(TAdynmemStruct* taPtr, const UnitStruct* victim)
+		{
+			if (victim == nullptr || !EnsureSynced(taPtr))
+				return 0;
+
+			const int victimIdx = SlotIndex(victim);
+			if (victimIdx < 0)
+				return 0;
+
+			// The dying unit no longer needs to remain in its own attacker's list.
+			UnlinkVictim(victimIdx);
+
+			unsigned cleared = 0;
+			if (m_begin[victimIdx].Attacker_p == victim)
 			{
-				u->Attacker_p = nullptr;
+				m_begin[victimIdx].Attacker_p = nullptr;
 				++cleared;
 			}
+
+			int cur = m_head[victimIdx];
+			m_head[victimIdx] = -1;
+			while (cur != -1)
+			{
+				const int next = m_next[cur];
+				m_prev[cur] = -1;
+				m_next[cur] = -1;
+				m_attacker[cur] = -1;
+
+				if (m_begin[cur].Attacker_p == victim)
+				{
+					m_begin[cur].Attacker_p = nullptr;
+					++cleared;
+				}
+				cur = next;
+			}
+			return cleared;
 		}
-		return cleared;
-	}
+
+	private:
+		bool EnsureSynced(TAdynmemStruct* taPtr)
+		{
+			if (taPtr == nullptr)
+				return false;
+
+			UnitStruct* const begin = taPtr->BeginUnitsArray_p;
+			UnitStruct* const end = taPtr->EndOfUnitsArray_p;
+			if (begin == nullptr || end == nullptr || begin > end)
+				return false;
+
+			const std::ptrdiff_t countDiff = (end - begin) + 1;
+			if (countDiff <= 0 || countDiff > kMaxTrackedSlots)
+				return false;
+
+			const int count = static_cast<int>(countDiff);
+			if (m_begin == begin && m_count == count)
+				return true;
+
+			m_begin = begin;
+			m_count = count;
+			m_head.assign(static_cast<std::size_t>(count), -1);
+			m_prev.assign(static_cast<std::size_t>(count), -1);
+			m_next.assign(static_cast<std::size_t>(count), -1);
+			m_attacker.assign(static_cast<std::size_t>(count), -1);
+
+			// One-time bootstrap scan when the unit array is first observed or reallocated.
+			for (int i = 0; i < count; ++i)
+			{
+				const UnitStruct* const att = begin[i].Attacker_p;
+				if (att != nullptr)
+				{
+					const int attackerIdx = SlotIndex(att);
+					if (attackerIdx >= 0)
+						LinkVictim(i, attackerIdx);
+				}
+			}
+			return true;
+		}
+
+		int SlotIndex(const UnitStruct* ptr) const
+		{
+			if (ptr == nullptr || m_begin == nullptr || m_count <= 0)
+				return -1;
+
+			const std::uintptr_t baseAddr = reinterpret_cast<std::uintptr_t>(m_begin);
+			const std::uintptr_t ptrAddr = reinterpret_cast<std::uintptr_t>(ptr);
+			if (ptrAddr < baseAddr)
+				return -1;
+
+			const std::uintptr_t byteOffset = ptrAddr - baseAddr;
+			if ((byteOffset % sizeof(UnitStruct)) != 0)
+				return -1;
+
+			const std::uintptr_t index = byteOffset / sizeof(UnitStruct);
+			if (index >= static_cast<std::uintptr_t>(m_count))
+				return -1;
+
+			return static_cast<int>(index);
+		}
+
+		void UnlinkVictim(int victimIdx)
+		{
+			const int oldAttacker = m_attacker[victimIdx];
+			if (oldAttacker < 0)
+				return;
+
+			const int prev = m_prev[victimIdx];
+			const int next = m_next[victimIdx];
+			if (prev != -1)
+				m_next[prev] = next;
+			else
+				m_head[oldAttacker] = next;
+
+			if (next != -1)
+				m_prev[next] = prev;
+
+			m_prev[victimIdx] = -1;
+			m_next[victimIdx] = -1;
+			m_attacker[victimIdx] = -1;
+		}
+
+		void LinkVictim(int victimIdx, int attackerIdx)
+		{
+			const int oldHead = m_head[attackerIdx];
+			m_prev[victimIdx] = -1;
+			m_next[victimIdx] = oldHead;
+			if (oldHead != -1)
+				m_prev[oldHead] = victimIdx;
+			m_head[attackerIdx] = victimIdx;
+			m_attacker[victimIdx] = attackerIdx;
+		}
+
+		UnitStruct* m_begin = nullptr;
+		int m_count = 0;
+		std::vector<int> m_head;
+		std::vector<int> m_prev;
+		std::vector<int> m_next;
+		std::vector<int> m_attacker;
+	};
 
 	inline bool SanitizeGuardAttacker(UnitStruct* guardedUnit, UnitOrdersStruct* guardOrder)
 	{
