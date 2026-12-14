@@ -51,7 +51,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   megamap nuke icon needs a stockpile weapon                  y     y     y      y     n      y      y
   off-map aircraft targetable, in tiles past the map edge     1     32    32     1     32     1      1
   explosions damage every aircraft stacked on a spot  [2]     y     y     y      n     y      n      n
-  projectiles pass through allied players' units              y     n     n      n     y      n      n
+  projectiles pass through allied players' units              y     n     y      n     y      n      n
   ground constructors can guard / assist air constructors     n     y     y      n     n      n      n
   air repair beam shown only while the repair is paid for     n     y     y      n     n      n      n
   weapon IDs above 255 in Weapons/*.tdf                       n     y     y      n     n      n      y
@@ -64,18 +64,18 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   allied queued-build overlays                                y     n     n      n     n      n      n
   enhanced allied resource bars and replay totals             y     n     n      n     y      n      n
   five-colour unit health bar                                 n     y     n      n     n      n      n
-  units under construction give no sight                      n     y     n      n     n      n      n
+  units under construction give no sight                      n     y     y      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
   Display-only remote repair/build health sync                y     n     n      n     n      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
-  air transports abort competing pickups once taken           y     n     n      n     y      n      n
-  Shift-queued loads evaluate projected transport capacity    y     n     n      n     y      n      n
-  loaded air transports hover instead of landing on Stop      y     n     n      n     y      n      n
-  reset inherited pitch/roll tilt when unloading transported units y n    n      n     y      n      n
+  air transports abort competing pickups once taken           y     n     y      n     y      n      n
+  Shift-queued loads evaluate projected transport capacity    y     n     y      n     y      n      n
+  loaded air transports hover instead of landing on Stop      y     n     y      n     y      n      n
+  reset inherited pitch/roll tilt when unloading transported units y n    y      n     y      n      n
   Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
-  Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
-  Factory Repeat Queue and Pause Production buttons           y     n     n      n     n      n      n
+  Alt-drag draws a line formation for selected units          n     y     y      n     n      n      n
+  Factory Repeat Queue and Pause Production buttons           y     n     y      n     n      n      n
   Megamap quick second click gives the prepared order         n     y     n      n     n      n      n
   Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
 
@@ -131,6 +131,20 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.15
+- Mayhem now gets the air transport fixes: transports no longer stall or steal cargo when several try to pick up the same
+  unit, loaded airborne transports hover instead of landing on Stop, and unloaded units no longer stay tipped at the
+  transport's pitch/bank angle (mayhem)
+- Mayhem: Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected capacity
+  (mayhem; see NEW FEATURES IN DETAIL)
+- Mayhem: a unit under construction no longer reveals the map or spots targets for your units until it is finished
+  (mayhem)
+- Mayhem: projectiles pass through allied players' units (mayhem)
+- Mayhem: hold Alt and drag with your move button to draw a line or curve, and your selected units spread along it
+  (mayhem; see NEW FEATURES IN DETAIL)
+- Mayhem now gets the Factory Repeat and Pause buttons: loop a factory's build queue, or pause its production without
+  losing the unit in progress (mayhem; see NEW FEATURES IN DETAIL)
 
 *2026.12.12.2
 - Developer tooling: tadr-cli drives TADR debug-pipe builds from the command line; release builds are unchanged (thanks
