@@ -27,9 +27,11 @@ static_assert(offsetof(UnitDefStruct, nManeuverLeashLength) == 0x214, "UnitDefSt
 static_assert(offsetof(UnitDefStruct, wpri_badTargetCategory_MaskAryPtr) == 0x231, "UnitDefStruct::wpri_badTargetCategory moved");
 static_assert(offsetof(UnitDefStruct, wsec_badTargetCategory_MaskAryPtr) == 0x235, "UnitDefStruct::wsec_badTargetCategory moved");
 static_assert(offsetof(UnitDefStruct, wspe_badTargetCategory_MaskAryPtr) == 0x239, "UnitDefStruct::wspe_badTargetCategory moved");
+static_assert(offsetof(UnitOrdersStruct, AttackTargat) == 0x16, "UnitOrdersStruct::AttackTargat moved");
 static_assert(offsetof(UnitOrdersStruct, LeashOriginX) == 0x2E, "UnitOrdersStruct::LeashOriginX moved");
 static_assert(offsetof(UnitOrdersStruct, LeashOriginZ) == 0x30, "UnitOrdersStruct::LeashOriginZ moved");
 static_assert(offsetof(UnitOrdersStruct, OrderParam3) == 0x3E, "UnitOrdersStruct::OrderParam3 moved");
+static_assert(offsetof(UnitOrdersStruct, mask) == 0x4E, "UnitOrdersStruct::mask moved");
 static_assert(offsetof(WeaponStruct, WeaponTypeMask) == 0x111, "WeaponStruct::WeaponTypeMask moved");
 
 namespace
@@ -50,8 +52,8 @@ namespace
 	//   004063F4: 57                push edi
 	//   004063F5: E8 F6 4D 03 00    call 0x0043B1F0
 	//   004063FA: 85 C0             test eax, eax
-	// Disjoint from GroundToAirGuard (0x00406350, 0x00406618), TABugFix (0x004066AC),
-	// and StaleAttackerGuard (0x00406381).
+	// Disjoint from GroundToAirGuard (0x00406350, 0x00406618) and TABugFix (0x004066AC),
+	// as well as StaleAttackerGuard (0x00406381, companion PR #84).
 	const DWORD kFollowGroundCallAddr = 0x004063F1u;
 	const DWORD kFollowGroundAfterCallAddr = 0x004063FAu;
 	const DWORD kFollowGroundSkipRetaliateAddr = 0x004064C2u;
@@ -65,7 +67,7 @@ namespace
 	//   0040FD9A: 56                push esi
 	//   0040FD9B: E8 50 B4 02 00    call 0x0043B1F0
 	//   0040FDA0: 85 C0             test eax, eax
-	// Disjoint from StaleAttackerGuard (0x0040FD29).
+	// Disjoint from StaleAttackerGuard (0x0040FD29, companion PR #84).
 	const DWORD kVtolFollowCallAddr = 0x0040FD97u;
 	const DWORD kVtolFollowAfterCallAddr = 0x0040FDA0u;
 	const DWORD kVtolFollowSkipRetaliateAddr = 0x0040FE68u;
@@ -131,8 +133,8 @@ namespace
 	}
 
 	// Mirrors ReactToAttack (0x00406F80 lines 52-60): aims only free, enabled, non-commandfire
-	// weapons that can actually reach `attacker`, avoiding locking a Hold Position unit's weapons
-	// onto an out-of-range attacker across the map.
+	// weapons that can actually reach `attacker`, avoiding locking a Hold Position or out-of-leash
+	// Maneuver unit's weapons onto an out-of-range attacker across the map.
 	void AimReachableWeaponsAtAttacker(UnitStruct* unit, UnitStruct* attacker)
 	{
 		if (unit == nullptr || attacker == nullptr || unit->UnitType == nullptr)
@@ -168,6 +170,7 @@ namespace
 		PInlineX86StackBuffer buf,
 		UnitStruct* unit,
 		UnitStruct* attacker,
+		UnitOrdersStruct* guardOrder,
 		DWORD afterCallAddr,
 		DWORD skipRetaliateAddr)
 	{
@@ -193,20 +196,32 @@ namespace
 			return X86STRACKBUFFERCHANGE;
 		}
 
-		UnitOrdersStruct* const previousHead = unit->UnitOrders;
-		const int ordered = IssueAutoAttack(unit, attacker, 1);
-		if (ordered != 0)
-		{
-			if (action == GuardStandingOrders::Action::ChaseLeashed)
-				GuardStandingOrders::ApplyManeuverLeash(unit, previousHead, unit->UnitOrders);
+		const UnitStruct* const leashAnchor =
+			(guardOrder != nullptr && guardOrder->AttackTargat != nullptr)
+				? guardOrder->AttackTargat
+				: unit;
 
-			buf->Eax = static_cast<DWORD>(ordered);
-			buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(afterCallAddr);
+		if (action == GuardStandingOrders::Action::ChaseLeashed
+			&& !GuardStandingOrders::IsWithinManeuverLeash(unit, leashAnchor))
+		{
+			AimReachableWeaponsAtAttacker(unit, attacker);
+			buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(skipRetaliateAddr);
 			return X86STRACKBUFFERCHANGE;
 		}
 
-		AimReachableWeaponsAtAttacker(unit, attacker);
-		buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(skipRetaliateAddr);
+		UnitOrdersStruct* const previousHead = unit->UnitOrders;
+		const int ordered = IssueAutoAttack(unit, attacker, 1);
+		if (ordered != 0 && action == GuardStandingOrders::Action::ChaseLeashed)
+		{
+			GuardStandingOrders::ApplyManeuverLeash(unit, leashAnchor, previousHead, unit->UnitOrders);
+			if (guardOrder != nullptr)
+				guardOrder->mask &= ~0x10u;
+		}
+
+		// Redirecting to afterCallAddr with Eax = ordered preserves the stock 0x406414 / 0x40FDBA
+		// fallback when IssueAutoAttack returns 0 (refused attack order).
+		buf->Eax = static_cast<DWORD>(ordered);
+		buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(afterCallAddr);
 		return X86STRACKBUFFERCHANGE;
 	}
 
@@ -215,8 +230,9 @@ namespace
 		// At 0x004063F1: Edi = guarder UnitStruct*, Eax = attacker UnitStruct*, Ebx = Follow_Ground order.
 		UnitStruct* const unit = reinterpret_cast<UnitStruct*>(buf->Edi);
 		UnitStruct* const attacker = reinterpret_cast<UnitStruct*>(buf->Eax);
+		UnitOrdersStruct* const guardOrder = reinterpret_cast<UnitOrdersStruct*>(buf->Ebx);
 		return HandleGuardRetaliation(
-			buf, unit, attacker, kFollowGroundAfterCallAddr, kFollowGroundSkipRetaliateAddr);
+			buf, unit, attacker, guardOrder, kFollowGroundAfterCallAddr, kFollowGroundSkipRetaliateAddr);
 	}
 
 	int __stdcall VtolFollowCallProc(PInlineX86StackBuffer buf)
@@ -224,8 +240,9 @@ namespace
 		// At 0x0040FD97: Esi = guarder UnitStruct*, Eax = attacker UnitStruct*, Ebx = VTOL_Follow order.
 		UnitStruct* const unit = reinterpret_cast<UnitStruct*>(buf->Esi);
 		UnitStruct* const attacker = reinterpret_cast<UnitStruct*>(buf->Eax);
+		UnitOrdersStruct* const guardOrder = reinterpret_cast<UnitOrdersStruct*>(buf->Ebx);
 		return HandleGuardRetaliation(
-			buf, unit, attacker, kVtolFollowAfterCallAddr, kVtolFollowSkipRetaliateAddr);
+			buf, unit, attacker, guardOrder, kVtolFollowAfterCallAddr, kVtolFollowSkipRetaliateAddr);
 	}
 }
 

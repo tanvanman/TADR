@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "config.h"
 #include "tamem.h"
 
@@ -22,12 +24,18 @@
 //       * Hold Fire: do not chase and do not assign weapon targets.
 //       * Hold Position (Return Fire / Fire At Will): do not chase; assign free non-commandfire
 //         weapons that can reach `attacker` (matching ReactToAttack @0x00406F80).
-//       * Maneuver (Return Fire / Fire At Will): issue the attack order via FUN_0043B1F0(unit,
-//         attacker, 1) without inserting a redundant stationary Move_Ground(&unit->pos) detour,
-//         then stamp OrderParam3 = unit->UnitType->nManeuverLeashLength and LeashOriginX/Z from
-//         unit->XPos/YPos so Attack_Chase / VTOL attack orders abort at the leash limit and
-//         immediately resume Follow_Ground / VTOL_Follow back to the guarded unit.
-//       * Roam (Return Fire / Fire At Will): issue unleashed attack order as in stock.
+//       * Maneuver (Return Fire / Fire At Will): anchor the leash at the guarded unit's position
+//         (guardOrder->AttackTargat->XPos/YPos) with radius unit->UnitType->nManeuverLeashLength.
+//         If the guard is already at or beyond the leash radius from the guarded unit, skip chasing
+//         (aiming reachable weapons only) so Follow_Ground / VTOL_Follow returns it immediately and
+//         repeated hits on the guarded unit can never ratchet the guard outward. Otherwise issue
+//         the attack order via FUN_0043B1F0(unit, attacker, 1) (avoiding a stationary Move_Ground
+//         detour behind a moving guarded unit), stamp OrderParam3 and LeashOriginX/Z from the
+//         guarded unit, and clear any stale 0x10 bit on guardOrder->mask. If FUN_0043B1F0 returns
+//         0, redirect to afterCallAddr with Eax = 0 to preserve stock fallback behaviour.
+//       * Roam (Return Fire / Fire At Will): call FUN_0043B1F0(unit, attacker, 1) and redirect to
+//         afterCallAddr with its return value in Eax, preserving stock behaviour on both success
+//         and refusal.
 //
 // Simulation & mixed-version impact:
 //   - Changes guard retaliation behaviour against live attackers, so every mod chooses it
@@ -59,17 +67,42 @@ namespace GuardStandingOrders
 		return Action::ChaseUnleashed;
 	}
 
+	// Matches Attack_Chase (0x004034D2..0x0040351E): OrderParam3 == 0 means unleashed; otherwise
+	// the unit is within leash iff floor(hypot(dx, dz)) < nManeuverLeashLength, which for integer
+	// coordinates and positive integer leash is exact as dx*dx + dz*dz < leash*leash.
+	inline bool IsWithinManeuverLeash(const UnitStruct* unit, const UnitStruct* anchor)
+	{
+		if (unit == nullptr || unit->UnitType == nullptr || anchor == nullptr)
+			return false;
+
+		const std::int64_t leash = static_cast<std::int64_t>(unit->UnitType->nManeuverLeashLength);
+		if (leash <= 0)
+			return true;
+
+		const std::int64_t dx =
+			static_cast<std::int64_t>(static_cast<short>(unit->XPos)) -
+			static_cast<std::int64_t>(static_cast<short>(anchor->XPos));
+		const std::int64_t dz =
+			static_cast<std::int64_t>(static_cast<short>(unit->YPos)) -
+			static_cast<std::int64_t>(static_cast<short>(anchor->YPos));
+		return (dx * dx + dz * dz) < (leash * leash);
+	}
+
 	inline bool ApplyManeuverLeash(
 		const UnitStruct* unit,
+		const UnitStruct* anchor,
 		const UnitOrdersStruct* previousHead,
 		UnitOrdersStruct* newHead)
 	{
-		if (unit == nullptr || unit->UnitType == nullptr || newHead == nullptr || newHead == previousHead)
+		if (unit == nullptr || unit->UnitType == nullptr || anchor == nullptr
+			|| newHead == nullptr || newHead == previousHead)
+		{
 			return false;
+		}
 
 		newHead->OrderParam3 = static_cast<int>(unit->UnitType->nManeuverLeashLength);
-		newHead->LeashOriginX = static_cast<short>(unit->XPos);
-		newHead->LeashOriginZ = static_cast<short>(unit->YPos);
+		newHead->LeashOriginX = static_cast<short>(anchor->XPos);
+		newHead->LeashOriginZ = static_cast<short>(anchor->YPos);
 		return true;
 	}
 
