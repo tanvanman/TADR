@@ -132,6 +132,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.15.2
+- Grid building now queues sites from the first corner you click, working across each row and alternating direction on the
+  next (thanks Pconst167)
+
 *2026.12.15
 - Mayhem now gets the air transport fixes: transports no longer stall or steal cargo when several try to pick up the same
   unit, loaded airborne transports hover instead of landing on Stop, and unloaded units no longer stay tipped at the
