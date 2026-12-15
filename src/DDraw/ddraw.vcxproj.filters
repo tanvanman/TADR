@@ -261,6 +261,9 @@
     <ClCompile Include="BallisticDivZeroGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="GuardStandingOrders.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="LoadedVtolStopFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -753,6 +756,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="BallisticDivZeroGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GuardStandingOrders.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VtolPickupContentionFix.h">

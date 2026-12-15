@@ -1241,7 +1241,8 @@ struct UnitOrdersStruct {
   unsigned int field_1A;             // 0x1A
   UnitOrdersStruct* ThisPTR;         // 0x1E
   Position_Dword Pos;                // 0x22
-  char data3[4];                     // 0x2E
+  short LeashOriginX;                // 0x2E: Maneuver leash origin X (whole world units, set by 0x43B1F0 / 0x43B400)
+  short LeashOriginZ;                // 0x30: Maneuver leash origin Z (whole world units, set by 0x43B1F0 / 0x43B400)
   short RemeberX;                    // 0x32
   short RemeberY;                    // 0x34
   unsigned int BuildUnitID;          // 0x36
@@ -2234,6 +2235,8 @@ static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the l
 static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
 static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");
 static_assert(offsetof(UnitStruct, BuildWorkFlags)            == 0xBB,    "UnitStruct.BuildWorkFlags");
+static_assert(offsetof(UnitOrdersStruct, LeashOriginX)        == 0x2E,    "UnitOrdersStruct.LeashOriginX");
+static_assert(offsetof(UnitOrdersStruct, LeashOriginZ)        == 0x30,    "UnitOrdersStruct.LeashOriginZ");
 static_assert(offsetof(UnitOrdersStruct, BuildCount)          == 0x3A,    "UnitOrdersStruct.BuildCount");
 static_assert(offsetof(UnitOrdersStruct, OrderParam3)         == 0x3E,    "UnitOrdersStruct.OrderParam3");
 static_assert(sizeof(GUI1IDControl)                           == 0x15B,   "GUI1IDControl stride");

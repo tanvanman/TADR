@@ -245,3 +245,6 @@
 
 // Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
 #define MULTI_TRANSPORT_ORDERS_ENABLE 1
+
+// Make guard retaliation respect Hold Fire, Hold Position, Maneuver leash, and Roam; see GuardStandingOrders.h.
+#define GUARD_STANDING_ORDERS_ENABLE 1
