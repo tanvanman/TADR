@@ -74,12 +74,12 @@ using namespace std;
 #include "TeamColorNanolathe.h"
 #include "RepairRateFix.h"
 #include "SelfHealRate.h"
-#include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
 #include "TargetCandidates.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
 #include "ExactFpu.h"
+#include "CobInterpreter.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #if TRANSPORT_ANIMATIONS_ENABLE
@@ -351,9 +351,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if SELFHEAL_RATE_ENABLE
 		SelfHealRate::Install();             // own bytes only: 6-byte jmp at 0x48AF37 (regen block); RepairRateFix owns 0x41BD10
 #endif
-#if COB_DISPATCH_TABLE_ENABLE
-		CobDispatchTable::Install();
-#endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Install();
 #endif
@@ -362,6 +359,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ParticleWalk::Install();
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
+#endif
+#if COB_INTERPRETER_ENABLE
+		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
 #endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
@@ -489,9 +489,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if SELFHEAL_RATE_ENABLE
 		SelfHealRate::Shutdown();
 #endif
-#if COB_DISPATCH_TABLE_ENABLE
-		CobDispatchTable::Shutdown();
-#endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
 #endif
@@ -500,6 +497,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ParticleWalk::Shutdown();
 		Pathfinder::Shutdown();
 		ExactFpu::Shutdown();
+#endif
+#if COB_INTERPRETER_ENABLE
+		CobInterpreter::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();
