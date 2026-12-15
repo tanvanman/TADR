@@ -1247,7 +1247,7 @@ struct UnitOrdersStruct {
   unsigned int BuildUnitID;          // 0x36
   int BuildCount;                    // 0x3A
   int OrderParam3;                   // 0x3E
-  unsigned int Order_State;          // 0x42		// 0x40000: background order
+  unsigned int Order_State;          // 0x42: 0x4000 = auto-spawned DefaultMissionType order (0x43B7C0/0x43ADC0); 0x40000 = background order
   unsigned int StartTime;            // 0x46
   UnitOrdersStruct* NextOrder;       // 0x4A
   unsigned int mask;                 // 0x4E
@@ -1949,6 +1949,7 @@ enum UNITINFOMASK_0
 };
 enum UNITINFOMASK_1
 {
+	 canload       = 0x100,
 	 showplayername= 0x20000,
 	 // 0x40000 was labelled "commander" in IDA but the engine identifies commanders
 	 // by name comparison (see UnitIsCommander in tafstatusexporter.cpp). The bit
@@ -1964,8 +1965,8 @@ namespace ordertype
 		MOVE             = 2,
 		ATTACK           = 3,
 		BLAST            = 4,
-		LOAD             = 5,
-		UNLOAD           = 6,
+		UNLOAD           = 5,
+		LOAD             = 6,
 		DEFEND           = 7,
 		REPAIR           = 8,
 		PATROL           = 9,
@@ -2113,6 +2114,14 @@ static_assert(offsetof(UnitDefStruct, transportcapacity)      == 0x22B,  "UnitDe
 static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
 static_assert(offsetof(UnitOrdersStruct, Pos)                 == 0x22,   "UnitOrdersStruct.Pos");
 static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
+static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
+static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
+static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
+static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
+static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
+static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
+static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
+static_assert(offsetof(MOUSEEVENT, fwKeys)                    == 0x08,   "MOUSEEVENT.fwKeys");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
 static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitStruct.TargetObserverList_p");

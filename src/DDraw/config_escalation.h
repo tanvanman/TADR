@@ -316,3 +316,6 @@
 
 // Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
 #define TRANSPORT_ANIMATIONS_ENABLE 0
+
+// Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
+#define MULTI_TRANSPORT_ORDERS_ENABLE 0

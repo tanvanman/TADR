@@ -267,6 +267,9 @@
     <ClCompile Include="TransportUnloadOrientationFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="MultiTransportOrders.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="FactoryControl.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -762,6 +765,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportUnloadOrientationFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="MultiTransportOrders.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="MultiTransportOrdersCore.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="FactoryControl.h">
