@@ -21,14 +21,16 @@ static_assert(offsetof(UnitOrdersStruct, mask) == 0x4E, "UnitOrdersStruct::mask 
 namespace
 {
 	// ApplyUnitDamage (0x00489CE0), storing non-null attacker into victim->Attacker_p.
-	// Disjoint from RepairHealthSync (0x00489CE0) and VeterancyHack (0x00489C16).
+	// Disjoint from RepairHealthSync (0x00489CE0), VeterancyHack (0x00489C16),
+	// and recorder damage hooks (0x00489CF5, 0x00489D3F, 0x00489D59).
 	const DWORD kDamageSetAttackerAddr = 0x00489DBAu;
 	// 00489DBA: mov [esi+0xF0], ebx (6 bytes, position-independent)
 	const BYTE kExpectedDamageSetAttackerBytes[6] = {
 		0x89, 0x9E, 0xF0, 0x00, 0x00, 0x00
 	};
 
-	// LoadUnit (0x00487080), restoring Attacker_p when loading a saved game.
+	// Save-game unit load (0x00487080): store right after the recursive `call 0x00487080` at
+	// 0x0048720D that returns the loaded attacker UnitStruct* (possibly null) into Attacker_p.
 	// Disjoint from unitrotate (0x0048718E).
 	const DWORD kSaveLoadSetAttackerAddr = 0x00487212u;
 	// 00487212: mov [esi+0xF0], eax (6 bytes, position-independent)
