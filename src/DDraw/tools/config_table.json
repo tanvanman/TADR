@@ -50,7 +50,8 @@
     {"label": "Megamap quick second click gives the prepared order", "macros": ["MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE"], "kind": "bool"},
     {"label": "Fix crash on near-vertical burnblow cannon shots", "macros": ["BALLISTIC_DIVZERO_GUARD_ENABLE"], "kind": "bool"},
     {"label": "Remote transport animations and cargo unload placement", "macros": ["TRANSPORT_ANIMATIONS_ENABLE"], "kind": "bool"},
-    {"label": "Coordinated multi-transport Load/Unload", "macros": ["MULTI_TRANSPORT_ORDERS_ENABLE"], "kind": "bool"}
+    {"label": "Coordinated multi-transport Load/Unload", "macros": ["MULTI_TRANSPORT_ORDERS_ENABLE"], "kind": "bool"},
+    {"label": "Guard retaliation respects fire and movement orders", "macros": ["GUARD_STANDING_ORDERS_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

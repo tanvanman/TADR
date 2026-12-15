@@ -80,6 +80,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
   Remote transport animations and cargo unload placement      y     n     n      n     n      n      n
   Coordinated multi-transport Load/Unload                     y     n     n      n     n      n      n
+  Guard retaliation respects fire and movement orders         y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -133,6 +134,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.15.5
+- Guarding units now respect their fire and movement orders when retaliating for the unit they guard (prota; thanks
+  TAG_Venom; see NEW FEATURES IN DETAIL)
 
 *2026.12.15.4
 - Coordinated per-transport Load and Unload assignment when multiple transports are selected (prota; thanks TAG_Venom; see
@@ -535,6 +540,14 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Guard retaliation respects standing orders
+  When something attacks a unit or factory being guarded, the guards no longer
+  chase the attacker across the map regardless of their orders. On Hold Fire
+  they do not retaliate. On Hold Position they fire any weapon that can reach
+  the attacker but do not move. On Maneuver they chase only within their
+  maneuver leash of the guarded unit, then return to guarding. On Roam they
+  chase as before.
 
 - Multi-transport Load and Unload
   With two or more transports selected, each Load click (including Shift-queued
