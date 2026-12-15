@@ -79,6 +79,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Megamap quick second click gives the prepared order         n     y     n      n     n      n      n
   Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
   Remote transport animations and cargo unload placement      y     n     n      n     n      n      n
+  Coordinated multi-transport Load/Unload                     y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -132,6 +133,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.15.4
+- Coordinated per-transport Load and Unload assignment when multiple transports are selected (prota; thanks TAG_Venom; see
+  NEW FEATURES IN DETAIL)
 
 *2026.12.15.3
 - Show remote transport pickup and drop animations (with cargo riding the moving arm) and place unloaded cargo immediately
@@ -530,6 +535,19 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Multi-transport Load and Unload
+  With two or more transports selected, each Load click (including Shift-queued
+  clicks and right-click pickups) sends only the nearest eligible transport that
+  has not yet been assigned. A unit already queued for pickup or already carried
+  cannot be targeted again. Transports that carry several units are given more
+  rounds while they have room. Each Unload click sends one transport, in the
+  order the transports picked up their cargo; this order is kept across
+  deselection and reselection. Shift-queued Unloads also work for transports
+  still on their way to a pickup. Once every eligible transport has been
+  assigned, Load or Unload mode returns to normal selection. With one transport
+  selected, everything works as before, including Shift-click to cancel a queued
+  pickup.
 
 - Orders for unfinished factories and their units
   Once construction of your factory has begun you can select it and use its
