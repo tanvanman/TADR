@@ -155,6 +155,7 @@ PAGEPREVIOUS RCDATA "resources/default/bitmaps/ARMPREV.pcx"
 PAGENEXT RCDATA "resources/default/bitmaps/ARMNEXT.pcx"
 STYLESELECTOR RCDATA "resources/default/bitmaps/StyleSelector.pcx"
 VIEWSELECTOR RCDATA "resources/default/bitmaps/ViewSelector.pcx"
+CHATFONT_TTF RCDATA "resources/default/fonts/ESCFONT.ttf"
 
 #endif    // 瑞典语(瑞典) resources
 /////////////////////////////////////////////////////////////////////////////

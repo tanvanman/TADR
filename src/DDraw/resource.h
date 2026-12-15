@@ -21,6 +21,7 @@
 #define PAGENEXT                        17
 #define STYLESELECTOR                   18
 #define VIEWSELECTOR                    19
+#define CHATFONT_TTF                    20
 #define GREENRECT                       50
 #define IDC_GROUPBOX1                   101
 #define IDC_RADIOBUTTON1                102
