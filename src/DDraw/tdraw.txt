@@ -135,6 +135,16 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.17
+- TA:Zero now gets the display-only health sync: other players' units show up-to-date health bars, build progress and
+  damage smoke while they are repaired, healed or built (tazero; thanks TAG_Venom)
+- TA:Zero now shows remote transport pickup and drop animations (with cargo riding the moving arm) and places unloaded
+  cargo immediately on other players' screens, spectators and new replays (tazero; thanks TAG_Venom)
+- TA:Zero now gets coordinated per-transport Load and Unload assignment when multiple transports are selected (tazero;
+  thanks TAG_Venom; see NEW FEATURES IN DETAIL)
+- TA:Zero: guarding units now respect their fire and movement orders when retaliating for the unit they guard (tazero;
+  thanks TAG_Venom; see NEW FEATURES IN DETAIL)
+
 *2026.12.15.5
 - Guarding units now respect their fire and movement orders when retaliating for the unit they guard (prota; thanks
   TAG_Venom; see NEW FEATURES IN DETAIL)
