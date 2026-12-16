@@ -397,7 +397,7 @@ namespace
 		if (backdrop)
 		{
 			// Pass g_fontSize (the atlas key ChatFont::Ensure caches on), not
-			// `h` (CellHeight()'s tmHeight, which Verdana frequently rounds to
+			// `h` (CellHeight()'s tmHeight, which GDI frequently rounds to
 			// a different value -- e.g. requested 15 builds a tmHeight-14
 			// atlas). Passing `h` here made this Ensure() a different cache
 			// key than WalkChat's, so every backdrop-enabled frame rebuilt
@@ -753,6 +753,13 @@ namespace
 		buf->rtnAddr_Pvoid = rtnAddr;
 		return X86STRACKBUFFERCHANGE;
 	}
+}
+
+// ChatFont's log sink (declared in ChatFont.h); kept out of ChatFont.cpp so
+// that file builds without the DirectDraw surface class.
+void ChatFont::Log(const char* line)
+{
+	IDDrawSurface::OutptFmtTxt("[ChatFont] %s", line);
 }
 
 void ChatLayout::Install()

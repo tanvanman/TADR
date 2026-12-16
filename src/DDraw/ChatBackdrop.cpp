@@ -68,6 +68,16 @@ namespace
 
 	const unsigned G_DESKTOP_GUI = 0x0051FBA4;   // holds a POINTER to the desktop GUI
 
+	// The crisp font is 2 px taller than the engine's line pitch: at the pitch
+	// itself (14) Haettenschweiler's '<' '>' collapse into dashes. Its ASCII
+	// ink is placed CRISP_ASCII_TOP rows under the line's top whatever the
+	// face: the shift is measured from the atlas (accents reach 3 rows above
+	// the ASCII ink in both Haettenschweiler and ESCFONT at 16 px), so a face
+	// with taller or shorter accents still lands at the same height. Both fit
+	// the 14 px pitch.
+	const int CRISP_EXTRA_PX  = 2;
+	const int CRISP_ASCII_TOP = 1;
+
 	// Pixel width of one chat line, measured the SAME way the engine draws it.
 	// In-game chat is rendered by DrawText (0x4A50E0) with the desktop GAF font,
 	// advancing x by each glyph's GAFFrame::Width (chars <= 0x1f don't advance).
@@ -124,7 +134,7 @@ namespace
 	int MeasureChatLineWidth(const unsigned char* str, unsigned char* comixFont)
 	{
 		const int lineH = comixFont ? comixFont[0] : 0;
-		if (lineH > 0 && ChatFont::Ensure(lineH))
+		if (lineH > 0 && ChatFont::Ensure(lineH + CRISP_EXTRA_PX))
 			return ChatFont::Measure((const char*)str);
 		return MeasureNativeLineWidth(str, comixFont);
 	}
@@ -375,16 +385,16 @@ namespace
 
 			unsigned char* font = *(unsigned char**)(ta + OFF_COMIX_FONT);
 			const int lineH = font ? font[0] : 0;
-			if (lineH <= 0 || !ChatFont::Ensure(lineH))
+			if (lineH <= 0 || !ChatFont::Ensure(lineH + CRISP_EXTRA_PX))
 				return 0;   // atlas unavailable — fall back to engine font
 
 			const int colorIndex = (str[OFF_STR_FLAGS] & 0x20)
 				? ta[OFF_REMAP_HIGHLIGHT]
 				: ta[OFF_REMAP_NORMAL];
 
-			// Anchor our ink top-left to (x,y) — the same spot the engine's
-			// chat text and the backdrop box start from.
-			ChatFont::DrawString((_OFFSCREEN*)off, (const char*)str, x, y, colorIndex);
+			// (x,y) is where the engine's chat text and the backdrop box start.
+			ChatFont::DrawString((_OFFSCREEN*)off, (const char*)str, x,
+				y + CRISP_ASCII_TOP - ChatFont::AsciiInkOffset(), colorIndex);
 
 			// Suppress the engine's bitmap draw: return straight to DrawText's
 			// caller with the stack cleaned as if the 6-arg __stdcall had run.
