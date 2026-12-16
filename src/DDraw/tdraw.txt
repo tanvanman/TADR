@@ -67,7 +67,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   units under construction give no sight                      n     y     y      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
-  Display-only remote repair/build health sync                y     n     n      n     n      n      n
+  Display-only remote repair/build health sync                y     n     n      n     y      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
   air transports abort competing pickups once taken           y     n     y      n     y      n      n
   Shift-queued loads evaluate projected transport capacity    y     n     y      n     y      n      n
@@ -78,9 +78,9 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Factory Repeat Queue and Pause Production buttons           y     n     y      n     n      n      n
   Megamap quick second click gives the prepared order         n     y     n      n     n      n      n
   Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
-  Remote transport animations and cargo unload placement      y     n     n      n     n      n      n
-  Coordinated multi-transport Load/Unload                     y     n     n      n     n      n      n
-  Guard retaliation respects fire and movement orders         y     n     n      n     n      n      n
+  Remote transport animations and cargo unload placement      y     n     n      n     y      n      n
+  Coordinated multi-transport Load/Unload                     y     n     n      n     y      n      n
+  Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod

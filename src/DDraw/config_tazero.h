@@ -220,7 +220,7 @@
 #define UNIT_ID_RECYCLE_OWNER_FIX 1
 
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
-#define REPAIR_HEALTH_SYNC_ENABLE 0
+#define REPAIR_HEALTH_SYNC_ENABLE 1
 
 // Select unfinished factories/products and queue orders during construction.
 #define FACTORY_PREQUEUE_ENABLE 0
@@ -248,10 +248,10 @@
 #define BALLISTIC_DIVZERO_GUARD_ENABLE 0
 
 // Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
-#define TRANSPORT_ANIMATIONS_ENABLE 0
+#define TRANSPORT_ANIMATIONS_ENABLE 1
 
 // Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
-#define MULTI_TRANSPORT_ORDERS_ENABLE 0
+#define MULTI_TRANSPORT_ORDERS_ENABLE 1
 
 // Make guard retaliation respect Hold Fire, Hold Position, Maneuver leash, and Roam; see GuardStandingOrders.h.
-#define GUARD_STANDING_ORDERS_ENABLE 0
+#define GUARD_STANDING_ORDERS_ENABLE 1
