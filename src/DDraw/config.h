@@ -661,3 +661,12 @@
 #if GUARD_STANDING_ORDERS_ENABLE != 0 && GUARD_STANDING_ORDERS_ENABLE != 1
 #error "GUARD_STANDING_ORDERS_ENABLE must be 0 or 1"
 #endif
+
+// CobStatics.h: a new unit's COB statics start at zero. Changes what a script that reads a static
+// before writing it does.
+#ifndef COB_STATICS_ZERO_ENABLE
+#error "config_*.h must define COB_STATICS_ZERO_ENABLE"
+#endif
+#if COB_STATICS_ZERO_ENABLE != 0 && COB_STATICS_ZERO_ENABLE != 1
+#error "COB_STATICS_ZERO_ENABLE must be 0 or 1"
+#endif

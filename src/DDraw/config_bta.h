@@ -245,3 +245,7 @@
 
 // Make guard retaliation respect Hold Fire, Hold Position, Maneuver leash, and Roam; see GuardStandingOrders.h.
 #define GUARD_STANDING_ORDERS_ENABLE 0
+
+// A new unit's COB statics start at zero instead of as the heap left them, as script authors write for;
+// see CobStatics.h. Changes what a script that reads a static before writing it does.
+#define COB_STATICS_ZERO_ENABLE 1

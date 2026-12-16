@@ -58,6 +58,7 @@ using namespace std;
 #include "NanoframeNoLos.h"
 #include "BallisticDivZeroGuard.h"
 #include "GuardStandingOrders.h"
+#include "CobStatics.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -368,6 +369,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if COB_STATICS_ZERO_ENABLE
+		CobStatics::Install();               // own bytes only: the rel32 of the call at 0x485DAC (the recorder's script-slot patch 0x485D74 and its NanoFrameUnits splice at 0x485DE1, 5 bytes returning to 0x485DE6, are outside it)
+#endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
@@ -417,6 +421,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();
+#endif
+#if COB_STATICS_ZERO_ENABLE
+		CobStatics::Shutdown();
 #endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Shutdown();
