@@ -135,6 +135,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.17.4
+- Units no longer start with leftover values in their script's static variables, which made some units switch themselves
+  on at rest (thanks Code-Herder; see NEW FEATURES IN DETAIL)
+
 *2026.12.17.3
 - Chat drawn by TADR (ChatFontSize or the Ctrl-F2 chat backdrop) now uses Haettenschweiler, the face of the game's own
   chat font, when it is installed, and otherwise a bundled font drawn to the same proportions, instead of Verdana
@@ -559,6 +563,12 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- COB static variables start at zero
+  For modders: a new unit's script static-vars are now 0 when Create starts.
+  Before, a script that read a static before writing it started on whatever
+  the heap held, often a dead unit's values. Saved games still restore their
+  saved statics.
 
 - Guard retaliation respects standing orders
   When something attacks a unit or factory being guarded, the guards no longer
