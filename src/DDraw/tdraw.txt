@@ -135,6 +135,11 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.17.3
+- Chat drawn by TADR (ChatFontSize or the Ctrl-F2 chat backdrop) now uses Haettenschweiler, the face of the game's own
+  chat font, when it is installed, and otherwise a bundled font drawn to the same proportions, instead of Verdana
+  (thanks RDKL)
+
 *2026.12.17.2
 - Fixed the Spacebar status/unit-count bar failing to open when Windows uptime is between 24.85 and 49.71 days (thanks
   TAG_Venom)
