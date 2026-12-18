@@ -1,7 +1,11 @@
 # fetch-reviews.ps1 OUT [SINCE]: fetch-reviews.sh for Windows, in Windows PowerShell 5.1 or PowerShell 7.
-# Every review on tanvanman/TADR whose body carries <!-- tadr-pr -->, one JSON object a line ({pr,
-# submitted_at, state, body}), oldest first; with SINCE (YYYY-MM-DD), only the newer ones, read from the
-# pull requests updated since. Prints how many it wrote. It only reads.
+# Every review the automated reviewer posted on tanvanman/TADR, one JSON object a line ({pr, submitted_at,
+# state, body}), oldest first; with SINCE (YYYY-MM-DD), only the newer ones, read from the pull requests
+# updated since. Prints how many it wrote. It only reads.
+#
+# Anyone may review a public pull request, and an agent turns these bodies into rules, so the author decides
+# what is kept: the maintainer's account, whose reviews start with the marker when the reviewer wrote them.
+# The account is named by its id, which stays with it; a login can be given up and taken by someone else.
 #
 # It calls the GitHub API itself, so it needs nothing installed. It sends the token of GH_TOKEN,
 # GITHUB_TOKEN or a signed-in gh when there is one; without one GitHub allows 60 requests an hour, which
@@ -10,10 +14,11 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-reviews.ps1 reviews.jsonl 2026-12-15
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [string]$Since = '0000-00-00'
+    [ValidatePattern('\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z')][string]$Since = '0000-00-00'
 )
 $ErrorActionPreference = 'Stop'
 $Repo = 'tanvanman/TADR'
+$ReviewerId = 146598839   # tanvanman
 $Marker = '<!-- tadr-pr -->'
 
 # Windows PowerShell 5.1 may offer only TLS 1.0, which GitHub refuses.
@@ -49,7 +54,8 @@ foreach ($pr in (Get-All "https://api.github.com/repos/$Repo/pulls?state=all&per
     if ([string]::CompareOrdinal((Get-Stamp $pr.updated_at), $Since) -le 0) { continue }
     foreach ($review in (Get-All "https://api.github.com/repos/$Repo/pulls/$($pr.number)/reviews?per_page=100")) {
         $at = Get-Stamp $review.submitted_at
-        if (-not $review.body -or -not $review.body.Contains($Marker)) { continue }
+        if ($review.user.id -ne $ReviewerId) { continue }
+        if (-not $review.body -or -not $review.body.StartsWith($Marker, [StringComparison]::Ordinal)) { continue }
         if ([string]::CompareOrdinal($at, $Since) -le 0) { continue }
         $rows.Add([pscustomobject][ordered]@{ pr = [int]$pr.number; submitted_at = $at; state = [string]$review.state; body = [string]$review.body })
     }
