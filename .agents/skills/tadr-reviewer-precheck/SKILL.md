@@ -1,0 +1,62 @@
+---
+name: tadr-reviewer-precheck
+description: The final pass on a TADR pull request before it is opened or pushed -- a fresh, read-only reviewer applies the rules tanvanman/TADR's automated reviewer enforces, reconstructed from its own past reviews, to the branch's diff, and predicts what it would block on or nit. Use before opening or pushing a TADR pull request, or when asked what the TADR reviewer would say about a change.
+---
+
+# The TADR reviewer's rules, run before it does
+
+Every pull request on `tanvanman/TADR` is reviewed by the maintainer's automated reviewer: its reviews
+post under the maintainer's account and start with `<!-- tadr-pr -->`. Its prompt is not public; its
+reviews are. `references/checklist.md` holds the rules those reviews show, each with how often it fired,
+whether it blocks, and whether it is still applied. This skill runs them on a branch before the reviewer
+does, so a pull request goes up with nothing it will send back.
+
+Paths here are relative to this folder, `.agents/skills/tadr-reviewer-precheck/`.
+
+## The pass
+
+It is the **final** pass: run it on the commit you are about to push, after the change's own review and
+its fixes. A finding it raises is cheaper here than in a round trip with the maintainer.
+
+1. **Fix the range.** `git fetch upstream`, then the pull request's diff is `upstream/master...HEAD` in
+   its worktree. Done when that range holds this pull request's commits and nothing else. If it carries
+   two unrelated changes, say so and stop: `CONTRIBUTING.md` sends a bundle back unreviewed.
+2. **Bring the rules up to date.** The checklist's header names the last review it was built from.
+   Fetch the reviews since that date, with the script for your platform (*Refreshing the rules*, below).
+   Done when it reports no newer review, or the checklist has been refreshed with them.
+3. **Dispatch the reviewer.** A fresh subagent, read-only, never the session that wrote the change: the
+   author is the worst judge of its own diff. Its prompt is `references/brief.md` with the blanks filled.
+   Done when its report covers every section of the checklist (*The rules, in order of what the
+   reviewer does now*) as passed, a finding, or not applicable, and ends with the verdict paragraph the
+   reviewer would write.
+4. **Verify, then fix.** Check each finding against the code and the disassembly before acting on it.
+   Fix the real ones; rebuild every configuration the change touches; run the pass again if a fix changed
+   engine code. A finding you judge wrong gets its answer in the pull request's description, where the
+   reviewer will look for it.
+5. **Hand over** the predicted verdict, the findings fixed, the findings left and why, and the lines the
+   description needs. The reviewer blocks when the description and the code disagree, so the
+   description is part of the pass's output.
+
+## Refreshing the rules
+
+The fetch writes every `<!-- tadr-pr -->` review, dated, one JSON object a line, and with a date only
+those submitted since. It only reads. Run the one for your platform:
+
+- **Windows:** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-reviews.ps1 <out.jsonl> [since]`.
+  It needs nothing installed. It signs in with `GH_TOKEN`, `GITHUB_TOKEN` or a signed-in `gh` when one
+  is there; without one, GitHub's 60 requests an hour cover a refresh since the checklist's date,
+  not a fetch of every review.
+  `-ExecutionPolicy Bypass` applies to that one run, since Windows refuses unsigned scripts by default.
+- **Linux and macOS:** `scripts/fetch-reviews.sh <out.jsonl> [since]`. It needs `gh`, signed in, and
+  `python3`.
+
+Give the new ones, the checklist, and `git log -p upstream/master -- CONTRIBUTING.md`
+since the header's date to an agent, which edits the checklist in place:
+
+- a rule seen again: its PRs and its last-fired date;
+- a new rule: its own entry, in its theme, with BLOCKER or nit, and whether `CONTRIBUTING.md` states it;
+- a rule the newer reviews contradict, or a `CONTRIBUTING.md` change supersedes: RETIRED, with the
+  evidence;
+- the header's range and count, and the timeline's last entry.
+
+Weight what the reviewer does now: the latest reviews decide a rule's rank.
