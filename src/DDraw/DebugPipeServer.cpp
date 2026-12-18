@@ -5,7 +5,6 @@
 #include "VoteReject.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
-#include "tahook.h"
 #include "UnitDefExtensions.h"
 #include "unitrotate.h"
 #include "PipeDriving.h"
@@ -597,9 +596,8 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
             vk = (unsigned)strtoul(arg.c_str() + 2, nullptr, 16);
         else
             vk = (unsigned)strtoul(arg.c_str(), nullptr, 10);
-        CTAHook* tahook = (CTAHook*)LocalShare->TAHook;
-        HWND hwnd = tahook ? tahook->TAhWnd : NULL;
-        if (!hwnd) return "ERR no TAhWnd";
+        HWND hwnd = PipeDriving::GameWindow();
+        if (!hwnd) return "ERR no TA window";
         SetForegroundWindow(hwnd);
         Sleep(50);
         INPUT inputs[2] = { 0 };
@@ -625,9 +623,8 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
     {
         int x, y;
         if (!(iss >> x >> y)) return "ERR bad args";
-        CTAHook* tahook = (CTAHook*)LocalShare->TAHook;
-        HWND hwnd = tahook ? tahook->TAhWnd : NULL;
-        if (!hwnd) return "ERR no TAhWnd";
+        HWND hwnd = PipeDriving::GameWindow();
+        if (!hwnd) return "ERR no TA window";
         LPARAM lp = MAKELPARAM((WORD)x, (WORD)y);
         PostMessageA(hwnd, WM_MOUSEMOVE,   0,            lp);
         PostMessageA(hwnd, WM_LBUTTONDOWN, MK_LBUTTON,   lp);
@@ -649,9 +646,8 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
             vk = (unsigned)strtoul(arg.c_str() + 2, nullptr, 16);
         else
             vk = (unsigned)strtoul(arg.c_str(), nullptr, 10);
-        CTAHook* tahook = (CTAHook*)LocalShare->TAHook;
-        HWND hwnd = tahook ? tahook->TAhWnd : NULL;
-        if (!hwnd) return "ERR no TAhWnd";
+        HWND hwnd = PipeDriving::GameWindow();
+        if (!hwnd) return "ERR no TA window";
         PostMessageA(hwnd, WM_KEYDOWN, (WPARAM)vk, 0);
         PostMessageA(hwnd, WM_KEYUP,   (WPARAM)vk, 0);
         return "OK";
@@ -670,9 +666,8 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
         else
             vk = (unsigned)strtoul(arg.c_str(), nullptr, 10);
 
-        CTAHook* tahook = (CTAHook*)LocalShare->TAHook;
-        HWND hwnd = tahook ? tahook->TAhWnd : NULL;
-        if (!hwnd) return "ERR no TAhWnd";
+        HWND hwnd = PipeDriving::GameWindow();
+        if (!hwnd) return "ERR no TA window";
         if (!LocalShare->TAWndProc) return "ERR no TAWndProc";
         LocalShare->TAWndProc(hwnd, WM_KEYDOWN, (WPARAM)vk, 0);
         LocalShare->TAWndProc(hwnd, WM_KEYUP,   (WPARAM)vk, 0);
@@ -685,9 +680,8 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
     {
         int c;
         if (!(iss >> c)) return "ERR bad args";
-        CTAHook* tahook = (CTAHook*)LocalShare->TAHook;
-        HWND hwnd = tahook ? tahook->TAhWnd : NULL;
-        if (!hwnd) return "ERR no TAhWnd";
+        HWND hwnd = PipeDriving::GameWindow();
+        if (!hwnd) return "ERR no TA window";
         if (!LocalShare->TAWndProc) return "ERR no TAWndProc";
         LocalShare->TAWndProc(hwnd, WM_CHAR, (WPARAM)c, 0);
         return "OK";
@@ -864,8 +858,7 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
     {
         CUnitRotate* ur = CUnitRotate::GetInstance();
         if (!ur) return "ERR no CUnitRotate";
-        CTAHook* tahook = (CTAHook*)LocalShare->TAHook;
-        HWND hwnd = tahook ? tahook->TAhWnd : NULL;
+        HWND hwnd = PipeDriving::GameWindow();
         bool consumed = ur->Message(hwnd, WM_KEYDOWN, VK_OEM_2, 0);
         char buf[32];
         _snprintf_s(buf, sizeof(buf), _TRUNCATE, "OK consumed=%d", (int)consumed);

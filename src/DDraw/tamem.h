@@ -2222,6 +2222,7 @@ static_assert(offsetof(GUI3_4IDControl, knobsize)             == 0x142,  "GUI3_4
 static_assert(offsetof(GUI3_4IDControl, scrollbarDisabled)    == 0x157,  "GUI3_4IDControl.scrollbarDisabled");
 static_assert(offsetof(GUI5IDControl, text)                   == 0xB6,   "GUI5IDControl.text");
 static_assert(offsetof(GUI5IDControl, link)                   == 0x136,  "GUI5IDControl.link");
+static_assert(offsetof(TAProgramStruct, TAClass_Hwnd)         == 0x40,   "TAProgramStruct.TAClass_Hwnd");
 static_assert(offsetof(TAProgramStruct, Max_InputBuffer)      == 0xF2,   "TAProgramStruct.Max_InputBuffer");
 static_assert(offsetof(TAProgramStruct, Total_InputBuffer)    == 0x16E,  "TAProgramStruct.Total_InputBuffer");
 static_assert(offsetof(TAProgramStruct, ReadCount_InputBuffer) == 0x172, "TAProgramStruct.ReadCount_InputBuffer");
