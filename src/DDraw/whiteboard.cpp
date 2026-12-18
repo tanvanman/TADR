@@ -33,9 +33,6 @@ AlliesWhiteboard::AlliesWhiteboard(BOOL VidMem)
 	lpInputBox = NULL;
 	lpSmallCircle = NULL;
 
-	if(DataShare->ehaOff == 1)
-		return;
-
 	LocalShare->Whiteboard = this;
 	Disabled = false;
 	VirtualKeyCode = 220;

@@ -162,9 +162,6 @@ CTAHook::CTAHook(BOOL VidMem)
 	GridPressX = GridPressY = 0;
 #endif
 
-	if(DataShare->ehaOff == 1)
-		return;
-
 	HKEY hKey;
 	HKEY hKey1;
 	DWORD dwDisposition;

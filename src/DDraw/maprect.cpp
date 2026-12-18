@@ -40,9 +40,6 @@ namespace
 CMapRect::CMapRect(BOOL VidMem)
 {
 	lpMapRect = NULL;
-	if(DataShare->ehaOff == 1)
-		return;
-
 	int *PTR = (int*)0x00511de8;
 	MapX = (int*)(*PTR + 0x1431f);
 	MapY = (int*)(*PTR + 0x14323);
