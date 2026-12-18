@@ -240,6 +240,14 @@ ULONG __stdcall IDDrawSurface::AddRef()
 ULONG __stdcall IDDrawSurface::Release()
 {
 	OutptTxt("[DDrawSurface::Release] ...");
+	// The window procedure's screenshot key and the settings dialog reach this surface through
+	// LocalShare: nothing may find it, or the surfaces it releases, there once teardown starts.
+	if (LocalShare->DDrawSurfClass == this)
+		LocalShare->DDrawSurfClass = NULL;
+	if (LocalShare->TADirectDrawFrontSurface == lpFront)
+		LocalShare->TADirectDrawFrontSurface = NULL;
+	if (LocalShare->TADirectDrawBackSurface == lpBack)
+		LocalShare->TADirectDrawBackSurface = NULL;
 	if(lpDDClipper)
 	{
 		lpDDClipper->Release();
@@ -1317,9 +1325,10 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 			if((wParam == 120&&(GetAsyncKeyState ( 17) &0x8000)>0)
 				||wParam == VK_SNAPSHOT)
 			{
-				if (Msg == WM_KEYUP)
+				IDDrawSurface* surface = (IDDrawSurface*)LocalShare->DDrawSurfClass;
+				if (Msg == WM_KEYUP && surface)
 				{
-					((IDDrawSurface*)LocalShare->DDrawSurfClass)->ScreenShot();
+					surface->ScreenShot();
 				}
 
 				return 0;
