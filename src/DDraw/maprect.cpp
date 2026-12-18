@@ -118,6 +118,10 @@ CMapRect::CMapRect(BOOL VidMem)
 
 CMapRect::~CMapRect()
 {
+	// The whiteboard's minimap markers reach this module through LocalShare: nothing may find it
+	// there once it is freed.
+	if (LocalShare->MapRect == this)
+		LocalShare->MapRect = NULL;
 	if(lpMapRect)
 		lpMapRect->Restore();
 }

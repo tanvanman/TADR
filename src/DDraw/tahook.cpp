@@ -228,6 +228,13 @@ CTAHook::CTAHook(BOOL VidMem)
 
 CTAHook::~CTAHook()
 {
+	// Other modules reach this one through LocalShare->TAHook or ::TAHook (the surface that owns it
+	// clears its own pointer after the delete), and a surface made while ehaOff is set registers
+	// none in its place: nothing may find this one there once it is freed.
+	if (LocalShare->TAHook == this)
+		LocalShare->TAHook = NULL;
+	if (::TAHook == this)
+		::TAHook = NULL;
 	if(lpRectSurf)
 		lpRectSurf->Release();
 
