@@ -172,14 +172,19 @@ IDDrawSurface::IDDrawSurface(LPDIRECTDRAW lpDD, LPDDSURFACEDESC lpTAddsc, LPDIRE
 
 	SettingsDialog= new Dialog ( VidMem);
 	VoteRejectDlg = new VoteDialog(VidMem);
-	WhiteBoard= new AlliesWhiteboard ( VidMem);
+	// Only a surface made while the interface upgrade is on makes the modules it owns (ehaOff is
+	// set by .ehaoff, and for an exe other than 3.1), and the surface's own drawing tests each for
+	// NULL. A surface made after .ehaon makes them.
+	const bool interfaceUpgrade = DataShare->ehaOff != 1;
+	WhiteBoard= interfaceUpgrade ? new AlliesWhiteboard ( VidMem) : NULL;
 	Income= new CIncome ( VidMem);
 	TAHook = nullptr;
 #if TA_HOOK_ENABLE
-	TAHook= new CTAHook ( VidMem);
+	if (interfaceUpgrade)
+		TAHook= new CTAHook ( VidMem);
 #endif
-	CommanderWarp= new CWarp ( VidMem);
-	SharedRect= new CMapRect ( VidMem) ;
+	CommanderWarp= interfaceUpgrade ? new CWarp ( VidMem) : NULL;
+	SharedRect= interfaceUpgrade ? new CMapRect ( VidMem) : NULL;
 	ChangeQueue= new CChangeQueue ;
 	LocalShare->DDDTA = NULL;
 	TAFStatusExporter = new CTAFStatusExporter((TAdynmemStruct*)(*((int*)0x00511de8)));
@@ -240,6 +245,14 @@ ULONG __stdcall IDDrawSurface::AddRef()
 ULONG __stdcall IDDrawSurface::Release()
 {
 	OutptTxt("[DDrawSurface::Release] ...");
+	// The window procedure's screenshot key and the settings dialog reach this surface through
+	// LocalShare: nothing may find it, or the surfaces it releases, there once teardown starts.
+	if (LocalShare->DDrawSurfClass == this)
+		LocalShare->DDrawSurfClass = NULL;
+	if (LocalShare->TADirectDrawFrontSurface == lpFront)
+		LocalShare->TADirectDrawFrontSurface = NULL;
+	if (LocalShare->TADirectDrawBackSurface == lpBack)
+		LocalShare->TADirectDrawBackSurface = NULL;
 	if(lpDDClipper)
 	{
 		lpDDClipper->Release();
@@ -470,7 +483,7 @@ HRESULT __stdcall IDDrawSurface::Lock(LPRECT arg1, LPDDSURFACEDESC arg2, DWORD a
 
 #if TA_HOOK_ENABLE
     if (GetCurrentThreadId() == LocalShare->GuiThreadId) {
-        { PROFILE_SCOPE("Lock.TAHook_TABlit"); TAHook->TABlit(); }
+        if (TAHook) { PROFILE_SCOPE("Lock.TAHook_TABlit"); TAHook->TABlit(); }
     }
 #endif
 
@@ -687,9 +700,9 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 		{
 			if(SurfaceMemory!=NULL)
 			{
-				{ PROFILE_SCOPE("Unlock.WhiteBoardLockBlit"); WhiteBoard->LockBlit ( (char*)SurfaceMemory, lPitch); }
+				if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoardLockBlit"); WhiteBoard->LockBlit ( (char*)SurfaceMemory, lPitch); }
 
-				if (GameingState_P
+				if (SharedRect && GameingState_P
 					&&(gameingstate::MULTI==GameingState_P->State))
 				{
 					PROFILE_SCOPE("Unlock.SharedRectLockBlit");
@@ -726,10 +739,10 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				return result;
 			}
 			{ PROFILE_SCOPE("Unlock.SetClipBattle"); lpDDClipper->SetClipList ( BattleFieldRegion,0); }
-			{ PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(lpBack); }
+			if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(lpBack); }
 
 
-			if (GameingState_P
+			if (CommanderWarp && GameingState_P
 				&&(gameingstate::MULTI==GameingState_P->State))
 			{
 				PROFILE_SCOPE("Unlock.CommanderWarp_Blit");
@@ -757,7 +770,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			{ PROFILE_SCOPE("Unlock.SettingsDialog_Blit"); SettingsDialog->BlitDialog(lpBack); }
 			if (VoteRejectDlg) { PROFILE_SCOPE("Unlock.VoteRejectDlg_Blit"); VoteRejectDlg->BlitDialog(lpBack); }
 #if TA_HOOK_ENABLE
-			{ PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(lpBack); }
+			if (TAHook) { PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(lpBack); }
 #endif
 #ifdef TADR_DEBUG_PIPE
 			// Drain debug pipe every frame regardless of game phase.
@@ -826,9 +839,9 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 		{
 			if(SurfaceMemory!=NULL)
 			{
-				{ PROFILE_SCOPE("Unlock.WhiteBoardLockBlit"); WhiteBoard->LockBlit ( (char*)SurfaceMemory, lPitch); }
+				if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoardLockBlit"); WhiteBoard->LockBlit ( (char*)SurfaceMemory, lPitch); }
 
-				if (GameingState_P
+				if (SharedRect && GameingState_P
 					&&(gameingstate::MULTI==GameingState_P->State))
 				{
 					PROFILE_SCOPE("Unlock.SharedRectLockBlit");
@@ -867,11 +880,11 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			}
 
 			{ PROFILE_SCOPE("Unlock.SetClipBattle"); lpDDClipper->SetClipList ( BattleFieldRegion,0); }
-			{ PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(lpBack); }
+			if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(lpBack); }
 
 
 
-			if (GameingState_P
+			if (CommanderWarp && GameingState_P
 				&&(gameingstate::MULTI==GameingState_P->State))
 			{
 				PROFILE_SCOPE("Unlock.CommanderWarp_Blit");
@@ -899,7 +912,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			{ PROFILE_SCOPE("Unlock.SettingsDialog_Blit"); SettingsDialog->BlitDialog(lpBack); }
 			if (VoteRejectDlg) { PROFILE_SCOPE("Unlock.VoteRejectDlg_Blit"); VoteRejectDlg->BlitDialog(lpBack); }
 #if TA_HOOK_ENABLE
-			{ PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(lpBack); }
+			if (TAHook) { PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(lpBack); }
 #endif
 #ifdef TADR_DEBUG_PIPE
 			// Drain debug pipe every frame regardless of game phase.
@@ -1317,9 +1330,10 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 			if((wParam == 120&&(GetAsyncKeyState ( 17) &0x8000)>0)
 				||wParam == VK_SNAPSHOT)
 			{
-				if (Msg == WM_KEYUP)
+				IDDrawSurface* surface = (IDDrawSurface*)LocalShare->DDrawSurfClass;
+				if (Msg == WM_KEYUP && surface)
 				{
-					((IDDrawSurface*)LocalShare->DDrawSurfClass)->ScreenShot();
+					surface->ScreenShot();
 				}
 
 				return 0;

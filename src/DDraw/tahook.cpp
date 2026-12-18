@@ -157,13 +157,11 @@ int __stdcall ReduceCancelOrderToleranceProc(PInlineX86StackBuffer X86StrackBuff
 CTAHook::CTAHook(BOOL VidMem)
 {
 	lpRectSurf = NULL;
+	BuildRectHidden = false;
 #if GRID_BUILDING_ENABLE
 	GridShape = GridButtonDown = LinePressOwned = false;
 	GridPressX = GridPressY = 0;
 #endif
-
-	if(DataShare->ehaOff == 1)
-		return;
 
 	HKEY hKey;
 	HKEY hKey1;
@@ -228,12 +226,25 @@ CTAHook::CTAHook(BOOL VidMem)
 
 CTAHook::~CTAHook()
 {
+	// Other modules reach this one through LocalShare->TAHook or ::TAHook (the surface that owns it
+	// clears its own pointer after the delete), and a surface made while ehaOff is set registers
+	// none in its place: nothing may find this one there once it is freed.
+	if (LocalShare->TAHook == this)
+		LocalShare->TAHook = NULL;
+	if (::TAHook == this)
+		::TAHook = NULL;
 	if(lpRectSurf)
 		lpRectSurf->Release();
 
 	lpRectSurf= NULL;
-	if(DataShare->ehaOff == 1)
-		return;
+
+	// The line tool and the click-snap preview turn TA's own build rectangle off by patching
+	// 0x469E0B, a byte of the engine's that outlives this module: the next game would draw none
+	// until a CTAHook next writes it (a line drag, or a build-mode mouse move with click-snap on),
+	// and none at all in a game with no CTAHook (ehaOff). Only the object that hid it puts it
+	// back: one that never wrote the byte leaves it alone.
+	if (BuildRectHidden)
+		EnableTABuildRect();
 }
 
 struct CountFeetExceedingSurfaceMetalAdapter
@@ -2068,6 +2079,7 @@ void CTAHook::EnableTABuildRect()
     // Patch DrawGameScreen
     std::uint8_t ops = 0x85;    // test eax, eax ; a genuine test whether or not to DrawTranspRectangle
     WriteProcessMemory(GetCurrentProcess(), (void*)0x469e0b, &ops, 1, NULL);
+    BuildRectHidden = false;
 }
 
 void CTAHook::DisableTABuildRect()
@@ -2075,6 +2087,7 @@ void CTAHook::DisableTABuildRect()
     // Patch DrawGameScreen
     std::uint8_t ops = 0x31;    // xor eax, eax ; never DrawTranspRectangle
     WriteProcessMemory(GetCurrentProcess(), (void*)0x469e0b, &ops, 1, NULL);
+    BuildRectHidden = true;
 }
 
 void CTAHook::PaintMinimapRect()

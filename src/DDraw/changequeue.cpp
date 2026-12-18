@@ -21,6 +21,9 @@ CChangeQueue::CChangeQueue()
 
 CChangeQueue::~CChangeQueue()
 {
+	// LocalShare publishes this module: nothing may find it there once it is freed.
+	if (LocalShare->ChangeQueue == this)
+		LocalShare->ChangeQueue = NULL;
 
 }
 
