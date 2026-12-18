@@ -27,14 +27,17 @@ Then ask in plain words:
    that carries two unrelated changes is stopped there, as `CONTRIBUTING.md` asks.
 2. **Brings the rules up to date** with the reviews posted since the checklist was last built
    (below).
-3. **Dispatches a reviewer**: a fresh, read-only agent, never the one that wrote the change. It checks
+3. **Lists what the reviewer already asked for**, on a pull request that is already open: every blocker
+   and nit of every earlier round, each fixed, answered or declined by you. The reviewer repeats a nit
+   nobody answered, and a later round can leave one out and raise it again after.
+4. **Dispatches a reviewer**: a fresh, read-only agent, never the one that wrote the change. It checks
    every address and byte the change relies on against the disassembly of each mod's `TotalA.exe`,
    then applies the checklist section by section.
-4. **Verifies each finding** against the code before it is fixed. A finding judged wrong is answered
+5. **Verifies each finding** against the code before it is fixed. A finding judged wrong is answered
    in the pull request's description, where the reviewer looks.
-5. **Hands over** the predicted verdict, in the reviewer's own form ("Approving ..." or "Requesting
-   changes ..."), the findings fixed and left, and the lines the description needs: the reviewer
-   blocks when the description and the code disagree.
+6. **Hands over** the predicted verdict, in the reviewer's own form ("Approving ..." or "Requesting
+   changes ..."), the earlier rounds' list, the findings fixed and left, and the lines the description
+   needs: the reviewer blocks when the description and the code disagree.
 
 ## The rules
 
