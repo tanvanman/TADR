@@ -135,6 +135,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.19
+- Fixed a crash in games played after .ehaoff, and TA's build rectangle no longer stays hidden in the next game after a
+  line drag (thanks Code-Herder)
+
 *2026.12.17.4
 - Units no longer start with leftover values in their script's static variables, which made some units switch themselves
   on at rest (thanks Code-Herder; see NEW FEATURES IN DETAIL)
