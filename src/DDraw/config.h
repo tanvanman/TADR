@@ -261,8 +261,10 @@
 // Any other script past 32 words, or one that names a local past its 32, still
 // writes over the next script thread, as the engine does. Where a script reaches
 // one of those cases, a game with a player on a build without this interpreter
-// can desync: every player needs the same build. Every config_*.h must define it
-// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+// can desync: every player needs the same build. A mod whose ini sets the recorder's
+// IncScriptSlotsLimit runs its scripts on the engine's interpreter even where this is
+// 1: that rewrites the code this replaces (CobInterpreter.h). Every config_*.h must
+// define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
 #ifndef COB_INTERPRETER_ENABLE
 #error "config_*.h must define COB_INTERPRETER_ENABLE"

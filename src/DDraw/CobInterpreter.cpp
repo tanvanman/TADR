@@ -15,7 +15,6 @@
 #include "StockCode.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
-#include "TAConfig.h"
 #include "tamem.h"
 #include "tafunctions.h"
 
@@ -375,26 +374,36 @@ namespace
 	// 0x41794F, 0x497002 and 0x4977BB keep no result; TADR's and the recorder's own creates test it. The
 	// one that does not: 0x4653D9 in 0x464F80, which places the local player's units, reads
 	// [result+0xEC] at 0x465414; for it the type is made as the engine makes it, with no COB object, and
-	// that unit crashes the game as it does on the engine's interpreter. The mark is ours, not that bit,
-	// which the game's unit restrictions rewrite after the scripts are read (0x431740, from 0x4974DE).
+	// that unit crashes the game as it does on the engine's interpreter. The mark is ours, not that bit:
+	// without it the console reload passes the type by (0x42D224), so a repaired script could not be read
+	// again, and the create could not let that one caller through.
 	// The network's create 0x4861D0 makes a unit without the test: a peer on this build never sends one
-	// of a disabled type. A type is a 16-bit index (0x485F82), so s_disabled bounds every index; a mark
-	// refuses only while the type's script is null, so a type whose script later reads, in another game
-	// or a console reload, is made again.
+	// of a disabled type. A type is a 16-bit index (0x485F82), so s_disabled bounds every index. Every
+	// read of a type's script clears its mark first (ReadScript()), and a level load reads every type's
+	// (0x42D6C2..0x42D917), as a console reload reads its one type's (0x42D294): so a mark tells only
+	// how the current game's read went.
 	volatile BYTE s_disabled[0x10000];
 	struct Notice { unsigned type; char file[64]; const char* why; };   // the file's name and why, as the chat shows them
 	Notice s_notices[16];                   // the types disabled since the last notice, under s_lock
 	unsigned s_noticed, s_unlisted;
 	volatile LONG s_unannounced;
 
-	// The unit loader reads scripts\<UnitName>.cob for each type in turn (0x42D8D2..0x42D8EF), with every
-	// type's definition already read: the type is the one whose UnitName the path's file name is.
-	void Disable(const char* path, const char* why)
+	const char* FileName(const char* path)
 	{
 		const char* name = path;
 		for (const char* c = path; *c; c++)
 			if (*c == '\\' || *c == '/')
 				name = c + 1;
+		return name;
+	}
+
+	const unsigned kNoType = ~0u;
+
+	// The unit loader reads scripts\<UnitName>.cob for each type in turn (0x42D8D2..0x42D8EF), with that
+	// type's definition already read: the type is the one whose UnitName the path's file name is.
+	unsigned TypeOf(const char* path)
+	{
+		const char* name = FileName(path);
 		const char* dot = strrchr(name, '.');
 		const size_t len = dot ? (size_t)(dot - name) : strlen(name);
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
@@ -402,25 +411,34 @@ namespace
 		for (unsigned i = 0; i < count && i < _countof(s_disabled); i++)
 		{
 			const char* unit = ta->UnitDef[i].UnitName;
-			if (len >= sizeof ta->UnitDef[i].UnitName || _strnicmp(unit, name, len) || unit[len])
-				continue;
-			s_disabled[i] = 1;
-			EnterCriticalSection(&s_lock);
-			if (s_noticed < _countof(s_notices))
-			{
-				s_notices[s_noticed].type = i;
-				strncpy_s(s_notices[s_noticed].file, name, _TRUNCATE);
-				s_notices[s_noticed].why = why;
-				s_noticed++;
-			}
-			else
-				s_unlisted++;
-			LeaveCriticalSection(&s_lock);
-			InterlockedExchange(&s_unannounced, 1);
-			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: unit type %u (%.32s) disabled", path, i, unit);
+			if (len < sizeof ta->UnitDef[i].UnitName && !_strnicmp(unit, name, len) && !unit[len])
+				return i;
+		}
+		return kNoType;
+	}
+
+	void Disable(unsigned type, const char* path, const char* why)
+	{
+		if (type == kNoType)
+		{
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: no unit type has its name; none disabled", path);
 			return;
 		}
-		IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: no unit type has its name; none disabled", path);
+		s_disabled[type] = 1;
+		EnterCriticalSection(&s_lock);
+		if (s_noticed < _countof(s_notices))
+		{
+			s_notices[s_noticed].type = type;
+			strncpy_s(s_notices[s_noticed].file, FileName(path), _TRUNCATE);
+			s_notices[s_noticed].why = why;
+			s_noticed++;
+		}
+		else
+			s_unlisted++;
+		LeaveCriticalSection(&s_lock);
+		InterlockedExchange(&s_unannounced, 1);
+		IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: unit type %u (%.32s) disabled", path, type,
+			(*TAmainStruct_PtrPtr)->UnitDef[type].UnitName);
 	}
 
 	// At 0x485FA0, eax the type's definition and si the type (0x485F82..0x485F9A), and the create's
@@ -473,6 +491,9 @@ namespace
 	void* __stdcall ReadScript(const char* path, unsigned* unused)
 	{
 		(void)unused;
+		const unsigned type = TypeOf(path);
+		if (type != kNoType)
+			s_disabled[type] = 0;
 		unsigned size = 0;
 		void* blob = reinterpret_cast<ReadFn>(VA_READ)(path, &size);
 		if (!blob)
@@ -488,7 +509,7 @@ namespace
 			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: its tables or code lie outside the file, over its "
 				"header or misaligned, a name lies outside it or under a relocated word, a relocated word is shared, "
 				"or it counts past the limits (CobVm.h, Loadable()); not loaded", path);
-			Disable(path, "is invalid");
+			Disable(type, path, "is invalid");
 			return nullptr;
 		}
 		char why[96];
@@ -519,7 +540,7 @@ namespace
 			Free(p);
 			reinterpret_cast<FreeFn>(VA_FREE)(blob);
 			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: no memory to load it; not loaded", path);
-			Disable(path, "found no memory");
+			Disable(type, path, "found no memory");
 			return nullptr;
 		}
 		if (!p->fast)
