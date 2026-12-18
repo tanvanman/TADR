@@ -6,6 +6,16 @@ Forked from https://svn.riouxsvn.com/tadr with contributors:
 - N72
 - Fnordia, SJ and Yeha
 
+## The engine map
+
+[docs/engine-map](docs/engine-map/README.md) describes `TotalA.exe`: what is at which address, what it does, and how
+that is known. Start there before you hook or patch something. Every commit keeps it up to date; [AGENTS.md](AGENTS.md)
+tells coding agents how.
+
+Nearly all of it was copied from the [Impure Patch](https://github.com/Code-Herder/ta-impure-patch), another mod of the same
+exe. Its [engine pages](https://github.com/Code-Herder/ta-impure-patch/tree/main/research/notes/engine) are a
+second source of ground truth, and may be newer than the copy here.
+
 ## Agent skills
 
 TADR skills follow the Agent Skills format (https://agentskills.io) and thus are stored under
