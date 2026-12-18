@@ -90,6 +90,7 @@ class CTAHook
     int MatrixLength;
     int Direction;
     LPDIRECTDRAWSURFACE lpRectSurf;
+    bool BuildRectHidden;   // this object wrote xor eax,eax at 0x469E0B and has not undone it
     bool ScrollEnabled;
     bool RingWrite;
     void CalculateRing();
