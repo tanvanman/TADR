@@ -11,9 +11,6 @@
 CWarp::CWarp(BOOL VidMem)
 {
 	lpButton = NULL;
-	if(DataShare->ehaOff == 1)
-		return;
-
 	LocalShare->CommanderWarp = this;
 
 	int *PTR = (int*)0x00511de8;

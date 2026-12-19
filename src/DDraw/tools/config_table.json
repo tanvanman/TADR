@@ -29,7 +29,6 @@
     {"label": "repair rate exploit fix  [3]", "macros": ["REPAIR_RATE_FIX_ENABLE"], "kind": "bool"},
     {"label": "wrecks of aircraft killed over land fall to the ground", "macros": ["AIR_CORPSE_FALL_ENABLE"], "kind": "bool"},
     {"label": "stockpile build-percent / weapon-slot crash guard  [4]", "macros": ["BUILD_WEAPON_SLOT_GUARD_ENABLE"], "kind": "bool"},
-    {"label": "COB opcode jump table (speed only, same behaviour)  [4]", "macros": ["COB_DISPATCH_TABLE_ENABLE"], "kind": "bool"},
     {"label": "unit-picture cache sized from RAM above 2 GB  [4]", "macros": ["ARENA_CAPACITY_FIX_ENABLE"], "kind": "bool"},
     {"label": "allied queued-build overlays", "macros": ["ALLIED_BUILD_QUEUE_ENABLE"], "kind": "bool"},
     {"label": "enhanced allied resource bars and replay totals", "macros": ["MODERN_ALLY_RESOURCE_UI_ENABLE"], "kind": "bool"},
@@ -48,7 +47,11 @@
     {"label": "Alt-drag draws a line formation for selected units", "macros": ["DRAWN_MOVE_FORMATIONS_ENABLE"], "kind": "bool"},
     {"label": "Factory Repeat Queue and Pause Production buttons", "macros": ["FACTORY_CONTROL_ENABLE"], "kind": "bool"},
     {"label": "Megamap quick second click gives the prepared order", "macros": ["MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE"], "kind": "bool"},
-    {"label": "Fix crash on near-vertical burnblow cannon shots", "macros": ["BALLISTIC_DIVZERO_GUARD_ENABLE"], "kind": "bool"}
+    {"label": "Fix crash on near-vertical burnblow cannon shots", "macros": ["BALLISTIC_DIVZERO_GUARD_ENABLE"], "kind": "bool"},
+    {"label": "Remote transport animations and cargo unload placement", "macros": ["TRANSPORT_ANIMATIONS_ENABLE"], "kind": "bool"},
+    {"label": "Coordinated multi-transport Load/Unload", "macros": ["MULTI_TRANSPORT_ORDERS_ENABLE"], "kind": "bool"},
+    {"label": "Guard retaliation respects fire and movement orders", "macros": ["GUARD_STANDING_ORDERS_ENABLE"], "kind": "bool"},
+    {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

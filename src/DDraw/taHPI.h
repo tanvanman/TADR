@@ -5,10 +5,13 @@ typedef struct tagInlineX86StackBuffer * PInlineX86StackBuffer;
 
 typedef void (__stdcall * _InitTAHPIAry)(void);
 typedef char * (__stdcall * _readfile_HPI)(char *FilePath, unsigned int *ReadLen_Ptr);
-typedef unsigned int (__stdcall * _filelen_HPI)(OPENTAFILE *TAFILE);
+// Signed: for a loose file 0x4BBD00 returns what the CRT's _filelength (0x4E79D0) does, which is -1
+// for a file whose length cannot be read. Typed unsigned, that became 0xFFFFFFFF.
+typedef int (__stdcall * _filelen_HPI)(OPENTAFILE *TAFILE);
 typedef unsigned int (__stdcall * _filelength_HPI)(char *FilePath);
 typedef int (__stdcall * _fclose_HPI)(OPENTAFILE *TAFile);
-typedef unsigned int (__stdcall * _read_HPI) (OPENTAFILE * TAFile , void *DstBuf, int len);
+// Signed: 0x4BB7C0 returns the number of bytes read, or -1 when the read fails.
+typedef int (__stdcall * _read_HPI) (OPENTAFILE * TAFile , void *DstBuf, int len);
 typedef OPENTAFILE * (__stdcall * _fopen_HPI)(char *FilePath, char *Mode);
 
 
@@ -31,7 +34,7 @@ public:
 	POPENTAFILE fopen(char *FilePath, char *Mode);
 	int read ( POPENTAFILE TAFile , void *DstBuf, int len);
 	int fclose (POPENTAFILE TAFile);
-	unsigned int filelen (POPENTAFILE TAFILE);
+	int filelen (POPENTAFILE TAFILE);          // -1 when the length cannot be read
 	unsigned int filelength (char *FilePath);
 	char * readfile (char * FilePath, unsigned int *ReadLen_Ptr);
 	void free_readfile ( char * mem_ptr);

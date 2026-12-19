@@ -1,0 +1,3 @@
+#!/bin/sh
+# tadr-cli on Linux and macOS shells (Git Bash on Windows too): the tool is tadr-cli.py
+exec "${PYTHON:-python3}" "$(dirname "$0")/tadr-cli.py" "$@"

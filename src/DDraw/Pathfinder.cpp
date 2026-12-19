@@ -12,6 +12,7 @@
 
 #include "FunctionPatch.h"
 #include "PathSearch.h"
+#include "StockCode.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -97,6 +98,8 @@ namespace
 	// exe has it, each to the end of its last instruction: identical in the five distinct game exes of the
 	// reference setup, retail 3.1 among them. The pathfinder's per-game init is
 	// not among them: TADR writes its budget into it (0x40EAD6).
+	using namespace StockCode;
+
 	const StockRange kMirrored[] = {
 		{ 0x0040D7B0u, 0x0C0u, 0xE3092F1Cu, "the cell read" },
 		{ 0x0040D900u, 0x0BEu, 0x1992E3B2u, "the grid reset" },
@@ -1975,35 +1978,6 @@ namespace
 #endif
 
 	// ---- install ----------------------------------------------------------------------------------
-
-	bool CallsTo(DWORD site, DWORD target)
-	{
-		const BYTE* p = reinterpret_cast<const BYTE*>(site);
-		return p[0] == 0xE8 && site + 5 + *reinterpret_cast<const LONG*>(p + 1) == target;
-	}
-
-	// SingleHook reports nothing: the bytes it meant to write, read back where they went.
-	bool Placed(const SingleHook* hook, DWORD len)
-	{
-		return std::memcmp(hook->m_AddrToHook, hook->m_NewBytes_Pbyte, len) == 0;
-	}
-
-	// The call at `site` sent to `to`: its rel32 rewritten.
-	bool Redirect(std::unique_ptr<SingleHook>& hook, BYTE* rel, DWORD site, const void* to)
-	{
-		*reinterpret_cast<LONG*>(rel) = (LONG)(reinterpret_cast<DWORD>(to) - (site + 5));
-		hook.reset(new SingleHook(site + 1, 4, INLINE_UNPROTECTEVINMENT, rel));
-		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(site), 5);
-		return Placed(hook.get(), 4);
-	}
-
-	// An observer at `site`'s entry, whose first `len` bytes are whole instructions.
-	bool Observe(std::unique_ptr<InlineSingleHook>& hook, DWORD site, DWORD len, InlineX86HookRouter router)
-	{
-		hook.reset(new InlineSingleHook(site, len, INLINE_5BYTESLAGGERJMP, router));
-		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(site), len);
-		return Placed(hook.get(), 5);
-	}
 
 	// The cores among `core` -- each the mask of one core's hardware threads -- that `allowed` lets a
 	// process run on.

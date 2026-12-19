@@ -1298,10 +1298,11 @@ void MegamapTAStuff::BlitSelect (LPVOID lpSurfaceMem, int dwWidth, int dwHeight,
 		else if (ordertype::BUILD==TAmainStruct_Ptr->PrepareOrder_Type)
 		{// draw build rect
 #if TA_HOOK_ENABLE
-			if (((CTAHook*)LocalShare->TAHook)->IsLineBuilding())
+			CTAHook* lineTool = (CTAHook*)LocalShare->TAHook;
+			if (lineTool && lineTool->IsLineBuilding())
 			{
 				
-				((CTAHook*)LocalShare->TAHook)->VisualizeRow_ForME_megamap ( &OffScreen);
+				lineTool->VisualizeRow_ForME_megamap ( &OffScreen);
 	
 			}
 			else

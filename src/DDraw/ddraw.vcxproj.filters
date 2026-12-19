@@ -261,6 +261,15 @@
     <ClCompile Include="BallisticDivZeroGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="GuardStandingOrders.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CobStatics.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TntGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="StaleAttackerGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -268,6 +277,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TransportUnloadOrientationFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="MultiTransportOrders.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="FactoryControl.cpp">
@@ -348,9 +360,6 @@
     <ClCompile Include="SelfHealRate.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CobDispatchTable.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="ArenaCapacityFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -369,6 +378,12 @@
     <ClCompile Include="ExactFpu.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CobInterpreter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CobVm.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Pathfinder.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -376,6 +391,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TransportedExplosions.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TransportAnimations.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="AreaDamageOverflow.cpp">
@@ -418,6 +436,24 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="DebugPipeServer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeCatalogue.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeDriving.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeGui.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeIsolation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PipeScenario.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="tasim_wire.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="tafstatusexporter.cpp">
@@ -734,6 +770,18 @@
     <ClInclude Include="BallisticDivZeroGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="GuardStandingOrders.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CobStatics.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TntFile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TntGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="StaleAttackerGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -747,6 +795,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportUnloadOrientationFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="MultiTransportOrders.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="MultiTransportOrdersCore.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="FactoryControl.h">
@@ -800,6 +854,21 @@
     <ClInclude Include="DebugPipeServer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PipeDriving.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeIsolation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeJson.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PipeScenario.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="tasim_wire.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ZeroDamageMapWeapons.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -813,9 +882,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="SelfHealRate.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="CobDispatchTable.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ArenaCapacityFix.h">
@@ -836,6 +902,15 @@
     <ClInclude Include="ExactFpu.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CobInterpreter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CobVm.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="StockCode.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Pathfinder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -843,6 +918,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportedExplosions.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TransportAnimations.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AreaDamageOverflow.h">

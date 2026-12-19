@@ -3,6 +3,9 @@
 
 #include "iddraw.h"           
 #include "iddrawsurface.h"
+#ifdef TADR_DEBUG_PIPE
+#include "PipeIsolation.h"
+#endif
 #include <stdio.h>
 #include <string>
 //---------------------------------------------------------------------------
@@ -46,6 +49,12 @@ ULONG __stdcall IDDraw::AddRef()
 ULONG __stdcall IDDraw::Release()
 {
 	OutptTxt("DDRAW::Release");
+	// TADirectDraw stays until the next IDDraw replaces it. A rebuild (0x4B5510 with argument 1)
+	// makes that one in the same call, before anything draws; the release-only paths (WM_DESTROY,
+	// a fatal error) make none and leave this one named, as before. Its readers on the drawing
+	// path (text, PCX, dialogs) do not test it for NULL.
+	if (LocalShare->DDrawClass == this)
+		LocalShare->DDrawClass = NULL;
 	ULONG result = lpDD->Release();
 	delete this;
 	return result;
@@ -170,6 +179,9 @@ HRESULT __stdcall IDDraw::SetCooperativeLevel(HWND arg1, DWORD arg2)
         LocalShare->GuiThreadId = GetWindowThreadProcessId(arg1, NULL);
         std::string log = "SetCooperativeLevel, GUI theadid = " + std::to_string(LocalShare->GuiThreadId);
         OutptTxt(log.c_str());
+#ifdef TADR_DEBUG_PIPE
+        PipeIsolation::NameWindow(arg1);
+#endif
     }
 
     if (Windowed == false) {

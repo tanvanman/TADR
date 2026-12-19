@@ -2,7 +2,7 @@
 //
 #include "resource.h"
 
-#define BASE_VERSION "2026.12.12.0"
+#define BASE_VERSION "2026.12.20.2"
 
 #if defined(TDRAW_CONFIG_PROTA)
 #define VERSION_TAG ""
@@ -75,8 +75,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2026,12,12,0
- PRODUCTVERSION 2026,12,12,0
+ FILEVERSION 2026,12,20,2
+ PRODUCTVERSION 2026,12,20,2
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -155,6 +155,7 @@ PAGEPREVIOUS RCDATA "resources/default/bitmaps/ARMPREV.pcx"
 PAGENEXT RCDATA "resources/default/bitmaps/ARMNEXT.pcx"
 STYLESELECTOR RCDATA "resources/default/bitmaps/StyleSelector.pcx"
 VIEWSELECTOR RCDATA "resources/default/bitmaps/ViewSelector.pcx"
+CHATFONT_TTF RCDATA "resources/default/fonts/ESCFONT.ttf"
 
 #endif    // 瑞典语(瑞典) resources
 /////////////////////////////////////////////////////////////////////////////

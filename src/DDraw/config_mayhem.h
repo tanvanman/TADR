@@ -9,10 +9,10 @@
 #define GRID_BUILDING_ENABLE 0
 
 // Alt-drawn unit formations (DrawnMove.cpp). Needs TA_HOOK_ENABLE 1.
-#define DRAWN_MOVE_FORMATIONS_ENABLE 0
+#define DRAWN_MOVE_FORMATIONS_ENABLE 1
 
 // Allied projectile collision is a mod build choice, never an INI preference.
-#define ALLIED_PROJECTILE_COLLISION_ENABLE 0
+#define ALLIED_PROJECTILE_COLLISION_ENABLE 1
 
 //
 // Snap radii
@@ -69,20 +69,15 @@
 #define SELFHEAL_RATE_ENABLE 0
 #define SELFHEAL_RATE_FBI_KEY "HealTime"
 
-//
-// COB script VM -- opcode dispatch
-//
-// See CLAUDE.md / config_escalation.h -- the splice window and every
-// hardcoded address are specific to Escalation GOLD 10.1/10.2's TotalA.exe,
-// so this stays off here unless someone re-verifies it against this config's
-// own exe.  See ai-reference/simulation-performance/COB_DISPATCH_PROJECT.md.
-#define COB_DISPATCH_TABLE_ENABLE 0
-
 // Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
 #define ARENA_CAPACITY_FIX_ENABLE 0
 
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
+
+// Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
+// it touches memory its thread does not own or ends the game, so every player needs the same build.
+#define COB_INTERPRETER_ENABLE 1
 
 // Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
 // (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
@@ -214,7 +209,7 @@
 
 // A unit under construction gives no sight, mapping or death eye until it completes (simulation
 // change: automatic targeting reads the owner's sight); see NanoframeNoLos.h.
-#define NANOFRAME_NO_LOS_ENABLE 0
+#define NANOFRAME_NO_LOS_ENABLE 1
 
 // Recycle destroyed unit IDs into the owning player's UnitIdFreeList (cOwnerID +0xFF); see TABugFix.cpp.
 #define UNIT_ID_RECYCLE_OWNER_FIX 1
@@ -226,19 +221,19 @@
 #define FACTORY_PREQUEUE_ENABLE 0
 
 // Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
-#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 0
+#define VTOL_PICKUP_CONTENTION_FIX_ENABLE 1
 
 // Evaluate projected transport capacity along Shift-queued Load/Unload orders; see TransportQueueCapacity.h.
-#define TRANSPORT_QUEUE_CAPACITY_ENABLE 0
+#define TRANSPORT_QUEUE_CAPACITY_ENABLE 1
 
 // Keep loaded airborne air transports hovering instead of landing on Stop; see LoadedVtolStopFix.h.
-#define LOADED_VTOL_STOP_FIX_ENABLE 0
+#define LOADED_VTOL_STOP_FIX_ENABLE 1
 
 // Zero inherited carrier pitch/roll when unloading transported units onto ground/surface; see TransportUnloadOrientationFix.h.
-#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 0
+#define TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE 1
 
 // Factory Repeat Queue and Pause Production controls; see FactoryControl.h.
-#define FACTORY_CONTROL_ENABLE 0
+#define FACTORY_CONTROL_ENABLE 1
 
 // Megamap: the second press of a double-click gives the order a single press would; see MegamapControl.cpp.
 #define MEGAMAP_DOUBLECLICK_ORDER_FIX_ENABLE 0
@@ -246,6 +241,23 @@
 // Burnblow shells whose pitch would divide by zero at 0x49CF19 are fired at the nearest pitch that
 // does not; see BallisticDivZeroGuard.h.
 #define BALLISTIC_DIVZERO_GUARD_ENABLE 0
+
+// Multiplayer transport pickup/drop animations and cargo unload placement; see TransportAnimations.h.
+#define TRANSPORT_ANIMATIONS_ENABLE 0
+
+// Coordinated multi-transport Load (nearest unassigned) and Unload (pickup order); see MultiTransportOrders.h.
+#define MULTI_TRANSPORT_ORDERS_ENABLE 0
+
+// Make guard retaliation respect Hold Fire, Hold Position, Maneuver leash, and Roam; see GuardStandingOrders.h.
+#define GUARD_STANDING_ORDERS_ENABLE 0
+
+// A new unit's COB statics start at zero instead of as the heap left them, as script authors write for;
+// see CobStatics.h. Changes what a script that reads a static before writing it does.
+#define COB_STATICS_ZERO_ENABLE 1
+
+// A map's TNT file is checked when it is read: a damaged or malicious one is refused with a message
+// instead of crashing the game or running code from it; see TntGuard.h.
+#define TNT_GUARD_ENABLE 1
 
 // Clear stale Attacker_p (+0xF0) pointers on unit death and require live attackers in guard retaliation;
 // see StaleAttackerGuard.h.

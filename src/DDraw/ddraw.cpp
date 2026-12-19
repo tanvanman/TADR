@@ -57,11 +57,15 @@ using namespace std;
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
 #include "BallisticDivZeroGuard.h"
+#include "GuardStandingOrders.h"
+#include "CobStatics.h"
+#include "TntGuard.h"
 #include "StaleAttackerGuard.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
 #include "TransportUnloadOrientationFix.h"
+#include "MultiTransportOrders.h"
 #if FACTORY_CONTROL_ENABLE
 #include "FactoryControl.h"
 #endif
@@ -72,14 +76,17 @@ using namespace std;
 #include "TeamColorNanolathe.h"
 #include "RepairRateFix.h"
 #include "SelfHealRate.h"
-#include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
 #include "TargetCandidates.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
 #include "ExactFpu.h"
+#include "CobInterpreter.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
+#if TRANSPORT_ANIMATIONS_ENABLE
+#include "TransportAnimations.h"
+#endif
 #include "AreaDamageOverflow.h"
 #include "GridClaimTieBreak.h"
 #include "SharePercent.h"
@@ -91,6 +98,7 @@ using namespace std;
 #include "ReclaimAssist.h"
 #ifdef TADR_DEBUG_PIPE
 #include "DebugPipeServer.h"
+#include "PipeIsolation.h"
 #endif
 
 #include "TAConfig.h"
@@ -210,6 +218,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 	if(reason==DLL_PROCESS_ATTACH)
 	{
 		IDDrawSurface::OutptTxt("Process Attached.  config=" TDRAW_CONFIG_NAME);
+#ifdef TADR_DEBUG_PIPE
+		PipeIsolation::AtProcessAttach();
+#endif
 #if DRAWN_MOVE_FORMATIONS_ENABLE
 		DrawnMove::LogBuild();
 #endif
@@ -275,6 +286,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ChallengeResponse::GetInstance();
 		UnitDefExtensions::GetInstance();
 		TransportedExplosions::Install();
+#if TRANSPORT_ANIMATIONS_ENABLE
+		TransportAnimations::Install();
+#endif
 		AreaDamageOverflow::Install();
 		GridClaimTieBreak::Install();
 		CUnitRotate::RegisterUnitDefKeys();
@@ -339,9 +353,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if SELFHEAL_RATE_ENABLE
 		SelfHealRate::Install();             // own bytes only: 6-byte jmp at 0x48AF37 (regen block); RepairRateFix owns 0x41BD10
 #endif
-#if COB_DISPATCH_TABLE_ENABLE
-		CobDispatchTable::Install();
-#endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Install();
 #endif
@@ -351,14 +362,26 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
 #endif
+#if COB_INTERPRETER_ENABLE
+		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
+#endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
 		VtolRepairBeamFix::Install();
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Install();           // own bytes only: entries 0x482AC0 / 0x4827B0 / 0x482090, 0x481796 in the LOS rebuild, the AddEyeball call 0x486748 (the recorder's LOS patches sit inside 0x481D50 / 0x482270)
 #endif
+#if COB_STATICS_ZERO_ENABLE
+		CobStatics::Install();               // own bytes only: the rel32 of the call at 0x485DAC (the recorder's script-slot patch 0x485D74 and its NanoFrameUnits splice at 0x485DE1, 5 bytes returning to 0x485DE6, are outside it)
+#endif
+#if TNT_GUARD_ENABLE
+		TntGuard::Install();                 // LoadTNTFile 0x429660 and the menus' picture 0x4295B0, whole; nothing else patches them (the recorder calls the first, MapExtensions.pas; the megamap's hook 0x483638 is after its return; TABugFix's 0x4666C0 is in what the second's caller does next); and the call at 0x43742A in the map's checksum
+#endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
+#endif
+#if GUARD_STANDING_ORDERS_ENABLE
+		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
 #if STALE_ATTACKER_GUARD_ENABLE
 		StaleAttackerGuard::Install();       // own bytes only: 0x489DBA in ApplyUnitDamage (disjoint from RepairHealthSync 0x489CE0 and recorder 0x489CF5/0x489D3F/0x489D59), 0x487212 in save-game unit load right after call 0x487080 at 0x48720D (disjoint from unitrotate 0x48718E), 0x486D7A in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and TABugFix 0x486DC1), 0x406381 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618 and TABugFix 0x4066AC), 0x40FD29 in VTOL_Follow
@@ -374,6 +397,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
+#endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE
+		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
 #endif
 #if FACTORY_CONTROL_ENABLE
 		FactoryControl::Install();           // own bytes only: BuildingBuild 0x40278B/0x4027D9/0x4029CA/0x402B34, GetBuilt 0x402F31, Orders UI 0x41A120/0x41A490/0x4A6110
@@ -404,6 +430,15 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();
 #endif
+#if COB_STATICS_ZERO_ENABLE
+		CobStatics::Shutdown();
+#endif
+#if TNT_GUARD_ENABLE
+		TntGuard::Shutdown();
+#endif
+#if GUARD_STANDING_ORDERS_ENABLE
+		GuardStandingOrders::Shutdown();
+#endif
 #if STALE_ATTACKER_GUARD_ENABLE
 		StaleAttackerGuard::Shutdown();
 #endif
@@ -420,6 +455,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Shutdown();
+#endif
+#if MULTI_TRANSPORT_ORDERS_ENABLE
+		MultiTransportOrders::Shutdown();
 #endif
 #if FACTORY_CONTROL_ENABLE
 		FactoryControl::Shutdown();
@@ -465,9 +503,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if SELFHEAL_RATE_ENABLE
 		SelfHealRate::Shutdown();
 #endif
-#if COB_DISPATCH_TABLE_ENABLE
-		CobDispatchTable::Shutdown();
-#endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
 #endif
@@ -477,9 +512,15 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		Pathfinder::Shutdown();
 		ExactFpu::Shutdown();
 #endif
+#if COB_INTERPRETER_ENABLE
+		CobInterpreter::Shutdown();
+#endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();
 		VtolRepairBeamFix::Shutdown();
+#if TRANSPORT_ANIMATIONS_ENABLE
+		TransportAnimations::Shutdown();
+#endif
 		/* KillTimer(NULL, Timer);
 		KillTimer(NULL, DetectTimer); */
 		AddtionReleaseAfterDDraw ( );

@@ -51,7 +51,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   megamap nuke icon needs a stockpile weapon                  y     y     y      y     n      y      y
   off-map aircraft targetable, in tiles past the map edge     1     32    32     1     32     1      1
   explosions damage every aircraft stacked on a spot  [2]     y     y     y      n     y      n      n
-  projectiles pass through allied players' units              y     n     n      n     y      n      n
+  projectiles pass through allied players' units              y     n     y      n     y      n      n
   ground constructors can guard / assist air constructors     n     y     y      n     n      n      n
   air repair beam shown only while the repair is paid for     n     y     y      n     n      n      n
   weapon IDs above 255 in Weapons/*.tdf                       n     y     y      n     n      n      y
@@ -59,25 +59,27 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   repair rate exploit fix  [3]                                n     y     n      n     n      n      n
   wrecks of aircraft killed over land fall to the ground      n     y     n      n     n      n      n
   stockpile build-percent / weapon-slot crash guard  [4]      n     y     n      n     n      n      n
-  COB opcode jump table (speed only, same behaviour)  [4]     n     y     n      n     n      n      n
   unit-picture cache sized from RAM above 2 GB  [4]           n     y     n      n     n      n      n
   allied queued-build overlays                                y     n     n      n     n      n      n
   enhanced allied resource bars and replay totals             y     n     n      n     y      n      n
   five-colour unit health bar                                 n     y     n      n     n      n      n
-  units under construction give no sight                      n     y     n      n     n      n      n
+  units under construction give no sight                      n     y     y      n     n      n      n
   Passive self-heal costs no energy                           n     y     n      n     n      n      n
   HealTime sets self-heal HP per second (SelfHealRate)        n     y     n      n     n      n      n
-  Display-only remote repair/build health sync                y     n     n      n     n      n      n
+  Display-only remote repair/build health sync                y     n     n      n     y      n      n
   Alt + Autoclick key fills a rectangle with buildings        n     y     n      n     n      n      n
-  air transports abort competing pickups once taken           y     n     n      n     y      n      n
-  Shift-queued loads evaluate projected transport capacity    y     n     n      n     y      n      n
-  loaded air transports hover instead of landing on Stop      y     n     n      n     y      n      n
-  reset inherited pitch/roll tilt when unloading transported units y n    n      n     y      n      n
+  air transports abort competing pickups once taken           y     n     y      n     y      n      n
+  Shift-queued loads evaluate projected transport capacity    y     n     y      n     y      n      n
+  loaded air transports hover instead of landing on Stop      y     n     y      n     y      n      n
+  reset inherited pitch/roll tilt when unloading transported units y n    y      n     y      n      n
   Build ghost hides extra effect pieces (grav/fx/energy/..    n     n     n      n     y      n      n
-  Alt-drag draws a line formation for selected units          n     y     n      n     n      n      n
-  Factory Repeat Queue and Pause Production buttons           y     n     n      n     n      n      n
+  Alt-drag draws a line formation for selected units          n     y     y      n     n      n      n
+  Factory Repeat Queue and Pause Production buttons           y     n     y      n     n      n      n
   Megamap quick second click gives the prepared order         n     y     n      n     n      n      n
   Fix crash on near-vertical burnblow cannon shots            n     y     n      n     n      n      n
+  Remote transport animations and cargo unload placement      y     n     n      n     y      n      n
+  Coordinated multi-transport Load/Unload                     y     n     n      n     y      n      n
+  Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -131,6 +133,81 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.20.2
+- A damaged or malicious map file is refused with a message instead of crashing the game or running code from it (thanks
+  Code-Herder)
+
+*2026.12.20
+- Unit scripts run on TADR's own interpreter: a crafted or broken unit script can no longer write outside its unit's
+  memory, a divide by zero in a script no longer ends the game, and a unit type whose script file is malformed is
+  disabled, with a line in the chat (thanks Code-Herder; see NEW FEATURES IN DETAIL)
+- COB_DISPATCH_TABLE_ENABLE is removed with its module; it was 1 for Escalation only (speed-only, no results change).
+
+*2026.12.19.2
+- Alt + mouse wheel no longer opens the megamap, X + wheel sets the spacing of a build line again, and hovering a building
+  that can be rotated no longer crashes the game (thanks Code-Herder)
+
+*2026.12.19
+- Fixed a crash in games played after .ehaoff, and TA's build rectangle no longer stays hidden in the next game after a
+  line drag (thanks Code-Herder)
+
+*2026.12.17.4
+- Units no longer start with leftover values in their script's static variables, which made some units switch themselves
+  on at rest (thanks Code-Herder; see NEW FEATURES IN DETAIL)
+
+*2026.12.17.3
+- Chat drawn by TADR (ChatFontSize or the Ctrl-F2 chat backdrop) now uses Haettenschweiler, the face of the game's own
+  chat font, when it is installed, and otherwise a bundled font drawn to the same proportions, instead of Verdana
+  (thanks RDKL)
+
+*2026.12.17.2
+- Fixed the Spacebar status/unit-count bar failing to open when Windows uptime is between 24.85 and 49.71 days (thanks
+  TAG_Venom)
+
+*2026.12.17
+- TA:Zero now gets the display-only health sync: other players' units show up-to-date health bars, build progress and
+  damage smoke while they are repaired, healed or built (tazero; thanks TAG_Venom)
+- TA:Zero now shows remote transport pickup and drop animations (with cargo riding the moving arm) and places unloaded
+  cargo immediately on other players' screens, spectators and new replays (tazero; thanks TAG_Venom)
+- TA:Zero now gets coordinated per-transport Load and Unload assignment when multiple transports are selected (tazero;
+  thanks TAG_Venom; see NEW FEATURES IN DETAIL)
+- TA:Zero: guarding units now respect their fire and movement orders when retaliating for the unit they guard (tazero;
+  thanks TAG_Venom; see NEW FEATURES IN DETAIL)
+
+*2026.12.15.5
+- Guarding units now respect their fire and movement orders when retaliating for the unit they guard (prota; thanks
+  TAG_Venom; see NEW FEATURES IN DETAIL)
+
+*2026.12.15.4
+- Coordinated per-transport Load and Unload assignment when multiple transports are selected (prota; thanks TAG_Venom; see
+  NEW FEATURES IN DETAIL)
+
+*2026.12.15.3
+- Show remote transport pickup and drop animations (with cargo riding the moving arm) and place unloaded cargo immediately
+  on other players' screens, spectators and new replays (prota; thanks TAG_Venom)
+
+*2026.12.15.2
+- Grid building now queues sites from the first corner you click, working across each row and alternating direction on the
+  next (thanks Pconst167)
+
+*2026.12.15
+- Mayhem now gets the air transport fixes: transports no longer stall or steal cargo when several try to pick up the same
+  unit, loaded airborne transports hover instead of landing on Stop, and unloaded units no longer stay tipped at the
+  transport's pitch/bank angle (mayhem)
+- Mayhem: Shift-queued Load orders are accepted after queued Unload orders on full transports, based on projected capacity
+  (mayhem; see NEW FEATURES IN DETAIL)
+- Mayhem: a unit under construction no longer reveals the map or spots targets for your units until it is finished
+  (mayhem)
+- Mayhem: projectiles pass through allied players' units (mayhem)
+- Mayhem: hold Alt and drag with your move button to draw a line or curve, and your selected units spread along it
+  (mayhem; see NEW FEATURES IN DETAIL)
+- Mayhem now gets the Factory Repeat and Pause buttons: loop a factory's build queue, or pause its production without
+  losing the unit in progress (mayhem; see NEW FEATURES IN DETAIL)
+
+*2026.12.12.2
+- Developer tooling: tadr-cli drives TADR debug-pipe builds from the command line; release builds are unchanged (thanks
+  Code-Herder)
 
 *2026.12.12
 - Fixed a crash when a Juggernaut or Goliath fired almost straight up at a nearby target (escalation; thanks RDKL)
@@ -503,6 +580,48 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- COB script interpreter
+  Every unit's COB scripts run on TADR's own interpreter. Results are the
+  engine's, except where the engine's interpreter would touch memory outside the
+  unit or end the game. For modders:
+  - a script's stack may pass 32 words, up to 128, as long as it never waits
+    holding more than 32;
+  - a divide by zero gives 1000 instead of crashing the game;
+  - a script file whose code, tables or names lie outside the file, or that
+    counts past the interpreter's limits, is not loaded and its unit type cannot
+    be built; the chat shows "<name> (<UnitName>) disabled:" and the file;
+  - a thread that would reach outside its unit stops, logged once per script in
+    tdrawlog.txt as "[CobInterpreter] <path>: EXACT stopped a thread at word N".
+  A mod whose ini sets the recorder's IncScriptSlotsLimit keeps the engine's
+  interpreter. Every player in a game needs the same build.
+
+- COB static variables start at zero
+  For modders: a new unit's script static-vars are now 0 when Create starts.
+  Before, a script that read a static before writing it started on whatever
+  the heap held, often a dead unit's values. Saved games still restore their
+  saved statics.
+
+- Guard retaliation respects standing orders
+  When something attacks a unit or factory being guarded, the guards no longer
+  chase the attacker across the map regardless of their orders. On Hold Fire
+  they do not retaliate. On Hold Position they fire any weapon that can reach
+  the attacker but do not move. On Maneuver they chase only within their
+  maneuver leash of the guarded unit, then return to guarding. On Roam they
+  chase as before.
+
+- Multi-transport Load and Unload
+  With two or more transports selected, each Load click (including Shift-queued
+  clicks and right-click pickups) sends only the nearest eligible transport that
+  has not yet been assigned. A unit already queued for pickup or already carried
+  cannot be targeted again. Transports that carry several units are given more
+  rounds while they have room. Each Unload click sends one transport, in the
+  order the transports picked up their cargo; this order is kept across
+  deselection and reselection. Shift-queued Unloads also work for transports
+  still on their way to a pickup. Once every eligible transport has been
+  assigned, Load or Unload mode returns to normal selection. With one transport
+  selected, everything works as before, including Shift-click to cancel a queued
+  pickup.
 
 - Orders for unfinished factories and their units
   Once construction of your factory has begun you can select it and use its

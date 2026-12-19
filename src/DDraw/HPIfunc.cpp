@@ -71,7 +71,7 @@ int _TAHPI::fclose (POPENTAFILE TAFile)
 {
 	return fclose_HPI ( TAFile);
 }
-unsigned int _TAHPI::filelen (POPENTAFILE TAFILE)
+int _TAHPI::filelen (POPENTAFILE TAFILE)
 {
 	return filelen_HPI ( TAFILE);
 }

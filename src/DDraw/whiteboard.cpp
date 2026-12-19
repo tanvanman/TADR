@@ -33,9 +33,6 @@ AlliesWhiteboard::AlliesWhiteboard(BOOL VidMem)
 	lpInputBox = NULL;
 	lpSmallCircle = NULL;
 
-	if(DataShare->ehaOff == 1)
-		return;
-
 	LocalShare->Whiteboard = this;
 	Disabled = false;
 	VirtualKeyCode = 220;
@@ -702,7 +699,7 @@ void AlliesWhiteboard::DrawMinimapMarkers(char *VidBuf, int Pitch, bool Receive)
 	const unsigned rotatedRectMillis = 1000;
 	const unsigned flashingCrossMillis = 2000;
 
-	for (size_t i = 0; i < MinimapMarkerHandler.size(); i++)
+	for (size_t i = 0; MapRect && i < MinimapMarkerHandler.size(); i++)
 	{
 		int XPos = MapRect->WorldToMiniX(MinimapMarkerHandler[i].XPos);
 		int YPos = MapRect->WorldToMiniY(MinimapMarkerHandler[i].YPos);

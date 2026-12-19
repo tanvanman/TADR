@@ -404,3 +404,6 @@ FodyWeavers.xsd
 # any depth, which silently swallowed the private-mirror publisher. Re-include it.
 !tools/publish/
 build-archive/
+
+# the developer's own tadr-drive settings (references/local-config.md)
+/.agents/skills/tadr-drive/local.json

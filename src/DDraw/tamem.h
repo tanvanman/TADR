@@ -288,11 +288,14 @@ typedef struct _GUIInfo
 	int field_58;
 	int field_5C;
 	int UIChange_f;  // index into TheActive_GUIMEM->ControlsAry that was fiddled, or -1
-	int PressedGadgetIndex; // Native GUI mouse capture, or -1.
+	// The gadget holding the GUI's input, or -1: the gadget the mouse handler captures (its store
+	// at 0x4AA3CE; 0x4AA67B, 0x4AA7A9 and 0x4A9673 release it), and the text field being edited,
+	// which 0x49FC50 sets beside EditCaret.
+	int PressedGadgetIndex;
 	int field_68;
 	int field_6C;
 	int field_70;
-	int field_74;
+	int EditCaret;   // the edited field's caret, a character offset (0x49FCD5, 0x4A0AB6, 0x4AB6E3)
 	int SliderThumbDragging;
 	char field_7C[60];
 	char  field_B8[2042];
@@ -405,6 +408,19 @@ struct Model3DONode
 	int            scriptNo;
 	int            unknown1_38;
 	int            unknown2_3c;
+};
+
+struct CompositeBitmap
+{
+	unsigned char header[0x10];
+	unsigned char* color;                // 0x10: color plane
+	unsigned char* depth;                // 0x14: contiguous depth plane
+};
+
+struct ModelDrawContext
+{
+	unsigned char cache[0x10];           // 0x00: circular sprite-cache arena header
+	CompositeBitmap* scratch;            // 0x10: composite scratch planes
 };
 
 struct TopResourceBarCache
@@ -540,7 +556,8 @@ struct TAdynmemStruct{
 	int EyeBallMapYPos;   //0x14323
 	int MapXScrollingTo; //0x14327
 	int MapYScrollingTo; //0x1432B
-	char data24[0x24];
+	char data24[0x22];
+	unsigned short UnitArraySlots; //0x14351: the unit array's slot count, stored at 0x4854EF
 	unsigned int  UnitsCounter;
 	UnitStruct *BeginUnitsArray_p ;//UnitStruct *
 	UnitStruct *EndOfUnitsArray_p; //0x1435B UnitStruct *
@@ -550,7 +567,8 @@ struct TAdynmemStruct{
 	int NumHotRadarUnits;
 	char data25_pre[0x8];                // 0x1436F-0x14376
 	Model3DONode** MODEL_PTRS;           // 0x14377: indexed by UnitINFOID
-	char data25_post[0x14];              // 0x1437B-0x1438E (ModelMapBuffer, TEMP_*PTS, ASSEM_PTS)
+	ModelDrawContext* ModelMapBuffer;    // 0x1437B: renderer sprite-cache arena / draw context
+	char data25_post[0x10];              // 0x1437F-0x1438E (TEMP_*PTS, ASSEM_PTS)
 	unsigned int UNITINFOCount;
 	unsigned int UNITINFOCount_SignificantBitsCount;
 	unsigned int LoadedUNITINFOs;
@@ -644,7 +662,13 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x122];          // 0x38C53..0x38D75
+	char data_33_pre[0x11D];          // 0x38C53..0x38D70
+	unsigned char LoadProgress;       // 0x38D70: the map load's share of the loading bar. The engine's own
+	                                  // store is mov [eax+0x38D70],bl at 0x4296C5, writing 9..90 in nines;
+	                                  // 0x483DB8 puts 100 there when the load is done. It is one of six
+	                                  // stage bytes at 0x38D6F..0x38D74 (hence data_33_stages) that 0x456DE0
+	                                  // averages into packet 0x2A, landing in PlayerStruct::MultiLoadProgress.
+	char data_33_stages[0x4];         // 0x38D71..0x38D75
 	unsigned short LoadFlags;         // 0x38D75: 0 in play (zeroed at 0x498480), non-zero while a game loads
 	ParticleLayerStruct *ParticleLayers; // 0x38D77: the ten particle layers the walker at 0x471EB0 ticks
 	char data_33_pre_b[0x2DC];        // 0x38D7B..0x39057
@@ -658,7 +682,7 @@ struct TAdynmemStruct{
 	unsigned int  field_391CB;
 	char field_391CF[26];
 	GameingState *GameingState_Ptr; //0x391E9
-	int data34;
+	void *LevelObjective; //0x391ED: the level's objective (its +0x88 dword arms the end tests)
 	int State_GUI_CallBack;//0x0391F1
 	LPVOID GUI_CallBack;
 	void* COMIXFontHandle;
@@ -776,7 +800,8 @@ struct FeatureDefStruct {
 	short Damage;
 	float Energy;
 	float Metal;
-	char unknownField_F4[6];
+	unsigned short FeatureDead; // 0xF4: the index of the def FeatureDead names
+	char unknownField_F6[4];
 	char Height;
 	char SpreadChance;
 	char Reproduce;
@@ -874,19 +899,45 @@ struct PlayerInfoStruct
 	unsigned short PropertyMask;// 0x009b // & 0x4000:location random(0)/fixed(1)
 };
 
+// A COB script file's header. In the file each pointer is an offset from the header; the load 0x4B2450
+// adds the file's address to each (0x4B24A7..0x4B2527), and to every entry of the three tables below.
 struct CobHeader {
 	int Version;
 	int MethodCount;
 	int PieceCount;
-	int BytecodeLength;
+	int BytecodeLength;				// in words
 	int StaticVariablesCount;
-	int Always_0;
+	int SoundCount;					// 0x14 [INFERRED name]: the 8-byte entries at Sounds (0x4B24FF)
 	unsigned *MethodEntryPoints;	// array of ints
-	char **MethodNameOffsets;		// array of pointers into NameArray
-	char **PieceNameOffsets;		// array of pointers into NameArray
+	char **MethodNameOffsets;		// array of pointers into the file, relocated (0x4B24BE)
+	char **PieceNameOffsets;		// array of pointers into the file, relocated (0x4B24E4)
 	unsigned char* ByteCodeStart;
-	char* NameArray;				// back-to-back null terminated strings
+	unsigned *Sounds;				// 0x28: SoundCount 8-byte entries, each one's second word relocated (0x4B2512)
 };
+static_assert(offsetof(CobHeader, MethodCount) == 0x04, "CobHeader::MethodCount moved");
+static_assert(offsetof(CobHeader, StaticVariablesCount) == 0x10, "CobHeader::StaticVariablesCount moved");
+static_assert(offsetof(CobHeader, SoundCount) == 0x14, "CobHeader::SoundCount moved");
+static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::MethodEntryPoints moved");
+static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
+static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
+
+// A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
+// recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
+// points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
+struct CobScriptObject {
+	char data0[4];
+	int Rate;						// 0x04: what 0x4B6330 returns at the constructor (0x4B0641); script speeds are divided by it (0x4B0EDE)
+	CobHeader* File;				// 0x08: the unit's loaded script, stored by the attach (0x4B072A)
+	char data0C[4];
+	int* StaticVariables;			// 0x10: CobHeader::StaticVariablesCount words, from the heap at 0x4B0769
+	int* Animation;					// 0x14: 19 words a piece, from the heap at 0x4B074E (stored at 0x4B0756)
+	int Animating;					// 0x18: set by a move or turn (0x4B0F1A, 0x4B1074), cleared by the piece stepper (0x4B1C21)
+};
+static_assert(offsetof(CobScriptObject, Rate) == 0x04, "CobScriptObject::Rate moved");
+static_assert(offsetof(CobScriptObject, File) == 0x08, "CobScriptObject::File moved");
+static_assert(offsetof(CobScriptObject, StaticVariables) == 0x10, "CobScriptObject::StaticVariables moved");
+static_assert(offsetof(CobScriptObject, Animation) == 0x14, "CobScriptObject::Animation moved");
+static_assert(offsetof(CobScriptObject, Animating) == 0x18, "CobScriptObject::Animating moved");
 
 struct UnitDefStruct {
 	/* 0x000 */ char Name[0x20];
@@ -1005,6 +1056,9 @@ static_assert(sizeof(UnitDefStruct)                == 0x249, "UnitDefStruct size
 // The engine treats nMaxHP + data8 as one dword (HealthBarColors, RepairRateFix read it that way).
 static_assert(offsetof(UnitDefStruct, nMaxHP)      == 0x1FA, "UnitDefStruct::nMaxHP moved");
 static_assert(offsetof(UnitDefStruct, data8)       == 0x1FC, "UnitDefStruct::data8 moved");
+// CobInterpreter finds a refused script's type by name and tests its script (0x485F50's definition).
+static_assert(offsetof(UnitDefStruct, UnitName)    == 0x20,  "UnitDefStruct::UnitName moved");
+static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cobDataPtr moved");
 
 enum UnitSelectState
 {
@@ -1014,32 +1068,51 @@ enum UnitSelectState
 	UnitInSight_State		 = 0x40
 };
 
+// One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
+// copies the def's weapon to +0x0C (0x49E0B0) and sets bit 4 of +0x1B; Standing_FireOrder
+// clears the targets of the slots with that bit (0x40313F) (engine/weapons.md, units.md).
+struct UnitWeaponSlot {
+  char data0[8];
+  unsigned int AimComplete;    // 0x08: non-zero once the aim script has finished
+  WeaponStruct *Weapon;        // 0x0C: written only by the slot init
+  char data10[6];
+  unsigned short AimHeading;   // 0x16
+  unsigned short AimPitch;     // 0x18
+  unsigned char Stockpile;     // 0x1A: the stockpile count (Weapon1Dotte for slot 0)
+  unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0
+};
+
 struct UnitStruct {
   union {
     int IsUnit;   // non-zero in a slot that holds a unit
     void *Mover;  // 0x00: the unit's mover object (its course at +0, its movement class at +4)
   };
-  char data1[12];
-  WeaponStruct *Weapon1;
-  char data2[6];
-  short Weapon1Heading;      // 0x1A: slot+0x16, fired heading (recorder nAngle)
-  short Weapon1Pitch;        // 0x1C: slot+0x18, fired pitch (recorder nTrajectoryResult)
-  char Weapon1Dotte;
-  char Weapon1Valid;
-  char data3_[12];
-  WeaponStruct *Weapon2;
-  char data4[6];
-  short Weapon2Heading;      // 0x36
-  short Weapon2Pitch;        // 0x38
-  char Weapon2Dotte;
-  char Weapon2Valid;
-  char data4_[12];
-  WeaponStruct *Weapon3;
-  char data5[6];
-  short Weapon3Heading;      // 0x52
-  short Weapon3Pitch;        // 0x54
-  char Weapon3Dotte;
-  char Weapon3Valid;
+  union {
+    struct {
+      char data1[12];
+      WeaponStruct *Weapon1;
+      char data2[6];
+      short Weapon1Heading;      // 0x1A: slot+0x16, fired heading (recorder nAngle)
+      short Weapon1Pitch;        // 0x1C: slot+0x18, fired pitch (recorder nTrajectoryResult)
+      char Weapon1Dotte;
+      char Weapon1Valid;
+      char data3_[12];
+      WeaponStruct *Weapon2;
+      char data4[6];
+      short Weapon2Heading;      // 0x36
+      short Weapon2Pitch;        // 0x38
+      char Weapon2Dotte;
+      char Weapon2Valid;
+      char data4_[12];
+      WeaponStruct *Weapon3;
+      char data5[6];
+      short Weapon3Heading;      // 0x52
+      short Weapon3Pitch;        // 0x54
+      char Weapon3Dotte;
+      char Weapon3Valid;
+    };
+    UnitWeaponSlot WeaponSlots[3]; // 0x04: the same bytes, one record a slot
+  };
   char Data5_[4];
   UnitOrdersStruct *UnitOrders;			//0x5c
   UnitOrdersStruct *BackgroundOrder;	//0x60
@@ -1117,7 +1190,10 @@ struct UnitStruct {
   // 0xF8: LOS frame byte paired with LosCacheCellX/Z: the GAF circle frame in circular
   // LOS, the cached eye height in true LOS. Zeroed at spawn (0x485D04).
   unsigned char LosSightFrameIdx;
-  char data19;                 //0xF9
+  union {
+    char data19;                 // 0xF9
+    signed char CarrierPiece;    // 0xF9: carrier attachment piece index (-1 when hidden/detached)
+  };
   unsigned char RecentDamage;  //0xFA
   union {
     unsigned int TransferCooldown; // 0xFB: UNITS_GiveUnit sets this timer to 150
@@ -1150,17 +1226,24 @@ struct UnitStruct {
   char data11[4];
 }; //0x118
 
+// A unit's posed model: this header, then a PrimitiveStruct a piece (0x480C40 indexes them from +0x22).
+// The piece setters 0x480C50..0x480E2B write TimeVisible, PoseChanged and BodyImage here, and a
+// piece's DrawState and Flags; PoseChanged is named [INFERRED] from what sets it.
 struct Object3doStruct {
-	short NumParts;
-	char data1[2];
-	int TimeVisible;
-	char data2[4];
-	UnitStruct *ThisUnit;
-	LPVOID *UnkPTR1;
-	LPVOID *UnkPTR2;
-	char data3[6];
-	PrimitiveStruct *BaseObject;
+	int NumParts;				// 0x00: a dword (0x45A9E3 reads it whole)
+	int TimeVisible;			// 0x04: cleared when a cached piece's pose changes (0x480C7B..0x480CA7)
+	int PoseChanged;			// 0x08: set to 1 by every pose change (0x480C7B..0x480CA7)
+	UnitStruct *ThisUnit;		// 0x0C
+	void* BodyImage;			// 0x10: renderer cache slot, cleared when a piece's cache or shade flag changes (0x480DB0, 0x480DF0)
+	void* ShadowImage;			// 0x14: renderer cache slot
+	_Volume_Word ModelTurn;		// 0x18: angles used to pose the model
+	PrimitiveStruct *BaseObject;	// 0x1E
 };
+static_assert(offsetof(Object3doStruct, TimeVisible) == 0x04, "Object3doStruct::TimeVisible moved");
+static_assert(offsetof(Object3doStruct, PoseChanged) == 0x08, "Object3doStruct::PoseChanged moved");
+static_assert(offsetof(Object3doStruct, ThisUnit) == 0x0C, "Object3doStruct::ThisUnit moved");
+static_assert(offsetof(Object3doStruct, BodyImage) == 0x10, "Object3doStruct::BodyImage moved");
+static_assert(sizeof(Object3doStruct) == 0x22, "the pieces start at +0x22 (0x480C40)");
 
 struct PrimitiveInfoStruct{
 	char data1[28];
@@ -1168,23 +1251,34 @@ struct PrimitiveInfoStruct{
 };
 
 struct PrimitiveStruct{
-	PrimitiveInfoStruct *PrimitiveInfo;
+	Model3DONode *PrimitiveInfo;         // 0x00: 3DO piece node (same object as MODEL_PTRS)
 	int XPos;
 	int ZPos;
 	int YPos;
 	unsigned short XTurn;
 	unsigned short ZTurn;
 	unsigned short YTurn;
-	char data3[18];
-	struct {
-	bool Visible: 1;
-    bool unk1 : 7;
-	} Visible;
-	char data2[1];
+	int DrawCenter[3];        // 0x16: posed origin
+	int* DrawVertices;        // 0x22: mutable posed vertices
+	unsigned short DrawState; // 0x26: pose cache state, cleared by every pose and visibility change (0x480C7B..0x480CA7)
+	union {
+		struct {
+		bool Visible: 1;
+		bool unk1 : 7;
+		} Visible;
+		unsigned short Flags;	// 0x28: bit 0 visible (SHOW/HIDE), 1 cached (CACHE), 2 shaded (SHADE)
+	};
 	PrimitiveStruct *SiblingObject;
 	PrimitiveStruct *ChildObject;
 	PrimitiveStruct *ParrentObject;
 }; //0x36
+static_assert(offsetof(PrimitiveStruct, XPos) == 0x04, "PrimitiveStruct::XPos moved");
+static_assert(offsetof(PrimitiveStruct, YPos) == 0x0C, "PrimitiveStruct::YPos moved");
+static_assert(offsetof(PrimitiveStruct, XTurn) == 0x10, "PrimitiveStruct::XTurn moved");
+static_assert(offsetof(PrimitiveStruct, YTurn) == 0x14, "PrimitiveStruct::YTurn moved");
+static_assert(offsetof(PrimitiveStruct, DrawState) == 0x26, "PrimitiveStruct::DrawState moved");
+static_assert(offsetof(PrimitiveStruct, Flags) == 0x28, "PrimitiveStruct::Flags moved");
+static_assert(sizeof(PrimitiveStruct) == 0x36, "a piece is 0x36 bytes (0x480C40)");
 
 
 struct UnitOrdersStruct {
@@ -1199,13 +1293,14 @@ struct UnitOrdersStruct {
   unsigned int field_1A;             // 0x1A
   UnitOrdersStruct* ThisPTR;         // 0x1E
   Position_Dword Pos;                // 0x22
-  char data3[4];                     // 0x2E
+  short LeashOriginX;                // 0x2E: Maneuver leash origin X (whole world units, set by 0x43B1F0 / 0x43B400)
+  short LeashOriginZ;                // 0x30: Maneuver leash origin Z (whole world units, set by 0x43B1F0 / 0x43B400)
   short RemeberX;                    // 0x32
   short RemeberY;                    // 0x34
   unsigned int BuildUnitID;          // 0x36
   int BuildCount;                    // 0x3A
   int OrderParam3;                   // 0x3E
-  unsigned int Order_State;          // 0x42		// 0x40000: background order
+  unsigned int Order_State;          // 0x42: 0x4000 = auto-spawned DefaultMissionType order (0x43B7C0/0x43ADC0); 0x40000 = background order
   unsigned int StartTime;            // 0x46
   UnitOrdersStruct* NextOrder;       // 0x4A
   unsigned int mask;                 // 0x4E
@@ -1496,11 +1591,12 @@ typedef struct _GUI2IDControl
 	char field_B3[7];
 	__int16 selected_i;
 	__int16 top_i;
-	__int16 field_BE;
+	__int16 maxtop;          // 0xBE: the largest top_i, count less the rows shown
 	__int16 count;
-	char field_C2[16];
+	char* itemtext;          // 0xC2: the items, one blob separated by '\0' or '\n' (0x4B6AF0), when attribs bit 0x10
+	char field_C6[12];
 	int unk_3;
-	int unk_0;
+	unsigned char* itemflags; // 0xD6: a byte per item, bit 0 enabled, when attribs bit 0x800 (0x4A33A8)
 	__int16 itemheight;
 	char field_DC[2];
 	int unk_1;
@@ -1533,12 +1629,11 @@ typedef struct _GUI3_4IDControl
 	char commonattribs;
 	char field_2B[8];
 	char help[128];
-	char field_B3[43];
-	char field_DE[24];
-	char text[64];
+	char field_B3[3];
+	char text[128];          // 0xB6: a field's text, inline (0x4A0A61 copies into it, 0x49FCC5 measures it)
 	__int16 range;
-	char maxchars;
-	char gap_139[3];
+	__int16 maxchars;        // 0x138: a field's length limit, a word at every access (0x4A0ACC, 0x4A60D9)
+	char gap_13A[2];
 	int thick;
 	__int16 knobpos;
 	__int16 knobsize;
@@ -1571,8 +1666,8 @@ typedef struct _GUI5IDControl
 	char commonattribs;
 	char field_2B[8];
 	char help[128];
-	char field_B3[67];
-	char text[64];
+	char field_B3[3];
+	char text[128];          // 0xB6: the label's text, at the same place as a field's and a button's
 	char link[16];
 	char gap_146[1];
 	char unk_0;
@@ -1725,10 +1820,14 @@ typedef struct _TAProgramStruct
 	int InputBuffer[30];
 	int Total_InputBuffer;
 	int ReadCount_InputBuffer;
-	char field_176[20];
+	char field_176[16];
+	// The mouse ring 0x4C2BD0 sets up: MouseEvents_Max entries of 24 bytes at MOUSE_EVENTS. The
+	// window procedure's push (0x4C2E3A..0x4C2E82) writes at MouseEvents_Write and advances it;
+	// the frame's pop (0x4C2DA6..0x4C2DBF) reads at MouseEvents_Read.
+	int MouseEvents_Max;
 	int MOUSE_EVENTS;
-	int field_18E;
-	int field_192;
+	int MouseEvents_Write;
+	int MouseEvents_Read;
 	POINT CursorPos_Buf[3];
 	char field_1AE;
 	char field_1AF[3];
@@ -1903,6 +2002,7 @@ enum UNITINFOMASK_0
 };
 enum UNITINFOMASK_1
 {
+	 canload       = 0x100,
 	 showplayername= 0x20000,
 	 // 0x40000 was labelled "commander" in IDA but the engine identifies commanders
 	 // by name comparison (see UnitIsCommander in tafstatusexporter.cpp). The bit
@@ -1918,8 +2018,8 @@ namespace ordertype
 		MOVE             = 2,
 		ATTACK           = 3,
 		BLAST            = 4,
-		LOAD             = 5,
-		UNLOAD           = 6,
+		UNLOAD           = 5,
+		LOAD             = 6,
 		DEFEND           = 7,
 		REPAIR           = 8,
 		PATROL           = 9,
@@ -2013,7 +2113,9 @@ static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map ti
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
+static_assert(offsetof(PlayerStruct, PlayerActive)            == 0x00,   "PlayerStruct.PlayerActive");
 static_assert(offsetof(PlayerStruct, LastUnitStateTick)       == 0x18,   "PlayerStruct.LastUnitStateTick");
+static_assert(offsetof(PlayerStruct, My_PlayerType)           == 0x73,   "PlayerStruct.My_PlayerType");
 static_assert(offsetof(PlayerStruct, PlayerRes)               == 0x8C,   "PlayerStruct.PlayerRes");
 static_assert(offsetof(PlayerStruct, DisplayTimer)            == 0xF8,   "PlayerStruct.DisplayTimer");
 static_assert(offsetof(PlayerStruct, WholeUnitsCounters)      == 0x140,  "PlayerStruct.WholeUnitsCounters");
@@ -2025,6 +2127,23 @@ static_assert(offsetof(TopResourceBarCache, fEnergyExpense)   == 0x09,   "TopRes
 static_assert(offsetof(TopResourceBarCache, fMetalProduction) == 0x11,   "TopResourceBarCache.fMetalProduction");
 static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopResourceBarCache.fMetalExpense");
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
+static_assert(offsetof(CompositeBitmap, color)                == 0x10,   "CompositeBitmap.color");
+static_assert(offsetof(CompositeBitmap, depth)                == 0x14,   "CompositeBitmap.depth");
+static_assert(offsetof(ModelDrawContext, scratch)             == 0x10,   "ModelDrawContext.scratch");
+static_assert(offsetof(TAdynmemStruct, ModelMapBuffer)        == 0x1437B,"TAdynmemStruct.ModelMapBuffer");
+static_assert(offsetof(UnitStruct, CarrierPiece)              == 0xF9,   "UnitStruct.CarrierPiece");
+static_assert(sizeof(Object3doStruct)                         == 0x22,   "Object3doStruct size");
+static_assert(offsetof(Object3doStruct, BodyImage)            == 0x10,   "Object3doStruct.BodyImage");
+static_assert(offsetof(Object3doStruct, ShadowImage)          == 0x14,   "Object3doStruct.ShadowImage");
+static_assert(offsetof(Object3doStruct, ModelTurn)            == 0x18,   "Object3doStruct.ModelTurn");
+static_assert(sizeof(Model3DONode)                            == 0x40,   "Model3DONode size");
+static_assert(offsetof(Model3DONode, VertexCount)             == 0x04,   "Model3DONode.VertexCount");
+static_assert(offsetof(Model3DONode, pVertexArray)            == 0x24,   "Model3DONode.pVertexArray");
+static_assert(sizeof(PrimitiveStruct)                         == 0x36,   "PrimitiveStruct size");
+static_assert(offsetof(PrimitiveStruct, DrawCenter)           == 0x16,   "PrimitiveStruct.DrawCenter");
+static_assert(offsetof(PrimitiveStruct, DrawVertices)         == 0x22,   "PrimitiveStruct.DrawVertices");
+static_assert(offsetof(PrimitiveStruct, DrawState)            == 0x26,   "PrimitiveStruct.DrawState");
+static_assert(offsetof(PrimitiveStruct, Visible)              == 0x28,   "PrimitiveStruct.Visible");
 static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct.Pos.x");
 static_assert(offsetof(UnitStruct, Turn)                      == 0x64,   "UnitStruct.Turn");
 static_assert(offsetof(_Volume_Word, X)                       == 0x00,   "Volume_Word.X (pitch @+0x64)");
@@ -2048,6 +2167,14 @@ static_assert(offsetof(UnitDefStruct, transportcapacity)      == 0x22B,  "UnitDe
 static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
 static_assert(offsetof(UnitOrdersStruct, Pos)                 == 0x22,   "UnitOrdersStruct.Pos");
 static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
+static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
+static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
+static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
+static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
+static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
+static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
+static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
+static_assert(offsetof(MOUSEEVENT, fwKeys)                    == 0x08,   "MOUSEEVENT.fwKeys");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
 static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitStruct.TargetObserverList_p");
@@ -2078,6 +2205,74 @@ static_assert(offsetof(UnitStruct, Weapon2Pitch)              == 0x38,   "UnitWe
 static_assert(offsetof(UnitStruct, Weapon3Pitch)              == 0x54,   "UnitWeapons[2].nTrajectoryResult");
 static_assert(offsetof(UnitStruct, Weapon1Dotte)              == 0x1E,   "UnitWeapons[0] flags byte");
 static_assert(offsetof(UnitStruct, Weapon3Valid)              == 0x57,   "UnitWeapons[2] last byte");
+static_assert(sizeof(UnitWeaponSlot)                          == 0x1C,   "UnitWeaponSlot stride");
+static_assert(offsetof(UnitWeaponSlot, AimComplete)           == 0x08,   "UnitWeaponSlot.AimComplete");
+static_assert(offsetof(UnitWeaponSlot, Weapon)                == 0x0C,   "UnitWeaponSlot.Weapon");
+static_assert(offsetof(UnitWeaponSlot, AimHeading)            == 0x16,   "UnitWeaponSlot.AimHeading");
+static_assert(offsetof(UnitWeaponSlot, AimPitch)              == 0x18,   "UnitWeaponSlot.AimPitch");
+static_assert(offsetof(UnitWeaponSlot, Stockpile)             == 0x1A,   "UnitWeaponSlot.Stockpile");
+static_assert(offsetof(UnitWeaponSlot, Flags)                 == 0x1B,   "UnitWeaponSlot.Flags");
+static_assert(offsetof(UnitStruct, WeaponSlots)               == 0x04,   "UnitStruct.WeaponSlots");
+static_assert(offsetof(UnitStruct, Weapon1Dotte)              == 0x1E,   "UnitWeapons[0].Stockpile");
+static_assert(offsetof(UnitStruct, Data5_)                    == 0x58,   "UnitStruct weapon slots end");
+static_assert(offsetof(UnitStruct, UnitOrders)                == 0x5C,   "UnitStruct.UnitOrders");
+static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
+static_assert(offsetof(TAdynmemStruct, BeginUnitsArray_p)     == 0x14357,"TAdynmemStruct.BeginUnitsArray_p");
+static_assert(offsetof(TAdynmemStruct, LevelObjective)        == 0x391ED,"TAdynmemStruct.LevelObjective");
+static_assert(offsetof(TAdynmemStruct, UNITINFOCount)         == 0x1438F,"TAdynmemStruct.UNITINFOCount");
+static_assert(offsetof(TAdynmemStruct, UnitDef)               == 0x1439B,"TAdynmemStruct.UnitDef");
+static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynmemStruct.State_GUI_CallBack");
+static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
+static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");
+static_assert(offsetof(FeatureDefStruct, FeatureMask)         == 0xFE,   "FeatureDefStruct.FeatureMask");
+static_assert(offsetof(TAdynmemStruct, desktopGUI)            == 0x519,  "TAdynmemStruct.desktopGUI");
+static_assert(offsetof(GUIInfo, TheActive_GUIMEM)             == 0x18,   "GUIInfo.TheActive_GUIMEM");
+static_assert(offsetof(GUIInfo, UIChange_f)                   == 0x60,   "GUIInfo.UIChange_f");
+static_assert(offsetof(GUIInfo, PressedGadgetIndex)           == 0x64,   "GUIInfo.PressedGadgetIndex");
+static_assert(offsetof(GUIInfo, EditCaret)                    == 0x74,   "GUIInfo.EditCaret");
+static_assert(offsetof(GUIMEMSTRUCT, per_active)              == 0x00,   "GUIMEMSTRUCT.per_active");
+static_assert(offsetof(GUIMEMSTRUCT, ControlsAry)             == 0x04,   "GUIMEMSTRUCT.ControlsAry");
+static_assert(sizeof(GUI0IDControl)                           == 0x15B,  "gadget record stride");
+static_assert(sizeof(GUI1IDControl)                           == 0x15B,  "GUI1IDControl stride");
+static_assert(sizeof(GUI2IDControl)                           == 0x15B,  "GUI2IDControl stride");
+static_assert(sizeof(GUI3_4IDControl)                         == 0x15B,  "GUI3_4IDControl stride");
+static_assert(sizeof(GUI5IDControl)                           == 0x15B,  "GUI5IDControl stride");
+static_assert(offsetof(GUI0IDControl, xpos)                   == 0x13,   "GUI0IDControl.xpos");
+static_assert(offsetof(GUI0IDControl, attribs)                == 0x1B,   "GUI0IDControl.attribs");
+static_assert(offsetof(GUI0IDControl, active)                 == 0x29,   "GUI0IDControl.active");
+static_assert(offsetof(GUI0IDControl, help)                   == 0x33,   "GUI0IDControl.help");
+static_assert(offsetof(GUI0IDControl, totalgadgets)           == 0xB6,   "GUI0IDControl.totalgadgets");
+static_assert(offsetof(GUI0IDControl, crdefault)              == 0xCC,   "GUI0IDControl.crdefault");
+static_assert(offsetof(GUI0IDControl, escdefault)             == 0xDC,   "GUI0IDControl.escdefault");
+static_assert(offsetof(GUI0IDControl, defaultfocus)           == 0xEC,   "GUI0IDControl.defaultfocus");
+static_assert(offsetof(GUI1IDControl, text)                   == 0xB6,   "GUI1IDControl.text");
+static_assert(offsetof(GUI1IDControl, stages)                 == 0x136,  "GUI1IDControl.stages");
+static_assert(offsetof(GUI1IDControl, status_curnt)           == 0x137,  "GUI1IDControl.status_curnt");
+static_assert(offsetof(GUI1IDControl, quickkey)               == 0x13A,  "GUI1IDControl.quickkey");
+static_assert(offsetof(GUI1IDControl, grayedout)              == 0x13C,  "GUI1IDControl.grayedout");
+static_assert(offsetof(GUI2IDControl, selected_i)             == 0xBA,   "GUI2IDControl.selected_i");
+static_assert(offsetof(GUI2IDControl, maxtop)                 == 0xBE,   "GUI2IDControl.maxtop");
+static_assert(offsetof(GUI2IDControl, count)                  == 0xC0,   "GUI2IDControl.count");
+static_assert(offsetof(GUI2IDControl, itemtext)               == 0xC2,   "GUI2IDControl.itemtext");
+static_assert(offsetof(GUI2IDControl, itemflags)              == 0xD6,   "GUI2IDControl.itemflags");
+static_assert(offsetof(GUI2IDControl, itemheight)             == 0xDA,   "GUI2IDControl.itemheight");
+static_assert(offsetof(GUI3_4IDControl, text)                 == 0xB6,   "GUI3_4IDControl.text");
+static_assert(offsetof(GUI3_4IDControl, range)                == 0x136,  "GUI3_4IDControl.range");
+static_assert(offsetof(GUI3_4IDControl, maxchars)             == 0x138,  "GUI3_4IDControl.maxchars");
+static_assert(offsetof(GUI3_4IDControl, thick)                == 0x13C,  "GUI3_4IDControl.thick");
+static_assert(offsetof(GUI3_4IDControl, knobpos)              == 0x140,  "GUI3_4IDControl.knobpos");
+static_assert(offsetof(GUI3_4IDControl, knobsize)             == 0x142,  "GUI3_4IDControl.knobsize");
+static_assert(offsetof(GUI3_4IDControl, scrollbarDisabled)    == 0x157,  "GUI3_4IDControl.scrollbarDisabled");
+static_assert(offsetof(GUI5IDControl, text)                   == 0xB6,   "GUI5IDControl.text");
+static_assert(offsetof(GUI5IDControl, link)                   == 0x136,  "GUI5IDControl.link");
+static_assert(offsetof(TAProgramStruct, TAClass_Hwnd)         == 0x40,   "TAProgramStruct.TAClass_Hwnd");
+static_assert(offsetof(TAProgramStruct, Max_InputBuffer)      == 0xF2,   "TAProgramStruct.Max_InputBuffer");
+static_assert(offsetof(TAProgramStruct, Total_InputBuffer)    == 0x16E,  "TAProgramStruct.Total_InputBuffer");
+static_assert(offsetof(TAProgramStruct, ReadCount_InputBuffer) == 0x172, "TAProgramStruct.ReadCount_InputBuffer");
+static_assert(offsetof(TAProgramStruct, MouseEvents_Max)      == 0x186,  "TAProgramStruct.MouseEvents_Max");
+static_assert(offsetof(TAProgramStruct, MOUSE_EVENTS)         == 0x18A,  "TAProgramStruct.MOUSE_EVENTS");
+static_assert(offsetof(TAProgramStruct, MouseEvents_Write)    == 0x18E,  "TAProgramStruct.MouseEvents_Write");
+static_assert(offsetof(TAProgramStruct, MouseEvents_Read)     == 0x192,  "TAProgramStruct.MouseEvents_Read");
 static_assert(offsetof(WeaponStruct, EdgeEffectivnes)         == 0xD8,   "WeaponTypedef.edgeeffectiveness");
 static_assert(offsetof(TAdynmemStruct, NumProjectiles)        == 0x141F3, "PROJECTILES_ARRAY_Count");
 static_assert(offsetof(TAdynmemStruct, FeatureMapSizeX)       == 0x14233, "TNTMemStruct.TilesWidth");
@@ -2091,10 +2286,15 @@ static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-m
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");
+static_assert(offsetof(_GUI0IDControl, height)                == 0x19,    "a gadget's height (0x444B43)");
+static_assert(offsetof(TAdynmemStruct, LoadProgress)          == 0x38D70, "the loading bar (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
 static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");
 static_assert(offsetof(UnitStruct, BuildWorkFlags)            == 0xBB,    "UnitStruct.BuildWorkFlags");
+static_assert(offsetof(UnitOrdersStruct, LeashOriginX)        == 0x2E,    "UnitOrdersStruct.LeashOriginX");
+static_assert(offsetof(UnitOrdersStruct, LeashOriginZ)        == 0x30,    "UnitOrdersStruct.LeashOriginZ");
 static_assert(offsetof(UnitOrdersStruct, BuildCount)          == 0x3A,    "UnitOrdersStruct.BuildCount");
 static_assert(offsetof(UnitOrdersStruct, OrderParam3)         == 0x3E,    "UnitOrdersStruct.OrderParam3");
 static_assert(sizeof(GUI1IDControl)                           == 0x15B,   "GUI1IDControl stride");

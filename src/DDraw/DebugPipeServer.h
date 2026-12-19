@@ -4,14 +4,16 @@
 
 #include <windows.h>
 #include <string>
+#include "PipeDriving.h"
 
 // DebugPipeServer: named-pipe debug interface for automated testing.
 //
-// A background thread listens on \\.\pipe\tadr-debug.  Each connected
+// A background thread listens on \\.\pipe\tadr-debug, or on the name in
+// the environment variable TADR_PIPE_NAME.  Each connected
 // client can send line-delimited commands; responses are sent back as
-// single lines.  Commands are executed on the render thread (via
-// DrainQueue, called from VoteReject::Tick) so they never race with
-// game state.
+// single lines.  Commands that touch the engine run on TA's own thread (via
+// DrainQueue) so they never race with game state; the driving commands
+// (tacli's verbs) are in PipeDriving.h.
 //
 // Commands (see DebugPipeServer.cpp for full list):
 //   setup_player <slot> <dpid> <name>
@@ -32,6 +34,7 @@
 //   press_key <vk>             post WM_KEYDOWN+WM_KEYUP to TA's wndproc
 //   send_char <ascii>          post WM_CHAR for a single ASCII character
 //   get_progress               echo DataShare->TAProgress (1..4)
+//   exit_game                  ExitProcess(0): modules' Shutdown() logs run; no reply
 //   find_unit_idx <objectname> scan UnitDef array for Objectname match
 //   get_unit_ext_string <idx> <keyName>  query UnitDefExtensions by key name
 //   get_rotate_state           dump CUnitRotate rotation + allowed mask
@@ -45,9 +48,11 @@ public:
     static void Start();
     static void Stop();
 
-    // Called from VoteReject::Tick() on the render thread to drain the
-    // command queue and execute pending commands.
-    static void DrainQueue();
+    // Runs the queued commands that belong at `at`, on the thread that owns TA's
+    // window only: from Unlock and VoteReject::Tick (Frame), from TADR's window
+    // procedure at the pipe's wake message (Wake), and from the in-play frame
+    // callback (Tick). See PipeDriving.h, THE THREAD RULE.
+    static void DrainQueue(PipePoint at = PipePoint::Frame);
 
     // Execute a single command line. Used by PostAndWait to run read-only
     // commands directly on the pipe thread when the render-thread drain

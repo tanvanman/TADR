@@ -11,14 +11,11 @@ namespace BuildRectangleGeometry
         int y;
     };
 
-    // Coordinates are building centres on the world grid. Preserve the first
-    // corner as the grid origin, including when the drag runs left or upward.
-    // Sweep complete horizontal rows from the farther Y edge toward the builder.
-    // Alternate X direction each row, ending at the nearer X corner. Midpoint
-    // ties finish at the top row and the left corner.
+    // Queue the first corner first. Follow the drag across the first horizontal
+    // row, then alternate direction to start each row beside the previous one.
     // The caller reserves its own sentinel slot outside this capacity.
     inline bool Generate(int startX, int startY, int endX, int endY,
-        int footprintX, int footprintY, int spacing, int builderX, int builderY,
+        int footprintX, int footprintY, int spacing,
         int capacity, std::vector<Point>& points)
     {
         points.clear();
@@ -37,32 +34,19 @@ namespace BuildRectangleGeometry
         if (columns > capacity || rows > capacity || columns > capacity / rows)
             return false;
 
-        const Coordinate lastX = Coordinate(startX) + (columns - 1) * (deltaX < 0 ? -stepX : stepX);
-        const Coordinate lastY = Coordinate(startY) + (rows - 1) * (deltaY < 0 ? -stepY : stepY);
-        const Coordinate left = startX < lastX ? startX : lastX;
-        const Coordinate right = startX > lastX ? startX : lastX;
-        const Coordinate top = startY < lastY ? startY : lastY;
-        const Coordinate bottom = startY > lastY ? startY : lastY;
-        const bool finishAtTop = Coordinate(builderY) * 2 <= top + bottom;
-        const bool finalIncreasing = Coordinate(builderX) * 2 > left + right;
-        // Choose the first X direction from the row parity so the final row
-        // ends closest to the builder, for either vertical sweep direction.
-        bool increasing = finalIncreasing != ((rows - 1) % 2 != 0);
-        const Coordinate firstY = finishAtTop ? bottom : top;
-        const Coordinate incrementY = finishAtTop ? -stepY : stepY;
+        const Coordinate incrementX = deltaX < 0 ? -stepX : stepX;
+        const Coordinate incrementY = deltaY < 0 ? -stepY : stepY;
 
         points.reserve(static_cast<std::size_t>(columns * rows));
         for (Coordinate row = 0; row < rows; ++row)
         {
-            const Coordinate y = firstY + row * incrementY;
-            const Coordinate firstX = increasing ? left : right;
-            const Coordinate incrementX = increasing ? stepX : -stepX;
+            const Coordinate y = startY + row * incrementY;
             for (Coordinate column = 0; column < columns; ++column)
             {
-                const Coordinate x = firstX + column * incrementX;
+                const Coordinate offset = row % 2 == 0 ? column : columns - 1 - column;
+                const Coordinate x = startX + offset * incrementX;
                 points.push_back({static_cast<int>(x), static_cast<int>(y)});
             }
-            increasing = !increasing;
         }
         return true;
     }
