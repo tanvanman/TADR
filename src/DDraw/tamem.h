@@ -662,7 +662,13 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x122];          // 0x38C53..0x38D75
+	char data_33_pre[0x11D];          // 0x38C53..0x38D70
+	unsigned char LoadProgress;       // 0x38D70: the map load's share of the loading bar. The engine's own
+	                                  // store is mov [eax+0x38D70],bl at 0x4296C5, writing 9..90 in nines;
+	                                  // 0x483DB8 puts 100 there when the load is done. It is one of six
+	                                  // stage bytes at 0x38D6F..0x38D74 (hence data_33_stages) that 0x456DE0
+	                                  // averages into packet 0x2A, landing in PlayerStruct::MultiLoadProgress.
+	char data_33_stages[0x4];         // 0x38D71..0x38D75
 	unsigned short LoadFlags;         // 0x38D75: 0 in play (zeroed at 0x498480), non-zero while a game loads
 	ParticleLayerStruct *ParticleLayers; // 0x38D77: the ten particle layers the walker at 0x471EB0 ticks
 	char data_33_pre_b[0x2DC];        // 0x38D7B..0x39057
@@ -2243,6 +2249,9 @@ static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-m
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");
+static_assert(offsetof(_GUI0IDControl, height)                == 0x19,    "a gadget's height (0x444B43)");
+static_assert(offsetof(TAdynmemStruct, LoadProgress)          == 0x38D70, "the loading bar (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
 static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");

@@ -3,12 +3,25 @@
 //one pixel mean 1 byte in TA. 
 //use TA tiles Pos in TNT class. use pixel Pos in minimap class.
 #include "mapParse.h"
+#include "TntFile.h"
 #include <tchar.h>
 #include <math.h>
 #include <CString>
 #include "fullscreenminimap.h"
 #include "tafunctions.h"
 #include "TAConfig.h"
+
+// TntFile.h reads the same header by offset, so that it depends on nothing: the two must agree.
+static_assert(offsetof(TNTHeaderStruct, Width)       == TntFile::kOffWidth,     "TNT header: width");
+static_assert(offsetof(TNTHeaderStruct, Height)      == TntFile::kOffHeight,    "TNT header: height");
+static_assert(offsetof(TNTHeaderStruct, PTRmapdata)  == TntFile::kOffTileMap,   "TNT header: tile map");
+static_assert(offsetof(TNTHeaderStruct, PTRmapattr)  == TntFile::kOffCells,     "TNT header: cells");
+static_assert(offsetof(TNTHeaderStruct, PTRtilegfx)  == TntFile::kOffTiles,     "TNT header: tiles");
+static_assert(offsetof(TNTHeaderStruct, tiles)       == TntFile::kOffTileCount, "TNT header: number of tiles");
+static_assert(offsetof(TNTHeaderStruct, tileanims)   == TntFile::kOffNameCount, "TNT header: number of names");
+static_assert(offsetof(TNTHeaderStruct, PTRtileanim) == TntFile::kOffNames,     "TNT header: names");
+static_assert(offsetof(TNTHeaderStruct, PTRminimap)  == TntFile::kOffPictureV2, "TNT header: picture");
+static_assert(sizeof(TNTHeaderStruct)                == TntFile::kHeader,       "TNT header: size");
 
 #if USEMEGAMAP
 
@@ -501,9 +514,12 @@ BOOL TNTtoMiniMap::RenderStoredMinimapAtSize(
 		return FALSE;
 	}
 
+	// The same bound TntGuard holds a map's stored picture to when it is read (TntFile.h): one
+	// number, so with the guard on, a picture it admits is never one the megamap silently drops. The
+	// value is the 4096 that stood here before, so nothing changes where the guard is switched off.
 	if (StoredWidth <= 0 || StoredHeight <= 0 ||
-		StoredWidth > 4096 || StoredHeight > 4096 ||
-		StoredPitch < StoredWidth || StoredPitch > 4096)
+		StoredWidth > (int)TntFile::kMaxPicture || StoredHeight > (int)TntFile::kMaxPicture ||
+		StoredPitch < StoredWidth || StoredPitch > (int)TntFile::kMaxPicture)
 	{
 		return FALSE;
 	}

@@ -670,3 +670,15 @@
 #if COB_STATICS_ZERO_ENABLE != 0 && COB_STATICS_ZERO_ENABLE != 1
 #error "COB_STATICS_ZERO_ENABLE must be 0 or 1"
 #endif
+
+// TntGuard.h: a map's TNT file is checked when it is read, by a level, by a menu showing its
+// picture, or by a lobby working out its checksum. Only what would take the engine or TADR outside
+// its own memory, or crash the load, is refused, mended or left out, and a map that loads plays the
+// same game either way, so a lobby may mix builds (TntGuard.h says why, and what the one borderline
+// case is).
+#ifndef TNT_GUARD_ENABLE
+#error "config_*.h must define TNT_GUARD_ENABLE"
+#endif
+#if TNT_GUARD_ENABLE != 0 && TNT_GUARD_ENABLE != 1
+#error "TNT_GUARD_ENABLE must be 0 or 1"
+#endif
