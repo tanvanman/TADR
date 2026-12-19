@@ -267,6 +267,9 @@
     <ClCompile Include="CobStatics.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="TntGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="LoadedVtolStopFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -768,6 +771,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CobStatics.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TntFile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TntGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VtolPickupContentionFix.h">

@@ -247,3 +247,7 @@
 // A new unit's COB statics start at zero instead of as the heap left them, as script authors write for;
 // see CobStatics.h. Changes what a script that reads a static before writing it does.
 #define COB_STATICS_ZERO_ENABLE 1
+
+// A map's TNT file is checked when it is read: a damaged or malicious one is refused with a message
+// instead of crashing the game or running code from it; see TntGuard.h.
+#define TNT_GUARD_ENABLE 1

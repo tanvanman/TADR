@@ -59,6 +59,7 @@ using namespace std;
 #include "BallisticDivZeroGuard.h"
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
+#include "TntGuard.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -372,6 +373,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if COB_STATICS_ZERO_ENABLE
 		CobStatics::Install();               // own bytes only: the rel32 of the call at 0x485DAC (the recorder's script-slot patch 0x485D74 and its NanoFrameUnits splice at 0x485DE1, 5 bytes returning to 0x485DE6, are outside it)
 #endif
+#if TNT_GUARD_ENABLE
+		TntGuard::Install();                 // LoadTNTFile 0x429660 and the menus' picture 0x4295B0, whole; nothing else patches them (the recorder calls the first, MapExtensions.pas; the megamap's hook 0x483638 is after its return; TABugFix's 0x4666C0 is in what the second's caller does next); and the call at 0x43742A in the map's checksum
+#endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
@@ -424,6 +428,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if COB_STATICS_ZERO_ENABLE
 		CobStatics::Shutdown();
+#endif
+#if TNT_GUARD_ENABLE
+		TntGuard::Shutdown();
 #endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Shutdown();
