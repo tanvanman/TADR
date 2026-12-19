@@ -49,6 +49,7 @@ namespace
 	const DWORD VA_CTOR      = 0x004B0610u;
 	const DWORD VA_DTOR_CALL = 0x00485E33u;     // the destructor's body 0x4B06F0, in the deleting destructor 0x485E30
 	const DWORD VA_DTOR      = 0x004B06F0u;
+	const DWORD VA_SCRIPTS   = 0x00503740u;     // "scripts", the folder of the units' scripts
 	const DWORD VA_READ_CALL = 0x004B245Cu;     // the script's read 0x4BBE50(path, 0), in its load 0x4B2450
 	const DWORD VA_READ      = 0x004BBE50u;
 	const DWORD VA_FREE_CALL = 0x004B26D5u;     // the script's MEM_Free 0x4D85A0, the last call of its release 0x4B2540
@@ -399,10 +400,25 @@ namespace
 
 	const unsigned kNoType = ~0u;
 
+	// Whether the path is in the unit scripts' folder, as 0x4290F0 builds it for the level load (0x42D8E5)
+	// and the console reload (0x42D28A): scripts\, or scripts-<language>\ where the game has a language
+	// and that file exists (0x503378, "%s-%s\%s"). The folder's name is the exe's own string, which both
+	// push and a mod can rename, as Escalation does units. The recorder loads a map's mission script, the
+	// map's path with .cob, through the same 0x4B2450 (MapExtensions.pas, InitMapMissions): no type's.
+	bool InScripts(const char* path)
+	{
+		const char* folder = reinterpret_cast<const char*>(VA_SCRIPTS);
+		const size_t len = strlen(folder);
+		return !_strnicmp(path, folder, len) && (path[len] == '\\' || path[len] == '-');
+	}
+
 	// The unit loader reads scripts\<UnitName>.cob for each type in turn (0x42D8D2..0x42D8EF), with that
-	// type's definition already read: the type is the one whose UnitName the path's file name is.
+	// type's definition already read: the type is the one whose UnitName the path's file name is. A file
+	// outside that folder is no type's, whatever its name (a map can have a unit's).
 	unsigned TypeOf(const char* path)
 	{
+		if (!InScripts(path))
+			return kNoType;
 		const char* name = FileName(path);
 		const char* dot = strrchr(name, '.');
 		const size_t len = dot ? (size_t)(dot - name) : strlen(name);
@@ -421,7 +437,7 @@ namespace
 	{
 		if (type == kNoType)
 		{
-			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: no unit type has its name; none disabled", path);
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: not the script of a unit type; none disabled", path);
 			return;
 		}
 		s_disabled[type] = 1;
