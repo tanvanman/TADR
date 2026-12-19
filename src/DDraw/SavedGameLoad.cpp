@@ -17,12 +17,46 @@ namespace
 
 	typedef void (__cdecl *LevelLoadFn)();
 
+	// The saved game's reader, all thiscall on TAdynmemStruct::SavedGame.
+	const DWORD VA_SELECT_SECTION = 0x004B4560u;   // (name)
+	const DWORD VA_HAS_KEY        = 0x004B48F0u;   // (key)
+	const DWORD VA_READ_INT       = 0x004B4800u;   // (key, default)
+
+	typedef int (__thiscall *SelectSectionFn)(SavedGameReader* savedGame, const char* name);
+	typedef int (__thiscall *HasKeyFn)(SavedGameReader* savedGame, const char* key);
+	typedef int (__thiscall *ReadIntFn)(SavedGameReader* savedGame, const char* key, int fallback);
+
+	const int LIMIT_MIN = 20;     // the process init's own floor (0x491678)
+	const int LIMIT_MAX = 6553;   // the array's slot count 10 * limit + 1 is 16 bits (0x4854EA)
+
 	std::unique_ptr<SingleHook> g_hook;
 	BYTE g_rel[4];
+
+	// The unit limit of the skirmish save about to be restored, 0 when there is none to apply. Selects
+	// the section as the loader does before its own BetweenMissions test (0x497AF9..0x497B13).
+	int SavedSkirmishLimit(const TAdynmemStruct* ta)
+	{
+		SavedGameReader* savedGame = ta->SavedGame;
+		if (!savedGame || ta->GameingState_Ptr->State != gameingstate::SKIRMISH)
+			return 0;
+		reinterpret_cast<SelectSectionFn>(VA_SELECT_SECTION)(savedGame, "summary");
+		if (reinterpret_cast<HasKeyFn>(VA_HAS_KEY)(savedGame, "BetweenMissions"))
+			return 0;
+		const int limit = reinterpret_cast<ReadIntFn>(VA_READ_INT)(savedGame, "maxunits", 0);
+		return limit >= LIMIT_MIN && limit <= LIMIT_MAX ? limit : 0;
+	}
 
 	void __cdecl LevelLoad()
 	{
 		TAdynmemStruct* ta = *reinterpret_cast<TAdynmemStruct**>(0x00511DE8);
+		if (const int limit = SavedSkirmishLimit(ta))
+		{
+			if (limit != ta->PlayerUnitsNumber_Skim)
+				IDDrawSurface::OutptFmtTxt("[SavedGameLoad] unit limit %d, the saved game's, in place of %d",
+					limit, static_cast<int>(ta->PlayerUnitsNumber_Skim));
+			ta->PlayerUnitsNumber_Skim = static_cast<unsigned short>(limit);
+			ta->MaxUnitNumberPerPlayer = static_cast<unsigned short>(limit);
+		}
 		if (ta->GameingState_Ptr->State != gameingstate::MULTI)
 			ta->ActualUnitLimit = ta->PlayerUnitsNumber_Skim;
 		reinterpret_cast<LevelLoadFn>(VA_LEVEL_LOAD)();
@@ -51,7 +85,7 @@ namespace SavedGameLoad
 		if (!BytesAre(VA_LEVEL_LOAD_CALL, kStockSite, sizeof(kStockSite)))
 		{
 			IDDrawSurface::OutptTxt("[SavedGameLoad] DISABLED: unexpected TotalA.exe bytes at 0x00497581; a saved game "
-				"may crash when it loads");
+				"may crash or lose units when it loads");
 			return;
 		}
 
@@ -69,7 +103,7 @@ namespace SavedGameLoad
 			return;
 		}
 
-		IDDrawSurface::OutptTxt("[SavedGameLoad] installed: scripts read the "
+		IDDrawSurface::OutptTxt("[SavedGameLoad] installed: a saved skirmish loads under its own unit limit, and scripts read the "
 			"real MAX_ID while a game loads (0x497581)");
 	}
 
