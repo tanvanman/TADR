@@ -893,29 +893,45 @@ struct PlayerInfoStruct
 	unsigned short PropertyMask;// 0x009b // & 0x4000:location random(0)/fixed(1)
 };
 
+// A COB script file's header. In the file each pointer is an offset from the header; the load 0x4B2450
+// adds the file's address to each (0x4B24A7..0x4B2527), and to every entry of the three tables below.
 struct CobHeader {
 	int Version;
 	int MethodCount;
 	int PieceCount;
-	int BytecodeLength;
+	int BytecodeLength;				// in words
 	int StaticVariablesCount;
-	int Always_0;
+	int SoundCount;					// 0x14 [INFERRED name]: the 8-byte entries at Sounds (0x4B24FF)
 	unsigned *MethodEntryPoints;	// array of ints
-	char **MethodNameOffsets;		// array of pointers into NameArray
-	char **PieceNameOffsets;		// array of pointers into NameArray
+	char **MethodNameOffsets;		// array of pointers into the file, relocated (0x4B24BE)
+	char **PieceNameOffsets;		// array of pointers into the file, relocated (0x4B24E4)
 	unsigned char* ByteCodeStart;
-	char* NameArray;				// back-to-back null terminated strings
+	unsigned *Sounds;				// 0x28: SoundCount 8-byte entries, each one's second word relocated (0x4B2512)
 };
+static_assert(offsetof(CobHeader, MethodCount) == 0x04, "CobHeader::MethodCount moved");
 static_assert(offsetof(CobHeader, StaticVariablesCount) == 0x10, "CobHeader::StaticVariablesCount moved");
+static_assert(offsetof(CobHeader, SoundCount) == 0x14, "CobHeader::SoundCount moved");
+static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::MethodEntryPoints moved");
+static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
+static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
 
 // A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
 // recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
-	char data0[0x10];
+	char data0[4];
+	int Rate;						// 0x04: what 0x4B6330 returns at the constructor (0x4B0641); script speeds are divided by it (0x4B0EDE)
+	CobHeader* File;				// 0x08: the unit's loaded script, stored by the attach (0x4B072A)
+	char data0C[4];
 	int* StaticVariables;			// 0x10: CobHeader::StaticVariablesCount words, from the heap at 0x4B0769
+	int* Animation;					// 0x14: 19 words a piece, from the heap at 0x4B074E (stored at 0x4B0756)
+	int Animating;					// 0x18: set by a move or turn (0x4B0F1A, 0x4B1074), cleared by the piece stepper (0x4B1C21)
 };
+static_assert(offsetof(CobScriptObject, Rate) == 0x04, "CobScriptObject::Rate moved");
+static_assert(offsetof(CobScriptObject, File) == 0x08, "CobScriptObject::File moved");
 static_assert(offsetof(CobScriptObject, StaticVariables) == 0x10, "CobScriptObject::StaticVariables moved");
+static_assert(offsetof(CobScriptObject, Animation) == 0x14, "CobScriptObject::Animation moved");
+static_assert(offsetof(CobScriptObject, Animating) == 0x18, "CobScriptObject::Animating moved");
 
 struct UnitDefStruct {
 	/* 0x000 */ char Name[0x20];
@@ -1034,6 +1050,8 @@ static_assert(sizeof(UnitDefStruct)                == 0x249, "UnitDefStruct size
 // The engine treats nMaxHP + data8 as one dword (HealthBarColors, RepairRateFix read it that way).
 static_assert(offsetof(UnitDefStruct, nMaxHP)      == 0x1FA, "UnitDefStruct::nMaxHP moved");
 static_assert(offsetof(UnitDefStruct, data8)       == 0x1FC, "UnitDefStruct::data8 moved");
+// CobInterpreter finds a refused script's type by name and tests its script (0x485F50's definition).
+static_assert(offsetof(UnitDefStruct, UnitName)    == 0x20,  "UnitDefStruct::UnitName moved");
 static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cobDataPtr moved");
 
 enum UnitSelectState
@@ -1202,16 +1220,24 @@ struct UnitStruct {
   char data11[4];
 }; //0x118
 
+// A unit's posed model: this header, then a PrimitiveStruct a piece (0x480C40 indexes them from +0x22).
+// The piece setters 0x480C50..0x480E2B write TimeVisible, PoseChanged and BodyImage here, and a
+// piece's DrawState and Flags; PoseChanged is named [INFERRED] from what sets it.
 struct Object3doStruct {
-	int NumParts;
-	int TimeVisible;
-	char data2[4];
-	UnitStruct *ThisUnit;
-	void* BodyImage;        // 0x10: renderer cache slot
-	void* ShadowImage;      // 0x14: renderer cache slot
-	_Volume_Word ModelTurn; // 0x18: angles used to pose the model
-	PrimitiveStruct *BaseObject;
+	int NumParts;				// 0x00: a dword (0x45A9E3 reads it whole)
+	int TimeVisible;			// 0x04: cleared when a cached piece's pose changes (0x480C7B..0x480CA7)
+	int PoseChanged;			// 0x08: set to 1 by every pose change (0x480C7B..0x480CA7)
+	UnitStruct *ThisUnit;		// 0x0C
+	void* BodyImage;			// 0x10: renderer cache slot, cleared when a piece's cache or shade flag changes (0x480DB0, 0x480DF0)
+	void* ShadowImage;			// 0x14: renderer cache slot
+	_Volume_Word ModelTurn;		// 0x18: angles used to pose the model
+	PrimitiveStruct *BaseObject;	// 0x1E
 };
+static_assert(offsetof(Object3doStruct, TimeVisible) == 0x04, "Object3doStruct::TimeVisible moved");
+static_assert(offsetof(Object3doStruct, PoseChanged) == 0x08, "Object3doStruct::PoseChanged moved");
+static_assert(offsetof(Object3doStruct, ThisUnit) == 0x0C, "Object3doStruct::ThisUnit moved");
+static_assert(offsetof(Object3doStruct, BodyImage) == 0x10, "Object3doStruct::BodyImage moved");
+static_assert(sizeof(Object3doStruct) == 0x22, "the pieces start at +0x22 (0x480C40)");
 
 struct PrimitiveInfoStruct{
 	char data1[28];
@@ -1228,16 +1254,25 @@ struct PrimitiveStruct{
 	unsigned short YTurn;
 	int DrawCenter[3];        // 0x16: posed origin
 	int* DrawVertices;        // 0x22: mutable posed vertices
-	unsigned short DrawState; // 0x26: pose cache state
-	struct {
-	bool Visible: 1;
-    bool unk1 : 7;
-	} Visible;
-	char data2[1];
+	unsigned short DrawState; // 0x26: pose cache state, cleared by every pose and visibility change (0x480C7B..0x480CA7)
+	union {
+		struct {
+		bool Visible: 1;
+		bool unk1 : 7;
+		} Visible;
+		unsigned short Flags;	// 0x28: bit 0 visible (SHOW/HIDE), 1 cached (CACHE), 2 shaded (SHADE)
+	};
 	PrimitiveStruct *SiblingObject;
 	PrimitiveStruct *ChildObject;
 	PrimitiveStruct *ParrentObject;
 }; //0x36
+static_assert(offsetof(PrimitiveStruct, XPos) == 0x04, "PrimitiveStruct::XPos moved");
+static_assert(offsetof(PrimitiveStruct, YPos) == 0x0C, "PrimitiveStruct::YPos moved");
+static_assert(offsetof(PrimitiveStruct, XTurn) == 0x10, "PrimitiveStruct::XTurn moved");
+static_assert(offsetof(PrimitiveStruct, YTurn) == 0x14, "PrimitiveStruct::YTurn moved");
+static_assert(offsetof(PrimitiveStruct, DrawState) == 0x26, "PrimitiveStruct::DrawState moved");
+static_assert(offsetof(PrimitiveStruct, Flags) == 0x28, "PrimitiveStruct::Flags moved");
+static_assert(sizeof(PrimitiveStruct) == 0x36, "a piece is 0x36 bytes (0x480C40)");
 
 
 struct UnitOrdersStruct {
@@ -2178,6 +2213,8 @@ static_assert(offsetof(UnitStruct, UnitOrders)                == 0x5C,   "UnitSt
 static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
 static_assert(offsetof(TAdynmemStruct, BeginUnitsArray_p)     == 0x14357,"TAdynmemStruct.BeginUnitsArray_p");
 static_assert(offsetof(TAdynmemStruct, LevelObjective)        == 0x391ED,"TAdynmemStruct.LevelObjective");
+static_assert(offsetof(TAdynmemStruct, UNITINFOCount)         == 0x1438F,"TAdynmemStruct.UNITINFOCount");
+static_assert(offsetof(TAdynmemStruct, UnitDef)               == 0x1439B,"TAdynmemStruct.UnitDef");
 static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynmemStruct.State_GUI_CallBack");
 static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
 static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");

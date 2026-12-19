@@ -135,25 +135,15 @@
 // balance change, so off until the mod chooses it. See ReclaimAssist.h.
 #define RECLAIM_ASSIST_ENABLE 0
 
-//
-// COB script VM -- opcode dispatch
-//
-// Replaces the 28-node compare-ladder opcode dispatch with a 256-entry jump
-// table. Class A (bit-identical, purely faster). Full derivation, status and
-// test results: ai-reference/simulation-performance/COB_DISPATCH_PROJECT.md
-// and CLAUDE.md. Verify the static case against the binary with
-// ai-reference/tools/exe/cob_dispatch.py --verify.
-//
-// Escalation-only by construction -- the splice window and all 57 hardcoded
-// addresses belong to Escalation GOLD 10.1/10.2's TotalA.exe specifically.
-// config.h defaults this to 0 everywhere else.
-#define COB_DISPATCH_TABLE_ENABLE 1
-
 // Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
 #define ARENA_CAPACITY_FIX_ENABLE 1
 
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
+
+// Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
+// it touches memory its thread does not own or ends the game, so every player needs the same build.
+#define COB_INTERPRETER_ENABLE 1
 
 // Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
 // (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.

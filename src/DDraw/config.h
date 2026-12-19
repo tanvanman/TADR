@@ -200,17 +200,6 @@
 #endif
 
 //
-// COB dispatch-table patch -- Class A (bit-identical, purely faster). See
-// ai-reference/simulation-performance/COB_DISPATCH_PROJECT.md and CLAUDE.md.
-// Escalation-only -- the splice window and every hardcoded address are
-// specific to that exact binary. Every config_*.h defines this explicitly;
-// this fallback is only for a future one that forgets to.
-//
-#ifndef COB_DISPATCH_TABLE_ENABLE
-#define COB_DISPATCH_TABLE_ENABLE 0
-#endif
-
-//
 // ArenaCapacityFix -- the unit-picture arena is sized from dwTotalPhys through a signed shift, so a PC with 2 GB or more
 // of RAM gets the smallest arena (1920x1080: 5.14 MB instead of 25.7 MB) and thrashes on big models. 13-byte splice at
 // 0x42D41E, specific to Escalation's TotalA.exe (the original bytes are verified first). Every config_*.h must define it
@@ -244,6 +233,44 @@
 #endif
 #if FAST_SIMULATION_ENABLE != 0 && FAST_SIMULATION_ENABLE != 1
 #error "FAST_SIMULATION_ENABLE must be 0 or 1"
+#endif
+
+//
+// CobInterpreter.h -- every unit's COB scripts on TADR's own interpreter, a unit
+// whose scripts all sleep not visited until one wakes. The engine's results, but
+// where the engine's interpreter reads or writes memory its thread does not own,
+// calls through a word a script wrote, or ends the game:
+//   - a script whose stack passes 32 words, to at most 128 and 32 wherever it
+//     waits, keeps the words past 32 in its unit's own memory, where the engine
+//     writes them over the unit's next script threads;
+//   - a divide by zero gives 1000, where the engine faults;
+//   - a script file whose code, tables or names lie outside the file, over its
+//     header or misaligned, whose relocated tables share a word, or that counts
+//     past this interpreter's limits on statics and pieces, is not loaded and its
+//     unit type cannot be made (the game's chat says which); so is one the heap
+//     has no memory to load;
+//   - a piece past the model reads as 0, is written nowhere and arrives at once;
+//   - a unit id past the unit array (GET's UNIT_XZ, UNIT_Y, UNIT_HEIGHT, ATTACH,
+//     DROP) is given as 0, "no unit"; an emit, an explode or an ATTACH at a piece
+//     the model lacks is not made, but an ATTACH at -1 and an explode with
+//     BITMAPONLY on a unit with a model are (the explode's piece the engine
+//     bounds itself; -1 reads the model allocation's header);
+//   - a thread that would reach memory outside its unit's own blocks, call through
+//     a word a script wrote, or start a script into its own record after it was
+//     freed, stops (CobVm.h, EXACT).
+// Any other script past 32 words, or one that names a local past its 32, still
+// writes over the next script thread, as the engine does. Where a script reaches
+// one of those cases, a game with a player on a build without this interpreter
+// can desync: every player needs the same build. A mod whose ini sets the recorder's
+// IncScriptSlotsLimit runs its scripts on the engine's interpreter even where this is
+// 1: that rewrites the code this replaces (CobInterpreter.h). Every config_*.h must
+// define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+//
+#ifndef COB_INTERPRETER_ENABLE
+#error "config_*.h must define COB_INTERPRETER_ENABLE"
+#endif
+#if COB_INTERPRETER_ENABLE != 0 && COB_INTERPRETER_ENABLE != 1
+#error "COB_INTERPRETER_ENABLE must be 0 or 1"
 #endif
 
 //
