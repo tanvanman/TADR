@@ -17,6 +17,7 @@ enum PlayerPropertyMask;
 struct PlayerStruct;
 struct PlayerInfoStruct;
 struct UnitStruct;
+struct SavedGameReader;	// the engine's HAPIBANK reader, opaque: 0x4B4560, 0x4B48F0, 0x4B4800
 struct UnitOrdersStruct;
 struct WeaponStruct;
 struct GameingState;
@@ -662,7 +663,9 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x122];          // 0x38C53..0x38D75
+	char data_33_pre[0x118];          // 0x38C53..0x38D6B
+	SavedGameReader *SavedGame;       // 0x38D6B: the saved game being loaded, NULL without one (0x497AEF)
+	char data_33_pre_a[0x06];         // 0x38D6F..0x38D75
 	unsigned short LoadFlags;         // 0x38D75: 0 in play (zeroed at 0x498480), non-zero while a game loads
 	ParticleLayerStruct *ParticleLayers; // 0x38D77: the ten particle layers the walker at 0x471EB0 ticks
 	char data_33_pre_b[0x2DC];        // 0x38D7B..0x39057
@@ -2243,6 +2246,7 @@ static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-m
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(TAdynmemStruct, SavedGame)             == 0x38D6B, "the saved game (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
 static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");

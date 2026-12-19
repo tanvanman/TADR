@@ -334,6 +334,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="BallisticDivZeroGuard.cpp" />
     <ClCompile Include="GuardStandingOrders.cpp" />
     <ClCompile Include="CobStatics.cpp" />
+    <ClCompile Include="SavedGameLoad.cpp" />
     <ClCompile Include="VtolPickupContentionFix.cpp" />
     <ClCompile Include="TransportQueueCapacity.cpp" />
     <ClCompile Include="LoadedVtolStopFix.cpp" />
@@ -413,6 +414,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="BallisticDivZeroGuard.h" />
     <ClInclude Include="GuardStandingOrders.h" />
     <ClInclude Include="CobStatics.h" />
+    <ClInclude Include="SavedGameLoad.h" />
     <ClInclude Include="VtolPickupContentionFix.h" />
     <ClInclude Include="TransportQueueCapacity.h" />
     <ClInclude Include="LoadedVtolStopFix.h" />
