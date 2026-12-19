@@ -42,15 +42,21 @@
 //      (+0xF4) is unaffected, and every client processes the same 0x0C packet so this cannot desync.
 //   3. Hook FollowGroundOrder at 0x00406381 (6 bytes) and VtolFollowOrder at 0x0040FD29 (6 bytes):
 //      require Attacker_p to be non-null, alive (UnitStateMask bit 28 / 0x10000000), and typed
-//      (UnitID != 0). Otherwise clear any stale Attacker_p and stale 0x10 bit in order->mask and
-//      skip directly to the repair/assist/follow branch (0x004064C2 / 0x0040FE68).
+//      (UnitID != 0). If Attacker_p is non-null but dead/untyped, clear both Attacker_p and the
+//      stale 0x10 bit in order->mask. In either non-live case (null or stale), skip directly to
+//      the repair/assist/follow branch (0x004064C2 / 0x0040FE68); when Attacker_p is already null,
+//      order->mask is left untouched so Follow_Ground / VTOL_Follow keep stock's wake timing.
 //
-// Simulation & mixed-version impact:
-//   - Changes order execution when a stale/recycled attacker pointer would otherwise trigger
-//     retaliation, so every mod chooses it explicitly via STALE_ATTACKER_GUARD_ENABLE in config_*.h.
-//   - RunOrders (0x0043B7C0) only executes for locally owned/AI units (controller 1 or 2), and
-//     ApplyUnitDeath receives the authoritative killer slot in packet 0x0C, so this is compatible
-//     with mixed-version multiplayer games and existing recordings.
+// Other readers & mixed-version impact:
+//   - Clearing Attacker_p on death also affects other readers of UnitStruct::Attacker_p:
+//       * The recorder's COB extension ATTACKER_ID (134, src/Recorder/plugins/COB_extensions.pas:576
+//         -> TA_MemUnits.pas:294) returns 0 instead of a dead or recycled attacker's ID.
+//       * The recorder's death statistics read the killer slot from the 0x0C packet, so they log
+//         killer 0 when a killer dies before the victim's 0x0C packet is sent.
+//   - Changes simulation/order behaviour and COB ATTACKER_ID results, so every mod chooses it
+//     explicitly via STALE_ATTACKER_GUARD_ENABLE in config_*.h. Because a unit script querying
+//     ATTACKER_ID can observe a different value than on the previous release, all players in a
+//     multiplayer game must use the same build when this switch is enabled.
 
 namespace StaleAttackerGuard
 {
@@ -248,9 +254,11 @@ namespace StaleAttackerGuard
 			return true;
 
 		if (attacker != nullptr)
+		{
 			guardedUnit->Attacker_p = nullptr;
-		if (guardOrder != nullptr)
-			guardOrder->mask &= ~0x10u;
+			if (guardOrder != nullptr)
+				guardOrder->mask &= ~0x10u;
+		}
 		return false;
 	}
 
