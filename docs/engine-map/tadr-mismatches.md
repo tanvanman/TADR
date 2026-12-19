@@ -1,0 +1,175 @@
+# Where TADR and the exe disagree
+
+Places where TADR's source describes the engine differently from what `TotalA.exe` does, and whether that can cause a bug.
+
+*Part of the [engine map](README.md). The addresses themselves are in [tadr-sites.md](tadr-sites.md).*
+
+<!-- contents -->
+<details>
+<summary><b>Contents</b></summary>
+
+- [Summary](#summary)
+- [In `tdraw.dll`](#in-tdrawdll)
+  - [1. Patrol reclaim thresholds](#1-patrol-reclaim-thresholds)
+  - [2. Backspace hook with a Unicode font](#2-backspace-hook-with-a-unicode-font)
+  - [3. `ta_key_down` and `ta_key_press`](#3-ta_key_down-and-ta_key_press)
+  - [4. Developer kill display](#4-developer-kill-display)
+  - [5. Voting No in the reject dialog](#5-voting-no-in-the-reject-dialog)
+  - [6. The structure flag read as dying](#6-the-structure-flag-read-as-dying)
+- [In the recorder's source](#in-the-recorders-source)
+  - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
+  - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
+  - [9. The host flag read as a sharing flag](#9-the-host-flag-read-as-a-sharing-flag)
+  - [10. The player flags as a Delphi set](#10-the-player-flags-as-a-delphi-set)
+  - [11. Places patched twice](#11-places-patched-twice)
+- [12. Harmless](#12-harmless)
+
+</details>
+<!-- /contents -->
+
+**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game**, and nothing has been fixed yet.
+
+**When you fix one, or find a new one, change it here** in the same commit.
+
+## Summary
+
+| # | Where | What is wrong | Can it cause a bug? |
+|---|---|---|---|
+| [1](#1-patrol-reclaim-thresholds) | `PatrolReclaimThreshold.cpp` | expects Escalation's bytes in every mod | **Yes, for players now:** the feature turns itself off on the retail exe, so in ProTA |
+| [2](#2-backspace-hook-with-a-unicode-font) | `UnicodeSupport.cpp` | the hook covers a loop's first instruction | **Yes:** a crash, if the `UnicodeSupport` font is set (off by default) |
+| [3](#3-ta_key_down-and-ta_key_press) | `DebugPipeServer.cpp` | wrong calling convention; a parameter misnamed | **Yes, in developer builds:** the stack is off after the call |
+| [4](#4-developer-kill-display) | `VeterancyHack.cpp` | resumes in the middle of an instruction | **Not today:** nothing in the exe calls that function |
+| [5](#5-voting-no-in-the-reject-dialog) | `VoteReject.cpp` | hooks a path the No button never takes | **Yes, for players now:** a No given in the engine's reject dialog isn't counted |
+| [6](#6-the-structure-flag-read-as-dying) | `MultiTransportOrders.cpp` | takes the structure flag for the dying flag | **Yes, for players now**, in ProTA and TA Zero: a factory selected together with transports can lose its order |
+| [7](#7-fire_weapon-on-a-turret-weapon) | `TA_FunctionsU.pas` | wrong calling convention for `0x49D580` | **In the source only**\*: corrupt registers when a script fires a turret weapon |
+| [8](#8-the-sine-and-cosine-lookups) | `TA_FunctionsU.pas` | wrong calling convention for `0x4B70EF` and `0x4B7123` | **In the source only**\*, and only with `WeaponsIDPatch` |
+| [9](#9-the-host-flag-read-as-a-sharing-flag) | `WeaponsExpand.pas` | reads the host flag as a sharing flag, reversed | **In the source only**\*, and only with `WeaponsIDPatch`: players can disagree about burnt features |
+| [10](#10-the-player-flags-as-a-delphi-set) | `TA_MemoryStructures.pas` | bit masks used as a Delphi set | **In the source only**\*: wrong flags read and written |
+| [11](#11-places-patched-twice) | `WeaponsExpand.pas`, `GUIEnhancements.pas`, `UnitLimit.pas` | overwrite patches of `tdraw.dll` | **In the source only**\*: a crash when weapons load, or no reload bars. The shipped recorder overwrites only the unit limit, which matters only if the ini doesn't set it |
+| [12](#12-harmless) | several | wrong names, unused declarations | No |
+
+\* **The recorder DLLs in `src/Recorder/dist` don't contain this code.** They are what `compile.yml` packages, and none of the seven holds these addresses [MEASURED 2026-12-18, recorder 2026.11.4]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from the Pascal files in this repository.
+
+## In `tdraw.dll`
+
+### 1. Patrol reclaim thresholds
+
+Before it installs, `PatrolReclaimThreshold.cpp:671` checks that the air repair patrol (`0x4152F0`) loads the unit with `mov edi,[esp+0x58]` at `0x415358`. That is where Escalation's exe has it. In the retail exe the instruction is at `0x415365`, and `0x415358` holds `mov ecx,eax`.
+
+The feature is enabled in every build except `ota`, but the check can pass only with Escalation's exe.
+
+**Verdict: on any exe with retail's code the whole feature is off.** `+setreclaimmetal` and `+setreclaimenergy` don't exist, air constructors ignore the thresholds, and only the log says so (`[PatrolReclaimThreshold] DISABLED`). ProTA's exe is the retail one, byte for byte [MEASURED 2026-12-18]. The exes of BTA, Mayhem, TA Zero and Twilight weren't available to check; `ReclaimAssist.cpp` says that Mayhem and Twilight have retail's layout. Nothing crashes: the check does its job.
+
+Fix: accept the instruction at either address. All the other bytes the feature checks are the same in both exes.
+
+### 2. Backspace hook with a Unicode font
+
+`UnicodeSupport.cpp:114` hooks `0x4AB7E8` with 5 bytes. The hook engine rounds that up to whole instructions, 8 bytes, so it also covers `0x4AB7EC`:
+
+```text
+4AB7E8  cmp eax,edx
+4AB7EA  jge 0x4AB85B
+4AB7EC  mov cl,[ebp+eax+1]     <- start of the loop that closes the gap
+4AB7F0  mov [ebp+eax],cl
+4AB7F4  inc eax
+4AB7F5  cmp eax,edx
+4AB7F7  jl  0x4AB7EC           <- jumps into the middle of the hook's own jump
+```
+
+**Verdict: a crash**, when a character is deleted with two or more characters after it, because only then does the loop go round. The hook is installed only if the ini sets a `UnicodeSupport` font. A fix must not cover `0x4AB7EC`: either hook earlier or do the whole loop in the hook.
+
+### 3. `ta_key_down` and `ta_key_press`
+
+`DebugPipeServer.cpp` declares `0x4C1D50` (lines 892, 1001 and 1043) and `0x4C1B20` (line 914) as `__cdecl`. Both remove their own arguments (`ret 8` and `ret 4`), so the caller removes them a second time.
+
+**Verdict: the stack pointer is off by 8 or 4 bytes after the call.** The compiler may hide it by restoring the stack from `ebp` at the end of the function. Lines 1001 and 1043 call it in loops, where the error can add up. Only builds with `TADR_DEBUG_PIPE` contain this code. Fix: `__stdcall`.
+
+The second argument of `0x4C1D50` is also misnamed. TADR calls it a repeat flag; it says whether the key came as a system key, that is, with Alt: 0 from `WM_KEYDOWN` (`0x4B5D8E`), 1 from `WM_SYSKEYDOWN` (`0x4B5DC3`). TADR passes 1, which happens to help: with 1 the engine queues letters and digits itself, with 0 it leaves them to `WM_CHAR`.
+
+### 4. Developer kill display
+
+`VeterancyHack.cpp:81` (`devDrawKillsProc`, the hook at `0x467CCF`) resumes at `0x467CCE`, the last byte of the instruction at `0x467CCB`. The address meant is `0x467CEE`; the two look alike, and the sibling hook `drawKillsProc` uses the right one for its function.
+
+**Verdict: it would crash, but it can't run.** The function it patches, `0x467CB0`, has no caller, jump or pointer anywhere in the exe. Worth correcting in case someone calls it.
+
+### 5. Voting No in the reject dialog
+
+`VoteReject.cpp:133` hooks `0x446070` to record a No vote. Its comment says the place is reached after a click on No. It isn't: when the gadget is `CHOICE2` (No), `0x44606E` jumps over it to the epilogue `0x446076`. Only a gadget that is neither `CHOICE1` nor `CHOICE2` gets there.
+
+**Verdict: a player who answers No in the engine's "reject this player?" dialog during a vote isn't counted.** The vote can stay open longer than it should. The No button of TADR's own vote window isn't affected; it calls `CastLocalNoVote`. And if any other gadget of that dialog is ever reported to the handler, it counts as a No.
+
+Fix: hook `0x44606C` with 5 bytes (`test eax,eax`, `jne 0x446076`, `push esi`) and record the vote only when `eax` isn't 0.
+
+### 6. The structure flag read as dying
+
+`MultiTransportOrders.cpp:65` calls `0x20000000` in `unit+0x110` `kUnitStateDying`. In the exe that bit marks a structure (`0x43F367`, `0x47CD5A`); a pending death is `0x4000`, set at `0x489EE2`. `FactoryControl.cpp:42` and `TransportAnimations.cpp:37` have them right.
+
+`CollectSelectedLocalUnits` (line 444) therefore skips a selected structure without counting it in `nonTransportCount`, and the Move order takes the selection for transports only. Units about to die pass all three checks (lines 236, 245 and 444).
+
+**Verdict: with two or more transports and a factory selected, a Move order on a friendly unit that can be loaded sends one transport to fetch it, and the factory never gets its own order**, the rally point `QMOVE` (`0x43F85A`). Only in the ProTA and TA Zero builds, which set `MULTI_TRANSPORT_ORDERS_ENABLE` [SOURCE + DISASSEMBLED 2026-12-18; not run]. Fix: `0x4000`.
+
+## In the recorder's source
+
+Except for the unit limit in 11, none of these is in the recorder DLLs shipped from `src/Recorder/dist`; see the note under the summary.
+
+### 7. `FIRE_WEAPON` on a turret weapon
+
+`TA_FunctionsU.pas:583` declares `fire_callback0` (`0x49D580`) as `cdecl`. The function ends in `ret 0x10`, so its 16 bytes of arguments are removed twice. `fire_callback1` to `3` are declared correctly.
+
+`TAUnit.FireWeapon` (`TA_MemUnits.pas:552`) calls it for weapon type 0, a turret weapon, when a unit script reads `FIRE_WEAPON` (137).
+
+**Verdict: the saved registers are restored from the wrong place**, so the engine code after it runs with bad values and a crash is likely. Fix: `stdcall`.
+
+### 8. The sine and cosine lookups
+
+`TA_FunctionsU.pas:310-317` declares `TurnXLookup` (`0x4B70EF`) and `TurnZLookup` (`0x4B7123`) as `stdcall`. Both end in a plain `ret`, so nobody removes the arguments. `ReceiveWeaponFiredPatched` (`WeaponsExpand.pas:610-611`) calls both for a dropped weapon, a bomb (`dropped=1`), fired by another player.
+
+**Verdict: 16 bytes stay on the stack and the saved registers are restored wrongly.** Only with `WeaponsIDPatch` set in the ini; it is off by default. Fix: `cdecl`.
+
+### 9. The host flag read as a sharing flag
+
+Bit 0 of `PlayerInfo+0x97` says that the player is the host. `tamem.h` has it right (`IsHost`), but `TA_MemoryStructures.pas` calls it `PlayerState_Watcher`, and `GetSharedPlayerDPID` (`0x450030`) really returns the host's id.
+
+When a weapon hits a feature in a network game, the exe (`0x4244B0`, the test at `0x424532`) asks the host if this player is **not** the host. Otherwise it applies the damage and tells the others. TADR's replacement, `FEATURES_TakeWeaponDamagePatched` (`WeaponsExpand.pas:131`), asks the host if the flag **is** set. Because of mismatch 10, it doesn't even test that flag but the one for sharing metal.
+
+**Verdict: a host that shares metal sends the message to itself, and a player who doesn't share metal decides alone**, so features can burn or fall differently between players. Only with `WeaponsIDPatch`.
+
+### 10. The player flags as a Delphi set
+
+`TPlayerSharedStates` gives its members the values 1, 2, 4, 8, `$20` and `$40`, which are masks, and then uses them in a `set of`. Delphi numbers the bits of a set by those values, which goes wrong twice [INFERRED from Delphi's rules; not compiled]:
+
+- **The wrong bit.** `PlayerState_ShareMetal in …` tests bit 2, which is the energy flag; `ShareEnergy` tests bit 4, which is unused; `ShareRadar` tests bit 64, eight bytes further on, and `SetShareRadar`, which nothing calls, writes there.
+- **The wrong size.** A set whose highest value is 64 takes 9 bytes, not 1. Every later field of `TPlayerInfoStruct` moves by 8: `PropertyMask` is read at `+0xA3` instead of `+0x9B`. The watcher checks in `BattleRoomEnhancements.pas:322`, `GUIEnhancements.pas:1008` and `:1159` `TA_MemPlayers.pas:138` and `LOS_Radar.pas:106` use it.
+
+**Verdict: the share toggles and watcher checks read the wrong data.** Fix: make `SharedBits` a byte and test it with `and`, as `tamem.h` does.
+
+### 11. Places patched twice
+
+The recorder's source and `tdraw.dll` patch some of the same places, and the recorder comes last: `tdraw.dll` installs its hooks in `DllMain`, the recorder at the exe's entry point `0x4E6FA0`, "after all the DLL entry points" (`InitCode_CoreExePatching.pas:101`). It doesn't check what it overwrites [SOURCE; not run].
+
+| Address | `tdraw.dll` | The recorder | Verdict |
+|---|---|---|---|
+| `0x42E46A` | `WeaponIdOverflow` has a 5-byte jump at `0x42E468` (Escalation, Mayhem, Twilight) | `WeaponsExpand.pas:838` writes 4 bytes there, with `WeaponsIDPatch` | **a crash** when the first weapon loads: the bytes land inside the jump |
+| `0x469CB1` | `ReloadBars` | `GUIEnhancements.pas:1499` writes its own jump, and goes on at `0x469CFE` | **TADR's reload bars, stockpile and transport counters and group numbers disappear**, and in Escalation the health bar colours |
+| `0x491640`, `0x491659`, `0x491666` | `LimitCrack.cpp:471` writes the unit limit | `UnitLimit.pas:95` writes it again; **also in the seven shipped DLLs** [MEASURED 2026-12-18] | the recorder's value wins. Both read `UnitLimit` from the ini, so they differ only if it isn't set: `tdraw.dll` then writes 3663 and the shipped recorder 1500 (a build from the source here, 1000). `totala.ini` sets it |
+
+Another shared place, `0x49AD07` (`NotToAir` and `WeaponAimNTrajectory.pas:364`), works: `NotToAir` installs its hook only when a weapon that needs it loads, which is after the recorder, and the hook engine moves the jump it finds there.
+
+`0x496099` is shared too (`PauseLock.pas`, installed disabled, and `LagSwitchGuard.cpp:65`), without harm.
+
+Fix: turn the recorder's patch off where `tdraw.dll` has its own.
+
+## 12. Harmless
+
+| Where | TADR says | The exe | Why it doesn't matter |
+|---|---|---|---|
+| `TA_FunctionsU.pas` | `TextCommand_LOS` `0x416D50`, `REPORTER_PlayerInfo` `0x450F90`, `IsPositionInRect` `0x4B6720`, `DrawLine2` `0x4CC7AB`, each with a calling convention or argument count | really `ret 4`; no arguments; `ret 0xC`; `cdecl` | nothing calls them through these declarations. **Correct them before using them** |
+| `TerrainFireGate.cpp:68` | `AirOrder_SetCruiseAltitude` is `0x44E6EA` | the function is `0x44E6C0`; `0x44E6EA` is a call inside it | a comment |
+| `tamem.h`, `tafgamestate.h` | flag `0x80` of `PlayerInfo+0x9B` is `HUMANPLAYER` | it is the battle room's `WATCHING` option (`0x445ED0`, `0x4464D0`) | `tdraw.dll` doesn't test it. A program reading `playerPropertyMask` from `tafgamestate.h` would be misled |
+| `TABugFix.cpp:716`, `:746` | `0x4FD474` and `0x4FD4A4` are vtables | they are slot 7 of the vtables `0x4FD458` and `0x4FD488` | the code uses them as slots |
+| `DrawUnk1` `0x4BFD60` | the last argument is a colour offset | the value is XORed into each pixel | nothing calls it |
+| the `GameRunSec` function `0x4B6340` | by its name, seconds | it returns 1/30 s ticks | the code that calls it counts in ticks |
+| `MenuResolution.cpp:67` | 25 bytes at `0x491A75` | the instructions take 26 | the hook engine rounds up |
+| `ReclaimAssist.cpp:76` | `0x404C65` | that code is in Escalation's exe, not in retail | the comment says which exe it describes |
+| `GroundToAirGuard.h:121` | `0x43FBA9` loads `"FOLLOW_GROUND"` | `0x43FBAD` does | a comment |
+| `ExactFpu.cpp:119` | the test at `0x4FB83B` chooses between two returns of the same root | that test is at `0x4FB7DE`; `0x4FB83B` is the error exit | a comment |
