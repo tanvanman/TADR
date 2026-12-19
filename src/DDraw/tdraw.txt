@@ -134,6 +134,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.20.2
+- A damaged or malicious map file is refused with a message instead of crashing the game or running code from it (thanks
+  Code-Herder)
+
 *2026.12.20
 - Unit scripts run on TADR's own interpreter: a crafted or broken unit script can no longer write outside its unit's
   memory, a divide by zero in a script no longer ends the game, and a unit type whose script file is malformed is
