@@ -86,6 +86,46 @@ namespace
 		0x14, 0x00,
 	};
 
+	const DWORD kAnyAddr       = 0x0040B0D0u;
+	const DWORD kRadarPassAddr = 0x00467440u;   // DrawOtherPlayer_MAPPEDMEM, 0-arg
+	const DWORD kRadarCallSite = 0x0046556Du;   // sole simulation call to 0x467440, in 0x464F80
+	const DWORD kCloakPassAddr = 0x00467672u;   // pass 3 loop inside 0x467440 calling 0x40B0D0
+
+	// The whole boolean proximity check, 0x40B0D0 through `ret 0x0C` at 0x40B1B2 (229 bytes),
+	// as the stock TotalA.exe has it.
+	const BYTE kAnyBytes[] = {
+		0x83, 0xEC, 0x10, 0x8B, 0x44, 0x24, 0x1C, 0x53, 0x0F, 0xAF, 0xC0, 0x89, 0x44, 0x24, 0x04, 0x8B,
+		0x44, 0x24, 0x18, 0x55, 0x56, 0x8B, 0x0C, 0x85, 0xC0, 0x19, 0x51, 0x00, 0x8B, 0x41, 0x09, 0x83,
+		0xC1, 0x05, 0x57, 0x89, 0x44, 0x24, 0x2C, 0x8B, 0x49, 0x08, 0x3B, 0xC1, 0x89, 0x4C, 0x24, 0x14,
+		0x0F, 0x84, 0xA3, 0x00, 0x00, 0x00, 0x8B, 0x4C, 0x24, 0x28, 0x8B, 0x51, 0x08, 0x8B, 0x09, 0x89,
+		0x54, 0x24, 0x24, 0x89, 0x4C, 0x24, 0x28, 0x8B, 0x30, 0x8B, 0x44, 0x24, 0x28, 0x8B, 0x4C, 0x24,
+		0x24, 0x8B, 0x7E, 0x6A, 0x8B, 0x5E, 0x72, 0x2B, 0xC7, 0x2B, 0xCB, 0x99, 0x8B, 0xF8, 0x8B, 0xDA,
+		0x8B, 0xC1, 0x53, 0x99, 0x57, 0x53, 0x57, 0x8B, 0xE8, 0x89, 0x54, 0x24, 0x2C, 0xE8, 0xBE, 0x92,
+		0x0D, 0x00, 0xB9, 0x20, 0x00, 0x00, 0x00, 0xE8, 0x84, 0x92, 0x0D, 0x00, 0x8B, 0xF8, 0x8B, 0x44,
+		0x24, 0x1C, 0x50, 0x55, 0x50, 0x55, 0xE8, 0xA5, 0x92, 0x0D, 0x00, 0xB9, 0x20, 0x00, 0x00, 0x00,
+		0xE8, 0x6B, 0x92, 0x0D, 0x00, 0x03, 0xF8, 0x8B, 0x44, 0x24, 0x10, 0x3B, 0xF8, 0x7F, 0x16, 0x8B,
+		0xB6, 0x10, 0x01, 0x00, 0x00, 0xF7, 0xC6, 0x00, 0x00, 0x00, 0x10, 0x74, 0x08, 0xF7, 0xC6, 0x00,
+		0x40, 0x00, 0x00, 0x74, 0x18, 0x8B, 0x44, 0x24, 0x2C, 0x8B, 0x4C, 0x24, 0x14, 0x83, 0xC0, 0x04,
+		0x3B, 0xC1, 0x89, 0x44, 0x24, 0x2C, 0x74, 0x11, 0xE9, 0x7A, 0xFF, 0xFF, 0xFF, 0xB0, 0x01, 0x5F,
+		0x5E, 0x5D, 0x5B, 0x83, 0xC4, 0x10, 0xC2, 0x0C, 0x00, 0x5F, 0x5E, 0x5D, 0x32, 0xC0, 0x5B, 0x83,
+		0xC4, 0x10, 0xC2, 0x0C, 0x00,
+	};
+
+	// Pass 3 of DrawOtherPlayer_MAPPEDMEM (0x467672..0x4676FE, 141 bytes): walks all units, tests
+	// cloakable units via 0x40B0D0, and writes only the tested unit's +0xB0 timer and +0x110 |=
+	// 0x1000 flag. Calls nothing else and never writes unit positions or player seen vectors.
+	const BYTE kCloakPassBytes[] = {
+		0x8B, 0x7C, 0x24, 0x14, 0x8B, 0xC1, 0x3B, 0xF8, 0x0F, 0x87, 0xAF, 0x01, 0x00, 0x00, 0x8D, 0xB7,
+		0x92, 0x00, 0x00, 0x00, 0xBB, 0x00, 0x20, 0x00, 0x00, 0xBF, 0x00, 0x10, 0x00, 0x00, 0xF7, 0x46,
+		0x7E, 0x00, 0x00, 0x00, 0x10, 0x74, 0x52, 0x8B, 0x46, 0x04, 0x83, 0x38, 0x00, 0x74, 0x4A, 0x8A,
+		0x40, 0x73, 0x3C, 0x01, 0x74, 0x04, 0x3C, 0x02, 0x75, 0x3F, 0x8B, 0x06, 0x85, 0x98, 0x45, 0x02,
+		0x00, 0x00, 0x74, 0x35, 0x0F, 0xBF, 0x88, 0x08, 0x02, 0x00, 0x00, 0x33, 0xC0, 0x8D, 0x56, 0xD8,
+		0x8A, 0x46, 0x6D, 0x51, 0x52, 0x50, 0xE8, 0x03, 0x3A, 0xFA, 0xFF, 0x84, 0xC0, 0x74, 0x1A, 0x8B,
+		0x0D, 0xE8, 0x1D, 0x51, 0x00, 0x8B, 0x91, 0x47, 0x8A, 0x03, 0x00, 0x83, 0xC2, 0x5A, 0x89, 0x56,
+		0x1E, 0x8B, 0x46, 0x7E, 0x0B, 0xC7, 0x89, 0x46, 0x7E, 0x8B, 0x4C, 0x24, 0x10, 0x81, 0xC6, 0x18,
+		0x01, 0x00, 0x00, 0x8D, 0x86, 0x6E, 0xFF, 0xFF, 0xFF, 0x3B, 0xC1, 0x76, 0x91,
+	};
+
 	const DWORD kPlayerRecordTable = 0x005119C0u;  // one record pointer a player, PLAYERNUM of them
 	const DWORD kVectorInsert      = 0x00408F30u;  // thiscall(vec, at, count, const value*), `ret 0xC`
 
@@ -106,8 +146,10 @@ namespace
 	};
 
 	typedef void (__thiscall *VectorInsertFn)(UnitVector*, UnitStruct**, unsigned, UnitStruct* const*);
+	typedef void (__cdecl    *RadarPassFn)();
 
 	FunctionPatch g_patch("[TargetCandidates]", kFunctionAddr, kFunctionBytes, sizeof(kFunctionBytes));
+	FunctionPatch g_anyPatch("[TargetCandidates]", kAnyAddr, kAnyBytes, sizeof(kAnyBytes));
 
 	__forceinline bool IsEmpty(const UnitVector* v)
 	{
@@ -126,19 +168,24 @@ namespace
 			reinterpret_cast<VectorInsertFn>(kVectorInsert)(out, out->end, 1, &unit);
 	}
 
-	// One unit tested as the engine tests it, and appended when it passes.
-	__forceinline void Try(UnitStruct* unit, const int* point, int radiusSquared, UnitVector* out)
+	// One unit tested as the engine tests it in both 0x40AD80 and 0x40B0D0.
+	__forceinline bool InRange(const UnitStruct* unit, const int* point, int radiusSquared)
 	{
 		const int dx = static_cast<int>(static_cast<DWORD>(point[0]) - *reinterpret_cast<const DWORD*>(&unit->XPos__));
 		const int dz = static_cast<int>(static_cast<DWORD>(point[2]) - *reinterpret_cast<const DWORD*>(&unit->YPos__));
 		const int distanceSquared = static_cast<int>(
 			static_cast<DWORD>(__emul(dx, dx) >> 32) + static_cast<DWORD>(__emul(dz, dz) >> 32));
 		if (distanceSquared > radiusSquared)
-			return;
+			return false;
 		const DWORD state = unit->UnitSelected;
-		if (!(state & kAlive) || (state & kDying))
-			return;
-		Append(out, unit);
+		return (state & kAlive) && !(state & kDying);
+	}
+
+	// One unit tested as the engine tests it, and appended when it passes.
+	__forceinline void Try(UnitStruct* unit, const int* point, int radiusSquared, UnitVector* out)
+	{
+		if (InRange(unit, point, radiusSquared))
+			Append(out, unit);
 	}
 
 	// Each unit in the vector whose begin is at record+beginOffset, its end read on every turn as
@@ -149,6 +196,18 @@ namespace
 		UnitStruct** const* end   = begin + 1;
 		for (UnitStruct** it = *begin; it != *end; ++it)
 			Try(*it, point, radiusSquared, out);
+	}
+
+	// Boolean counterpart for 0x40B0D0: returns 1 on the first alive, non-dying unit in the seen
+	// vector within radiusSquared, else 0.
+	__forceinline BYTE WalkAny(const char* record, const int* point, int radiusSquared)
+	{
+		UnitStruct** const begin = *reinterpret_cast<UnitStruct** const*>(record + kSeenBegin);
+		UnitStruct** const end   = *reinterpret_cast<UnitStruct** const*>(record + kSeenBegin + 4);
+		for (UnitStruct** it = begin; it < end; ++it)
+			if (InRange(*it, point, radiusSquared))
+				return 1;
+		return 0;
 	}
 
 	// -- the weapon scan's columns ------------------------------------------------------------------
@@ -289,6 +348,7 @@ namespace
 	};
 
 	bool    g_inScan;
+	bool    g_inCloakPass;
 	Columns g_columns[2];     // the seen vector's, the radar vector's
 
 	// The columns of vector `which` (0 seen, 1 radar) of `record`, read now unless this scan has read
@@ -357,6 +417,36 @@ namespace
 		}
 	}
 
+	// WalkAny() with the columns' rule (above): eight units a step, stopping at the first unit in
+	// range.
+	BYTE WalkColumnsAny(const Columns& c, const int* point, int radius, int radiusSquared)
+	{
+		const __m128i px    = _mm_set1_epi16(static_cast<short>(point[0] >> 16));
+		const __m128i pz    = _mm_set1_epi16(static_cast<short>(point[2] >> 16));
+		const __m128i reach = _mm_set1_epi16(static_cast<short>(radius + 1));
+		const __m128i zero  = _mm_setzero_si128();
+		for (unsigned k = 0; k < c.n; k += 8)
+		{
+			const __m128i dx = _mm_sub_epi16(px, _mm_loadu_si128(reinterpret_cast<const __m128i*>(c.x + k)));
+			const __m128i dz = _mm_sub_epi16(pz, _mm_loadu_si128(reinterpret_cast<const __m128i*>(c.z + k)));
+			const __m128i past = _mm_or_si128(
+				_mm_cmpgt_epi16(_mm_max_epi16(dx, _mm_sub_epi16(zero, dx)), reach),
+				_mm_cmpgt_epi16(_mm_max_epi16(dz, _mm_sub_epi16(zero, dz)), reach));
+			unsigned left = ~static_cast<unsigned>(_mm_movemask_epi8(_mm_packs_epi16(past, past))) & 0xFFu;   // a bit a unit
+			if (c.n - k < 8)
+				left &= (1u << (c.n - k)) - 1u;   // the last step's words past n are not units
+			while (left)
+			{
+				unsigned long j;
+				_BitScanForward(&j, left);
+				left &= left - 1u;
+				if (InRange(c.begin[k + j], point, radiusSquared))
+					return 1;
+			}
+		}
+		return 0;
+	}
+
 	// One of the two vectors: through the columns when `columns`, from the records otherwise.
 	__forceinline void WalkVector(const char* record, unsigned which, bool columns, const int* point, int radius,
 		int radiusSquared, UnitVector* out)
@@ -408,15 +498,37 @@ namespace
 		}
 	}
 
+	__forceinline BYTE Any(unsigned player, const int* point, int radius)
+	{
+		const char* const* table = reinterpret_cast<const char* const*>(kPlayerRecordTable);
+		if (player >= PLAYERNUM || !table[player])
+		{
+			NoRecord(player);
+			return 0;
+		}
+		const int radiusSquared = static_cast<int>(static_cast<DWORD>(radius) * static_cast<DWORD>(radius));
+		const char* const record = table[player];
+		const bool columns = g_inCloakPass && radius >= 0 && radius <= kMaxColumnRadius;
+		const Columns* const c = columns ? ReadColumns(record, 0) : nullptr;
+		if (c)
+			return WalkColumnsAny(*c, point, radius, radiusSquared);
+		return WalkAny(record, point, radiusSquared);
+	}
+
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 	typedef void (__stdcall *FindCandidatesFn)(unsigned, const int*, int, int, UnitVector*);
+	typedef BYTE (__stdcall *AnyEnemyFn)(unsigned, const int*, int);
 
 	const unsigned kProgressEvery = 1u << 17;
 	const DWORD kPrologueLen      = 7u;   // sub esp,18h; mov eax,[esp+24h]: position-independent
+	const DWORD kAnyPrologueLen   = 7u;   // sub esp,10h; mov eax,[esp+1Ch]: position-independent
 
 	unsigned g_calls, g_differ;
 	unsigned __int64 g_engineCycles, g_mineCycles, g_listed;
 	unsigned g_scans, g_scansChanged;   // the scan's calls, and those inside which the columns' sources changed
+	unsigned g_anyCalls, g_anyDiffer;
+	unsigned __int64 g_anyEngineCycles, g_anyMineCycles;
+	unsigned g_cloakPasses, g_cloakPassesChanged;
 
 	size_t Size(const UnitVector* v)
 	{
@@ -453,6 +565,10 @@ namespace
 			g_mineCycles ? static_cast<double>(g_engineCycles) / static_cast<double>(g_mineCycles) : 0.0);
 		IDDrawSurface::OutptFmtTxt("[TargetCandidates] VERIFY %s: %u weapon scans, %u inside which a position or a vector changed",
 			when, g_scans, g_scansChanged);
+		IDDrawSurface::OutptFmtTxt("[TargetCandidates] VERIFY %s: %u cloak checks compared, %u differed; engine %llu cycles, this %llu cycles, %.2fx faster; %u cloak passes (%u changed)",
+			when, g_anyCalls, g_anyDiffer, g_anyEngineCycles, g_anyMineCycles,
+			g_anyMineCycles ? static_cast<double>(g_anyEngineCycles) / static_cast<double>(g_anyMineCycles) : 0.0,
+			g_cloakPasses, g_cloakPassesChanged);
 	}
 
 	// What the columns are read from: every player's two vectors, their bounds and each listed unit's
@@ -527,6 +643,29 @@ namespace
 			free_SafeWay(timed.begin);
 		if (g_calls % kProgressEvery == 0)
 			LogTimes("so far");
+	}
+
+	BYTE __stdcall AnyAndCompare(unsigned player, const int* point, int radius)
+	{
+		++g_anyCalls;
+		BYTE ref = 0, mine = 0;
+		const AnyEnemyFn engineFn = reinterpret_cast<AnyEnemyFn>(g_anyPatch.Engine());
+		auto engine = [&] { ref  = engineFn(player, point, radius); };
+		auto ours   = [&] { mine = Any(player, point, radius); };
+		if (g_anyCalls & 1)
+		{
+			g_anyEngineCycles += Timed(engine);
+			g_anyMineCycles   += Timed(ours);
+		}
+		else
+		{
+			g_anyMineCycles   += Timed(ours);
+			g_anyEngineCycles += Timed(engine);
+		}
+		if ((ref != 0) != (mine != 0) && g_anyDiffer++ < 8)
+			IDDrawSurface::OutptFmtTxt("[TargetCandidates] VERIFY: cloak check differs: player %u radius %d, %u here against the engine's %u",
+				player, radius, static_cast<unsigned>(mine != 0), static_cast<unsigned>(ref != 0));
+		return mine;
 	}
 #endif
 
@@ -639,6 +778,7 @@ namespace
 		g_columns[0].record = g_columns[1].record = nullptr;
 		const int result = reinterpret_cast<ScanFn>(kScanAddr)(scanner, param);
 		g_inScan = false;
+		g_columns[0].record = g_columns[1].record = nullptr;
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		++g_scans;
 		if (ColumnSources() != before && g_scansChanged++ < 8)
@@ -647,9 +787,53 @@ namespace
 		return result;
 	}
 
+	bool g_cloakRefused;
+
+	bool CloakPassUnchanged()
+	{
+		if (g_cloakRefused)
+			return false;
+		if (std::memcmp(reinterpret_cast<const BYTE*>(kCloakPassAddr), kCloakPassBytes, sizeof(kCloakPassBytes)) == 0)
+			return true;
+		g_cloakRefused = true;
+		IDDrawSurface::OutptFmtTxt("[TargetCandidates] the cloak pass at 0x%08X changed after install; its checks walk the records", kCloakPassAddr);
+		return false;
+	}
+
+	// Wraps the simulation's call to DrawOtherPlayer_MAPPEDMEM (0x467440) at 0x46556D so that its
+	// pass 3 cloak proximity loop (0x467672..0x4676FE) reuses seen-vector columns across units.
+	void __cdecl RadarCall()
+	{
+#if TDRAW_TARGET_CANDIDATES_VERIFY
+		const unsigned __int64 before = ColumnSources();
+#endif
+		const bool prev = g_inCloakPass;
+		g_inCloakPass = CloakPassUnchanged();
+		g_columns[0].record = nullptr;
+		reinterpret_cast<RadarPassFn>(kRadarPassAddr)();
+		g_inCloakPass = prev;
+		g_columns[0].record = nullptr;
+#if TDRAW_TARGET_CANDIDATES_VERIFY
+		++g_cloakPasses;
+		if (ColumnSources() != before && g_cloakPassesChanged++ < 8)
+			IDDrawSurface::OutptFmtTxt("[TargetCandidates] VERIFY: a position or a vector changed inside a cloak pass");
+#endif
+	}
+
 	// SingleHook keeps the pointer to its replacement bytes, so the operands live here.
 	DWORD g_scanCallOperands[2];
 	std::unique_ptr<SingleHook> g_scanHooks[2];
+	DWORD g_radarCallOperand;
+	std::unique_ptr<SingleHook> g_radarHook;
+
+	void FreeColumns()
+	{
+		for (Columns& c : g_columns)
+		{
+			delete[] c.x;
+			c = Columns();
+		}
+	}
 
 	void RemoveScan()
 	{
@@ -660,11 +844,14 @@ namespace
 			g_scanHooks[i].reset();   // restores the stock operand
 			FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(kScanCallSites[i]), 5);
 		}
-		for (Columns& c : g_columns)
-		{
-			delete[] c.x;
-			c = Columns();
-		}
+	}
+
+	void RemoveRadar()
+	{
+		if (!g_radarHook)
+			return;
+		g_radarHook.reset();
+		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(kRadarCallSite), 5);
 	}
 
 	// Retargets the scan's two calls to ScanCall().
@@ -689,33 +876,77 @@ namespace
 		}
 		IDDrawSurface::OutptFmtTxt("[TargetCandidates] installed: the weapon scan's columns (the calls to 0x4089A0 at 0x408C9A and 0x408CA7, in 0x408C40)");
 	}
+
+	// Retargets 0x46556D (the simulation's call to 0x467440) to RadarCall().
+	void InstallRadar()
+	{
+		if (g_radarHook)
+			return;
+		if (std::memcmp(reinterpret_cast<const BYTE*>(kCloakPassAddr), kCloakPassBytes, sizeof(kCloakPassBytes)) != 0)
+		{
+			IDDrawSurface::OutptFmtTxt("[TargetCandidates] pass 3 of 0x467440 at 0x%08X does not match stock bytes; no cloak columns", kCloakPassAddr);
+			return;
+		}
+		const BYTE* const call = reinterpret_cast<const BYTE*>(kRadarCallSite);
+		if (call[0] != 0xE8 || kRadarCallSite + 5 + *reinterpret_cast<const DWORD*>(call + 1) != kRadarPassAddr)
+		{
+			IDDrawSurface::OutptFmtTxt("[TargetCandidates] 0x%08X is not the stock call of 0x467440; no cloak columns", kRadarCallSite);
+			return;
+		}
+		g_radarCallOperand = reinterpret_cast<DWORD>(&RadarCall) - (kRadarCallSite + 5);
+		g_radarHook = std::make_unique<SingleHook>(kRadarCallSite + 1, 4, INLINE_UNPROTECTEVINMENT,
+			reinterpret_cast<LPBYTE>(&g_radarCallOperand));
+		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(kRadarCallSite), 5);
+		if (*reinterpret_cast<const DWORD*>(kRadarCallSite + 1) != g_radarCallOperand)
+		{
+			RemoveRadar();
+			IDDrawSurface::OutptFmtTxt("[TargetCandidates] 0x%08X did not read back; no cloak columns", kRadarCallSite);
+			return;
+		}
+		IDDrawSurface::OutptFmtTxt("[TargetCandidates] installed: cloak pass columns (call to 0x467440 at 0x46556D, pass 3 at 0x467672)");
+	}
 }
 
 namespace TargetCandidates
 {
-	// External linkage so that the link map lists it.
+	// External linkage so that the link map lists them.
 	void __stdcall FindCandidates(unsigned player, const int* point, int radius, int /*unused*/, UnitVector* out)
 	{
 		List(player, point, radius, out);
+	}
+
+	BYTE __stdcall AnyEnemyInRange(unsigned player, const int* point, int radius)
+	{
+		return Any(player, point, radius);
 	}
 
 	void Install()
 	{
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		g_patch.Install(&FindAndCompare, "installed with VERIFY: every call is compared against the engine's function", kPrologueLen);
+		g_anyPatch.Install(&AnyAndCompare, "installed with VERIFY: every cloak check is compared against 0x40B0D0", kAnyPrologueLen);
 #else
 		g_patch.Install(&FindCandidates, "installed: enemies-in-range search at 0x40AD80");
+		g_anyPatch.Install(&AnyEnemyInRange, "installed: cloak proximity check at 0x40B0D0");
 #endif
 		if (g_patch.Installed())
 			InstallScan();
+		if (g_anyPatch.Installed())
+			InstallRadar();
 	}
 
 	void Shutdown()
 	{
-		if (!g_patch.Installed())
+		const bool anyInstalled = g_patch.Installed() || g_anyPatch.Installed();
+		if (!anyInstalled)
 			return;
 		RemoveScan();
-		g_patch.Remove();
+		RemoveRadar();
+		FreeColumns();
+		if (g_patch.Installed())
+			g_patch.Remove();
+		if (g_anyPatch.Installed())
+			g_anyPatch.Remove();
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		LogTimes("total");
 #endif
