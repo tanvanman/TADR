@@ -218,9 +218,11 @@ static DWORD preparedCallerAddress=0x00498F9Du;
 void* _AddressOfReturnAddress(){return &preparedCallerAddress;}
 static unsigned nativeLeftClicks=0,nativeRightClicks=0;
 static unsigned char nativeBuildColor=6;
+static unsigned nativeBuildColorWrites=0;
 void* GetCurrentProcess(){return nullptr;}
 bool WriteProcessMemory(void*,void* address,const void* data,std::size_t size,void*) {
     assert(reinterpret_cast<std::uintptr_t>(address)==0x00469E7Fu && size==1);
+    ++nativeBuildColorWrites;
     nativeBuildColor=*static_cast<const unsigned char*>(data);return true;
 }
 using PInlineX86StackBuffer=void*;
@@ -831,7 +833,10 @@ static void TestPreparedPreviewColorAndRefusedFeedback() {
     color.ta.PrepareOrder_Type=ordertype::BUILD;color.ta.BuildUnitID=3;
     assert(ProbePreparedExtractorBuild(&color.defs[3],Packed(17,17),1,&color.owner())==1);
     assert(nativeBuildColor==6);
-    nativeBuildColor=10;TestGridSpot_Start_Proc(nullptr);assert(nativeBuildColor==6);
+    nativeBuildColor=10;nativeBuildColorWrites=0;
+    TestGridSpot_Start_Proc(nullptr);assert(nativeBuildColor==6 && nativeBuildColorWrites==1);
+    // Repeated TestGridSpot probes while already green must skip WriteProcessMemory.
+    TestGridSpot_Start_Proc(nullptr);assert(nativeBuildColor==6 && nativeBuildColorWrites==1);
     for(int failure:{0,1,2,3,4}) {
         World world;world.ta.PrepareOrder_Type=ordertype::BUILD;world.ta.BuildUnitID=3;
         // Native preview was valid before the site/queue changed.
@@ -1271,6 +1276,9 @@ def build_harness(source):
     native_eligibility = extract(kickout, "bool ConstructionKickout::IsUnitControlledByPlayerOrCheats(")
     assert "CanEvacuate(" in native_eligibility and "LocalHumanPlayer_PlayerID" in native_eligibility
     color = extract(kickout, "void ConstructionKickout::ResetBuildSquareColor()")
+    color_bridge = "reinterpret_cast<const volatile char*>(0x469e7f)"
+    assert color.count(color_bridge) == 1
+    color = color.replace(color_bridge, "reinterpret_cast<const volatile char*>(&nativeBuildColor)")
     color += "\n" + extract(kickout, "int __stdcall TestGridSpot_Start_Proc(")
     methods = color + "\n\n" + evacuation + "\n\n" + methods
     site_probe = extract(source,"struct SiteProbe") + ";"
