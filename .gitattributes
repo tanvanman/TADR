@@ -19,3 +19,8 @@
 *.dll  binary
 *.exe  binary
 *.map  -text
+
+# The engine map's index is generated: GitHub folds its diffs. After a merge, `engine_map.py check`
+# says if it needs rebuilding.
+docs/engine-map/index/*.md          linguist-generated
+docs/engine-map/address-index.md    linguist-generated
