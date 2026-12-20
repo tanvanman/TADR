@@ -59,8 +59,19 @@ using namespace std;
 #include "BallisticDivZeroGuard.h"
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
+#include "AiProfileGuard.h"
+#include "DataGuard.h"
+#include "FeatureGuard.h"
+#include "GuiGuard.h"
+#include "MapGuard.h"
+#include "MissionGuard.h"
+#include "TranslationGuard.h"
+#include "PathGuard.h"
+#include "TdfGuard.h"
 #include "TntGuard.h"
 #include "StaleAttackerGuard.h"
+#include "UnitGuard.h"
+#include "WeaponGuard.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -380,6 +391,21 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
+#if TDF_GUARD_ENABLE
+		// Each compares the ranges its kRelied lists and patches the sites its Install() lists. Nothing else patches either in this
+		// process, but for what is named here. The recorder's splices named here come when it loads, after these have compared.
+		TdfGuard::Install();                 // the text files' parser 0x4C3E40, whole
+		MapGuard::Install();                 // after TdfGuard, which it needs: 0x435430 whole; calls 0x434D40, 0x434D5A, 0x434D7A, 0x435A6B, 0x435F91, 0x435FA2, 0x43602C, 0x436103, 0x436114, 0x436163, 0x436174, 0x423254, 0x444AA8, 0x444C77, 0x444DFE, 0x444F47, 0x444FCC, 0x444FF4, 0x4450B2, 0x44A502, 0x47AAD5, 0x47AAF7, 0x47AB7C, 0x47ABA6, 0x47AC6A, 0x47AF77, 0x487C43, 0x48E2CC, 0x48E38A, 0x48E496, 0x48E57F, 0x496FA9; 0x487C6F, 0x436E2D, 0x47AF87, 0x47A9DF, 0x444D99, 0x4A1F67 (the recorder splices 0x436556, in a compared range and at no site, and calls 0x434BF0)
+		PathGuard::Install();                // 0x4290F0 whole, 0x4BC4B0, 0x4BC5D3, 0x4BC66F, 0x4BC7CA (the recorder calls the first two, and 0x4BC640)
+		WeaponGuard::Install();              // 0x42E3E7, 0x42EC8C, 0x42ED4C, 0x42EDBF, 0x42EDFA, 0x42EE36, 0x42EE85, 0x42EEC0, 0x42F340, 0x439D64 (not beside BuildWeaponSlotGuard), 0x49A764, 0x49A792, 0x49B8B3, 0x49BF44, 0x49CE68, 0x49CF18; after BallisticDivZeroGuard, which compares 0x49CE2E..0x49CE74 and 0x49CF13..0x49CF1A first (WeaponIdOverflow and WeaponTdfHook are at 0x42E310, 0x42E468 and 0x42E4AB, AreaDamageOverflow at 0x49A206..0x49A24E, the recorder at 0x42E46E and, with its WeaponsIDPatch, at 0x42EC99 and 0x49A769, the last two in compared ranges and at no site)
+		FeatureGuard::Install();             // 0x4224B0, 0x42257B, 0x40516C
+		UnitGuard::Install();                // 0x42AA65, 0x42AC7A, 0x42CF75, 0x42CFAC, 0x42D269, 0x42D39B, 0x42D972, 0x42DA58, 0x4918CA (JunkYardmapFix is at 0x42CF5E, UnitDefExtensions at 0x42AC7E, CanBuildArrayBufferOverrunFix at 0x42DAC7)
+		AiProfileGuard::Install();           // 0x4B7440 and 0x4B7A30 whole, the call at 0x4179CF
+		MissionGuard::Install();             // 0x4AC4C0, 0x476CD0 and 0x41EAA0 whole, 0x41DC97, 0x43523E, 0x476AA7, 0x476AC6, 0x476B2C, 0x477313, 0x4AF41E, 0x4AF53A
+		GuiGuard::Install();                 // 0x4AAA17, 0x4AAA6E, 0x4AAA92, 0x4AAA9E, 0x4AAFAB, 0x4AAFB0 and 0x4AEB28 in the load of a menu; 0x4A094A, 0x4A0B59, 0x4A1C08, 0x4A4EC0, 0x4A5E14, 0x4A8E68; calls 0x441D30, 0x442267, 0x45BAA4, 0x45D0DB, 0x477425, 0x478428, 0x47BC19
+		DataGuard::Install();                // 0x429F50, 0x431ADA, 0x42DDE3, 0x433195, 0x4333D9, 0x433500, 0x433733, 0x43375B, 0x45F9A1, 0x467CA1, 0x4768D6, 0x4768DB, 0x47A8FE, 0x47B1F0, 0x47FDA6, 0x483BB3, 0x49134D (the recorder splices 0x429F61, in a compared range and at no site)
+		TranslationGuard::Install();         // the calls of 0x4C5740 and 0x4E42B0 in its two tables (the recorder's ClockPosition writes the format before one, at 0x46A254)
+#endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
@@ -435,6 +461,19 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TNT_GUARD_ENABLE
 		TntGuard::Shutdown();
+#endif
+#if TDF_GUARD_ENABLE
+		TranslationGuard::Shutdown();
+		DataGuard::Shutdown();
+		GuiGuard::Shutdown();
+		MissionGuard::Shutdown();
+		AiProfileGuard::Shutdown();
+		UnitGuard::Shutdown();
+		FeatureGuard::Shutdown();
+		WeaponGuard::Shutdown();
+		PathGuard::Shutdown();
+		MapGuard::Shutdown();
+		TdfGuard::Shutdown();
 #endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Shutdown();

@@ -513,7 +513,16 @@ namespace
 		unsigned size = 0;
 		void* blob = reinterpret_cast<ReadFn>(VA_READ)(path, &size);
 		if (!blob)
+		{
+			// No file: the engine's unit has no script either, and crashes the same. Mods ship such types
+			// on purpose, for what is bought and never made, so only the log tells.
+			if (type != kNoType)
+			{
+				s_disabled[type] = 1;
+				IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s is not there: unit type %u cannot be made", path, type);
+			}
 			return blob;
+		}
 		EnterCriticalSection(&s_lock);
 		Retire(blob);                       // a script still mapped here is another file's, freed unreleased
 		LeaveCriticalSection(&s_lock);

@@ -68,6 +68,15 @@ struct _Position_Dword  ;
 struct _COBHandle;
 struct MapStartPosStruct;
 
+// A std::vector as the engine's compiler has it.
+template <class T> struct EngineVector
+{
+	int unknown00;
+	T* first;
+	T* end;
+	T* cap;
+};
+
 struct Point3{
 	int x;
 	int y;
@@ -186,14 +195,17 @@ struct WeaponStruct {
   int ModelDebris;                 // 0x74
   GafAnimStruct *LandExplodeAsGFX;
   GafAnimStruct *WaterExplodeAsGFX;
-  char data4[0x54];
+  char ModelName[0x40];            // 0x80: the file of the model at ModelDebris; empty when shared (0x42F340)
+  char data4[0x14];
   short Damage; //d4
   short AOE;
   float EdgeEffectivnes;
   short Range;
   short data5;
   unsigned int coverage;
-  char data6[0x26];
+  char data6a[2];
+  unsigned short weapontimer;      // 0xE6: in ticks (0x42E5D8)
+  char data6[0x22];
   unsigned char ID;
   char data8[1];
   char RenderType;
@@ -579,7 +591,11 @@ struct TAdynmemStruct{
 	_GAFSequence * nuclogo ;//00147E7
 	char data26__[0x30];
 	_GAFSequence * igpaused;
-	char data26_[0x60];///[0x94];
+	// The pictures of each side's bars, loaded at 0x429F2B for the five of RaceSideDataAry.
+	_GAFSequence * SideTopPictures[5];		//0x1481F
+	_GAFSequence * SidePanelPictures[5];	//0x14833
+	_GAFSequence * SideBottomPictures[5];	//0x14847
+	char data26_[0x24];
 	_GAFSequence * cursor_ary [0x15];//0x1487F
 	_GAFSequence * pathicon;		//0x148d3
 
@@ -594,7 +610,10 @@ struct TAdynmemStruct{
 	//char data9[0x6270];
 	ExplosionStruct Explosions[300]; //0x1491F
 	LPVOID CalcedExplosion; //0x1AB8F
-	char data29[0x1D28C];					//0x1AB93
+	char data29[0x1D280];					//0x1AB93
+	void* SoundCategories;					//0x37e13: gamedata\sound.tdf's, 0x160 bytes each
+	unsigned int SoundCategoryCount;		//0x37e17
+	char data29b[4];						//0x37e1b
 	unsigned int  ScreenWidth;				//0x37e1f
 	unsigned int  ScreenHeight ;			//0x37e23
 
@@ -680,7 +699,8 @@ struct TAdynmemStruct{
 	unsigned int  bps;
 	unsigned int  field_391C7;
 	unsigned int  field_391CB;
-	char field_391CF[26];
+	char MissionResults[25];  //0x391CF: 'W', 'L' or 'U' for each mission of a campaign (0x41DC97)
+	char field_391E8;
 	GameingState *GameingState_Ptr; //0x391E9
 	void *LevelObjective; //0x391ED: the level's objective (its +0x88 dword arms the end tests)
 	int State_GUI_CallBack;//0x0391F1
@@ -858,11 +878,22 @@ struct MissionUnitsStruct {
 	short Player;	// 1..10	// 0x0022
 };								// 0x0024
 
+// A feature a map's schema places (0x42318D reads them).
+struct MapFeatureStruct {
+	char Name[0x80];
+	int X;
+	int Y;
+};								// 0x0088
+
 struct GameingState{
 	unsigned int  State;		// 0x0000
-	char data[0x200];			// 0x0004
-	char TNTFile[MAX_PATH];		// 0x0204
-	char data2[0x0a28];			// 0x0308
+	char data[0x100];			// 0x0004
+	// The paths of the files the map names, 0x100 bytes each, by the slot 0x435430 is given: TNTFile is 1.
+	char MapFile0[0x100];		// 0x0104
+	char TNTFile[0x100];		// 0x0204
+	char MapFile2[7][0x100];	// 0x0304
+	int TNTFileSize;			// 0x0a04
+	char data2[0x0328];			// 0x0a08
 	unsigned surfaceMetal;		// 0x0d30
 	unsigned minWindSpeed;		// 0x0d34
 	unsigned maxWindSpeed;		// 0x0d38
@@ -874,6 +905,8 @@ struct GameingState{
 	unsigned uniqueIdentifierCount;// 0x0db0
 	MapStartPosStruct* mapStartPosAry_;// 0x0db4
 	unsigned mapStartPosCount;	// 0x0db8
+	MapFeatureStruct* mapFeatures;	// 0x0dbc: those the schema places, besides the TNT's
+	int mapFeatureCount;		// 0x0dc0
 };
 
 struct MapStartPosStruct
@@ -898,6 +931,24 @@ struct PlayerInfoStruct
 	char data2[3];				// 0x0098
 	unsigned short PropertyMask;// 0x009b // & 0x4000:location random(0)/fixed(1)
 };
+
+// The start of a movement class of gamedata's moveinfo.tdf (0x440340).
+struct MovementClassStruct {
+	int unknown00;
+	short FootprintX;			// 0x0004
+	short FootprintZ;			// 0x0006
+};
+static_assert(offsetof(MovementClassStruct, FootprintX) == 0x04, "MovementClassStruct::FootprintX moved");
+static_assert(offsetof(MovementClassStruct, FootprintZ) == 0x06, "MovementClassStruct::FootprintZ moved");
+
+// A console command or a line of an AI profile, cut into its words (0x4B7440).
+struct CommandWords {
+	char* Word[20];				// each in Text
+	char Text[0x80];			// 0x0050
+	int Count;					// 0x00D0
+};
+static_assert(offsetof(CommandWords, Text) == 0x50, "CommandWords::Text moved");
+static_assert(offsetof(CommandWords, Count) == 0xD0, "CommandWords::Count moved");
 
 // A COB script file's header. In the file each pointer is an offset from the header; the load 0x4B2450
 // adds the file's address to each (0x4B24A7..0x4B2527), and to every entry of the three tables below.
@@ -1727,7 +1778,9 @@ typedef struct _GUI6IDControl
 	char commonattribs;
 	char field_2B[8];
 	char help[128];
-	char field_B3[49];
+	char field_B3[15];
+	_GAFFrame * picture;     // 0xC2: shown in the box, freed by whoever replaces it (0x444AE9)
+	char field_C6[30];
 	int hotornot;
 	char field_E8[98];
 	int TAMainPtr;
@@ -2104,6 +2157,28 @@ enum class FeatureMasks
 };
 
 #define PLAYERNUM (10)
+
+// Read by the guards against damaged files, some of it from their inline assembly.
+static_assert(offsetof(WeaponStruct, ModelName)               == 0x80,   "WeaponTypedef.ModelName");
+static_assert(offsetof(WeaponStruct, Damage)                  == 0xD4,   "WeaponTypedef.Damage");
+static_assert(offsetof(WeaponStruct, weapontimer)             == 0xE6,   "WeaponTypedef.weapontimer");
+static_assert(offsetof(UnitDefStruct, YardMap)                == 0x14E,  "UnitDefStruct.YardMap");
+static_assert(offsetof(TAdynmemStruct, WreckageInfo)          == 0x1420B,"TAdynmemStruct.WreckageInfo");
+static_assert(offsetof(TAdynmemStruct, SoundCategories)       == 0x37E13,"TAdynmemStruct.SoundCategories");
+static_assert(offsetof(TAdynmemStruct, RaceCounter)           == 0x37F39,"TAdynmemStruct.RaceCounter");
+static_assert(offsetof(TAdynmemStruct, MissionResults)        == 0x391CF,"TAdynmemStruct.MissionResults");
+static_assert(offsetof(WeaponStruct, ID)                      == 0x10A,  "WeaponTypedef.ID");
+static_assert(offsetof(TAdynmemStruct, SideTopPictures)       == 0x1481F,"TAdynmemStruct.SideTopPictures");
+static_assert(offsetof(TAdynmemStruct, cursor_ary)            == 0x1487F,"TAdynmemStruct.cursor_ary");
+static_assert(offsetof(TAdynmemStruct, ScreenWidth)           == 0x37E1F,"TAdynmemStruct.ScreenWidth");
+static_assert(offsetof(TAdynmemStruct, GameingState_Ptr)      == 0x391E9,"TAdynmemStruct.GameingState_Ptr");
+static_assert(offsetof(GameingState, TNTFile)                 == 0x204,  "GameingState.TNTFile");
+static_assert(offsetof(GameingState, TNTFileSize)             == 0xA04,  "GameingState.TNTFileSize");
+static_assert(offsetof(GameingState, surfaceMetal)            == 0xD30,  "GameingState.surfaceMetal");
+static_assert(offsetof(GameingState, mapStartPosAry_)         == 0xDB4,  "GameingState.mapStartPosAry_");
+static_assert(offsetof(GameingState, mapFeatures)             == 0xDBC,  "GameingState.mapFeatures");
+static_assert(sizeof(MapFeatureStruct)                        == 0x88,   "MapFeatureStruct stride");
+static_assert(offsetof(GUI6IDControl, picture)                == 0xC2,   "GUI6IDControl.picture");
 
 // Layout guards for the fields OffMapAircraft.cpp depends on: a shift here is a build error
 // rather than a silently wrong hook.

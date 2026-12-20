@@ -719,3 +719,12 @@
 #if STALE_ATTACKER_GUARD_ENABLE != 0 && STALE_ATTACKER_GUARD_ENABLE != 1
 #error "STALE_ATTACKER_GUARD_ENABLE must be 0 or 1"
 #endif
+
+// TdfGuard.h: TDF, FBI, OTA and GUI files are read by TADR's own parser. It gives the tree the engine's
+// gives, checksums included, so a lobby may mix builds; only a value mended in a damaged file can differ.
+#ifndef TDF_GUARD_ENABLE
+#error "config_*.h must define TDF_GUARD_ENABLE"
+#endif
+#if TDF_GUARD_ENABLE != 0 && TDF_GUARD_ENABLE != 1
+#error "TDF_GUARD_ENABLE must be 0 or 1"
+#endif
