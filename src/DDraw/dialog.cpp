@@ -419,7 +419,9 @@ void Dialog::OnMouseInsideDialog(int /*mx*/, int /*my*/)
 
 int Dialog::GetClickSnapOverrideKey()
 {
-	return m_clickSnapOverrideVirtualKeyField->m_vk;
+	// Only a config with a mex or wreck snap radius builds this field, but every config rotates
+	// the build cursor with the key and names it in the rotate tip.
+	return m_clickSnapOverrideVirtualKeyField ? m_clickSnapOverrideVirtualKeyField->m_vk : VK_MENU;
 }
 
 int Dialog::GetRotateBuildKey()

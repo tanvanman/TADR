@@ -69,20 +69,15 @@
 #define SELFHEAL_RATE_ENABLE 0
 #define SELFHEAL_RATE_FBI_KEY "HealTime"
 
-//
-// COB script VM -- opcode dispatch
-//
-// See CLAUDE.md / config_escalation.h -- the splice window and every
-// hardcoded address are specific to Escalation GOLD 10.1/10.2's TotalA.exe,
-// so this stays off here unless someone re-verifies it against this config's
-// own exe.  See ai-reference/simulation-performance/COB_DISPATCH_PROJECT.md.
-#define COB_DISPATCH_TABLE_ENABLE 0
-
 // Arena size from unsigned RAM (ArenaCapacityFix.h). Escalation's TotalA.exe only; the splice verifies its bytes.
 #define ARENA_CAPACITY_FIX_ENABLE 0
 
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
+
+// Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
+// it touches memory its thread does not own or ends the game, so every player needs the same build.
+#define COB_INTERPRETER_ENABLE 1
 
 // Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
 // (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
@@ -254,3 +249,7 @@
 // A new unit's COB statics start at zero instead of as the heap left them, as script authors write for;
 // see CobStatics.h. Changes what a script that reads a static before writing it does.
 #define COB_STATICS_ZERO_ENABLE 1
+
+// A map's TNT file is checked when it is read: a damaged or malicious one is refused with a message
+// instead of crashing the game or running code from it; see TntGuard.h.
+#define TNT_GUARD_ENABLE 1

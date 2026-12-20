@@ -59,7 +59,6 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   repair rate exploit fix  [3]                                n     y     n      n     n      n      n
   wrecks of aircraft killed over land fall to the ground      n     y     n      n     n      n      n
   stockpile build-percent / weapon-slot crash guard  [4]      n     y     n      n     n      n      n
-  COB opcode jump table (speed only, same behaviour)  [4]     n     y     n      n     n      n      n
   unit-picture cache sized from RAM above 2 GB  [4]           n     y     n      n     n      n      n
   allied queued-build overlays                                y     n     n      n     n      n      n
   enhanced allied resource bars and replay totals             y     n     n      n     y      n      n
@@ -134,6 +133,20 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.20.2
+- A damaged or malicious map file is refused with a message instead of crashing the game or running code from it (thanks
+  Code-Herder)
+
+*2026.12.20
+- Unit scripts run on TADR's own interpreter: a crafted or broken unit script can no longer write outside its unit's
+  memory, a divide by zero in a script no longer ends the game, and a unit type whose script file is malformed is
+  disabled, with a line in the chat (thanks Code-Herder; see NEW FEATURES IN DETAIL)
+- COB_DISPATCH_TABLE_ENABLE is removed with its module; it was 1 for Escalation only (speed-only, no results change).
+
+*2026.12.19.2
+- Alt + mouse wheel no longer opens the megamap, X + wheel sets the spacing of a build line again, and hovering a building
+  that can be rotated no longer crashes the game (thanks Code-Herder)
 
 *2026.12.19
 - Fixed a crash in games played after .ehaoff, and TA's build rectangle no longer stays hidden in the next game after a
@@ -567,6 +580,21 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- COB script interpreter
+  Every unit's COB scripts run on TADR's own interpreter. Results are the
+  engine's, except where the engine's interpreter would touch memory outside the
+  unit or end the game. For modders:
+  - a script's stack may pass 32 words, up to 128, as long as it never waits
+    holding more than 32;
+  - a divide by zero gives 1000 instead of crashing the game;
+  - a script file whose code, tables or names lie outside the file, or that
+    counts past the interpreter's limits, is not loaded and its unit type cannot
+    be built; the chat shows "<name> (<UnitName>) disabled:" and the file;
+  - a thread that would reach outside its unit stops, logged once per script in
+    tdrawlog.txt as "[CobInterpreter] <path>: EXACT stopped a thread at word N".
+  A mod whose ini sets the recorder's IncScriptSlotsLimit keeps the engine's
+  interpreter. Every player in a game needs the same build.
 
 - COB static variables start at zero
   For modders: a new unit's script static-vars are now 0 when Create starts.

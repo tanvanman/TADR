@@ -183,7 +183,9 @@ namespace
 	// and z dwords) of anything; the four `lea` of +0x6A among them (0x40B816, 0x40B845, 0x49AD2E,
 	// 0x49AD3E) pass a point to read. The vectors are written by the players' scan 0x40AA40 alone,
 	// which is not among them. The one script start, ClearTarget's at 0x48A149, pushes 0 for `now`:
-	// 0x4B0B00 then jumps past both of its run loops (0x4B0B84), so no script runs inside the scan.
+	// 0x4B0B00 then jumps past both of its run loops (0x4B0B84), so no script runs inside the scan;
+	// under COB_INTERPRETER_ENABLE 0x4B0B00 is CobInterpreter's, whose start with `now` 0 likewise
+	// runs no script and writes no unit's position.
 	// (DISASSEMBLED.) Only the game thread runs the scan or 0x40AD80: the pathfinder's helper threads
 	// search the grid in their own code and share nothing with them.
 	// TADR's own code in that reach decides or reads and stores nothing there: SurfaceFire

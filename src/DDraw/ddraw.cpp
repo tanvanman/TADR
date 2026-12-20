@@ -59,6 +59,7 @@ using namespace std;
 #include "BallisticDivZeroGuard.h"
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
+#include "TntGuard.h"
 #include "SavedGameLoad.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
@@ -75,12 +76,12 @@ using namespace std;
 #include "TeamColorNanolathe.h"
 #include "RepairRateFix.h"
 #include "SelfHealRate.h"
-#include "CobDispatchTable.h"
 #include "ArenaCapacityFix.h"
 #include "TargetCandidates.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
 #include "ExactFpu.h"
+#include "CobInterpreter.h"
 #include "BuildWeaponSlotGuard.h"
 #include "TransportedExplosions.h"
 #if TRANSPORT_ANIMATIONS_ENABLE
@@ -352,9 +353,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if SELFHEAL_RATE_ENABLE
 		SelfHealRate::Install();             // own bytes only: 6-byte jmp at 0x48AF37 (regen block); RepairRateFix owns 0x41BD10
 #endif
-#if COB_DISPATCH_TABLE_ENABLE
-		CobDispatchTable::Install();
-#endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Install();
 #endif
@@ -364,6 +362,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
 #endif
+#if COB_INTERPRETER_ENABLE
+		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
+#endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();
 		VtolRepairBeamFix::Install();
@@ -372,6 +373,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if COB_STATICS_ZERO_ENABLE
 		CobStatics::Install();               // own bytes only: the rel32 of the call at 0x485DAC (the recorder's script-slot patch 0x485D74 and its NanoFrameUnits splice at 0x485DE1, 5 bytes returning to 0x485DE6, are outside it)
+#endif
+#if TNT_GUARD_ENABLE
+		TntGuard::Install();                 // LoadTNTFile 0x429660 and the menus' picture 0x4295B0, whole; nothing else patches them (the recorder calls the first, MapExtensions.pas; the megamap's hook 0x483638 is after its return; TABugFix's 0x4666C0 is in what the second's caller does next); and the call at 0x43742A in the map's checksum
 #endif
 		SavedGameLoad::Install();            // own bytes only: the rel32 of the call at 0x497581 (MultiplayerSchemaUnits' 0x49759F is outside it; the recorder source's Colors.pas jmps from the same address, no shipped recorder does)
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
@@ -427,6 +431,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		SavedGameLoad::Shutdown();
 #if COB_STATICS_ZERO_ENABLE
 		CobStatics::Shutdown();
+#endif
+#if TNT_GUARD_ENABLE
+		TntGuard::Shutdown();
 #endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Shutdown();
@@ -492,9 +499,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if SELFHEAL_RATE_ENABLE
 		SelfHealRate::Shutdown();
 #endif
-#if COB_DISPATCH_TABLE_ENABLE
-		CobDispatchTable::Shutdown();
-#endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
 #endif
@@ -503,6 +507,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ParticleWalk::Shutdown();
 		Pathfinder::Shutdown();
 		ExactFpu::Shutdown();
+#endif
+#if COB_INTERPRETER_ENABLE
+		CobInterpreter::Shutdown();
 #endif
 		BuildWeaponSlotGuard::Shutdown();
 		GroundToAirGuard::Shutdown();

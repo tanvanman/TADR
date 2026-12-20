@@ -49,6 +49,15 @@ NEWEST_H=$(find . \( -iname '*.h' -o -iname '*.hpp' \) -printf '%T@\n' | sort -n
 todo=()
 for s in "${SRCS[@]}"; do
 	o="$OBJ/$(echo "$s" | tr '/' '_' | sed 's/\.[^.]*$//').obj"
+	# The project can spell a name in another case than the file's (Dialog.cpp is dialog.cpp). cl
+	# opens it all the same, but -nt takes the file for absent, and so never newer than its object.
+	# $o keeps the project's spelling: the link derives the same name, and Wine would write another
+	# spelling into an object that is already there.
+	if [ ! -f "$s" ]; then
+		f="$(find . -ipath "./$s" -printf %P -quit)"
+		[ -n "$f" ] || { echo "ddraw.vcxproj lists $s, which is not in $DDRAW" >&2; exit 1; }
+		s="$f"
+	fi
 	if [ ! -f "$o" ] || [ "$s" -nt "$o" ] || awk -v a="$(stat -c %Y "$o")" -v b="$NEWEST_H" 'BEGIN{exit !(b>a)}'; then
 		todo+=("$s|$o")
 	fi

@@ -31,8 +31,8 @@ public:
 
 	// Compares the function with the stock bytes and, only on a match, places the JMP to `target`
 	// and reads it back. Logs one line either way: "<tag> <installed>" on success, otherwise the
-	// first differing byte or the failed readback. With `enginePrologue` (check builds) it first
-	// builds Engine(). Does nothing once installed.
+	// first differing byte or the failed readback. With `enginePrologue` it first builds Engine(),
+	// the stock function run from its first instructions. Does nothing once installed.
 	bool Install(const void* target, const char* installed, DWORD enginePrologue = 0);
 
 	// True when the function is the stock one, byte for byte; otherwise logs the first differing

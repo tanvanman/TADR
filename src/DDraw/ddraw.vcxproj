@@ -334,6 +334,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="BallisticDivZeroGuard.cpp" />
     <ClCompile Include="GuardStandingOrders.cpp" />
     <ClCompile Include="CobStatics.cpp" />
+    <ClCompile Include="TntGuard.cpp" />
     <ClCompile Include="SavedGameLoad.cpp" />
     <ClCompile Include="VtolPickupContentionFix.cpp" />
     <ClCompile Include="TransportQueueCapacity.cpp" />
@@ -368,7 +369,6 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="TeamColorNanolathe.cpp" />
     <ClCompile Include="RepairRateFix.cpp" />
     <ClCompile Include="SelfHealRate.cpp" />
-    <ClCompile Include="CobDispatchTable.cpp" />
     <ClCompile Include="ArenaCapacityFix.cpp" />
     <ClCompile Include="FunctionPatch.cpp" />
     <ClCompile Include="TargetCandidates.cpp" />
@@ -383,6 +383,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="VoteDialog.cpp" />
     <ClCompile Include="ParticleWalk.cpp" />
     <ClCompile Include="ExactFpu.cpp" />
+    <ClCompile Include="CobInterpreter.cpp" />
+    <ClCompile Include="CobVm.cpp" />
     <ClCompile Include="Pathfinder.cpp" />
     <ClCompile Include="PathSearch.cpp" />
     <ClCompile Include="LagSwitchGuard.cpp" />
@@ -414,6 +416,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="BallisticDivZeroGuard.h" />
     <ClInclude Include="GuardStandingOrders.h" />
     <ClInclude Include="CobStatics.h" />
+    <ClInclude Include="TntFile.h" />
+    <ClInclude Include="TntGuard.h" />
     <ClInclude Include="SavedGameLoad.h" />
     <ClInclude Include="VtolPickupContentionFix.h" />
     <ClInclude Include="TransportQueueCapacity.h" />
@@ -450,7 +454,6 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TeamColorNanolathe.h" />
     <ClInclude Include="RepairRateFix.h" />
     <ClInclude Include="SelfHealRate.h" />
-    <ClInclude Include="CobDispatchTable.h" />
     <ClInclude Include="ArenaCapacityFix.h" />
     <ClInclude Include="FunctionPatch.h" />
     <ClInclude Include="TargetCandidates.h" />
@@ -460,6 +463,9 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="AreaDamageOverflow.h" />
     <ClInclude Include="ParticleWalk.h" />
     <ClInclude Include="ExactFpu.h" />
+    <ClInclude Include="CobInterpreter.h" />
+    <ClInclude Include="CobVm.h" />
+    <ClInclude Include="StockCode.h" />
     <ClInclude Include="Pathfinder.h" />
     <ClInclude Include="PathSearch.h" />
     <ClInclude Include="GridClaimTieBreak.h" />

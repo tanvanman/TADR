@@ -267,6 +267,9 @@
     <ClCompile Include="CobStatics.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="TntGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="SavedGameLoad.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -357,9 +360,6 @@
     <ClCompile Include="SelfHealRate.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CobDispatchTable.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="ArenaCapacityFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -376,6 +376,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="ExactFpu.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CobInterpreter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CobVm.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Pathfinder.cpp">
@@ -770,6 +776,12 @@
     <ClInclude Include="CobStatics.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TntFile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TntGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="SavedGameLoad.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -872,9 +884,6 @@
     <ClInclude Include="SelfHealRate.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="CobDispatchTable.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="ArenaCapacityFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -891,6 +900,15 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ExactFpu.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CobInterpreter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CobVm.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="StockCode.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Pathfinder.h">
