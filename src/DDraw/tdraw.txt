@@ -135,6 +135,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.21
+- Fixed periodic late-game stuttering caused by redundant memory writes during AI building-placement checks (thanks
+  TAG_Venom)
+
 *2026.12.20.3
 - Fixed guarding units sometimes abandoning their guarded unit to chase an unrelated enemy unit after a previous attacker
   died and its unit slot was reused (prota; thanks TAG_Venom)
