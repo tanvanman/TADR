@@ -57,8 +57,6 @@ namespace
 			ta->PlayerUnitsNumber_Skim = static_cast<unsigned short>(limit);
 			ta->MaxUnitNumberPerPlayer = static_cast<unsigned short>(limit);
 		}
-		if (ta->GameingState_Ptr->State != gameingstate::MULTI)
-			ta->ActualUnitLimit = ta->PlayerUnitsNumber_Skim;
 		reinterpret_cast<LevelLoadFn>(VA_LEVEL_LOAD)();
 	}
 
@@ -85,7 +83,7 @@ namespace SavedGameLoad
 		if (!BytesAre(VA_LEVEL_LOAD_CALL, kStockSite, sizeof(kStockSite)))
 		{
 			IDDrawSurface::OutptTxt("[SavedGameLoad] DISABLED: unexpected TotalA.exe bytes at 0x00497581; a saved game "
-				"may crash or lose units when it loads");
+				"may lose units when it loads");
 			return;
 		}
 
@@ -103,12 +101,18 @@ namespace SavedGameLoad
 			return;
 		}
 
-		IDDrawSurface::OutptTxt("[SavedGameLoad] installed: a saved skirmish loads under its own unit limit, and scripts read the "
-			"real MAX_ID while a game loads (0x497581)");
+		IDDrawSurface::OutptTxt("[SavedGameLoad] installed: a saved skirmish loads under its own unit limit (0x497581)");
 	}
 
 	void Shutdown()
 	{
+		// Restored only while the call is still ours: the stock rel32 written behind another patch's opcode
+		// (the recorder source's Colors.pas jmps from here) would send its jmp astray. release() leaves the
+		// bytes alone, where the hook's destructor writes them back.
+		BYTE ours[5] = { 0xE8 };
+		std::memcpy(ours + 1, g_rel, sizeof(g_rel));
+		if (g_hook && !BytesAre(VA_LEVEL_LOAD_CALL, ours, sizeof(ours)))
+			g_hook.release();
 		g_hook.reset();
 	}
 }
