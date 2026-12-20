@@ -56,10 +56,9 @@ std::unique_ptr<InlineSingleHook> g_entry, g_preTag, g_postTag, g_reverseEntry, 
 // NOT stored on TA's SFX object, which would be cheaper: ExplosionStruct/DebrisStruct are opaque
 // blobs here (data2[6], data4[36]), so those bytes are UNKNOWN rather than known-free.
 //
-// 8192, not 4096: aux effects alone reach 3000 and the palette hooks also see explosion and
-// model-effect objects, so 4096 would run at a load factor where probe clusters can hit
-// kTagMaxProbe. Both arrays are zero-init, so they cost .bss, not file size.
-const unsigned kTagSlots = 8192;              // power of two
+// 65536 slots handle late-game multi-player burst volume without saturating probe chains.
+// Both arrays are zero-init, so they cost .bss, not file size.
+const unsigned kTagSlots = 65536;             // power of two
 const unsigned kTagMaxProbe = 64;             // bound the work; exceeding it just loses a tag,
                                               // which shows as a default-coloured nanolathe beam
 
@@ -69,6 +68,7 @@ enum { kTagEmpty = 0, kTagUsed = 1, kTagDead = 2 };
 TagEntry g_tagTable[kTagSlots];
 TagEntry g_tagScratch[kTagSlots];
 unsigned g_tagCount = 0;
+unsigned g_tagOccupied = 0;                   // live + tombstones; triggers early prune before saturation
 
 inline unsigned TagHash(void* key) {
 	// Pointers are 4/8/16-byte aligned, so the low bits carry no entropy -- mix them out.
@@ -105,6 +105,7 @@ void TagInsert(void* key, DWORD expiresAt, BYTE playerColor) {
 	}
 	if (firstFree < 0) return;                           // table saturated: drop the tag (cosmetic)
 	TagEntry& e = g_tagTable[firstFree];
+	if (e.state == kTagEmpty) ++g_tagOccupied;
 	e.key = key; e.expiresAt = expiresAt; e.playerColor = playerColor; e.state = kTagUsed;
 	++g_tagCount;
 }
@@ -126,6 +127,7 @@ void TagErase(void* key) {
 void TagClear() {
 	memset(g_tagTable, 0, sizeof(g_tagTable));
 	g_tagCount = 0;
+	g_tagOccupied = 0;
 }
 BYTE g_pendingPlayerColor = 0xFF;
 BYTE g_nanoframePlayerColor = 0xFF;
@@ -204,10 +206,11 @@ TAdynmemStruct* GetTADynmem() {
 }
 
 void PruneExpiredTags(DWORD gameTime) {
-	if (gameTime - g_lastPruneTime < 90) return;
+	if (g_tagOccupied == 0) { g_lastPruneTime = gameTime; return; }
+	if (gameTime - g_lastPruneTime < 90 && g_tagOccupied < (kTagSlots / 2)) return;
 	g_lastPruneTime = gameTime;
 	// Rebuild from the survivors: drops expired entries AND clears the tombstones erase leaves
-	// behind, so probe chains stay short. Same O(capacity) walk the map version did.
+	// behind, so probe chains stay short and tags are not dropped under heavy multi-player load.
 	unsigned survivors = 0;
 	for (unsigned i = 0; i < kTagSlots; ++i) {
 		const TagEntry& e = g_tagTable[i];
@@ -249,32 +252,25 @@ int __stdcall NanoframeColorsProc(PInlineX86StackBuffer p) {
 	return 0;
 }
 
-void SetPending(UnitStruct* unit) {
-	g_pendingPlayerColor = 0xFF;
-	if (!unit || !unit->Owner_PlayerPtr0 || !unit->Owner_PlayerPtr0->PlayerInfo) return;
-	const BYTE color = unit->Owner_PlayerPtr0->PlayerInfo->PlayerLogoColor;
-	if (color >= kPlayerColorCount) return;
-	g_pendingPlayerColor = color;
-}
-
-// Memo cache for the nearest-unit lookup below.
+// Memo cache + compact spatial grid for the nearest-unit fallback lookup below.
 //
-// SetPendingForSource runs from EmitSfx_NanoParticles (0x004720D0, 9+ call sites in the order
-// handlers) and used to scan all 15,000 unit slots per call to produce ONE colour byte. Live
-// sampling put ~37% of TA's main thread in that scan. The emitter is handed only a point, so the
-// builder identity genuinely isn't available -- but a builder's emission point is bit-stable while
-// it builds, so the answer memoises.
+// SetPendingForSource runs from EmitSfx_NanoParticles (0x004720D0) and EmitSfx_NanoParticlesReverse
+// (0x00472200). During order dispatch the emitting unit is known in O(1), but calls outside order
+// dispatch only pass a world position. A 64-slot exact-position memo thrashed to ~3% hit rate in
+// late-game multi-player matches and fell back to scanning all 15,001 280-byte UnitStruct slots per
+// call. Quantizing to 8x8 world pixels in an 8192-slot memo and serving misses from a compact 2D
+// horizontal grid (rebuilt at most every 0.5 s) removes the per-call full-array scan.
 //
-// Keyed on the exact source position. Entries store the resolved COLOUR, never the UnitStruct*, so
-// a unit dying inside the TTL cannot leave a dangling pointer. Worst case on a stale hit is a beam
-// drawn in the previous owner's colour for under half a second; this path is cosmetic and touches
-// no simulation state. A GameTime reset (new game) makes now - stamp underflow to a huge unsigned,
-// which fails the TTL test and refills the entry -- no explicit reset needed.
-const unsigned kMemoSlots    = 64;    // power of two
-const DWORD    kMemoTtlTicks = 15;    // ~0.5 s at 30 tps
+// Entries store only the resolved palette colour, never a UnitStruct*, so a unit dying inside the
+// TTL cannot leave a dangling pointer. This path is cosmetic and touches no simulation state. A
+// GameTime reset (new game) makes now - stamp underflow to a huge unsigned, failing the TTL test
+// and refilling both the memo and spatial cache automatically.
+const unsigned kMemoSlots         = 8192; // power of two
+const DWORD    kMemoTtlTicks      = 45;   // ~1.5 s at 30 tps
+const DWORD    kUnitCacheTtlTicks = 15;   // rebuild compact unit grid at most every 0.5 s
 
 struct MemoEntry {
-	int x, y, z;
+	int qx, qy, qz;
 	DWORD stamp;      // GameTime when resolved; 0 = empty
 	BYTE color;
 };
@@ -288,78 +284,140 @@ inline unsigned MemoHash(int x, int y, int z) {
 	return h & (kMemoSlots - 1);
 }
 
-UnitStruct* NearestUnitToPoint(TAdynmemStruct* ta, int sourceX, int sourceY, int sourceZ) {
-	UnitStruct* nearest = nullptr;
-	unsigned __int64 bestDistance = ~0ull;
-	for (UnitStruct* unit = ta->BeginUnitsArray_p; unit <= ta->EndOfUnitsArray_p; ++unit) {
-		if (!unit->IsUnit || !unit->UnitType || !unit->Owner_PlayerPtr0) continue;
-		const __int64 dx = (__int64)*(int*)&unit->XPos__ - sourceX;
-		const __int64 dz = (__int64)*(int*)&unit->ZPos__ - sourceZ;
-		const __int64 dy = (__int64)*(int*)&unit->YPos__ - sourceY;
-		const unsigned __int64 distance = dx * dx + dz * dz + dy * dy;
-		if (distance < bestDistance) { bestDistance = distance; nearest = unit; }
-	}
-	return nearest;
+// Compact spatial cache of live units indexed on TA's horizontal map plane (XPos__, YPos__),
+// with 256-pixel cells (16.16 fixed-point >> 24).
+const unsigned kMaxCachedUnits = 16384;
+const unsigned kGridDim        = 64;
+const unsigned kGridBuckets    = kGridDim * kGridDim;
+struct CachedUnitPos { int x, y, z; BYTE color; };
+CachedUnitPos g_cachedUnits[kMaxCachedUnits];
+int g_gridHead[kGridBuckets];
+int g_gridNext[kMaxCachedUnits];
+unsigned g_cachedUnitCount = 0;
+DWORD g_unitCacheTick = 0xFFFFFFFFu;
+unsigned g_unitCacheRebuilds = 0;
+
+inline unsigned GridBucket(int cx, int cy) {
+	return (((unsigned)cx & (kGridDim - 1)) << 6) | ((unsigned)cy & (kGridDim - 1));
 }
 
-// Fast path counters. The cross-check below is the point: it proves the dispatch unit agrees with
-// what the scan would have chosen, instead of assuming it.
-unsigned g_fastHits = 0, g_fastChecks = 0, g_fastMismatch = 0;
+void EnsureUnitCache(TAdynmemStruct* ta) {
+	const DWORD now = (DWORD)ta->GameTime;
+	if (g_unitCacheTick != 0xFFFFFFFFu && (now - g_unitCacheTick) < kUnitCacheTtlTicks && g_cachedUnitCount > 0) return;
+	g_unitCacheTick = now;
+	g_cachedUnitCount = 0;
+	++g_unitCacheRebuilds;
+	memset(g_gridHead, -1, sizeof(g_gridHead));
+	for (UnitStruct* unit = ta->BeginUnitsArray_p; unit <= ta->EndOfUnitsArray_p; ++unit) {
+		if (!unit->IsUnit || !unit->UnitType || !unit->Owner_PlayerPtr0) continue;
+		BYTE color = 0xFF;
+		if (unit->Owner_PlayerPtr0->PlayerInfo) {
+			const BYTE c = unit->Owner_PlayerPtr0->PlayerInfo->PlayerLogoColor;
+			if (c < kPlayerColorCount) color = c;
+		}
+		if (g_cachedUnitCount >= kMaxCachedUnits) break;
+		const int idx = (int)g_cachedUnitCount++;
+		const int ux = *(const int*)&unit->XPos__;
+		const int uy = *(const int*)&unit->YPos__;
+		const int uz = *(const int*)&unit->ZPos__;
+		g_cachedUnits[idx] = { ux, uy, uz, color };
+		const unsigned bucket = GridBucket(ux >> 24, uy >> 24);
+		g_gridNext[idx] = g_gridHead[bucket];
+		g_gridHead[bucket] = idx;
+	}
+}
 
-void SetPendingForSource(const Position_Dword* source) {
+BYTE NearestUnitColorCached(TAdynmemStruct* ta, int sourceX, int sourceY, int sourceZ) {
+	EnsureUnitCache(ta);
+	if (g_cachedUnitCount == 0) return 0xFF;
+	const int cx = sourceX >> 24;
+	const int cy = sourceY >> 24;
+	unsigned __int64 bestDistance = ~0ull;
+	BYTE bestColor = 0xFF;
+	for (int dyCell = -1; dyCell <= 1; ++dyCell) {
+		for (int dxCell = -1; dxCell <= 1; ++dxCell) {
+			for (int idx = g_gridHead[GridBucket(cx + dxCell, cy + dyCell)]; idx >= 0; idx = g_gridNext[idx]) {
+				const CachedUnitPos& u = g_cachedUnits[idx];
+				const __int64 dx = (__int64)u.x - sourceX;
+				const __int64 dz = (__int64)u.z - sourceZ;
+				const __int64 dy = (__int64)u.y - sourceY;
+				const unsigned __int64 distance = (unsigned __int64)(dx * dx + dz * dz + dy * dy);
+				if (distance < bestDistance) { bestDistance = distance; bestColor = u.color; }
+			}
+		}
+	}
+	// If any unit lies within one cell (256 world pixels = 1<<24), no unit outside the 3x3
+	// horizontal neighbourhood can be closer in 3D. Otherwise fall back to the compact array.
+	if (bestDistance <= (1ull << 48)) return bestColor;
+	for (unsigned i = 0; i < g_cachedUnitCount; ++i) {
+		const CachedUnitPos& u = g_cachedUnits[i];
+		const __int64 dx = (__int64)u.x - sourceX;
+		const __int64 dz = (__int64)u.z - sourceZ;
+		const __int64 dy = (__int64)u.y - sourceY;
+		const unsigned __int64 distance = (unsigned __int64)(dx * dx + dz * dz + dy * dy);
+		if (distance < bestDistance) { bestDistance = distance; bestColor = u.color; }
+	}
+	return bestColor;
+}
+
+unsigned g_fastHits = 0;
+
+BYTE ResolvePlayerColorForSource(const Position_Dword* source) {
 	TAdynmemStruct* ta = GetTADynmem();
-	if (!source || !ta || !ta->BeginUnitsArray_p || !ta->EndOfUnitsArray_p) { SetPending(nullptr); return; }
+	if (!source || !ta || !ta->BeginUnitsArray_p || !ta->EndOfUnitsArray_p) return 0xFF;
 
 	PruneExpiredTags(ta->GameTime);
 	const int sourceX = *(const int*)&source->x_;
 	const int sourceZ = *(const int*)&source->z_;
 	const int sourceY = *(const int*)&source->y_;
 
-	// The emitter is handed a bare position, which is the only reason the scan below exists. But
-	// EmitSfx_NanoParticles is called from the builder's own order handler, so during dispatch the
-	// emitting unit is already known -- exact and O(1), where the scan is 15,000 slots.
+	// EmitSfx_NanoParticles is usually called from the builder's own order handler, so during
+	// dispatch the emitting unit is already known in O(1) and is authoritative.
 	UnitStruct* dispatched = (g_currentOrderUnitTick == ta->GameTime)
 		? (UnitStruct*)g_currentOrderUnit : nullptr;
 	if (dispatched && dispatched >= ta->BeginUnitsArray_p && dispatched <= ta->EndOfUnitsArray_p &&
 		dispatched->IsUnit && dispatched->UnitType && dispatched->Owner_PlayerPtr0) {
-		SetPending(dispatched);
-		++g_fastHits;
-		if ((g_fastHits & 0xFF) == 0) {          // 1 in 256: verify against the scan
-			const BYTE fast = g_pendingPlayerColor;
-			SetPending(NearestUnitToPoint(ta, sourceX, sourceY, sourceZ));
-			++g_fastChecks;
-			if (g_pendingPlayerColor != fast) ++g_fastMismatch;
-			g_pendingPlayerColor = fast;         // the dispatch unit is the authority
+		BYTE color = 0xFF;
+		if (dispatched->Owner_PlayerPtr0->PlayerInfo) {
+			const BYTE c = dispatched->Owner_PlayerPtr0->PlayerInfo->PlayerLogoColor;
+			if (c < kPlayerColorCount) color = c;
 		}
-		return;
+		++g_fastHits;
+		return color;
 	}
 
 	const DWORD now = (DWORD)ta->GameTime;
-	MemoEntry& slot = g_memo[MemoHash(sourceX, sourceY, sourceZ)];
+	// Quantize to 8x8 world pixels so slightly swaying build-arm/turret muzzles still hit the memo.
+	const int qx = sourceX >> 19;
+	const int qy = sourceY >> 19;
+	const int qz = sourceZ >> 19;
+	MemoEntry& slot = g_memo[MemoHash(qx, qy, qz)];
 	if (slot.stamp != 0 && (now - slot.stamp) < kMemoTtlTicks &&
-		slot.x == sourceX && slot.y == sourceY && slot.z == sourceZ) {
-		g_pendingPlayerColor = slot.color;
+		slot.qx == qx && slot.qy == qy && slot.qz == qz) {
 		++g_memoHits;
-		return;
+		return slot.color;
 	}
 	++g_memoMisses;
 
-	SetPending(NearestUnitToPoint(ta, sourceX, sourceY, sourceZ));
+	const BYTE resolved = NearestUnitColorCached(ta, sourceX, sourceY, sourceZ);
 
-	slot.x = sourceX; slot.y = sourceY; slot.z = sourceZ;
-	slot.stamp = now; slot.color = g_pendingPlayerColor;
+	slot.qx = qx; slot.qy = qy; slot.qz = qz;
+	slot.stamp = now; slot.color = resolved;
 
-	// Report the hit rate, so the fix is verified rather than assumed. Miss path only: on a
-	// well-behaved cache that is the rare one, and the counters are cumulative anyway.
+	// Report the hit rate periodically on the miss path.
 	if (now - g_memoLogTick >= 900) {
 		g_memoLogTick = now;
 		const unsigned total = g_memoHits + g_memoMisses;
 		IDDrawSurface::OutptFmtTxt(
-			"[TeamColorNanolathe] dispatch=%u (checked %u, mismatch %u) | memo hits=%u misses=%u (%u%% hit) scan=%u units\n",
-			g_fastHits, g_fastChecks, g_fastMismatch,
-			g_memoHits, g_memoMisses, total ? (g_memoHits * 100u / total) : 0u,
-			(unsigned)(ta->EndOfUnitsArray_p - ta->BeginUnitsArray_p + 1));
+			"[TeamColorNanolathe] dispatch=%u | memo hits=%u misses=%u (%u%% hit) cacheRebuilds=%u active=%u tags=%u/%u\n",
+			g_fastHits, g_memoHits, g_memoMisses, total ? (g_memoHits * 100u / total) : 0u,
+			g_unitCacheRebuilds, g_cachedUnitCount, g_tagCount, g_tagOccupied);
 	}
+	return resolved;
+}
+
+void SetPendingForSource(const Position_Dword* source) {
+	g_pendingPlayerColor = ResolvePlayerColorForSource(source);
 }
 
 int __stdcall EmitterEntry(PInlineX86StackBuffer p) {
@@ -375,6 +433,7 @@ int __stdcall ReverseEmitterEntry(PInlineX86StackBuffer p) {
 
 int __stdcall PreTagEmitter(PInlineX86StackBuffer p) {
 	TAdynmemStruct* ta = GetTADynmem();
+	if (ta && g_tagOccupied >= (kTagSlots / 2)) PruneExpiredTags(ta->GameTime);
 	const DWORD fallbackExpiry = ta ? ta->GameTime + 300 : 300;
 	TagInsert((void*)p->Esi, fallbackExpiry, g_pendingPlayerColor);
 	// One emitter call can create several particles. Keep the selected colour for
@@ -480,6 +539,9 @@ void Shutdown() {
 	g_nanoframeColors.reset(); g_nanoframeStart.reset();
 	g_paletteAdvance.reset(); g_palette.reset(); g_reversePostTag.reset(); g_reversePreTag.reset(); g_reverseEntry.reset(); g_postTag.reset(); g_preTag.reset(); g_entry.reset();
 	TagClear(); g_pendingPlayerColor = 0xFF; g_nanoframePlayerColor = 0xFF;
+	memset(g_memo, 0, sizeof(g_memo));
+	g_memoHits = 0; g_memoMisses = 0; g_memoLogTick = 0; g_fastHits = 0;
+	g_unitCacheTick = 0xFFFFFFFFu; g_cachedUnitCount = 0; g_unitCacheRebuilds = 0;
 	g_enabled = false;
 	memset(g_streamCursor, 0, sizeof(g_streamCursor));
 }
