@@ -89,7 +89,8 @@ namespace
 	const DWORD kAnyAddr       = 0x0040B0D0u;
 	const DWORD kRadarPassAddr = 0x00467440u;   // DrawOtherPlayer_MAPPEDMEM, 0-arg
 	const DWORD kRadarCallSite = 0x0046556Du;   // sole simulation call to 0x467440, in 0x464F80
-	const DWORD kCloakPassAddr = 0x00467672u;   // pass 3 loop inside 0x467440 calling 0x40B0D0
+	const DWORD kCloakPassAddr = 0x00467672u;   // cloak loop (4th of 5 loops) inside 0x467440 calling 0x40B0D0
+	const DWORD kCloakCallRet  = 0x004676CDu;   // return address of `call 0x40B0D0` at 0x4676C8 inside that loop
 
 	// The whole boolean proximity check, 0x40B0D0 through `ret 0x0C` at 0x40B1B2 (229 bytes),
 	// as the stock TotalA.exe has it.
@@ -111,9 +112,10 @@ namespace
 		0xC4, 0x10, 0xC2, 0x0C, 0x00,
 	};
 
-	// Pass 3 of DrawOtherPlayer_MAPPEDMEM (0x467672..0x4676FE, 141 bytes): walks all units, tests
-	// cloakable units via 0x40B0D0, and writes only the tested unit's +0xB0 timer and +0x110 |=
-	// 0x1000 flag. Calls nothing else and never writes unit positions or player seen vectors.
+	// Cloak loop (4th of 5 unit loops) of DrawOtherPlayer_MAPPEDMEM (0x467672..0x4676FE, 141 bytes):
+	// walks all units, tests cloakable units via 0x40B0D0 (at 0x4676C8, returning to 0x4676CD), and
+	// writes only the tested unit's +0xB0 timer and +0x110 |= 0x1000 flag. Calls nothing else and
+	// never writes unit positions or player seen vectors.
 	const BYTE kCloakPassBytes[] = {
 		0x8B, 0x7C, 0x24, 0x14, 0x8B, 0xC1, 0x3B, 0xF8, 0x0F, 0x87, 0xAF, 0x01, 0x00, 0x00, 0x8D, 0xB7,
 		0x92, 0x00, 0x00, 0x00, 0xBB, 0x00, 0x20, 0x00, 0x00, 0xBF, 0x00, 0x10, 0x00, 0x00, 0xF7, 0x46,
@@ -204,7 +206,9 @@ namespace
 	{
 		UnitStruct** const begin = *reinterpret_cast<UnitStruct** const*>(record + kSeenBegin);
 		UnitStruct** const end   = *reinterpret_cast<UnitStruct** const*>(record + kSeenBegin + 4);
-		for (UnitStruct** it = begin; it < end; ++it)
+		if (end < begin)
+			return 0;
+		for (UnitStruct** it = begin; it != end; ++it)
 			if (InRange(*it, point, radiusSquared))
 				return 1;
 		return 0;
@@ -472,7 +476,7 @@ namespace
 		if (logged)
 			return;
 		logged = true;
-		IDDrawSurface::OutptFmtTxt("[TargetCandidates] asked for seat %u, which has no record; returning an empty list", player);
+		IDDrawSurface::OutptFmtTxt("[TargetCandidates] asked for seat %u, which has no record; returning empty", player);
 	}
 
 	__forceinline void List(unsigned player, const int* point, int radius, UnitVector* out)
@@ -498,7 +502,7 @@ namespace
 		}
 	}
 
-	__forceinline BYTE Any(unsigned player, const int* point, int radius)
+	__forceinline BYTE Any(unsigned player, const int* point, int radius, bool fromCloakLoop)
 	{
 		const char* const* table = reinterpret_cast<const char* const*>(kPlayerRecordTable);
 		if (player >= PLAYERNUM || !table[player])
@@ -508,7 +512,7 @@ namespace
 		}
 		const int radiusSquared = static_cast<int>(static_cast<DWORD>(radius) * static_cast<DWORD>(radius));
 		const char* const record = table[player];
-		const bool columns = g_inCloakPass && radius >= 0 && radius <= kMaxColumnRadius;
+		const bool columns = g_inCloakPass && fromCloakLoop && radius >= 0 && radius <= kMaxColumnRadius;
 		const Columns* const c = columns ? ReadColumns(record, 0) : nullptr;
 		if (c)
 			return WalkColumnsAny(*c, point, radius, radiusSquared);
@@ -647,11 +651,12 @@ namespace
 
 	BYTE __stdcall AnyAndCompare(unsigned player, const int* point, int radius)
 	{
+		const bool fromCloakLoop = _ReturnAddress() == reinterpret_cast<void*>(kCloakCallRet);
 		++g_anyCalls;
 		BYTE ref = 0, mine = 0;
 		const AnyEnemyFn engineFn = reinterpret_cast<AnyEnemyFn>(g_anyPatch.Engine());
 		auto engine = [&] { ref  = engineFn(player, point, radius); };
-		auto ours   = [&] { mine = Any(player, point, radius); };
+		auto ours   = [&] { mine = Any(player, point, radius, fromCloakLoop); };
 		if (g_anyCalls & 1)
 		{
 			g_anyEngineCycles += Timed(engine);
@@ -801,7 +806,8 @@ namespace
 	}
 
 	// Wraps the simulation's call to DrawOtherPlayer_MAPPEDMEM (0x467440) at 0x46556D so that its
-	// pass 3 cloak proximity loop (0x467672..0x4676FE) reuses seen-vector columns across units.
+	// cloak loop (0x467672..0x4676FE, call at 0x4676C8 returning to 0x4676CD) reuses seen-vector
+	// columns across units.
 	void __cdecl RadarCall()
 	{
 #if TDRAW_TARGET_CANDIDATES_VERIFY
@@ -884,7 +890,7 @@ namespace
 			return;
 		if (std::memcmp(reinterpret_cast<const BYTE*>(kCloakPassAddr), kCloakPassBytes, sizeof(kCloakPassBytes)) != 0)
 		{
-			IDDrawSurface::OutptFmtTxt("[TargetCandidates] pass 3 of 0x467440 at 0x%08X does not match stock bytes; no cloak columns", kCloakPassAddr);
+			IDDrawSurface::OutptFmtTxt("[TargetCandidates] cloak loop of 0x467440 at 0x%08X does not match stock bytes; no cloak columns", kCloakPassAddr);
 			return;
 		}
 		const BYTE* const call = reinterpret_cast<const BYTE*>(kRadarCallSite);
@@ -903,7 +909,7 @@ namespace
 			IDDrawSurface::OutptFmtTxt("[TargetCandidates] 0x%08X did not read back; no cloak columns", kRadarCallSite);
 			return;
 		}
-		IDDrawSurface::OutptFmtTxt("[TargetCandidates] installed: cloak pass columns (call to 0x467440 at 0x46556D, pass 3 at 0x467672)");
+		IDDrawSurface::OutptFmtTxt("[TargetCandidates] installed: cloak pass columns (call to 0x467440 at 0x46556D, cloak loop at 0x467672)");
 	}
 }
 
@@ -917,7 +923,8 @@ namespace TargetCandidates
 
 	BYTE __stdcall AnyEnemyInRange(unsigned player, const int* point, int radius)
 	{
-		return Any(player, point, radius);
+		const bool fromCloakLoop = _ReturnAddress() == reinterpret_cast<void*>(kCloakCallRet);
+		return Any(player, point, radius, fromCloakLoop);
 	}
 
 	void Install()
