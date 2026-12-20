@@ -248,3 +248,7 @@
 // A map's TNT file is checked when it is read: a damaged or malicious one is refused with a message
 // instead of crashing the game or running code from it; see TntGuard.h.
 #define TNT_GUARD_ENABLE 1
+
+// Clear stale Attacker_p (+0xF0) pointers on unit death and require live attackers in guard retaliation;
+// see StaleAttackerGuard.h.
+#define STALE_ATTACKER_GUARD_ENABLE 0

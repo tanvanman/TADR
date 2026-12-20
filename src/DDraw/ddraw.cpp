@@ -60,6 +60,7 @@ using namespace std;
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
 #include "TntGuard.h"
+#include "StaleAttackerGuard.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -382,6 +383,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
+#if STALE_ATTACKER_GUARD_ENABLE
+		StaleAttackerGuard::Install();       // own bytes only: 0x489DBA in ApplyUnitDamage (disjoint from RepairHealthSync 0x489CE0 and recorder 0x489CF5/0x489D3F/0x489D59), 0x487212 in save-game unit load right after call 0x487080 at 0x48720D (disjoint from unitrotate 0x48718E), 0x486D7A in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and TABugFix 0x486DC1), 0x406381 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618 and TABugFix 0x4066AC), 0x40FD29 in VTOL_Follow
+#endif
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE
 		VtolPickupContentionFix::Install();  // own bytes only: 0x4111C5 in VTOL_Pickup (recorder Transporters.pas is at 0x411224/0x41125F, ScriptCallsExtend at 0x4114A0) and 0x48AC88 in AttachUnit_Apply
 #endif
@@ -434,6 +438,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Shutdown();
+#endif
+#if STALE_ATTACKER_GUARD_ENABLE
+		StaleAttackerGuard::Shutdown();
 #endif
 		FactoryPrequeue::Shutdown();
 
