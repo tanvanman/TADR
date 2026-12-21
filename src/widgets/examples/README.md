@@ -5,6 +5,9 @@ mod's archives. It can draw anywhere on the screen, and it can take the place of
 parts. TA's part is hidden only while such a widget runs: switch the widget off, or let it fail, and
 the original is back in the same frame.
 
+**The feature is off in every mod's build for now.** It works in a `tdraw.dll` built with
+`LUA_WIDGETS_ENABLE 1`, see [for mods](#for-mods-ship-widgets-with-your-mod).
+
 **TADR comes with no widgets.** They come from a mod, or from a player for single-player games. The
 files in this folder are working examples to copy from: put one in `widgets`, with the `common`
 folder, and switch it on.
@@ -24,9 +27,6 @@ A widget there still sees only what the player's own HUD shows, and gives no ord
 | Minimalistic Left Sidebar | as you chose | as the mod's `.ini` says; off if it says nothing |
 | Original, Widget or Off, and Size | as you chose | the mod's widget, or TA's own part; 100% |
 | What a widget saves itself | kept | kept |
-
-A mod can also leave the whole feature out, see
-[for mods](#for-mods-ship-widgets-with-your-mod).
 
 ## For players
 
@@ -88,6 +88,9 @@ Only files directly in `widgets/` are widgets. Shared files go in a folder under
 
 ## For mods: ship widgets with your mod
 
+- **Switch the feature on in your mod's build**: set `LUA_WIDGETS_ENABLE` to `1` in the mod's
+  `src/DDraw/config_*.h`. It is `0` in every mod for now, and with `0` none of this is there. `1` alone
+  changes nothing on the screen: the widgets and the `.ini` line below are yours to add.
 - **Put them in an archive of the mod**, such as its `.gp3` or `.ufo`, under `widgets/`, with their
   pictures, fonts and shared files. Loose files are fine while you work on them, but a multiplayer
   game does not read them.
@@ -103,9 +106,6 @@ Only files directly in `widgets/` are widgets. Shared files go in a folder under
 
   It removes the empty column on the left, so that the space of a part is free once the part is gone.
 - **Test it in a skirmish**, with Ctrl+F3 and `+hud reload`. Then pack it and play one multiplayer game.
-- **One switch of each mod's build has the whole feature**: `LUA_WIDGETS_ENABLE` in the mod's
-  `src/DDraw/config_*.h`. With `0` none of this is there. `1` alone changes nothing on the screen:
-  the widgets and the line above are yours to add.
 
 ## Take the place of one of TA's parts
 

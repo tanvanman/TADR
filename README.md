@@ -19,7 +19,8 @@ which has the last word.
 
 ## Lua widgets
 
-HUD widgets are small Lua files that draw on the screen or stand in for parts of TA's HUD.
+HUD widgets are small Lua files that draw on the screen or stand in for parts of TA's HUD. They are
+off in every mod's build for now: a mod switches them on with `LUA_WIDGETS_ENABLE` in its `config_*.h`.
 
 - [How to use and write them](src/widgets/examples/README.md)
 - [Reference: every function, by topic](docs/lua-widgets.md)

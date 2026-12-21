@@ -109,8 +109,8 @@ jobs:
         "Committed recorder build: v$v (versioned independently of the tdraw tag)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
     # One zip per mod carrying both DLLs, so a user installs a matched pair instead of
-    # sourcing tdraw and the recorder from two separate downloads. LuaJIT is inside tdraw.dll, so its
-    # license goes along.
+    # sourcing tdraw and the recorder from two separate downloads. A tdraw.dll built with
+    # LUA_WIDGETS_ENABLE 1 has LuaJIT inside, so its license goes along.
     - name: Create archive (${{ matrix.config.name }})
       shell: pwsh
       run: |
@@ -124,8 +124,10 @@ jobs:
         New-Item -ItemType Directory -Force $noenc | Out-Null
         Copy-Item "src/Recorder416/dist/${{ matrix.config.name }}/${{ matrix.config.dll }}", "src/Recorder416/dist/manifest.csv" $noenc
         $items += $noenc
-        Copy-Item src/3rdparty/luajit/COPYRIGHT src/DDraw/Public/LuaJIT-license.txt
-        $items += "src/DDraw/Public/LuaJIT-license.txt"
+        if (Select-String -Quiet '^#define LUA_WIDGETS_ENABLE 1' "src/DDraw/config_${{ matrix.config.name }}.h") {
+          Copy-Item src/3rdparty/luajit/COPYRIGHT src/DDraw/Public/LuaJIT-license.txt
+          $items += "src/DDraw/Public/LuaJIT-license.txt"
+        }
         Compress-Archive -Path $items -DestinationPath "src/DDraw/Public/tdraw-${{ matrix.config.name }}.zip" -Force
 
     - name: Keep archive (${{ matrix.config.name }})
