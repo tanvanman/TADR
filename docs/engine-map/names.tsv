@@ -3452,7 +3452,7 @@ address	kind	name
 0x4E4C60	function	
 0x4E4C90	function	
 0x4E4CC0	function	
-0x4E4CF0	function	
+0x4E4CF0	function	isspace
 0x4E4D20	function	
 0x4E4D50	function	
 0x4E4D80	function	
@@ -3507,7 +3507,7 @@ address	kind	name
 0x4E6480	function	
 0x4E65B0	function	
 0x4E65C0	function	
-0x4E6680	function	
+0x4E6680	function	sscanf
 0x4E66D0	function	
 0x4E6710	function	
 0x4E67F0	function	
@@ -3547,8 +3547,8 @@ address	kind	name
 0x4E7CF0	function	
 0x4E7D30	function	
 0x4E7DD0	function	
-0x4E7F00	function	
-0x4E8020	function	
+0x4E7F00	function	_findnext
+0x4E8020	function	_findclose
 0x4E8050	function	
 0x4E80E0	function	
 0x4E8110	function	

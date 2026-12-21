@@ -2494,7 +2494,10 @@ of rays; a ray a vector of 4-byte points `{i16 column, i16 row}`). **`0x433130`*
 the container), called once a map load at `0x483BB3`, just before the screen fog grid's allocation
 (below), opens `gamedata\los.tdf` (`"TDF"` `0x50341C`, `"los"` `0x5049E8`, `"gamedata"`
 `0x503360`), reads `[TABLEINFO]` (`0x5049DC`) `numtables` (`0x5049D0`, read at `0x433195`), sizes
-the container to that many elements and calls **`0x433380(parser, i)`** for i = 0 .. numtables − 1
+the container to that many elements (growing it through `0x4340F0`, the vector's insert,
+`thiscall(vector; at, count, value*)`, `ret 0xC`, which puts `count` copies of a 16-byte element at
+`at`: `0x4331E8` here and `0x4332C9` in `0x433270` [DISASSEMBLED 2026-12-21]) and calls
+**`0x433380(parser, i)`** for i = 0 .. numtables − 1
 (`0x433241`). `0x433380` reads `[TABLE<i+1>]` (`"TABLE%d"` `0x5049F8`) `numlines` (`0x5049EC`) =
 N, sizes element i to 4N rays, and for each line k calls **`0x4336F0(parser, k, q)`** four times,
 q = 0..3, filling rays k, N + k, 2N + k and 3N + k (`0x43348D`, `0x4334A9`, `0x4334BD`,

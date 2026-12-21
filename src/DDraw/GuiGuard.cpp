@@ -33,6 +33,7 @@ namespace
 		{ 0x00441D1Au, 0x026u, 0xAB5D8C1Du, "the number of a game" },
 		{ 0x0045D0CDu, 0x01Du, 0x7A9976E8u, "the number of a track" },
 		{ 0x00476FD3u, 0x014u, 0x06518D5Fu, "the rows of a briefing" },
+		{ 0x004A7992u, 0x014u, 0x303AA811u, "the count of the focus's table" },
 	};
 
 	typedef _GUI1IDControl Record;            // as the gadgets of each kind share its layout
@@ -42,7 +43,8 @@ namespace
 	static_assert(offsetof(GUIMEMSTRUCT, GUIName) == kHeader + offsetof(Record, name), "NamePanel's");
 	static_assert(offsetof(_GUI3_4IDControl, text) == offsetof(Record, text)
 		&& offsetof(_GUI0IDControl, totalgadgets) == offsetof(Record, text), "a text's place, and the panel's count");
-	const int kMost = 200;                    // records: 0x4AAA68, and the table of 0x4A7960
+	const int kMost = 200;                    // records: 0x4AAA68
+	const int kFocusMost = 199;               // gadgets the table of 0x4A7960 has room for
 	const int kAfter = 2 * kMost + 64;        // arrows until Fit() has counted them, BUTTON + 4
 
 	enum Kind : char { kPanel = 0, kButton = 1, kList = 2, kField = 3, kSlider = 4, kNothing = -1 };
@@ -236,6 +238,25 @@ namespace
 		}
 	}
 
+	// 0x4A7960 moves the focus among a screen's gadgets with a table on its stack, a dword for each gadget
+	// (0x4A79C0..0x4A7A28), with no limit: its frame holds 199, and the 200th is its return address.
+	// It counts no more than that; the gadgets past them cannot take the focus by the arrow keys. Its other
+	// loops walk the records themselves.
+	static_assert(kFocusMost + 1 == 200, "FocusCountStub's");   // in __asm a name is read as memory
+	__declspec(naked) void FocusCountStub()  // 0x4A7998: the count of the screen at edx, + 1, in eax
+	{
+		__asm
+		{
+			movsx eax, word ptr [edx + 0B6h]
+			inc   eax
+			cmp   eax, 200
+			jle   fits
+			mov   eax, 200
+		fits:
+			ret
+		}
+	}
+
 	__declspec(naked) void ReadLayoutStub()   // edi, the screen
 	{
 		__asm
@@ -371,6 +392,7 @@ namespace GuiGuard
 		g_patches.Call(0x004AACA6u, &NamePanel);
 		g_patches.Call(0x004AEB28u, &Section);
 		g_patches.Call(0x00476FDFu, &BriefingRowsStub, 8);
+		g_patches.Call(0x004A7998u, &FocusCountStub, 8);
 		g_patches.Call(0x004AAFABu, &DropScreenStub);
 		g_patches.Jump(0x004AAFB0u, reinterpret_cast<const void*>(0x004AAFB8u));
 		g_patches.Call(0x004A8E68u, &StageAtLoadStub);

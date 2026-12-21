@@ -97,6 +97,8 @@ The handler in the command table's record at `0x5020A8` (name, handler, level 4)
 
 Splits at white space, stops at `#`, keeps at most 20 words: the pointers first, the text buffer at `+0x50`, the count at `+0xD0`. TADR: the limit in `GiveCommands.cpp`.
 
+`0x4B74F0(of)`, `thiscall` on the words, `ret 4`, replaces each word `%n` with word n of `of`, when n is from 0 to `of`'s count − 1 (`atoi` `0x4E4F70`). One caller, `0x4B7A88` in `0x4B7A30`, which splits each line of a text (`0x4B7A77`) and passes its own third argument, the `scratch` of [units](units.md), as `of` [DISASSEMBLED 2026-12-21]. TADR: `AiProfileGuard.cpp`, which splits the lines itself and then calls it.
+
 **A long line breaks it.** When the text reaches `+0xCE`, after about 126 characters, the loop no longer moves through the input but goes on writing zeros past the buffer (`0x4B74C9..0x4B74D9`), so the game would hang or crash [INFERRED from the code; not run, and whether a chat line can be that long wasn't checked].
 
 #### `0x4B73C0` — a word of the command line

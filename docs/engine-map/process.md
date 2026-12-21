@@ -183,6 +183,11 @@ and a second (tag `0x52A4F4`, event `0x52A4F8`, word `0x52A4FC`) used only by `0
   `0x50DF60`, taken by `malloc`/`free`/`calloc` (`0x4E8890`, `0x4E8820`, `0x4E8EA0`); in play no thread
   but the game thread calls them (the mouse thread's closure holds no CRT function, and Impure's
   threads use their own C runtime).
+- **Two more of its functions** [DISASSEMBLED 2026-12-21], both cdecl: `isspace` `0x4E4CF0`, bit
+  `0x08` of the ctype table `[0x50E020]`, or `_isctype` `0x4EAFA0` when `MB_CUR_MAX` `[0x50E22C]` is
+  over 1 (13 callers); and `sscanf` `0x4E6680`, a string read through `_input` `0x4EF910`
+  (22 callers, among them `0x487CD1..0x48823B` [INFERRED: a mission unit's orders] and the
+  objectives' readers `0x48E2CC`, `0x48E38A`, `0x48E496`, `0x48E57F`).
 - **Callbacks** handed out: the DirectPlay enumerations (lobby only, synchronous), `EnumWindows`, the
   window procedure (the window's thread, the game thread), the crash filter `0x4DA2A0`, and two
   `SetTimer`s with a NULL TIMERPROC in the debug helper's never-made window; `signal()` `0x4E68C0`,
@@ -764,7 +769,9 @@ appended. `0x435430`, the map builder, does the same (`0x4354E3`).
 
 **Enumerations list each path once, from the first source that has it.**
 - `0x4BC4B0`/`0x4BC640` walk the loose files (`_findfirst`/`_findnext`; the first is `call 0x4E7DD0` at
-  `0x4BC5D3`, cdecl `(spec, data)`, -1 for none, DISASSEMBLED 2026-11-05) and then the archives in
+  `0x4BC5D3`, cdecl `(spec, data)`, -1 for none, DISASSEMBLED 2026-11-05; `_findnext` is `0x4E7F00`
+  and `_findclose` `0x4E8020`, cdecl, through the imports `FindNextFileA` `0x4FC258` and `FindClose`
+  `0x4FC25C`, -1 on failure, DISASSEMBLED 2026-12-21) and then the archives in
   mount order, each directory's entries **forwards** (in `0x4BC640`, `0x4BC6FF..0x4BC754`: the
   index `+0x209` is incremented and compared with the directory's count, `jl` back at `0x4BC754`), skipping an entry that fails the wildcard
   match `0x4BC370` (`*` and `?`, both sides upper-cased by `0x4E71C0`) or whose flag byte has
