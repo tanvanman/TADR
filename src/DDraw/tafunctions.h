@@ -404,6 +404,8 @@ extern unsigned int TAWndProcSH_Addr;
 
 extern COBHandle *  * COBSciptHandler_Begin;
 extern COBHandle *  * COBSciptHandler_End;
+extern const unsigned int * PacketSizeTable;      // 0x00512AD8: fixed byte lengths per opcode (0x463931, FUN_00451fd0)
+extern const unsigned int * PacketStateMaskTable; // 0x00512BC0: allowed GUI-state bitmask per opcode (0x454758, FUN_00451fd0)
 
 extern unsigned int KeepActiveAddr;
 extern unsigned int KeepActiveAddr1;

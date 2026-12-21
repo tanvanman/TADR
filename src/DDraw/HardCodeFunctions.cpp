@@ -861,6 +861,8 @@ BOOL * IsCheating= reinterpret_cast<BOOL *>(0x5091CC);
 
 COBHandle * * COBSciptHandler_Begin= (COBHandle  * *)0x0512344;
 COBHandle *  * COBSciptHandler_End= (COBHandle  * *) 0x0512348;
+const unsigned int * PacketSizeTable = reinterpret_cast<const unsigned int *>(0x00512AD8u);
+const unsigned int * PacketStateMaskTable = reinterpret_cast<const unsigned int *>(0x00512BC0u);
 
 unsigned int KeepActiveAddr= 0x4AB111;
 

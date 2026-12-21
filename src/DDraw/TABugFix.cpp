@@ -640,6 +640,7 @@ int __stdcall KeepOnReclaimPreparedOrderProc(PInlineX86StackBuffer X86StrackBuff
 	return 0;
 }
 
+#if !COMMANDER_INITIAL_SYNC_ENABLE
 unsigned int GhostComFixAddr = 0x4553f2;	// start of 0x2c packet handler
 int __stdcall GhostComFixProc(PInlineX86StackBuffer X86StrackBuffer)
 {
@@ -752,6 +753,7 @@ int __stdcall GhostComFixAssistProc(PInlineX86StackBuffer X86StrackBuffer)
 	}
 	return 0;
 }
+#endif // !COMMANDER_INITIAL_SYNC_ENABLE
 
 // TA natively assigns the first available ID, starting its search from 0.
 // Unfortunately if that ID was used by a recently-deceased unit, we may still receive damage packets for it.
@@ -3009,8 +3011,10 @@ TABugFixing::TABugFixing ()
 
 	JammingOwnRadar.reset(new InlineSingleHook(JammingOwnRadarAddr, 5, INLINE_5BYTESLAGGERJMP, JammingOwnRadarProc));
 	KeepOnReclaimPreparedOrder.reset(new InlineSingleHook(KeepOnReclaimPreparedOrderAddr, 5, INLINE_5BYTESLAGGERJMP, KeepOnReclaimPreparedOrderProc));
+#if !COMMANDER_INITIAL_SYNC_ENABLE
 	GhostComFix.reset(new InlineSingleHook(GhostComFixAddr, 5, INLINE_5BYTESLAGGERJMP, GhostComFixProc));
 	GhostComFixAssist.reset(new InlineSingleHook(GhostComFixAssistAddr, 5, INLINE_5BYTESLAGGERJMP, GhostComFixAssistProc));
+#endif
 	FixFactoryExplosionsAssignUnitId.reset(new InlineSingleHook(FixFactoryExplosionsAssignUnitIdAddr, 5, INLINE_5BYTESLAGGERJMP, FixFactoryExplosionsAssignUnitIdProc));
 	FixFactoryExplosionsRecycleUnitId.reset(new InlineSingleHook(FixFactoryExplosionsRecycleUnitIdAddr, 5, INLINE_5BYTESLAGGERJMP, FixFactoryExplosionsRecycleUnitIdProc));
 	HostDoesntLeave.reset(new InlineSingleHook(PutDeadHostInWatchModeAddr, 5, INLINE_5BYTESLAGGERJMP, PutDeadHostInWatchModeProc));
