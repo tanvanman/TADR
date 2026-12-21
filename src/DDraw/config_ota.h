@@ -244,3 +244,7 @@
 // Clear stale Attacker_p (+0xF0) pointers on unit death and require live attackers in guard retaliation;
 // see StaleAttackerGuard.h.
 #define STALE_ATTACKER_GUARD_ENABLE 0
+
+// Initial remote commander visual and position sync from game start (replaces GhostComFix);
+// see CommanderInitialSync.h.
+#define COMMANDER_INITIAL_SYNC_ENABLE 1

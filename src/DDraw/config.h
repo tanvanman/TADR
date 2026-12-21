@@ -719,3 +719,16 @@
 #if STALE_ATTACKER_GUARD_ENABLE != 0 && STALE_ATTACKER_GUARD_ENABLE != 1
 #error "STALE_ATTACKER_GUARD_ENABLE must be 0 or 1"
 #endif
+
+// CommanderInitialSync.h: eliminates initial remote commander flashing, wrong spawn placement,
+// and first-sync-cycle movement corruption in multiplayer games and replays. Buffers state-6-only
+// packets that arrive during state-5 loading, initializes the starting remote commander complete
+// in UNITS_CreateFromNetwork, replaces the legacy GhostComFix/GhostComFixAssist hooks with safe
+// empty-slot seeding plus recorded tick-90 packet sanitisation, and sends one authoritative
+// CHAT_05 (0x43) commander state snapshot at game start / post-Commander-Warp.
+#ifndef COMMANDER_INITIAL_SYNC_ENABLE
+#error "config_*.h must define COMMANDER_INITIAL_SYNC_ENABLE"
+#endif
+#if COMMANDER_INITIAL_SYNC_ENABLE != 0 && COMMANDER_INITIAL_SYNC_ENABLE != 1
+#error "COMMANDER_INITIAL_SYNC_ENABLE must be 0 or 1"
+#endif

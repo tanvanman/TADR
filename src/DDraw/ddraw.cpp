@@ -62,6 +62,9 @@ using namespace std;
 #include "TntGuard.h"
 #include "StaleAttackerGuard.h"
 #include "SavedGameLoad.h"
+#if COMMANDER_INITIAL_SYNC_ENABLE
+#include "CommanderInitialSync.h"
+#endif
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -379,6 +382,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		TntGuard::Install();                 // LoadTNTFile 0x429660 and the menus' picture 0x4295B0, whole; nothing else patches them (the recorder calls the first, MapExtensions.pas; the megamap's hook 0x483638 is after its return; TABugFix's 0x4666C0 is in what the second's caller does next); and the call at 0x43742A in the map's checksum
 #endif
 		SavedGameLoad::Install();            // own bytes only: the rel32 of the call at 0x497581 (MultiplayerSchemaUnits' 0x49759F is outside it; the recorder source's Colors.pas jmps from the same address, no shipped recorder does)
+#if COMMANDER_INITIAL_SYNC_ENABLE
+		CommanderInitialSync::Install();     // own bytes only: call rel32 at 0x453D94 (disjoint from TenPlayerReplay 0x453DA8), 9 bytes at 0x45477F, call rel32 at 0x49842F (disjoint from recorder KeyboardHook 0x498362), call rel32 at 0x4862B8 / 0x486312 (disjoint from UnitIdentity/unitrotate 0x4861D0, recorder WeaponsExpand 0x4862C4, and NanoframeNoLos 0x482AC0), tail-jmp call rel32 at 0x4553E4 (preserves [esp]==0x4553E9 for UnitIdentity; disjoint from recorder WeaponsExpand 0x455433/0x455443/0x45544D), call rel32 at 0x4553F4 (replaces TABugFix GhostComFix 0x4553F2/0x4954ED; disjoint from TransportAnimations 0x455403), and 7 bytes at 0x48B9B6 (disjoint from UnitIdentity 0x48B9AD)
+#endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
@@ -431,6 +437,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();
+#endif
+#if COMMANDER_INITIAL_SYNC_ENABLE
+		CommanderInitialSync::Shutdown();
 #endif
 		SavedGameLoad::Shutdown();
 #if COB_STATICS_ZERO_ENABLE
