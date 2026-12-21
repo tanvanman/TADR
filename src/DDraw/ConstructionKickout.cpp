@@ -39,7 +39,14 @@ void ConstructionKickout::ResetBuildSquareColor()
 {
 	// A real prepared preview must not inherit the previous site's yellow.
 	// Private hover/site probes continue to leave this native operand alone.
+	// Skip WriteProcessMemory when the immediate byte is already green (6):
+	// AI placement probes call TestGridSpot millions of times per match and
+	// would otherwise pay a kernel round-trip on every probe.
 	const char color = 6;
+	if (*reinterpret_cast<const volatile char*>(0x469e7f) == color)
+	{
+		return;
+	}
 	WriteProcessMemory(GetCurrentProcess(), (void*)0x469e7f, &color, 1, NULL);
 }
 
@@ -58,8 +65,11 @@ int __stdcall EnableBuildUnderOwnUnitsProc(PInlineX86StackBuffer X86StrackBuffer
 	if (ConstructionKickout::IsUnitControlledByPlayerOrCheats(unit))
 	{
 		// set build square colour to yellow
-		char byte = 10;
-		WriteProcessMemory(GetCurrentProcess(), (void*)0x469e7f, &byte, 1, NULL);
+		const char byte = 10;
+		if (*reinterpret_cast<const volatile char*>(0x469e7f) != byte)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (void*)0x469e7f, &byte, 1, NULL);
+		}
 		// and allow user to build under the unit
 		X86StrackBuffer->rtnAddr_Pvoid = (LPVOID)0x47d567;
 		return X86STRACKBUFFERCHANGE;

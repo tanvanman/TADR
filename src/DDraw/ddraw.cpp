@@ -72,6 +72,7 @@ using namespace std;
 #include "StaleAttackerGuard.h"
 #include "UnitGuard.h"
 #include "WeaponGuard.h"
+#include "SavedGameLoad.h"
 #include "VtolPickupContentionFix.h"
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
@@ -368,7 +369,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ArenaCapacityFix::Install();
 #endif
 #if FAST_SIMULATION_ENABLE
-		TargetCandidates::Install();
+		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
 		ParticleWalk::Install();
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
@@ -388,6 +389,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TNT_GUARD_ENABLE
 		TntGuard::Install();                 // LoadTNTFile 0x429660 and the menus' picture 0x4295B0, whole; nothing else patches them (the recorder calls the first, MapExtensions.pas; the megamap's hook 0x483638 is after its return; TABugFix's 0x4666C0 is in what the second's caller does next); and the call at 0x43742A in the map's checksum
 #endif
+		SavedGameLoad::Install();            // own bytes only: the rel32 of the call at 0x497581 (MultiplayerSchemaUnits' 0x49759F is outside it; the recorder source's Colors.pas jmps from the same address, no shipped recorder does)
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
@@ -456,6 +458,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();
 #endif
+		SavedGameLoad::Shutdown();
 #if COB_STATICS_ZERO_ENABLE
 		CobStatics::Shutdown();
 #endif
