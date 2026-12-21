@@ -32,6 +32,7 @@ namespace
 		{ 0x00442259u, 0x03Fu, 0x3B7596D4u, "the address of a game" },
 		{ 0x00441D1Au, 0x026u, 0xAB5D8C1Du, "the number of a game" },
 		{ 0x0045D0CDu, 0x01Du, 0x7A9976E8u, "the number of a track" },
+		{ 0x00476FD3u, 0x014u, 0x06518D5Fu, "the rows of a briefing" },
 	};
 
 	typedef _GUI1IDControl Record;            // as the gadgets of each kind share its layout
@@ -208,6 +209,33 @@ namespace
 			Check(records[i], path);
 		return count;
 	}
+	// A briefing adds a gadget for each row its TextRegion holds, its height over the font's (0x476FDD), with
+	// 0x4AB1B0, which has no limit: past the block's room they are not added. The text is not cut: the page
+	// shows fewer rows, and MOREBAR pages on. More than kAfter would also read past the 0x200 bytes of
+	// padding MissionGuard gives a briefing's text, a byte for each empty row (0x477335).
+	int __stdcall BriefingRows(const Record* records, int rows)
+	{
+		const int room = (std::min)(kMost + kAfter - 1 - 4 - Panel(const_cast<Record*>(records)).totalgadgets, kAfter);
+		if (rows <= room)
+			return rows;
+		IDDrawSurface::OutptFmtTxt("[GuiGuard] a briefing's TextRegion is %d rows high, more than its menu has room for: it has %d", rows, room);
+		return room;
+	}
+	__declspec(naked) void BriefingRowsStub()  // 0x476FDF: eax the rows, ecx the font's height + 2, esi the records
+	{
+		__asm
+		{
+			mov   [esp + 38h + 4], ecx
+			push  ecx
+			push  eax
+			push  esi
+			call  BriefingRows
+			pop   ecx
+			mov   [esp + 18h + 4], eax
+			ret
+		}
+	}
+
 	__declspec(naked) void ReadLayoutStub()   // edi, the screen
 	{
 		__asm
@@ -342,6 +370,7 @@ namespace GuiGuard
 		g_patches.Call(0x004AAA9Eu, &ReadLayoutStub);
 		g_patches.Call(0x004AACA6u, &NamePanel);
 		g_patches.Call(0x004AEB28u, &Section);
+		g_patches.Call(0x00476FDFu, &BriefingRowsStub, 8);
 		g_patches.Call(0x004AAFABu, &DropScreenStub);
 		g_patches.Jump(0x004AAFB0u, reinterpret_cast<const void*>(0x004AAFB8u));
 		g_patches.Call(0x004A8E68u, &StageAtLoadStub);
