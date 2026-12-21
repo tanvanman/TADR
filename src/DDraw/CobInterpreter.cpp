@@ -364,8 +364,8 @@ namespace
 
 	// ---- a refused script's unit type -------------------------------------------------------------
 	// A unit made without a script has no COB object (0x485D6C skips the setup), and the engine reads
-	// through that null pointer without a test at the unit's first weapon start (0x406823 into
-	// 0x4B0A71) and at its death (0x4865B8 into 0x4B0BC1). So the type of a script ReadScript() refuses
+	// through that null pointer without a test as the unit is made (0x49E070 at 0x4860AC, into 0x4B0BC1),
+	// at its first weapon start (0x406823 into 0x4B0A71) and at its death (0x4865B8 into 0x4B0BC1). So the type of a script ReadScript() refuses
 	// is disabled: the create 0x485F50 refuses it at its availability test (CreateGate()), for every
 	// caller but one. Its eleven callers: the four builders (0x4028EA, 0x403D5B, 0x405104, 0x41409B) hand
 	// the null to 0x489690, which stores it, and test what it stored, and say "Unable to create any more
@@ -514,8 +514,10 @@ namespace
 		void* blob = reinterpret_cast<ReadFn>(VA_READ)(path, &size);
 		if (!blob)
 		{
-			// No file: the engine's unit has no script either, and crashes the same. Mods ship such types
-			// on purpose, for what is bought and never made, so only the log tells.
+			// No file: the engine's unit has no script either, and the game crashes as it is made. MEASURED
+			// 2026-12-21 with a kbot, a solar collector, a metal store, a mine and a factory, all at
+			// 0x4B0BC1. Mods ship such types on purpose, for what is bought and never made, so only the
+			// log tells.
 			if (type != kNoType)
 			{
 				s_disabled[type] = 1;

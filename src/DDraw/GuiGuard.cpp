@@ -38,6 +38,7 @@ namespace
 	const DWORD kRecord = sizeof(Record);
 	const DWORD kHeader = offsetof(GUIMEMSTRUCT, field_3F);   // of the screen, before its records
 	static_assert(kRecord == 0x15B && kHeader == 0x3F, "FirstRecordStub's");
+	static_assert(offsetof(GUIMEMSTRUCT, GUIName) == kHeader + offsetof(Record, name), "NamePanel's");
 	static_assert(offsetof(_GUI3_4IDControl, text) == offsetof(Record, text)
 		&& offsetof(_GUI0IDControl, totalgadgets) == offsetof(Record, text), "a text's place, and the panel's count");
 	const int kMost = 200;                    // records: 0x4AAA68, and the table of 0x4A7960
@@ -49,10 +50,12 @@ namespace
 	typedef void (__stdcall *CopyFn)(OFFSCREEN* to, OFFSCREEN* from, const RECT* what, const RECT* where);
 	typedef Record* (__stdcall *FindFn)(Record* records, const char* name);
 	typedef char* (__stdcall *TextFn)(void* gi, const char* name, char* out);
+	typedef char* (__cdecl *CopyNameFn)(char* to, const char* from, DWORD most);
 	const ReadLayoutFn EngineReadLayout = reinterpret_cast<ReadLayoutFn>(0x004AEAC0u);
 	const CopyFn EngineCopy = reinterpret_cast<CopyFn>(0x004C6D20u);
 	const FindFn EngineFind = reinterpret_cast<FindFn>(0x0049FF10u);
 	const TextFn EngineText = reinterpret_cast<TextFn>(0x004A0D00u);
+	const CopyNameFn EngineCopyName = reinterpret_cast<CopyNameFn>(0x004E4760u);   // strncpy
 
 	SitePatches g_patches;
 	int g_room = kMost;                       // for the sections of the file being read
@@ -80,6 +83,14 @@ namespace
 			add   ebp, 3Fh + 15Bh
 			ret   8
 		}
+	}
+
+	// For the strncpy of the file's name into its panel's (0x4AACA6). The engine's first record is where the
+	// blank one is now, so that name was also the screen's GUIName, which ChatLayout and GuiMouseWheel read.
+	char* __cdecl NamePanel(char* name, const char* file, DWORD most)
+	{
+		EngineCopyName(name - kRecord, file, most);
+		return EngineCopyName(name, file, most);
 	}
 
 	int __fastcall Section(void* tdf, int, int index)
@@ -329,6 +340,7 @@ namespace GuiGuard
 		g_patches.Call(0x004AAA6Eu, &NewScreen);
 		g_patches.Call(0x004AAA92u, &FirstRecordStub, 6);
 		g_patches.Call(0x004AAA9Eu, &ReadLayoutStub);
+		g_patches.Call(0x004AACA6u, &NamePanel);
 		g_patches.Call(0x004AEB28u, &Section);
 		g_patches.Call(0x004AAFABu, &DropScreenStub);
 		g_patches.Jump(0x004AAFB0u, reinterpret_cast<const void*>(0x004AAFB8u));
