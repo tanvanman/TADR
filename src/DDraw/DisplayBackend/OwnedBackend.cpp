@@ -1,7 +1,7 @@
 #define NOMINMAX
 #include "../config.h"
 #include "OwnedBackend.h"
-#ifdef TDRAW_OWNED_DISPLAY
+#if HARDWARE_RENDERER_ENABLE
 #include <ddraw.h>
 #include <cstring>
 #include "OwnedSettings.h"

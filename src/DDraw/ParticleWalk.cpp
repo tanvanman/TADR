@@ -312,6 +312,11 @@ namespace ParticleWalk
 #endif
 	}
 
+	bool IsInstalled()
+	{
+		return g_patch.Installed();
+	}
+
 	void Shutdown()
 	{
 		if (!g_patch.Installed())

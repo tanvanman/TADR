@@ -6,7 +6,7 @@
 #include <array>
 #include <memory>
 #include <vector>
-#if defined(TDRAW_NATIVE_VULKAN) || defined(TADR_MODEL_TEST)
+#if HARDWARE_RENDERER_ENABLE || defined(TADR_MODEL_TEST)
 #include "Vulkan/ModelTileInput.h"
 #endif
 #ifdef TADR_MODEL_TEST
@@ -67,7 +67,7 @@ namespace GpuModels
     };
     void Construction(Instance& instance,float remaining,unsigned slot,uint32_t tick);
     bool Valid(const Instance& instance);
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     bool PrepareNativeTile(const Instance& instance, unsigned width,unsigned height,int hotX,int hotY,
         BYTE key,float bias,unsigned scale,unsigned scaleY,UnitPose::Vec3 origin,int64_t now,int64_t frequency,
         TDrawVulkan::ModelTileParams& params,UnitPose::Result& pose,std::vector<float>& flags,std::array<float,4>& bounds,

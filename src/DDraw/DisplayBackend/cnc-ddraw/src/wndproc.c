@@ -14,9 +14,7 @@
 #include "utils.h"
 #include "debug.h"
 #include "versionhelpers.h"
-#ifdef TDRAW_OWNED_BACKEND
 #include "../../OwnedSettings.h"
-#endif
 
 LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -370,9 +368,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
 
             if (!g_ddraw.render.thread)
                 dd_SetDisplayMode(0, 0, 0, 0);
-#ifdef TDRAW_OWNED_BACKEND
             TDrawDisplaySaveWindowPosition();
-#endif
         }
         break;
     }

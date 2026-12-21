@@ -1,4 +1,5 @@
 #pragma once
+#include "../config.h"
 // Isolate embedded provider entry points from the TDraw exports.
 #define DllMain TDrawCnc_DllMain
 #define AcquireDDThreadLock TDrawCnc_AcquireDDThreadLock

@@ -349,8 +349,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		RepairHealthSync::Install();
 #endif
 		ZeroDamageMapWeapons::Install();
+#if FAST_SIMULATION_ENABLE
+		ParticleWalk::Install();             // before FastParticles: FastParticles::Tick() runs inside ParticleWalk::WalkLayers()
+#endif
 #if HARDWARE_RENDERER_ENABLE
-		FastParticles::Install();            // particle emitters 0x471FD0..0x472C50, teardown 0x471DE0, debris-tick gate 0x420B00, optional fallback 0x471F90 (before TeamColorNanolathe so it skips redundant emitter/palette hooks)
+		FastParticles::Install();            // particle emitters 0x471FD0..0x472C50, teardown 0x471DE0, debris-tick gate 0x420B00, optional fallback 0x471F90 (requires ParticleWalk; before TeamColorNanolathe so it skips redundant emitter/palette hooks)
 		FastProjectiles::Install();          // GPU projectile draw 0x49BE60 and flying debris draw 0x4211D0
 #endif
 		TeamColorNanolathe::Install();
@@ -393,7 +396,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
-		ParticleWalk::Install();
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
 #endif

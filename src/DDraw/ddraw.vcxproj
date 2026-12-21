@@ -807,7 +807,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
       <_OwnedCoreConfig Condition="'$(Configuration)'=='Debug'">Debug</_OwnedCoreConfig>
       <_OwnedCoreConfig Condition="'$(Configuration)'!='Debug'">Release</_OwnedCoreConfig>
     </PropertyGroup>
-    <MSBuild Projects="$(ProjectDir)DisplayBackend\CncCore.vcxproj" Targets="Build" Properties="Configuration=$(_OwnedCoreConfig);Platform=Win32" />
+    <MSBuild Projects="$(ProjectDir)DisplayBackend\CncCore.vcxproj" Targets="Build" Properties="Configuration=$(_OwnedCoreConfig);Platform=Win32;TDRAW_CONFIG=$(TDRAW_CONFIG)" />
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

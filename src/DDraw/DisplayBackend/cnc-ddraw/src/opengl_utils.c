@@ -6,9 +6,7 @@
 #include "hook.h"
 #include "config.h"
 #include "versionhelpers.h"
-#ifdef TDRAW_OWNED_BACKEND
 #include "../../OwnedSettings.h"
-#endif
 
 PFNWGLCREATECONTEXTPROC xwglCreateContext;
 PFNWGLDELETECONTEXTPROC xwglDeleteContext;
@@ -139,7 +137,6 @@ static BOOL oglu_bind_dll(void)
         glEnable && glClear && glBegin && glEnd && glTexCoord2f && glVertex2f;
 }
 
-#ifdef TDRAW_OWNED_BACKEND
 typedef BOOL (WINAPI* SwapBuffersProc)(HDC);
 static SwapBuffersProc zink_swap_buffers;
 static BOOL provider_locked;
@@ -181,48 +178,13 @@ BOOL oglu_swap_buffers(HDC dc)
 {
     return zink_swap_buffers ? zink_swap_buffers(dc) : SwapBuffers(dc);
 }
-#endif
 
 BOOL oglu_load_dll(void)
 {
     if (g_oglu_hmodule)
         return oglu_bind_dll();
 
-#ifdef TDRAW_OWNED_BACKEND
-#ifndef TDRAW_NATIVE_VULKAN
-    if (TDrawDisplayStartupBackend() == TDRAW_BACKEND_VULKAN)
-    {
-        char path[MAX_PATH];
-        DWORD reason=TDRAW_VULKAN_RUNTIME_MISSING;
-        if (g_config.dll_path[0] && _snprintf_s(path, ARRAYSIZE(path), _TRUNCATE,
-            "%sTDrawVulkan\\opengl32.dll", g_config.dll_path) > 0)
-        {
-            DWORD attributes=GetFileAttributesA(path);
-            if(attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY))
-            {
-                reason=TDRAW_VULKAN_RUNTIME_INVALID;
-                g_oglu_hmodule = LoadLibraryExA(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-            }
-            if (oglu_bind_dll())
-            {
-                zink_swap_buffers = (SwapBuffersProc)real_GetProcAddress(g_oglu_hmodule, "wglSwapBuffers");
-                if (zink_swap_buffers)
-                    return TRUE;
-            }
-            if (g_oglu_hmodule)
-            {
-                FreeLibrary(g_oglu_hmodule);
-                g_oglu_hmodule = NULL;
-            }
-        }
-        TDrawDisplayBackendFallback(reason);
-    }
-#endif
     return oglu_load_system();
-#else
-    g_oglu_hmodule = real_LoadLibraryA("opengl32.dll");
-    return oglu_bind_dll();
-#endif
 }
 
 void oglu_init()

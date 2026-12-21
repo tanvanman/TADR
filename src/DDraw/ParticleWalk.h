@@ -60,6 +60,9 @@ namespace ParticleWalk
 	// Verifies the fingerprint and, only on a match, installs the jump. Idempotent.
 	void Install();
 
+	// True once Install() succeeded and the walker patch is active.
+	bool IsInstalled();
+
 	// Restores the engine's 5 bytes. Safe to call even if Install() patched nothing.
 	void Shutdown();
 }

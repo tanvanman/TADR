@@ -530,7 +530,7 @@ namespace GpuModels
         }
         return good;
     }
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     bool PrepareNativeTile(const Instance& i,unsigned width,unsigned height,int hotX,int hotY,BYTE key,float bias,
         unsigned scale,unsigned scaleY,UnitPose::Vec3 origin,int64_t now,int64_t frequency,
         TDrawVulkan::ModelTileParams& params,UnitPose::Result& pose,std::vector<float>& flags,std::array<float,4>& bounds,

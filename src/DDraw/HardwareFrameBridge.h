@@ -164,7 +164,7 @@ namespace HardwareFrameBridge
                      int x,int y,unsigned sourceWidth,unsigned sourceHeight,DWORD caller,bool nativeSource=false,
                      int sourceHotX=0,int sourceHotY=0,BYTE sourceKey=1,const BYTE* sourcePixels=nullptr,bool compressed=false);
     void FramePresented(bool stockMenu=false);
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     class NativeFrameCommit
     {
     public:

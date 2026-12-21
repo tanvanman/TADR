@@ -44,7 +44,7 @@
 #include <tuple>
 #include <type_traits>
 #include <string>
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
 #include <deque>
 #include "Vulkan/LiveDevice.h"
 #include "DisplayBackend/NativeVulkan.h"
@@ -350,7 +350,7 @@ namespace
     {
         unsigned width=0,height=0,frame=0,subjects=0;
         LONG displayEpoch=0;int64_t visualClock=0,visualFrequency=0;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         LONG nativeSceneEpoch=0;
 #endif
         bool backgroundPrepared=false,statisticsReady=false;
@@ -592,7 +592,7 @@ namespace
     }
     volatile LONG g_backendMode=0;DWORD g_backendProbeStart=0;
     volatile LONG g_backendGood=0,g_forceCPU=0,g_displayOmitted=0,g_replacedCount=0;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     volatile LONG g_nativeCommits=0,g_nativeCommitStamp=0;
     volatile LONG g_nativeVulkanActive=0,g_nativeSceneEpoch=0;
 #endif
@@ -2574,7 +2574,7 @@ namespace
             int scaleFilter=0;
 #ifdef TADR_MODEL_TEST
             scaleFilter=g_testScaleFilter;
-#elif defined(TDRAW_OWNED_DISPLAY)
+#elif HARDWARE_RENDERER_ENABLE
             scaleFilter=TDrawDisplayScaleFilter();
 #endif
             a.UseProgram(r.scaleProgram);a.Uniform2f(a.GetUniformLocation(r.scaleProgram,"size"),static_cast<float>(frame.width),static_cast<float>(frame.height));
@@ -2858,7 +2858,7 @@ namespace
     void OnSwap()
     {
         g_ownedFrameComplete=false;
-#if defined(TDRAW_OWNED_DISPLAY) && !defined(TADR_MODEL_TEST)
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
         static HMODULE boundProvider=nullptr;
         const HMODULE provider=OwnedBackend::ModelGlProvider();
         if(!provider || provider!=boundProvider)
@@ -3439,7 +3439,7 @@ namespace
     }
 }
 
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
 namespace
 {
 #include "NativeWorldPlan.inl"
@@ -3668,7 +3668,7 @@ extern "C" void __cdecl TDrawNativeVulkanClose(void* opaque)
 
 namespace HardwareFrameBridge
 {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     NativeFrameCommit::NativeFrameCommit(){InterlockedIncrement(&g_nativeCommits);}
     NativeFrameCommit::~NativeFrameCommit()
     {
@@ -3682,7 +3682,7 @@ namespace HardwareFrameBridge
 #if TDRAW_MODEL_DIAGNOSTIC_LOG
         g_log=CreateFileA("tdraw-models.log",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
 #endif
-#ifdef TDRAW_OWNED_DISPLAY
+#if HARDWARE_RENDERER_ENABLE
         {
             TDrawDisplayCallbacks callbacks={sizeof(callbacks),TDRAW_OWNED_DISPLAY_ABI,&g_renderer,&OwnedBefore,&OwnedAfter};
             g_ownedGetStatistics=&TDrawOwnedBackendGetStatistics;
@@ -3796,7 +3796,7 @@ namespace HardwareFrameBridge
         if(active)
         {
             g_backendProbeStart=0;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
             if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0))
 #endif
                 InterlockedExchange(&g_backendMode,0);
@@ -3820,7 +3820,7 @@ namespace HardwareFrameBridge
     void SceneHardware(bool enabled)
     {
         const LONG state=enabled?1:0;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         // Invalidate old world packets before enabling a new hardware interval.
         if(state!=InterlockedCompareExchange(&g_sceneHardware,0,0))InterlockedIncrement(&g_nativeSceneEpoch);
 #endif
@@ -4325,7 +4325,7 @@ namespace HardwareFrameBridge
     }
     bool CaptureStockPolygon(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(InterlockedCompareExchange(&g_nativeVulkanActive,0,0)!=0)
         {
             if(!HasCandidate() || g_currentCandidate || OwnDirectPiece() ||
@@ -4562,7 +4562,7 @@ namespace HardwareFrameBridge
     }
     bool CaptureStockTexturedQuad(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0) || !HasCandidate() || g_currentCandidate ||
             OwnDirectPiece() || g_tracking.copied || g_retainFrame || !g_allUnits || !g_sceneHardware ||
             !g_backendGood || g_forceCPU || g_layers.empty() || !HasLayerRoom())return false;
@@ -4659,7 +4659,7 @@ namespace HardwareFrameBridge
         if(status>0 && !footprint.arithmeticRisk && EmptyOwnership(footprint.rect))return 0;
         return -1;
     }
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     bool ReadGrayTableBytes(const BYTE* display,BYTE out[256])
     {
         __try
@@ -4765,7 +4765,7 @@ namespace HardwareFrameBridge
 #endif
     bool CaptureDitherRect(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0))return false;
         if(!HasCandidate() || OwnDirectPiece())return true;
         if(g_currentCandidate || g_tracking.copied || g_retainFrame || !g_allUnits || !g_sceneHardware ||
@@ -4829,7 +4829,7 @@ namespace HardwareFrameBridge
     }
     bool CaptureDitherSprite(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0))return false;
         if(!HasCandidate() || OwnDirectPiece())return true;
         if(g_currentCandidate || g_tracking.copied || g_retainFrame || !g_allUnits || !g_sceneHardware ||
@@ -4897,7 +4897,7 @@ namespace HardwareFrameBridge
     }
     bool CaptureGrayRect(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0))return false;
         if(!HasCandidate() || OwnDirectPiece())return true;
         if(g_currentCandidate || g_tracking.copied || g_retainFrame || !g_allUnits || !g_sceneHardware ||
@@ -4964,7 +4964,7 @@ namespace HardwareFrameBridge
     }
     bool CaptureGraySprite(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0))return false;
         if(!HasCandidate() || OwnDirectPiece())return true;
         if(g_currentCandidate || g_tracking.copied || g_retainFrame || !g_allUnits || !g_sceneHardware ||
@@ -5104,7 +5104,7 @@ namespace HardwareFrameBridge
     }
     bool NativeVulkanActive()
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         return InterlockedCompareExchange(&g_nativeVulkanActive,0,0)!=0;
 #else
         return false;
@@ -5119,7 +5119,9 @@ namespace HardwareFrameBridge
     bool CaptureBattlePass(const void* pixels,int pitch,const RECT& clip,
                                  const std::vector<BattleDraw>& commands,BattlePass pass)
     {
-        if(!HasCandidate() || g_layers.empty() || !CanReplaceCPU() ||
+        const bool allowBootstrap=(pass==BattlePass::Projectiles || pass==BattlePass::Explosions) &&
+            NativeVulkanActive() && WantsEffect(pixels,pitch);
+        if(((!HasCandidate() || g_layers.empty()) && !allowBootstrap) || !CanReplaceCPU() ||
             (pass==BattlePass::Projectiles && !NativeVulkanActive()) ||
             pixels!=g_tracking.pixels || pitch!=g_tracking.pitch || commands.empty() || commands.size()>36000 ||
             clip.left<0 || clip.top<0 || clip.right>=static_cast<LONG>(g_tracking.canvasWidth) ||
@@ -5143,8 +5145,23 @@ namespace HardwareFrameBridge
                 touched.clear();
             }
         } clear{staged,needed,touched};
+        Unit fallbackBase;
         const Unit* basePtr=CurrentPaletteUnit();
-        if(!basePtr)return false;
+        if(!basePtr)
+        {
+            if(!allowBootstrap)return false;
+            if(ModelCapture::WorldPalette(fallbackBase.palette))
+            {
+                memcpy(g_lastFramePalette,fallbackBase.palette,sizeof(g_lastFramePalette));
+                g_lastFramePaletteValid=true;
+            }
+            else if(g_lastFramePaletteValid)
+            {
+                memcpy(fallbackBase.palette,g_lastFramePalette,sizeof(fallbackBase.palette));
+            }
+            else return false;
+            basePtr=&fallbackBase;
+        }
         const Unit& base=*basePtr;
         std::shared_ptr<const std::vector<BYTE>> lightTable,blendTable;
         const RECT allowed={clip.left,clip.top,clip.right+1,clip.bottom+1};
@@ -5316,6 +5333,16 @@ namespace HardwareFrameBridge
             g_layers.push_back(std::move(item.layer));g_layerVisits.push_back(0);
         }
         if(extend)g_ownershipLayers=after;else IncludeLatestOwnership();
+        if(!g_candidateReady && !g_layers.empty())
+        {
+            static_cast<Layer&>(g_candidate)=g_layers.front();
+            g_candidate.width=g_tracking.placement.width;
+            g_candidate.height=g_tracking.placement.height;
+            g_candidate.frame=g_tracking.placement.frame;
+            g_candidate.displayEpoch=g_composingEpoch;
+            g_candidateReady=true;
+            SyncFastRectGate();
+        }
         g_tracking.placement.valid=true;g_layerBytes+=charge;
         if(pass==BattlePass::Particles)
         {
@@ -5421,7 +5448,7 @@ namespace HardwareFrameBridge
     }
     bool CaptureStockLine(const DWORD* args)
     {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         if(!InterlockedCompareExchange(&g_nativeVulkanActive,0,0) || !HasCandidate() || g_currentCandidate ||
             OwnDirectPiece() || g_tracking.copied || g_retainFrame || !g_allUnits || !g_sceneHardware ||
             !g_backendGood || g_forceCPU || g_layers.empty() || !HasLayerRoom())return false;
@@ -6919,7 +6946,7 @@ namespace HardwareFrameBridge
             if(!owned){Refused("owned-frame-pool-busy");RecoverSoftware();g_candidateReady=false;return;}
             LARGE_INTEGER visualClock,visualFrequency;QueryPerformanceCounter(&visualClock);QueryPerformanceFrequency(&visualFrequency);owned->visualClock=visualClock.QuadPart;owned->visualFrequency=visualFrequency.QuadPart;
             owned->recoveryGeometry.reset();owned->width=width;owned->height=height;owned->frame=g_candidate.frame;owned->displayEpoch=g_candidate.displayEpoch;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
             owned->nativeSceneEpoch=InterlockedCompareExchange(&g_nativeSceneEpoch,0,0);
 #endif
             owned->subjects=g_tracking.subjects;
@@ -7410,7 +7437,7 @@ namespace HardwareFrameBridge
         LONG clipL=clip.left<0?0:clip.left,clipT=clip.top<0?0:clip.top;
         LONG clipR=clip.right,clipB=clip.bottom;
         if(clipL>clipR || clipT>clipB)return;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         // Render 2x2 nanolathe/wake dots natively in Vulkan OverlayPass when a
         // hardware world frame is active, eliminating CPU writes and 2x2 mask
         // cutout holes through GPU structures.

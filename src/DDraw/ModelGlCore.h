@@ -52,7 +52,7 @@ namespace ModelGl
 #undef TDRAW_GL_CORE
 }
 
-#if defined(TDRAW_OWNED_DISPLAY) && !defined(TADR_MODEL_TEST)
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
 #define glBegin (::ModelGl::Core().p_glBegin)
 #define glBindTexture (::ModelGl::Core().p_glBindTexture)
 #define glBlendFunc (::ModelGl::Core().p_glBlendFunc)

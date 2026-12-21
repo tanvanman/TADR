@@ -735,9 +735,8 @@ namespace
 				return;
 			}
 			if (HardwareFrameBridge::NativeVulkanActive() &&
-				HardwareFrameBridge::HasCandidate() &&
 				HardwareFrameBridge::CanReplaceCPU() &&
-				HardwareFrameBridge::TracksPixels(target.pixels, target.pitch))
+				HardwareFrameBridge::WantsEffect(target.pixels, target.pitch))
 			{
 				bool anyCommitted = false;
 				struct ClearCommandsOnExit { ~ClearCommandsOnExit() { g_commands.clear(); } } clearCommands;
@@ -805,6 +804,37 @@ namespace
 		RECT vis = {};
 	};
 
+#pragma pack(push, 1)
+	// Flying-debris piece state passed to 0x4211D0 (DrawDebrisPiece) from 0x421550.
+	// Layout verified against TotalA.exe 0x4211D0..0x4213A0 and 0x421550..0x421614.
+	struct FlyingDebrisPieceState
+	{
+		const void* node;          // +0x00 Model3DONode*
+		BYTE unknown04[0x0C];      // +0x04..+0x0F
+		WORD angleZ;               // +0x10 packed into angles[2] for RotateByAngles(0x4B6CC0)
+		WORD angleY;               // +0x12 packed into angles[1]
+		WORD angleX;               // +0x14 packed into angles[0]
+		int32_t wx;                // +0x16 world X (16.16 fixed-point)
+		int32_t walt;              // +0x1A world altitude (16.16 fixed-point)
+		int32_t wz;                // +0x1E world Z (16.16 fixed-point)
+		const void* rotatedVerts;  // +0x22
+	};
+
+	struct FlyingDebrisRecord
+	{
+		const UnitStruct* ownerUnit; // +0x00 used by 0x42132F..0x42134E for team colour
+	};
+#pragma pack(pop)
+	static_assert(offsetof(FlyingDebrisPieceState, node) == 0x00, "FlyingDebrisPieceState::node");
+	static_assert(offsetof(FlyingDebrisPieceState, angleZ) == 0x10, "FlyingDebrisPieceState::angleZ");
+	static_assert(offsetof(FlyingDebrisPieceState, angleY) == 0x12, "FlyingDebrisPieceState::angleY");
+	static_assert(offsetof(FlyingDebrisPieceState, angleX) == 0x14, "FlyingDebrisPieceState::angleX");
+	static_assert(offsetof(FlyingDebrisPieceState, wx) == 0x16, "FlyingDebrisPieceState::wx");
+	static_assert(offsetof(FlyingDebrisPieceState, walt) == 0x1A, "FlyingDebrisPieceState::walt");
+	static_assert(offsetof(FlyingDebrisPieceState, wz) == 0x1E, "FlyingDebrisPieceState::wz");
+	static_assert(offsetof(FlyingDebrisPieceState, rotatedVerts) == 0x22, "FlyingDebrisPieceState::rotatedVerts");
+	static_assert(offsetof(FlyingDebrisRecord, ownerUnit) == 0x00, "FlyingDebrisRecord::ownerUnit");
+
 	bool ReadDebrisPieceInputs(void* targetPtr, void* debrisPtr, void* pieceState, DebrisPieceInputs& out)
 	{
 		__try
@@ -814,17 +844,16 @@ namespace
 			if (!ta) return false;
 			out.target = *reinterpret_cast<const NativeStockDraws::Target*>(targetPtr);
 			if (!out.target.pixels || out.target.pitch <= 0) return false;
-			const BYTE* ps = reinterpret_cast<const BYTE*>(pieceState);
-			out.node = *reinterpret_cast<const void* const*>(ps + 0x00u);
+			const auto* ps = reinterpret_cast<const FlyingDebrisPieceState*>(pieceState);
+			out.node = ps->node;
 			if (!out.node) return false;
-			// Match 0x4215AF..0x4215C5 angle packing for RotateByAngles(0x4B6CC0):
-			//   angles[0] = *(u16*)(ps + 0x14), angles[1] = *(u16*)(ps + 0x12), angles[2] = *(u16*)(ps + 0x10)
-			out.angles[0] = *reinterpret_cast<const WORD*>(ps + 0x14u);
-			out.angles[1] = *reinterpret_cast<const WORD*>(ps + 0x12u);
-			out.angles[2] = *reinterpret_cast<const WORD*>(ps + 0x10u);
-			out.wx = *reinterpret_cast<const int32_t*>(ps + 0x16u);
-			out.walt = *reinterpret_cast<const int32_t*>(ps + 0x1Au);
-			out.wz = *reinterpret_cast<const int32_t*>(ps + 0x1Eu);
+			// Match 0x4215AF..0x4215C5 angle packing for RotateByAngles(0x4B6CC0).
+			out.angles[0] = ps->angleX;
+			out.angles[1] = ps->angleY;
+			out.angles[2] = ps->angleZ;
+			out.wx = ps->wx;
+			out.walt = ps->walt;
+			out.wz = ps->wz;
 			out.gameTime = ta->GameTime;
 			out.camX = static_cast<int16_t>(ta->EyeBallMapXPos);
 			out.camZ = static_cast<int16_t>(ta->EyeBallMapYPos);
@@ -832,7 +861,7 @@ namespace
 
 			// Match 0x42132F..0x42134E team-colour lookup (gracefully defaults to 0 if null).
 			out.playerColor = 0;
-			const UnitStruct* unitPtr = *reinterpret_cast<const UnitStruct* const*>(debrisPtr);
+			const UnitStruct* unitPtr = reinterpret_cast<const FlyingDebrisRecord*>(debrisPtr)->ownerUnit;
 			if (unitPtr && unitPtr->Owner_PlayerPtr0 && unitPtr->Owner_PlayerPtr0->PlayerInfo)
 			{
 				const BYTE c = static_cast<BYTE>(unitPtr->Owner_PlayerPtr0->PlayerInfo->PlayerLogoColor);
@@ -862,9 +891,8 @@ namespace
 				return;
 			}
 			if (HardwareFrameBridge::NativeVulkanActive() &&
-				HardwareFrameBridge::HasCandidate() &&
 				HardwareFrameBridge::CanReplaceCPU() &&
-				HardwareFrameBridge::TracksPixels(in.target.pixels, in.target.pitch))
+				HardwareFrameBridge::WantsEffect(in.target.pixels, in.target.pitch))
 			{
 				try
 				{

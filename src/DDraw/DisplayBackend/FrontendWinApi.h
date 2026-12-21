@@ -7,13 +7,13 @@
 // as the executable. The embedded backend intentionally leaves its own IAT
 // native, so its render thread and real_* functions never recurse through here.
 // Explicit call sites keep module loading and graphics-context operations native.
-#ifdef TDRAW_OWNED_DISPLAY
+#if HARDWARE_RENDERER_ENABLE
 extern "C" {
 #include "cnc-ddraw/inc/winapi_hooks.h"
 }
 #endif
 namespace DisplayFrontend {
-#ifdef TDRAW_OWNED_DISPLAY
+#if HARDWARE_RENDERER_ENABLE
 #define TDRAW_FRONTEND_API(name) \
     static_assert(std::is_same<decltype(&::name),decltype(&::fake_##name)>::value, "WinAPI signature mismatch"); \
     static constexpr auto name = &::fake_##name;

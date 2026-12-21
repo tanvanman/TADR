@@ -7,6 +7,7 @@
 #include "HardwareFrameBridge.h"
 #include "ModelRenderer.h"
 #include "NativeStockDraws.h"
+#include "ParticleWalk.h"
 #include "TeamColorNanolathe.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -451,13 +452,13 @@ namespace
 		outSpan = b - a;
 	}
 
-	void PushNanoBurstInternal(const Box6& srcBox, const Box6& dstBox, const Pos3* colorSourcePos, int layerArg)
+	int PushNanoBurstInternal(const Box6& srcBox, const Box6& dstBox, const Pos3* colorSourcePos, int layerArg)
 	{
-		if (ParticlesDisabled()) return;
+		if (ParticlesDisabled()) return 0;
 		const int layer = static_cast<SHORT>(layerArg);
-		if (layer < 0 || layer >= static_cast<int>(kLayers)) return;
+		if (layer < 0 || layer >= static_cast<int>(kLayers)) return 0;
 		const BYTE* root = GetRoot();
-		if (!root) return;
+		if (!root) return 0;
 		const uint32_t now = GetGameTime(root);
 		SyncWindToTick(root, now);
 
@@ -518,19 +519,23 @@ namespace
 		LayerStore& store = g_layers[layer];
 		EnforceCap(store.nanoBursts, kMaxNanoBurstsPerLayer, [now](const NanoBurst& item) { return now <= item.maxEndTick; });
 		store.nanoBursts.push_back(b);
+		return 1;
 	}
 
 	// =========================================================================
 	// All 13 TA Particle Emitter Replacements (stdcall, exact stack cleanup)
+	// Return 1 when emitted and 0 when particles are disabled or inputs fail,
+	// keeping eax deterministic for callers such as the recorder's EMIT_SFX
+	// COB extension (COB_extensions.pas).
 	// =========================================================================
 
-	void __stdcall EmitFlare(const Pos3* from, const Pos3* to, int life, int layerArg)
+	int __stdcall EmitFlare(const Pos3* from, const Pos3* to, int life, int layerArg)
 	{
-		if (ParticlesDisabled() || !from || !to) return;
+		if (ParticlesDisabled() || !from || !to) return 0;
 		const int layer = static_cast<SHORT>(layerArg);
-		if (layer < 0 || layer >= static_cast<int>(kLayers)) return;
+		if (layer < 0 || layer >= static_cast<int>(kLayers)) return 0;
 		const BYTE* root = GetRoot();
-		if (!root) return;
+		if (!root) return 0;
 		const uint32_t now = GetGameTime(root);
 		SyncWindToTick(root, now);
 
@@ -539,11 +544,11 @@ namespace
 		const int32_t dz = to->z - from->z;
 		const double dist = sqrt(static_cast<double>(dx) * dx + static_cast<double>(da) * da + static_cast<double>(dz) * dz);
 		const int dur = static_cast<int>(static_cast<int16_t>((static_cast<int64_t>(dist) << 16) / 0x50000 >> 16));
-		if (dur <= 0) return;
+		if (dur <= 0) return 0;
 
 		const Pos3 step = { dx / dur, da / dur, dz / dur };
 		const int maxFrame = GetSequenceFrameCount(root, kSeqFireFlare) - 1;
-		if (maxFrame < 1) return;
+		if (maxFrame < 1) return 0;
 
 		LayerStore& store = g_layers[layer];
 		PushFlareParticle(store, *from, step, now, static_cast<uint32_t>(dur), maxFrame, !g_inDrawExplosions);
@@ -560,35 +565,36 @@ namespace
 			e.kind = kPeriodicFlare;
 			store.periodic.push_back(e);
 		}
+		return 1;
 	}
 
-	void __stdcall EmitNano(const Pos3* fromPos, const Box6* toBox, int layerArg)
+	int __stdcall EmitNano(const Pos3* fromPos, const Box6* toBox, int layerArg)
 	{
-		if (!fromPos || !toBox) return;
+		if (!fromPos || !toBox) return 0;
 		const Box6 srcBox = { fromPos->x, fromPos->alt, fromPos->z, fromPos->x, fromPos->alt, fromPos->z };
-		PushNanoBurstInternal(srcBox, *toBox, fromPos, layerArg);
+		return PushNanoBurstInternal(srcBox, *toBox, fromPos, layerArg);
 	}
 
-	void __stdcall EmitNanoReverse(const Box6* fromBox, const Pos3* toPos, int layerArg)
+	int __stdcall EmitNanoReverse(const Box6* fromBox, const Pos3* toPos, int layerArg)
 	{
-		if (!fromBox || !toPos) return;
+		if (!fromBox || !toPos) return 0;
 		const Box6 dstBox = { toPos->x, toPos->alt, toPos->z, toPos->x, toPos->alt, toPos->z };
-		PushNanoBurstInternal(*fromBox, dstBox, toPos, layerArg);
+		return PushNanoBurstInternal(*fromBox, dstBox, toPos, layerArg);
 	}
 
 	// Retail 0x472330(from, to, period, life, layer) -> Fire::Init 0x4742C0(from, to, period, life).
-	void __stdcall EmitFire(const Pos3* from, const Pos3* to, int frameDelay, int life, int layerArg)
+	int __stdcall EmitFire(const Pos3* from, const Pos3* to, int frameDelay, int life, int layerArg)
 	{
-		if (ParticlesDisabled() || !from || !to || life <= 0) return;
+		if (ParticlesDisabled() || !from || !to || life <= 0) return 0;
 		const int layer = static_cast<SHORT>(layerArg);
-		if (layer < 0 || layer >= static_cast<int>(kLayers)) return;
+		if (layer < 0 || layer >= static_cast<int>(kLayers)) return 0;
 		const BYTE* root = GetRoot();
-		if (!root) return;
+		if (!root) return 0;
 		const uint32_t now = GetGameTime(root);
 		SyncWindToTick(root, now);
 
 		const int maxFrame = GetSequenceFrameCount(root, kSeqFireFlare) - 1;
-		if (maxFrame < 1) return;
+		if (maxFrame < 1) return 0;
 		const int safeDelay = (frameDelay > 0) ? frameDelay : 1;
 
 		// Exact step from 0x47432C..0x47438B: (d * floor(2^32 / (life << 16))) >> 16.
@@ -618,16 +624,17 @@ namespace
 			e.kind = kPeriodicFire;
 			store.periodic.push_back(e);
 		}
+		return 1;
 	}
 
 	// Retail 0x472430 / 0x472530(from, to, period, layer) -> Wake::Init 0x474760(from, to, period, life=1, dir).
-	void EmitWakeCommon(const Pos3* from, const Pos3* to, int period, int layerArg, uint8_t dirPos)
+	int EmitWakeCommon(const Pos3* from, const Pos3* to, int period, int layerArg, uint8_t dirPos)
 	{
-		if (ParticlesDisabled() || !from || !to) return;
+		if (ParticlesDisabled() || !from || !to) return 0;
 		const int layer = static_cast<SHORT>(layerArg);
-		if (layer < 0 || layer >= static_cast<int>(kLayers)) return;
+		if (layer < 0 || layer >= static_cast<int>(kLayers)) return 0;
 		const BYTE* root = GetRoot();
-		if (!root) return;
+		if (!root) return 0;
 		const uint32_t now = GetGameTime(root);
 		SyncWindToTick(root, now);
 
@@ -650,30 +657,31 @@ namespace
 		LayerStore& store = g_layers[layer];
 		PushWakeDot(store, *from, step, now, safePeriod, dirPos, !g_inDrawExplosions);
 		PushWakeDot(store, *from, step, now + 1u, safePeriod, dirPos, false);
+		return 1;
 	}
 
-	void __stdcall EmitWake(const Pos3* from, const Pos3* to, int period, int layerArg)
+	int __stdcall EmitWake(const Pos3* from, const Pos3* to, int period, int layerArg)
 	{
-		EmitWakeCommon(from, to, period, layerArg, 1);
+		return EmitWakeCommon(from, to, period, layerArg, 1);
 	}
 
-	void __stdcall EmitBubbles(const Pos3* from, const Pos3* to, int period, int layerArg)
+	int __stdcall EmitBubbles(const Pos3* from, const Pos3* to, int period, int layerArg)
 	{
-		EmitWakeCommon(from, to, period, layerArg, 0);
+		return EmitWakeCommon(from, to, period, layerArg, 0);
 	}
 
-	void EmitSmoke2Common(const Pos3* pos, int maxFramesArg, int spawnPeriod, int reset, int life, BYTE seqKind, int layerArg)
+	int EmitSmoke2Common(const Pos3* pos, int maxFramesArg, int spawnPeriod, int reset, int life, BYTE seqKind, int layerArg)
 	{
-		if (ParticlesDisabled() || !pos) return;
+		if (ParticlesDisabled() || !pos) return 0;
 		const int layer = static_cast<SHORT>(layerArg);
-		if (layer < 0 || layer >= static_cast<int>(kLayers)) return;
+		if (layer < 0 || layer >= static_cast<int>(kLayers)) return 0;
 		const BYTE* root = GetRoot();
-		if (!root) return;
+		if (!root) return 0;
 		const uint32_t now = GetGameTime(root);
 		SyncWindToTick(root, now);
 
 		const int seqMax = GetSequenceFrameCount(root, seqKind) - 1;
-		if (seqMax < 1) return;
+		if (seqMax < 1) return 0;
 		int maxFrames = seqMax;
 		if (maxFramesArg > 0 && maxFramesArg < maxFrames) maxFrames = maxFramesArg;
 		const int safeReset = (reset > 0) ? reset : 7;
@@ -695,40 +703,41 @@ namespace
 			e.maxFrames = static_cast<uint8_t>((std::min)(255, maxFrames));
 			store.periodic.push_back(e);
 		}
+		return 1;
 	}
 
-	void __stdcall EmitSmokeGrayEx(const Pos3* pos, int spawnPeriod, int life, int layerArg)
+	int __stdcall EmitSmokeGrayEx(const Pos3* pos, int spawnPeriod, int life, int layerArg)
 	{
-		EmitSmoke2Common(pos, 0, spawnPeriod, 0, life, kSeqSmokeGray, layerArg);
+		return EmitSmoke2Common(pos, 0, spawnPeriod, 0, life, kSeqSmokeGray, layerArg);
 	}
 
-	void __stdcall EmitSmokeDarkEx(const Pos3* pos, int spawnPeriod, int life, int layerArg)
+	int __stdcall EmitSmokeDarkEx(const Pos3* pos, int spawnPeriod, int life, int layerArg)
 	{
-		EmitSmoke2Common(pos, 0, spawnPeriod, 0, life, kSeqSmokeDark, layerArg);
+		return EmitSmoke2Common(pos, 0, spawnPeriod, 0, life, kSeqSmokeDark, layerArg);
 	}
 
-	void __stdcall EmitSmokeGray(const Pos3* pos, int layerArg)
+	int __stdcall EmitSmokeGray(const Pos3* pos, int layerArg)
 	{
 		// Flying pieces (0x421550 inside DrawExplosions 0x420B00) emit smoke on every render frame
 		// while only moving once per GameTime tick; throttle to once per tick and never while paused.
-		if (g_inDrawExplosions && !g_debrisEmitAllowed) return;
-		EmitSmoke2Common(pos, 0, 1, 0, 0, kSeqSmokeGray, layerArg);
+		if (g_inDrawExplosions && !g_debrisEmitAllowed) return 1;
+		return EmitSmoke2Common(pos, 0, 1, 0, 0, kSeqSmokeGray, layerArg);
 	}
 
-	void __stdcall EmitSmokeDark(const Pos3* pos, int layerArg)
+	int __stdcall EmitSmokeDark(const Pos3* pos, int layerArg)
 	{
-		EmitSmoke2Common(pos, 0, 1, 0, 0, kSeqSmokeDark, layerArg);
+		return EmitSmoke2Common(pos, 0, 1, 0, 0, kSeqSmokeDark, layerArg);
 	}
 
-	void __stdcall EmitSmokeTrail(const Pos3* pos, int layerArg)
+	int __stdcall EmitSmokeTrail(const Pos3* pos, int layerArg)
 	{
-		EmitSmoke2Common(pos, 3, 1, 30, 0, kSeqSmokeGray, layerArg);
+		return EmitSmoke2Common(pos, 3, 1, 30, 0, kSeqSmokeGray, layerArg);
 	}
 
-	void __stdcall EmitFirePoint(const Pos3* pos, int layerArg)
+	int __stdcall EmitFirePoint(const Pos3* pos, int layerArg)
 	{
-		if (g_inDrawExplosions && !g_debrisEmitAllowed) return;
-		if (ParticlesDisabled() || !pos) return;
+		if (g_inDrawExplosions && !g_debrisEmitAllowed) return 1;
+		if (ParticlesDisabled() || !pos) return 0;
 		Pos3 jittered = *pos;
 		const int jx = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * 3) >> 15) - 1;
 		const int ja = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * 3) >> 15) - 1;
@@ -737,21 +746,21 @@ namespace
 		jittered.alt += (ja << 16);
 		jittered.z += (jz << 16);
 		const int life = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * 3) >> 15) + 1;
-		EmitFire(&jittered, &jittered, 1, life, layerArg);
+		return EmitFire(&jittered, &jittered, 1, life, layerArg);
 	}
 
-	void __stdcall EmitSmokeInfinite(const Pos3* pos, int layerArg)
+	int __stdcall EmitSmokeInfinite(const Pos3* pos, int layerArg)
 	{
-		if (ParticlesDisabled() || !pos) return;
+		if (ParticlesDisabled() || !pos) return 0;
 		const int layer = static_cast<SHORT>(layerArg);
-		if (layer < 0 || layer >= static_cast<int>(kLayers)) return;
+		if (layer < 0 || layer >= static_cast<int>(kLayers)) return 0;
 		const BYTE* root = GetRoot();
-		if (!root) return;
+		if (!root) return 0;
 		const uint32_t now = GetGameTime(root);
 		SyncWindToTick(root, now);
 
 		const int maxFrames = GetSequenceFrameCount(root, kSeqSmokeGray) - 1;
-		if (maxFrames < 1) return;
+		if (maxFrames < 1) return 0;
 
 		LayerStore& store = g_layers[layer];
 		if (store.infiniteSmoke.size() >= kMaxInfiniteSmokePerLayer)
@@ -766,6 +775,7 @@ namespace
 		e.seed = NextRng(g_infiniteSeed);
 		e.maxFrames = static_cast<uint8_t>((std::min)(255, maxFrames));
 		store.infiniteSmoke.push_back(e);
+		return 1;
 	}
 
 	// =========================================================================
@@ -928,6 +938,12 @@ namespace FastParticles
 	void Install()
 	{
 		if (g_installed) return;
+
+		if (!ParticleWalk::IsInstalled())
+		{
+			IDDrawSurface::OutptTxt("[FastParticles] refused: ParticleWalk is not installed; stock particles preserved");
+			return;
+		}
 
 		const PatchSpec specs[] = {
 			{ "EmitFlare",         0x00471FD0u, kBytesStdA,      sizeof(kBytesStdA),      reinterpret_cast<const void*>(&EmitFlare),         0 },

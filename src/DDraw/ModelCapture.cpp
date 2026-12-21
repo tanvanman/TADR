@@ -3,7 +3,7 @@
 #define NOMINMAX
 #include "ModelCapture.h"
 #include "ModelOptions.h"
-#if defined(TDRAW_OWNED_DISPLAY) && !defined(TADR_MODEL_TEST)
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
 #include "DisplayBackend/OwnedSettings.h"
 #endif
 #ifndef TADR_MODEL_TEST
@@ -724,7 +724,7 @@ namespace ModelCapture
     }
     bool ReadActivePalette(const BYTE* main,DWORD* out)
     {
-#if defined(TDRAW_OWNED_DISPLAY) && !defined(TADR_MODEL_TEST)
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
         if(TDrawDisplayCopyPalette(out))return true;
 #endif
 #ifndef TADR_MODEL_TEST

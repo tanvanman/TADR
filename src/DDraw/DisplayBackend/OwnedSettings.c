@@ -1,3 +1,4 @@
+#include "../config.h"
 #include "OwnedSettings.h"
 #include "cnc-ddraw/inc/config.h"
 #include "cnc-ddraw/inc/dd.h"
@@ -18,7 +19,7 @@ static BOOL live_palette_valid;
 static UINT apply_message;
 static char settings_file[MAX_PATH];
 static volatile LONG shader_result, backend_fallback, active_scale_filter;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
 static int startup_backend=TDRAW_BACKEND_VULKAN, requested_backend=TDRAW_BACKEND_VULKAN;
 #else
 static int startup_backend, requested_backend;
@@ -157,7 +158,7 @@ void TDrawDisplaySettingsInitialize(const char* iniPath)
  g_config.window_rect.top=-32000;
  g_config.window_rect.right=0;
  g_config.window_rect.bottom=0;
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
  requested_backend=TDRAW_BACKEND_VULKAN;
 #else
  requested_backend=TDRAW_BACKEND_OPENGL;
@@ -167,7 +168,7 @@ void TDrawDisplaySettingsInitialize(const char* iniPath)
   TDrawDisplaySettings s=ReadCurrent();
   char legacyPath[MAX_PATH]={0};
 #define READ(field,key) s.field=GetPrivateProfileIntA("TDrawDisplay",key,s.field,settings_file)
-  READ(mode,"Mode");READ(scaling,"Scaling");READ(maxfps,"FrameLimit");READ(width,"Width");READ(height,"Height");READ(vsync,"VSync");READ(border,"WindowBorder");
+  READ(mode,"Mode");READ(scaling,"Scaling");READ(width,"Width");READ(height,"Height");READ(vsync,"VSync");READ(border,"WindowBorder");
   READ(shaderMode,"ShaderMode");
   READ(graphicsBackend,"GraphicsBackend");
   READ(lockCursor,"LockCursor");
@@ -259,7 +260,7 @@ static BOOL SaveSettings(const TDrawDisplaySettings* s)
 #define WRITE(field,key) {int n=sprintf_s(at,left,key "=%d",s->field);if(n<0 || (size_t)n+1>=left)return FALSE;at+=n+1;left-=n+1;}
  WRITE(graphicsBackend,"GraphicsBackend");
  WRITE(shaderMode,"ShaderMode");
- WRITE(mode,"Mode");WRITE(scaling,"Scaling");WRITE(maxfps,"FrameLimit");WRITE(width,"Width");WRITE(height,"Height");WRITE(vsync,"VSync");WRITE(border,"WindowBorder");
+ WRITE(mode,"Mode");WRITE(scaling,"Scaling");WRITE(width,"Width");WRITE(height,"Height");WRITE(vsync,"VSync");WRITE(border,"WindowBorder");
  WRITE(lockCursor,"LockCursor");WRITE(adjMouse,"AdjustMouse");
  WRITE(posX,"PosX");WRITE(posY,"PosY");
 #undef WRITE

@@ -34,14 +34,10 @@ extern PFNGLVERTEX2FPROC glVertex2f;
 
 
 BOOL oglu_load_dll(void);
-#ifdef TDRAW_OWNED_BACKEND
 BOOL oglu_using_zink(void);
 BOOL oglu_fallback_system(void);
 void oglu_lock_provider(void);
 BOOL oglu_swap_buffers(HDC dc);
-#else
-#define oglu_swap_buffers SwapBuffers
-#endif
 void oglu_init();
 BOOL oglu_ext_exists(char* ext, HDC hdc);
 GLuint oglu_build_program(GLchar* vert_source, GLchar* frag_source, BOOL core_profile);

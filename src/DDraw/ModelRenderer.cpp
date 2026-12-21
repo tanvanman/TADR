@@ -1629,7 +1629,7 @@ namespace
         // draw light and bodies. The full packet takes both loops while
         // preserving flashes first, then each model immediately before its sprite.
         if(!enabled || !b->Edx || b->Edx>3000 || b->Esi!=b->Ecx+4 ||
-            !HardwareFrameBridge::HasCandidate() || !HardwareFrameBridge::CanReplaceCPU())return;
+            !HardwareFrameBridge::CanReplaceCPU())return;
         const BYTE *root=nullptr,*program=nullptr;
         const void* targetAddress=nullptr;
         Screen target={};
@@ -1639,6 +1639,8 @@ namespace
         if(!Read(MainStructSlot(),0,root) || reinterpret_cast<DWORD>(root)!=b->Eax ||
             !Read(reinterpret_cast<const void*>(b->Ecx),0,count) || count!=b->Edx ||
             !Read(args,0x28,targetAddress) || !Read(targetAddress,0,target) ||
+            (!HardwareFrameBridge::HasCandidate() &&
+             !(HardwareFrameBridge::NativeVulkanActive() && HardwareFrameBridge::WantsEffect(target.lpSurface,target.lPitch))) ||
             !Read(root,EngineOff::MainGameScreenRect,visible) || !Read(root,EngineOff::MainCameraX,cameraX) || !Read(root,EngineOff::MainCameraY,cameraZ) ||
             !Read(ProgramStructSlot(),0,program) || !Read(program,EngineOff::ProgramDisplayFlags,displayFlags))return;
         static std::vector<HardwareFrameBridge::BattleDraw> flashes,bodies;
@@ -2703,7 +2705,7 @@ namespace ModelRenderer
         unsigned units=0,limit=0;char unitText[40]="UNITS --/--";
         if(HudUnitCounts(units,limit))sprintf_s(unitText,"UNITS %u/%u",units,limit);
         double presented=0,worst=0;HardwareFrameBridge::PresentationStats(presented,worst);
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
         const char* backend="VK";
 #else
         const char* backend="GL";

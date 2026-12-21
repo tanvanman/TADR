@@ -575,8 +575,8 @@ struct TAdynmemStruct{
 	int MapXScrollingTo; //0x14327
 	int MapYScrollingTo; //0x1432B
 	char data24_pre[0x1C];
-	int CameraHold;      //0x1434B
-	char data24_post[2];
+	short CameraHold;    //0x1434B (2-byte countdown; +0x1434D is scroll speed)
+	char data24_post[4];
 	unsigned short UnitArraySlots; //0x14351: the unit array's slot count, stored at 0x4854EF
 	unsigned int  UnitsCounter;
 	UnitStruct *BeginUnitsArray_p ;//UnitStruct *
@@ -900,6 +900,7 @@ static_assert(offsetof(TAdynmemStruct, DrawRowWidth)        == 0x1424B, "TAdynme
 static_assert(offsetof(TAdynmemStruct, DrawRows)            == 0x1424F, "TAdynmemStruct::DrawRows moved");
 static_assert(offsetof(TAdynmemStruct, CameraToProjectile)  == 0x142F7, "TAdynmemStruct::CameraToProjectile moved");
 static_assert(offsetof(TAdynmemStruct, CameraHold)          == 0x1434B, "TAdynmemStruct::CameraHold moved");
+static_assert(sizeof(TAdynmemStruct::CameraHold)            == 2,       "TAdynmemStruct::CameraHold must be 2 bytes");
 static_assert(offsetof(TAdynmemStruct, ModelCorners)        == 0x14383, "TAdynmemStruct::ModelCorners moved");
 static_assert(offsetof(TAdynmemStruct, WorldPalette)        == 0x143A7, "TAdynmemStruct::WorldPalette moved");
 static_assert(offsetof(TAdynmemStruct, PlasmaGafSeqs)       == 0x147BB, "TAdynmemStruct::PlasmaGafSeqs moved");

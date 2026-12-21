@@ -772,9 +772,7 @@ HRESULT dd_SetDisplayMode(DWORD dwWidth, DWORD dwHeight, DWORD dwBPP, DWORD dwFl
                never add +1px on Vulkan or Wine/Linux where desktop_height+1 breaks borderless
                fullscreen matching on GNOME/Mutter and forces an extra swapchain clear. */
             if (g_ddraw.renderer == ogl_render_main && !IsWine()
-#ifdef TDRAW_OWNED_BACKEND
                 && TDrawDisplayStartupBackend() != TDRAW_BACKEND_VULKAN
-#endif
                 )
                 nonexclusive = TRUE;
 

@@ -12,7 +12,7 @@
 #include "../../OwnedPresent.h"
 #include "../../OwnedSettings.h"
 #include "debug.h"
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
 #include "../../NativeVulkan.h"
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +34,7 @@ static void ogl_check_error(const char* stmt);
 static OGLRENDERER g_ogl;
 static BOOL ogl_shader_file_loaded;
 
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
 static BOOL native_failed;
 
 static BOOL wants_native_vulkan(void)
@@ -144,7 +144,6 @@ static BOOL ogl_create_context(void)
 
         if (made_current && (err = glGetError()) == GL_NO_ERROR)
         {
-#ifdef TDRAW_OWNED_BACKEND
             if (oglu_using_zink())
             {
                 const char* renderer = (const char*)glGetString(GL_RENDERER);
@@ -156,7 +155,6 @@ static BOOL ogl_create_context(void)
                     return FALSE;
                 }
             }
-#endif
             GL_CHECK(oglu_init());
 
             TRACE("+--OpenGL-----------------------------------------\n");
@@ -176,14 +174,12 @@ static BOOL ogl_create_context(void)
         {
             TRACE("OpenGL error %08x, GetLastError %lu (xwglMakeCurrent())\n", err, GetLastError());
             ogl_check_error("xwglMakeCurrent()");
-#ifdef TDRAW_OWNED_BACKEND
             if (oglu_using_zink())
             {
                 xwglMakeCurrent(NULL, NULL);
                 ogl_release();
                 return FALSE;
             }
-#endif
         }
 
         for (int i = 0; i < 5; i++)
@@ -205,24 +201,22 @@ static BOOL ogl_create_context(void)
 
 BOOL ogl_create(void)
 {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     if (wants_native_vulkan()) { ogl_release(); return TRUE; }
     if (TDrawDisplayStartupBackend() == TDRAW_BACKEND_VULKAN)
         TDrawDisplayBackendFallback(TDRAW_VULKAN_OUTPUT_FAILED);
 #endif
     BOOL created = ogl_create_context();
-#ifdef TDRAW_OWNED_BACKEND
     if (!created && oglu_fallback_system())
         created = ogl_create_context();
     if (created)
         oglu_lock_provider();
-#endif
     return created;
 }
 
 DWORD WINAPI ogl_render_main(void)
 {
-#ifdef TDRAW_NATIVE_VULKAN
+#if HARDWARE_RENDERER_ENABLE
     if (!g_ogl.context && wants_native_vulkan())
     {
         if (native_vulkan_render() || !g_ddraw.render.run) return 0;
@@ -300,9 +294,7 @@ DWORD WINAPI ogl_render_main(void)
     
     if (!g_ogl.use_opengl)
     {
-#ifdef TDRAW_OWNED_BACKEND
         if (oglu_using_zink()) TDrawDisplayBackendFallback(TDRAW_VULKAN_OUTPUT_FAILED);
-#endif
         g_ddraw.show_driver_warning = TRUE;
         g_ddraw.renderer = gdi_render_main;
         gdi_render_main();
