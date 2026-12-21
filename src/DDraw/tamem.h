@@ -17,6 +17,7 @@ enum PlayerPropertyMask;
 struct PlayerStruct;
 struct PlayerInfoStruct;
 struct UnitStruct;
+struct SavedGameReader;	// the engine's HAPIBANK reader, opaque: 0x4B4560, 0x4B48F0, 0x4B4800
 struct UnitOrdersStruct;
 struct WeaponStruct;
 struct GameingState;
@@ -662,7 +663,9 @@ struct TAdynmemStruct{
 	// lifecycle: 0=ongoing, non-zero=engine has formally ended the game) and
 	// ScoreDisplay_WinFlag at 0x391AF (read by EndMission_ShowResultScreen for the
 	// post-game results panel: non-zero = VICTORY, zero = DEFEAT/draw).
-	char data_33_pre[0x11D];          // 0x38C53..0x38D70
+	char data_33_pre[0x118];          // 0x38C53..0x38D6B
+	SavedGameReader *SavedGame;       // 0x38D6B: the saved game being loaded, NULL without one (0x497AEF)
+	char data_33_pre_a[0x1];          // 0x38D6F..0x38D70
 	unsigned char LoadProgress;       // 0x38D70: the map load's share of the loading bar. The engine's own
 	                                  // store is mov [eax+0x38D70],bl at 0x4296C5, writing 9..90 in nines;
 	                                  // 0x483DB8 puts 100 there when the load is done. It is one of six
@@ -2308,6 +2311,7 @@ static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the p
 static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");
 static_assert(offsetof(_GUI0IDControl, height)                == 0x19,    "a gadget's height (0x444B43)");
 static_assert(offsetof(TAdynmemStruct, LoadProgress)          == 0x38D70, "the loading bar (data_33_pre split)");
+static_assert(offsetof(TAdynmemStruct, SavedGame)             == 0x38D6B, "the saved game (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, LoadFlags)             == 0x38D75, "the load word (data_33_pre split)");
 static_assert(offsetof(TAdynmemStruct, ParticleLayers)        == 0x38D77, "particle layer table");
 static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitStruct mover");

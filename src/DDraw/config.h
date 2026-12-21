@@ -710,6 +710,16 @@
 #error "TNT_GUARD_ENABLE must be 0 or 1"
 #endif
 
+// StaleAttackerGuard: clears dangling UnitStruct::Attacker_p (+0xF0) pointers on unit death and
+// validates attacker liveness in Follow_Ground / VTOL_Follow so guarding units never chase an
+// unrelated unit whose slot recycled a dead attacker's ID. See StaleAttackerGuard.h.
+#ifndef STALE_ATTACKER_GUARD_ENABLE
+#error "config_*.h must define STALE_ATTACKER_GUARD_ENABLE"
+#endif
+#if STALE_ATTACKER_GUARD_ENABLE != 0 && STALE_ATTACKER_GUARD_ENABLE != 1
+#error "STALE_ATTACKER_GUARD_ENABLE must be 0 or 1"
+#endif
+
 // CommanderInitialSync.h: eliminates initial remote commander flashing, wrong spawn placement,
 // and first-sync-cycle movement corruption in multiplayer games and replays. Buffers state-6-only
 // packets that arrive during state-5 loading, initializes the starting remote commander complete
