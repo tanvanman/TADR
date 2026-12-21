@@ -186,8 +186,11 @@ tadr-cli mp check h1                           # pause, compare every unit by sl
   Microsoft's DirectPlay files and name their folder in `local.json` (`"directplay"`): they are
   Microsoft's redistributables, not in this repository, and finding them is yours. On Windows,
   turn on the DirectPlay optional feature. `mp start` refuses, saying which, until it has them.
-- **On Windows, ask the user once, before the first network game,** whether they want a Windows
-  Firewall rule for each instance, and save the answer in `local.json` as `"firewall": true` or
+- **On Windows, two games on one desktop each need a window:** put cnc-ddraw in both instances first
+  when their folder ships none (`references/multiplayer.md`).
+- **Windows Firewall is no reason to skip a network test:** a rule per instance keeps it from
+  asking, and `rm` removes the rule with the instance. Ask the user once, before the first network
+  game, whether they want those rules, and save the answer in `local.json` as `"firewall": true` or
   `false`; `mp start` refuses until it is there. A network game listens for connections, so without
   a rule Windows Firewall asks about each new instance's `TotalA.exe` once ("Windows Security
   Alert"), in a box that stays on the user's screen until they answer it.

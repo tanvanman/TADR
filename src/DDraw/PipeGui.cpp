@@ -303,13 +303,13 @@ static void write_items(JOUT* out, const GUI2IDControl* g)
     jc(out, ']');
 }
 
-/* Per-item enable flags.
+/* Per-item grey flags.
 
    GUIGADGET_SetListText takes a fifth argument — a u8 array, one byte per item,
    stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The listbox draw path
-   tests bit 0 of each byte to grey a row out (0x4A21F4). Only RESTRICT2.GUI
-   uses it, and there it is what says which units are available, so a row's flag
-   is the difference between a selection landing and quietly doing nothing. */
+   draws a row whose byte is 1 grey (0x4A1DFF, and 0x4A21FD for a list of
+   pictures). It can be selected all the same: the list box reads them nowhere
+   but in its drawing. The lists of RESTRICT2.GUI have none. */
 static void write_itemflags(JOUT* out, const GUI2IDControl* g)
 {
     const unsigned char* flags = g->itemflags;
