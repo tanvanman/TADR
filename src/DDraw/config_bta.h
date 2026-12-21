@@ -253,5 +253,9 @@
 // see StaleAttackerGuard.h.
 #define STALE_ATTACKER_GUARD_ENABLE 0
 
+// Initial remote commander visual and position sync from game start (replaces GhostComFix);
+// see CommanderInitialSync.h.
+#define COMMANDER_INITIAL_SYNC_ENABLE 1
+
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
 #define HARDWARE_RENDERER_ENABLE 0
