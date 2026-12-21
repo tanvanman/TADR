@@ -135,6 +135,9 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.21.3
+- Reduced periodic late-game frame spikes when many cloakable units are in play (thanks TAG_Venom)
+
 *2026.12.21.2
 - Fixed saved skirmishes that came back with units missing, sometimes a commander, after the unit limit was changed
   (thanks Code-Herder)
