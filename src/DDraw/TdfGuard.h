@@ -33,7 +33,9 @@
 // help), AiProfileGuard, TranslationGuard and PathGuard (the names of files).
 //
 // Where the engine is not the code this was written against, nothing is installed; one line is logged
-// either way. A lobby may mix builds with and without it; only a value mended in a damaged file can differ.
+// either way. A lobby may mix builds with and without it; only a value mended in a damaged file can differ,
+// and the maxdamage of a few types that have no script and are never made (ProTA's MAKENUKEARM and its
+// like, Mayhem's EMPMAKENUKE: 1, where it was 0).
 namespace TdfGuard
 {
 	void Install();
