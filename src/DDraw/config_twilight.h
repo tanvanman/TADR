@@ -253,3 +253,6 @@
 // A map's TNT file is checked when it is read: a damaged or malicious one is refused with a message
 // instead of crashing the game or running code from it; see TntGuard.h.
 #define TNT_GUARD_ENABLE 1
+
+// Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
+#define HARDWARE_RENDERER_ENABLE 0

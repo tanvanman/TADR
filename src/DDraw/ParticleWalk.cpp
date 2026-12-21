@@ -9,6 +9,9 @@
 #if FAST_SIMULATION_ENABLE
 
 #include "ParticleWalk.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "FastParticles.h"
+#endif
 
 #include "FunctionPatch.h"
 #include "iddrawsurface.h"
@@ -290,6 +293,9 @@ namespace ParticleWalk
 	// The release walk. External linkage so that the link map lists it.
 	void __cdecl WalkLayers()
 	{
+#if HARDWARE_RENDERER_ENABLE
+		FastParticles::Tick();
+#endif
 		NoCheck none;
 		Walk(none);
 	}

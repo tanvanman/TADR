@@ -1,0 +1,114 @@
+#version 450
+
+// Built-in scaling filters for TA's indexed base framebuffer:
+//   0 = Catmull-Rom (MJP / Hyllian 9-tap cubic, MIT)
+//   1 = Nearest (pixel-sharp)
+//   2 = Sharp Linear (Themaister sharp-bilinear, Public Domain)
+//   3 = Lanczos2 (Hyllian 2-lobe windowed-jinc w/ anti-ringing, MIT)
+//   4 = Dedither (Hyllian jinc2-sharp-dedither w/ anti-ringing, MIT)
+//   5 = Bilinear
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D sourceImage;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D target;
+layout(push_constant) uniform ScalePush { uint filterMode; } push;
+
+float jincWeight(float x, float wa, float wb)
+{
+    return x < 1e-5 ? wa * wb : sin(x * wa) * sin(x * wb) / (x * x);
+}
+
+vec3 sampleJinc2(vec2 p, vec2 size, float windowSinc, float sinc)
+{
+    const float pi = 3.14159265358979323846;
+    const float wa = windowSinc * pi;
+    const float wb = sinc * pi;
+    vec2 tc = floor(p - 0.5) + 0.5;
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+    vec3 minSample = vec3(1.0);
+    vec3 maxSample = vec3(0.0);
+    for (int iy = -1; iy <= 2; ++iy)
+    {
+        for (int ix = -1; ix <= 2; ++ix)
+        {
+            vec2 offset = vec2(float(ix), float(iy));
+            vec2 pos = tc + offset;
+            float w = jincWeight(length(p - pos), wa, wb);
+            vec3 c = textureLod(sourceImage, pos / size, 0.0).rgb;
+            sum += c * w;
+            wsum += w;
+            if (ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1)
+            {
+                minSample = min(minSample, c);
+                maxSample = max(maxSample, c);
+            }
+        }
+    }
+    vec3 result = sum / wsum;
+    return mix(result, clamp(result, minSample, maxSample), 0.8);
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 outputSize = imageSize(target);
+    if (any(greaterThanEqual(pixel, outputSize)))
+        return;
+
+    vec2 size = vec2(textureSize(sourceImage, 0));
+    vec2 p = (vec2(pixel) + 0.5) * size / vec2(outputSize);
+    uint mode = push.filterMode & 255u;
+    vec3 color;
+
+    if (mode == 1u)
+    {
+        ivec2 src = clamp(ivec2(floor(p)), ivec2(0), ivec2(size) - ivec2(1));
+        color = texelFetch(sourceImage, src, 0).rgb;
+    }
+    else if (mode == 2u)
+    {
+        vec2 sc = max(vec2(outputSize) / size, vec2(1.0));
+        vec2 rr = 0.5 - 0.5 / sc;
+        vec2 cd = fract(p) - 0.5;
+        vec2 f = (cd - clamp(cd, -rr, rr)) * sc + 0.5;
+        color = textureLod(sourceImage, (floor(p) + f) / size, 0.0).rgb;
+    }
+    else if (mode == 3u)
+    {
+        color = sampleJinc2(p, size, 0.5, 1.0);
+    }
+    else if (mode == 4u)
+    {
+        color = sampleJinc2(p, size, 0.377, 0.82);
+    }
+    else if (mode == 5u)
+    {
+        color = textureLod(sourceImage, p / size, 0.0).rgb;
+    }
+    else
+    {
+        vec2 b = floor(p - 0.5) + 0.5;
+        vec2 f = p - b;
+        vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+        vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+        vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+        vec2 w3 = f * f * (-0.5 + 0.5 * f);
+        vec2 middle = w1 + w2;
+        vec2 p0 = (b - 1.0) / size;
+        vec2 p1 = (b + w2 / middle) / size;
+        vec2 p2 = (b + 2.0) / size;
+
+        color = textureLod(sourceImage, vec2(p0.x, p0.y), 0.0).rgb * w0.x * w0.y;
+        color += textureLod(sourceImage, vec2(p1.x, p0.y), 0.0).rgb * middle.x * w0.y;
+        color += textureLod(sourceImage, vec2(p2.x, p0.y), 0.0).rgb * w3.x * w0.y;
+        color += textureLod(sourceImage, vec2(p0.x, p1.y), 0.0).rgb * w0.x * middle.y;
+        color += textureLod(sourceImage, vec2(p1.x, p1.y), 0.0).rgb * middle.x * middle.y;
+        color += textureLod(sourceImage, vec2(p2.x, p1.y), 0.0).rgb * w3.x * middle.y;
+        color += textureLod(sourceImage, vec2(p0.x, p2.y), 0.0).rgb * w0.x * w3.y;
+        color += textureLod(sourceImage, vec2(p1.x, p2.y), 0.0).rgb * middle.x * w3.y;
+        color += textureLod(sourceImage, vec2(p2.x, p2.y), 0.0).rgb * w3.x * w3.y;
+    }
+
+    float outAlpha = (push.filterMode & 256u) != 0u ? 0.0 : 1.0;
+    imageStore(target, pixel, vec4(color, outAlpha));
+}

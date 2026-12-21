@@ -1,6 +1,7 @@
 //扩展的快捷键
 
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -177,7 +178,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 				}
 			}
 #endif
-			if ((GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
+			if ((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
 			{// don't catch the msg when whiteboard key down.
 				int xPos;
 				xPos= LOWORD(lParam);
@@ -208,7 +209,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 
 			if (0x53==(int)wParam)
 			{//ctrl+s
-				if ((GetAsyncKeyState(VK_CONTROL)&0x8000)>0 && (GetAsyncKeyState(VK_SHIFT)&0x8000)==0)
+				if ((DisplayFrontend::GetAsyncKeyState(VK_CONTROL)&0x8000)>0 && (DisplayFrontend::GetAsyncKeyState(VK_SHIFT)&0x8000)==0)
 				{
 
 					SelectOnlyInScreenWeaponUnit ( MOVEUNITSELECTABLE);
@@ -217,7 +218,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 					return true;
 				}
 			}
-			if(wParam == 66 && (GetAsyncKeyState(17)&0x8000)>0 && (GetAsyncKeyState(16)&0x8000)==0) 
+			if(wParam == 66 && (DisplayFrontend::GetAsyncKeyState(17)&0x8000)>0 && (DisplayFrontend::GetAsyncKeyState(16)&0x8000)==0) 
 			{// ctrl + b
 				DeselectUnits ();
 				FindIdleConst();
@@ -230,7 +231,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 				ApplySelectUnitMenu_Wapper ( false);
 				return true;
 			}
-			if(wParam == 70  && (GetAsyncKeyState(17)&0x8000)>0 && (GetAsyncKeyState(16)&0x8000)==0) 
+			if(wParam == 70  && (DisplayFrontend::GetAsyncKeyState(17)&0x8000)>0 && (DisplayFrontend::GetAsyncKeyState(16)&0x8000)==0) 
 			{// ctrl + f
 				DeselectUnits ();
 				FindIdelFactory ();
@@ -670,15 +671,15 @@ int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool s
 
 int ExternQuickKey::FilterSelectedUnit (void)
 {
-	if (0<(0x8000&GetKeyState ( 0x57)))
+	if (0<(0x8000&DisplayFrontend::GetKeyState ( 0x57)))
 	{
 		return FilterSelectedUnitProc ( WEAPONUNITS);
 	}
-	else if (0<(0x8000&GetKeyState ( 0x42)))
+	else if (0<(0x8000&DisplayFrontend::GetKeyState ( 0x42)))
 	{
 		return FilterSelectedUnitProc ( ENGINEER);
 	}
-	else if (0<(0x8000&GetKeyState ( 0x59)))
+	else if (0<(0x8000&DisplayFrontend::GetKeyState ( 0x59)))
 	{
 		return FilterSelectedUnitProc ( FACTORYS);
 	}

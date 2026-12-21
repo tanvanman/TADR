@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+ <ItemGroup Label="ProjectConfigurations">
+  <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+  <ProjectConfiguration Include="Release|Win32"><Configuration>Release</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+ </ItemGroup>
+ <PropertyGroup Label="Globals"><ProjectGuid>{5D9508DA-63AA-4A87-9CC3-FC0B3FB25267}</ProjectGuid><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+ <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+ <PropertyGroup Label="Configuration"><ConfigurationType>StaticLibrary</ConfigurationType><PlatformToolset>v143</PlatformToolset><CharacterSet>MultiByte</CharacterSet></PropertyGroup>
+ <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+ <PropertyGroup Condition="'$(Configuration)'=='Debug'"><OutDir>$(ProjectDir)..\Debug\owned-backend\</OutDir><IntDir>$(OutDir)obj\</IntDir><TargetName>tdraw-display-core</TargetName></PropertyGroup>
+ <PropertyGroup Condition="'$(Configuration)'!='Debug'"><OutDir>$(ProjectDir)..\Release\owned-backend\</OutDir><IntDir>$(OutDir)obj\</IntDir><TargetName>tdraw-display-core</TargetName></PropertyGroup>
+ <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'"><ClCompile><Optimization>Disabled</Optimization><FunctionLevelLinking>true</FunctionLevelLinking><RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary><WarningLevel>Level2</WarningLevel><PrecompiledHeader>NotUsing</PrecompiledHeader><AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)cnc-ddraw\inc;$(ProjectDir)cnc-ddraw\src\detours;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><ForcedIncludeFiles>$(ProjectDir)CncSymbolAliases.h</ForcedIncludeFiles><PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;WIN32;_DEBUG;_WINDOWS;_USRDLL;TDRAW_OWNED_BACKEND;TDRAW_NATIVE_VULKAN=1;_WIN32_WINNT=0x0601;WINVER=0x0601;_STL_WIN32_WINNT=0x0601;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile></ItemDefinitionGroup>
+ <ItemDefinitionGroup Condition="'$(Configuration)'!='Debug'"><ClCompile><Optimization>MaxSpeed</Optimization><FunctionLevelLinking>true</FunctionLevelLinking><RuntimeLibrary>MultiThreaded</RuntimeLibrary><WarningLevel>Level2</WarningLevel><PrecompiledHeader>NotUsing</PrecompiledHeader><AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)cnc-ddraw\inc;$(ProjectDir)cnc-ddraw\src\detours;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><ForcedIncludeFiles>$(ProjectDir)CncSymbolAliases.h</ForcedIncludeFiles><PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;WIN32;NDEBUG;_WINDOWS;_USRDLL;TDRAW_OWNED_BACKEND;TDRAW_NATIVE_VULKAN=1;_WIN32_WINNT=0x0601;WINVER=0x0601;_STL_WIN32_WINNT=0x0601;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile></ItemDefinitionGroup>
+ <ItemGroup>
+    <ClCompile Include="OwnedPresent.c" />
+    <ClCompile Include="NativeApiBindings.c" />
+    <ClCompile Include="OwnedSettings.c" />
+    <ClCompile Include="cnc-ddraw\src\blt.c" />
+    <ClCompile Include="cnc-ddraw\src\crc32.c" />
+    <ClCompile Include="cnc-ddraw\src\ddclipper.c" />
+    <ClCompile Include="cnc-ddraw\src\debug.c" />
+    <ClCompile Include="cnc-ddraw\src\delay_imports.c" />
+    <ClCompile Include="cnc-ddraw\src\detours\creatwth.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\detours.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\disasm.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\disolarm.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\disolarm64.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\disolia64.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\disolx64.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\disolx86.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\image.cpp" />
+    <ClCompile Include="cnc-ddraw\src\detours\modules.cpp" />
+    <ClCompile Include="cnc-ddraw\src\directinput.c" />
+    <ClCompile Include="cnc-ddraw\src\dllmain.c" />
+    <ClCompile Include="cnc-ddraw\src\fps_limiter.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirect3D\IDirect3D.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirect3D\IDirect3D2.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirect3D\IDirect3D3.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirect3D\IDirect3D7.c" />
+    <ClCompile Include="cnc-ddraw\src\IAMMediaStream\IAMMediaStream.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirectDraw\IDirectDrawGammaControl.c" />
+    <ClCompile Include="cnc-ddraw\src\indeo.c" />
+    <ClCompile Include="cnc-ddraw\src\ini.c" />
+    <ClCompile Include="cnc-ddraw\src\keyboard.c" />
+    <ClCompile Include="cnc-ddraw\src\utils.c" />
+    <ClCompile Include="cnc-ddraw\src\hook.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirectDraw\IDirectDraw.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirectDraw\IDirectDrawClipper.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirectDraw\IDirectDrawPalette.c" />
+    <ClCompile Include="cnc-ddraw\src\IDirectDraw\IDirectDrawSurface.c" />
+    <ClCompile Include="cnc-ddraw\src\lodepng.c" />
+    <ClCompile Include="cnc-ddraw\src\dd.c" />
+    <ClCompile Include="cnc-ddraw\src\mouse.c" />
+    <ClCompile Include="cnc-ddraw\src\opengl_utils.c" />
+    <ClCompile Include="cnc-ddraw\src\ddpalette.c" />
+    <ClCompile Include="cnc-ddraw\src\render_ogl.c" />
+    <ClCompile Include="cnc-ddraw\src\render_d3d9.c" />
+    <ClCompile Include="cnc-ddraw\src\render_gdi.c" />
+    <ClCompile Include="cnc-ddraw\src\screenshot.c" />
+    <ClCompile Include="cnc-ddraw\src\config.c" />
+    <ClCompile Include="cnc-ddraw\src\ddsurface.c" />
+    <ClCompile Include="cnc-ddraw\src\versionhelpers.c" />
+    <ClCompile Include="cnc-ddraw\src\winapi_hooks.c" />
+    <ClCompile Include="cnc-ddraw\src\wndproc.c" />
+ </ItemGroup>
+ <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

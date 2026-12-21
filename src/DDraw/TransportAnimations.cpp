@@ -1232,6 +1232,7 @@ namespace TransportAnimations
 		g_pendingReleases.clear();
 		g_recentDetaches.clear();
 		g_draw.hook.reset();
+		g_drawTarget = 0x00458810;
 		g_free.hook.reset();
 		if (installed && DataShare && DataShare->TAProgress == TAInGame &&
 			TAmainStruct_PtrPtr && *TAmainStruct_PtrPtr && (*TAmainStruct_PtrPtr)->ModelMapBuffer)
@@ -1261,6 +1262,17 @@ namespace TransportAnimations
 		if (unit != carrier || !IsAuthority(ta->Players[unit->cOwnerID]) || !ValidModel(unit->Object3do)) return;
 		ActivateTracking(ta, unit->UnitInGameIndex, unit);
 	}
+#if HARDWARE_RENDERER_ENABLE
+	const SingleHook* DrawCallHook()
+	{
+		return g_draw.hook.get();
+	}
+
+	void SetDrawTarget(unsigned long target)
+	{
+		g_drawTarget = target ? static_cast<DWORD>(target) : 0x00458810u;
+	}
+#endif
 }
 
 #endif // TRANSPORT_ANIMATIONS_ENABLE

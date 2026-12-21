@@ -709,3 +709,17 @@
 #if TNT_GUARD_ENABLE != 0 && TNT_GUARD_ENABLE != 1
 #error "TNT_GUARD_ENABLE must be 0 or 1"
 #endif
+
+// Embedded display backend (OwnedDisplay) and native Vulkan 3D hardware renderer (with OpenGL/CPU
+// fallback), configured from the Ctrl+F2 Display tab. Display-only; changes no simulation state.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef HARDWARE_RENDERER_ENABLE
+#error "config_*.h must define HARDWARE_RENDERER_ENABLE"
+#endif
+#if HARDWARE_RENDERER_ENABLE != 0 && HARDWARE_RENDERER_ENABLE != 1
+#error "HARDWARE_RENDERER_ENABLE must be 0 or 1"
+#endif
+#if HARDWARE_RENDERER_ENABLE
+#define TDRAW_OWNED_DISPLAY 1
+#define TDRAW_NATIVE_VULKAN 1
+#endif

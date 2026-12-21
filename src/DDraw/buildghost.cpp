@@ -1,4 +1,9 @@
 #include "buildghost.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "GpuModels.h"
+#include "ModelCapture.h"
+#include "ModelOptions.h"
+#endif
 #include "TeamColorNanolathe.h"
 #include "unitrotate.h"
 
@@ -835,6 +840,22 @@ const CBuildGhost::NanoframeSprite3D* CBuildGhost::GetNanoframeSprite3D(
     }
 
     NanoframeSprite3D& out = m_nanoframe3DCache[key];
+    const int lzRange = (std::max)(1, maxLZ_int - minLZ_int);
+    auto sweepDepth = [&](int localZ) {
+        return (std::max)(1, (std::min)(255, ((localZ - minLZ_int) * 254 + lzRange / 2) / lzRange + 1));
+    };
+#if HARDWARE_RENDERER_ENABLE
+    std::vector<std::vector<ModelCapture::PreviewVertex>> gpuFaces;
+    for(const auto& face:faces)
+    {
+        std::vector<ModelCapture::PreviewVertex> polygon;
+        for(const auto& v:face.verts)
+            polygon.push_back({{static_cast<float>(v.sx), static_cast<float>(v.depth), -v.sy-v.depth*.5f},
+                static_cast<float>(sweepDepth(v.zCoord))});
+        gpuFaces.push_back(std::move(polygon));
+    }
+    out.gpuMesh=ModelCapture::PreviewMesh(gpuFaces);
+#endif
     out.pixels.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
     out.depth.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
     out.zCoord.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
@@ -842,8 +863,6 @@ const CBuildGhost::NanoframeSprite3D* CBuildGhost::GetNanoframeSprite3D(
 
     int wyRange = maxWY_int - minWY_int;
     if (wyRange <= 0) wyRange = 1;
-    int lzRange = maxLZ_int - minLZ_int;
-    if (lzRange <= 0) lzRange = 1;
 
     const unsigned char kColorKey  = 0;
     const unsigned char kBaseColor = 234;
@@ -858,13 +877,10 @@ const CBuildGhost::NanoframeSprite3D* CBuildGhost::GetNanoframeSprite3D(
             r.sx = pv.sx - minSX;
             r.sy = pv.sy - minSY;
             int d = ((pv.depth  - minWY_int) * 254 + (wyRange / 2)) / wyRange + 1;
-            int z = ((pv.zCoord - minLZ_int) * 254 + (lzRange / 2)) / lzRange + 1;
             if (d < 1)   d = 1;
             if (d > 255) d = 255;
-            if (z < 1)   z = 1;
-            if (z > 255) z = 255;
             r.depth  = d;
-            r.zCoord = z;
+            r.zCoord = sweepDepth(pv.zCoord);
             remapped.push_back(r);
         }
         FillConvexPolyZ(out.pixels.data(), out.depth.data(), out.zCoord.data(),
@@ -1272,6 +1288,21 @@ void CBuildGhost::RenderGhostAtCurrentBuildSpot(bool showNag)
     memset(&off, 0, sizeof(off));
     if (!kFn_LockAttackSurface(&off)) return;
     off.ScreenRect = gs;
+#if HARDWARE_RENDERER_ENABLE
+    struct PreviewGuard {bool active=false;~PreviewGuard(){if(active)HardwareFrameBridge::EndPreview();}} gpuPreview;
+    if(ModelOptions::GPU() && sprite->gpuMesh)
+    {
+        HardwareFrameBridge::Unit preview;
+        auto mesh = std::static_pointer_cast<const GpuModels::Mesh>(sprite->gpuMesh);
+        if(ModelCapture::Preview(mesh, static_cast<unsigned>(ta->GameTime),
+            noFill ? -2 : fillColor, edgeColor, sweepActive ? kByte : 0, kSweepColor, preview))
+        {
+            // Leave coverage around the outer wire, as live model canvases do.
+            preview.width=sprite->frame.Width+4;preview.height=sprite->frame.Height+4;preview.hotX=sprite->frame.HotspotX+2;preview.hotY=sprite->frame.HotspotY+2;
+            gpuPreview.active=HardwareFrameBridge::BeginPreview(std::move(preview),sprite,cx,cy,gs,off.lpSurface,off.lPitch);
+        }
+    }
+#endif
 
     // Always blit the fill scratch. In fill mode this paints the full
     // shimmering silhouette; in wireframe mode the scratch is mostly

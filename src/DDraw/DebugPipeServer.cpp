@@ -1,3 +1,5 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "DebugPipeServer.h"
 
 #ifdef TADR_DEBUG_PIPE
@@ -598,7 +600,7 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
             vk = (unsigned)strtoul(arg.c_str(), nullptr, 10);
         HWND hwnd = PipeDriving::GameWindow();
         if (!hwnd) return "ERR no TA window";
-        SetForegroundWindow(hwnd);
+        DisplayFrontend::SetForegroundWindow(hwnd);
         Sleep(50);
         INPUT inputs[2] = { 0 };
         inputs[0].type = INPUT_KEYBOARD;

@@ -1,4 +1,5 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 
 #include "hook/etc.h"
@@ -394,7 +395,7 @@ void MegaMapControl::EnterMegaMap ()
 	POINT Pos;
 	PubCursorX= -1;
 	PubCursorY= -1;
-	if (GetCursorPos ( &Pos))
+	if (DisplayFrontend::GetCursorPos ( &Pos))
 	{
 		int xPos = Pos.x;  // horizontal position of cursor 
 		int yPos = Pos.y;  // vertical position of cursor 
@@ -1331,8 +1332,8 @@ BOOL MegaMapControl::SelectMove (int x, int y, bool Out_b, bool LBMD)
 			)
 		{
 			if ((selectbuttom::down==SelectState)
-				&&(abs ( x- SelectScreenRect.left)<GetSystemMetrics ( SM_CXDRAG))
-				&&(abs ( y- SelectScreenRect.top)<GetSystemMetrics ( SM_CYDRAG)))
+				&&(abs ( x- SelectScreenRect.left)<DisplayFrontend::GetSystemMetrics ( SM_CXDRAG))
+				&&(abs ( y- SelectScreenRect.top)<DisplayFrontend::GetSystemMetrics ( SM_CYDRAG)))
 			{
 				return TRUE;
 			}
@@ -1416,7 +1417,7 @@ RECT * MegaMapControl::ReadSelectRect (RECT * rect_p)
 
 BOOL MegaMapControl::IsDrawOrder (void)
 {
-	return (0!= GetAsyncKeyState ( VK_SHIFT));
+	return (0!= DisplayFrontend::GetAsyncKeyState ( VK_SHIFT));
 }
 
 BOOL MegaMapControl::IsDrawRect (BOOL Build_b)

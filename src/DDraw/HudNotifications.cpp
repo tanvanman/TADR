@@ -1,4 +1,9 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "HudNotifications.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "ModelRenderer.h"
+#endif
 #include "iddrawsurface.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -64,8 +69,14 @@ void HudNotifications::ClearLines(const std::string& key)
 
 void HudNotifications::Blit(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, int lPitch)
 {
+#if HARDWARE_RENDERER_ENABLE
+	const char* modelStatus = ModelRenderer::StatusText();
+	if (lpSurfaceMem == nullptr || (m_lines.empty() && !modelStatus))
+		return;
+#else
 	if (lpSurfaceMem == nullptr || m_lines.empty())
 		return;
+#endif
 	if (DataShare->TAProgress != TAInGame)
 		return;
 
@@ -89,6 +100,11 @@ void HudNotifications::Blit(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, int 
 	int fontHeight = programPtr->fontHandle[0];
 
 	bool clockMode = (taPtr->SoftwareDebugMode & softwaredebugmode::Clock) != 0;
+#if HARDWARE_RENDERER_ENABLE
+	// Reserve the stock information rows while Space is held. Shift the whole
+	// notification stack so its own lines cannot collide with one another.
+	const int stockInfoRows = (DisplayFrontend::GetAsyncKeyState(VK_SPACE) & 0x8000) ? 3 : 0;
+#endif
 
 	// Collect all lines sorted by (key, id): key-alphabetical then insertion order.
 	// "challenge" sorts before "vote", so challenge lines occupy the lower slots.
@@ -96,11 +112,20 @@ void HudNotifications::Blit(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, int 
 	sorted.reserve(m_lines.size());
 	for (auto& kv : m_lines)
 		sorted.push_back({{ kv.second.key, kv.first }, &kv.second.text});
+#if HARDWARE_RENDERER_ENABLE
+	const std::string modelLine = modelStatus ? modelStatus : "";
+	if (modelStatus)
+		sorted.push_back({{"renderer-models", INVALID_HUD_LINE_ID}, &modelLine});
+#endif
 	std::sort(sorted.begin(), sorted.end());
 
 	for (int n = 0; n < (int)sorted.size(); ++n)
 	{
+#if HARDWARE_RENDERER_ENABLE
+		int yOff = dwHeight - fontHeight * (n - 1 + stockInfoRows) - 64;
+#else
 		int yOff = dwHeight - fontHeight * (n - 1) - 64;
+#endif
 		if (clockMode)
 			yOff -= fontHeight;
 		DrawTextInScreen(&offscreen,

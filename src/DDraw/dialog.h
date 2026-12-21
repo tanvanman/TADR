@@ -90,8 +90,9 @@ public:
 	void SetEconomyView(int view);
 
   private:
-	enum Page { Controls, Units, Economy, PageCount };
-	std::array<std::vector<std::shared_ptr<Widget>>, PageCount> m_pages;
+	enum Page { Controls, Units, Economy, Rendering, MaxPages };
+	static constexpr int ActivePageCount = HARDWARE_RENDERER_ENABLE ? 4 : 3;
+	std::array<std::vector<std::shared_ptr<Widget>>, MaxPages> m_pages;
 	int m_page = Controls;
 	void BuildControls();
 	void AddControl(Page page, const std::shared_ptr<Widget>& widget);
@@ -100,6 +101,13 @@ public:
 	void SelectPage(int page);
 	bool EditingField() const;
 	void UpdateEconomyControls();
+#if HARDWARE_RENDERER_ENABLE
+	void SyncRenderingControls();
+	void BuildDisplayControls();
+	void SyncDisplayControls();
+	void ApplyDisplayControls(bool close);
+	void PollDisplayApply();
+#endif
 	// all widgets
 	// (m_widgets vector is inherited from DialogBase)
 
@@ -136,6 +144,8 @@ public:
 	std::shared_ptr <Button> m_conUnitGuardHoldPosButton;
 	std::shared_ptr <Button> m_conUnitGuardManeuverButton;
 	std::shared_ptr <Button> m_conUnitGuardRoamButton;
+	struct DisplayControls;
+	std::unique_ptr<DisplayControls> m_display;
 
 	// Button skin surfaces (Dialog-specific; fonts/background/cursor are in DialogBase)
     LPDIRECTDRAWSURFACE lpMenuButton;

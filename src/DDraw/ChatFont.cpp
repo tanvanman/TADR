@@ -1,4 +1,8 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #include "ChatFont.h"
 
 #include "tamem.h"
@@ -113,7 +117,7 @@ namespace
 	// glyphs, no grey fringe, simplest to map into an 8bpp palette.
 	HFONT CreateFaceFont(const Face& f, int pixelHeight)
 	{
-		return CreateFontA(
+		return DisplayFrontend::CreateFontA(
 			pixelHeight, 0, 0, 0, f.weight, FALSE, FALSE, FALSE,
 			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
 			NONANTIALIASED_QUALITY, DEFAULT_PITCH, f.name);
@@ -401,6 +405,22 @@ void ChatFont::DrawString(_OFFSCREEN* offscreen, const char* str, int x, int y, 
 				continue;
 			const unsigned char* row = &g.cover[(size_t)gy * g.w];
 			unsigned char* dst = base + (size_t)py * pitch;
+#if HARDWARE_RENDERER_ENABLE
+			for (int gx = 0; gx < g.w;)
+			{
+				while (gx < g.w && !row[gx]) ++gx;
+				int start = gx;
+				while (gx < g.w && row[gx]) ++gx;
+				int left = cx + g.left + start;
+				int right = cx + g.left + gx;
+				if (left < 0) left = 0;
+				if (right > width) right = width;
+				if (left >= right) continue;
+				RECT ink = { left, py, right, py + 1 };
+				HardwareFrameBridge::ObserveWrite(base, pitch, ink);
+				memset(dst + left, color, right - left);
+			}
+#else
 			for (int gx = 0; gx < g.w; ++gx)
 			{
 				if (row[gx])
@@ -410,6 +430,7 @@ void ChatFont::DrawString(_OFFSCREEN* offscreen, const char* str, int x, int y, 
 						dst[px] = color;
 				}
 			}
+#endif
 		}
 		cx += g.advance;
 	}

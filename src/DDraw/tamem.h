@@ -193,13 +193,24 @@ struct WeaponStruct {
   short Range;
   short data5;
   unsigned int coverage;
-  char data6[0x26];
+  char data6_pre[2];
+  unsigned short Lifetime;         // 0xE6
+  char data6_post[0x22];
   unsigned char ID;
   char data8[1];
-  char RenderType;
-  char data9[4];
-  unsigned int WeaponTypeMask;
+  char RenderType;                 // 0x10C
+  unsigned char Color1;            // 0x10D
+  unsigned char Color2;            // 0x10E
+  char data9_post[2];
+  unsigned int WeaponTypeMask;     // 0x111
 };  //0x115
+static_assert(offsetof(WeaponStruct, ModelDebris)    == 0x74,  "WeaponStruct::ModelDebris moved");
+static_assert(offsetof(WeaponStruct, Lifetime)       == 0xE6,  "WeaponStruct::Lifetime moved");
+static_assert(offsetof(WeaponStruct, RenderType)     == 0x10C, "WeaponStruct::RenderType moved");
+static_assert(offsetof(WeaponStruct, Color1)         == 0x10D, "WeaponStruct::Color1 moved");
+static_assert(offsetof(WeaponStruct, Color2)         == 0x10E, "WeaponStruct::Color2 moved");
+static_assert(offsetof(WeaponStruct, WeaponTypeMask) == 0x111, "WeaponStruct::WeaponTypeMask moved");
+static_assert(sizeof(WeaponStruct)                   == 0x115, "WeaponStruct size changed");
 
 struct ExplosionStruct{
 	DebrisStruct *Debris;
@@ -299,8 +310,11 @@ typedef struct _GUIInfo
 	int SliderThumbDragging;
 	char field_7C[60];
 	char  field_B8[2042];
-	unsigned char RadarObjecColor[16];
-	char field_8C2[244]; // 0x8C2..0x9B6
+	union {
+		unsigned char RadarObjecColor[16];
+		unsigned char WeaponColorLut[256]; // 0x8B2..0x9B2 (TAdynmem + 0xDCB..0xECB): palette lookup table used by weapon/laser/radar draws
+	};
+	char field_9B2[4]; // 0x9B2..0x9B6
 	char BuildMenuDirectory[256]; // 0x9B6: native per-mod GUI path
 	char field_AB6[532]; // 0xAB6..0xCCA
 	int GUIUpdated_b;
@@ -505,7 +519,9 @@ struct TAdynmemStruct{
 	int MapSizeY;
 	int FeatureMapSizeX;              //0x14233 = 0x141fb + 0x38
 	int FeatureMapSizeY;              //0x14237 = 0x141fb + 0x3c
-	char data15[0x18];
+	char data15_pre[0x10];
+	int DrawRowWidth;                 //0x1424b
+	int DrawRows;                     //0x1424f
 	int NumFeatureDefs;               //0x14253 = 0x141fb + 0x58
 	int field_5c;                     //0x14257 = 0x141fb + 0x5c
 	int MinWindSpeed;                 //0x1425b = 0x141fb + 0x60
@@ -551,12 +567,15 @@ struct TAdynmemStruct{
 	char AntiWeaponDotte_b;
 	char field_142F2;
 	UnitStruct * CameraToUnit;//0x142F3 //used in drawcircle funktion
-	char data23[0x28];
+	void * CameraToProjectile;//0x142F7
+	char data23_post[0x24];
 	int EyeBallMapXPos;	//0x1431f
 	int EyeBallMapYPos;   //0x14323
 	int MapXScrollingTo; //0x14327
 	int MapYScrollingTo; //0x1432B
-	char data24[0x22];
+	char data24_pre[0x1C];
+	int CameraHold;      //0x1434B
+	char data24_post[2];
 	unsigned short UnitArraySlots; //0x14351: the unit array's slot count, stored at 0x4854EF
 	unsigned int  UnitsCounter;
 	UnitStruct *BeginUnitsArray_p ;//UnitStruct *
@@ -568,16 +587,28 @@ struct TAdynmemStruct{
 	char data25_pre[0x8];                // 0x1436F-0x14376
 	Model3DONode** MODEL_PTRS;           // 0x14377: indexed by UnitINFOID
 	ModelDrawContext* ModelMapBuffer;    // 0x1437B: renderer sprite-cache arena / draw context
-	char data25_post[0x10];              // 0x1437F-0x1438E (TEMP_*PTS, ASSEM_PTS)
+	char data25_post_pre[4];             // 0x1437F-0x14382
+	void* ModelCorners;                  // 0x14383
+	char data25_post_tail[8];            // 0x14387-0x1438E
 	unsigned int UNITINFOCount;
 	unsigned int UNITINFOCount_SignificantBitsCount;
 	unsigned int LoadedUNITINFOs;
 	UnitDefStruct *UnitDef;  //0x1439b 
-	char data26[0x440];
+	char data26_pre_a[8];
+	unsigned int WorldPalette[256];      // 0x143A7
+	char data26_pre_b[0x14];
+	_GAFSequence * PlasmaGafSeqs[5];     // 0x147BB
+	_GAFSequence * SmokeGrayGaf;         // 0x147CF
+	_GAFSequence * SmokeDarkGaf;         // 0x147D3
+	char data26_post[8];
 	_GAFSequence * radlogo; //0147DF
 	_GAFSequence * radlogohigh;
 	_GAFSequence * nuclogo ;//00147E7
-	char data26__[0x30];
+	char data26__pre[8];
+	_GAFSequence * FlareFireGaf;         // 0x147F3
+	char data26__mid[0x18];
+	_GAFSequence * ProjectileShadowGaf;  // 0x1480F
+	char data26__post[8];
 	_GAFSequence * igpaused;
 	char data26_[0x60];///[0x94];
 	_GAFSequence * cursor_ary [0x15];//0x1487F
@@ -594,7 +625,9 @@ struct TAdynmemStruct{
 	//char data9[0x6270];
 	ExplosionStruct Explosions[300]; //0x1491F
 	LPVOID CalcedExplosion; //0x1AB8F
-	char data29[0x1D28C];					//0x1AB93
+	char data29_pre[8];                     //0x1AB93
+	void* LensGaf;                          //0x1AB9B
+	char data29_post[0x1D280];              //0x1AB9F
 	unsigned int  ScreenWidth;				//0x37e1f
 	unsigned int  ScreenHeight ;			//0x37e23
 
@@ -824,13 +857,21 @@ struct ProjectileStruct {
 	int XSpeed;
 	int ZSpeed;
 	int YSpeed;
-	char data1[14];
+	char data1[12];
+	unsigned short PitchTurn;   // 0x34
 	short XTurn;                // 0x36
 	short ZTurn;
 	short YTurn;
-	char data2a[0x16];          // 0x3C
+	char data2a_pre[6];         // 0x3C
+	int SpawnTick;              // 0x42
+	int DeathTick;              // 0x46
+	char data2a_post[8];        // 0x4A
 	UnitStruct *AttackerUnitPtr;// 0x52  set by engine in WEAPONS_ProjectileDamage
-	char data2b[0x10];          // 0x56
+	char data2b_pre[8];         // 0x56
+	unsigned short GroundHeight;// 0x5E
+	short InactiveFlag;         // 0x60
+	char data2b_mid[2];         // 0x62
+	unsigned short FlameTurn;   // 0x64
 	char myLos_PlayerID;        // 0x66
 	short int field_67;
 
@@ -841,6 +882,31 @@ struct ProjectileStruct {
 	} Inactive;
 	char data3[1];
 }; //0x6B
+static_assert(sizeof(ProjectileStruct)                    == 0x6B, "ProjectileStruct size changed");
+static_assert(offsetof(ProjectileStruct, XPosStart)       == 0x10, "ProjectileStruct::XPosStart moved");
+static_assert(offsetof(ProjectileStruct, PitchTurn)       == 0x34, "ProjectileStruct::PitchTurn moved");
+static_assert(offsetof(ProjectileStruct, SpawnTick)       == 0x42, "ProjectileStruct::SpawnTick moved");
+static_assert(offsetof(ProjectileStruct, DeathTick)       == 0x46, "ProjectileStruct::DeathTick moved");
+static_assert(offsetof(ProjectileStruct, AttackerUnitPtr) == 0x52, "ProjectileStruct::AttackerUnitPtr moved");
+static_assert(offsetof(ProjectileStruct, GroundHeight)    == 0x5E, "ProjectileStruct::GroundHeight moved");
+static_assert(offsetof(ProjectileStruct, InactiveFlag)    == 0x60, "ProjectileStruct::InactiveFlag moved");
+static_assert(offsetof(ProjectileStruct, FlameTurn)       == 0x64, "ProjectileStruct::FlameTurn moved");
+static_assert(offsetof(TAdynmemStruct, LocalHumanPlayer_PlayerID) == 0x2A42, "TAdynmemStruct::LocalHumanPlayer_PlayerID moved");
+static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)  == 0x2A43,  "TAdynmemStruct::LOS_Sight_PlayerID moved");
+static_assert(offsetof(TAdynmemStruct, DrawRowWidth)        == 0x1424B, "TAdynmemStruct::DrawRowWidth moved");
+static_assert(offsetof(TAdynmemStruct, DrawRows)            == 0x1424F, "TAdynmemStruct::DrawRows moved");
+static_assert(offsetof(TAdynmemStruct, CameraToProjectile)  == 0x142F7, "TAdynmemStruct::CameraToProjectile moved");
+static_assert(offsetof(TAdynmemStruct, CameraHold)          == 0x1434B, "TAdynmemStruct::CameraHold moved");
+static_assert(offsetof(TAdynmemStruct, ModelCorners)        == 0x14383, "TAdynmemStruct::ModelCorners moved");
+static_assert(offsetof(TAdynmemStruct, WorldPalette)        == 0x143A7, "TAdynmemStruct::WorldPalette moved");
+static_assert(offsetof(TAdynmemStruct, PlasmaGafSeqs)       == 0x147BB, "TAdynmemStruct::PlasmaGafSeqs moved");
+static_assert(offsetof(TAdynmemStruct, SmokeGrayGaf)        == 0x147CF, "TAdynmemStruct::SmokeGrayGaf moved");
+static_assert(offsetof(TAdynmemStruct, SmokeDarkGaf)        == 0x147D3, "TAdynmemStruct::SmokeDarkGaf moved");
+static_assert(offsetof(TAdynmemStruct, FlareFireGaf)        == 0x147F3, "TAdynmemStruct::FlareFireGaf moved");
+static_assert(offsetof(TAdynmemStruct, ProjectileShadowGaf) == 0x1480F, "TAdynmemStruct::ProjectileShadowGaf moved");
+static_assert(offsetof(TAdynmemStruct, LensGaf)             == 0x1AB9B, "TAdynmemStruct::LensGaf moved");
+static_assert(sizeof(Model3DONode)                          == 0x40,    "Model3DONode size changed");
+static_assert(sizeof(Model3DOFace)                          == 0x20,    "Model3DOFace size changed");
 
 
 struct MissionUnitsStruct {
@@ -1442,6 +1508,8 @@ typedef struct _OFFSCREEN
 	RECT ScreenRect;
 	unsigned int field_2C ;
 } OFFSCREEN;
+static_assert(offsetof(OFFSCREEN, ScreenRect) == 28, "OFFSCREEN::ScreenRect moved");
+static_assert(sizeof(OFFSCREEN) == 48, "OFFSCREEN size changed");
 
 /*  105 */
 
@@ -2306,6 +2374,7 @@ static_assert(offsetof(COBHandle, orderFunctionPointer)       == 0x04,    "COBHa
 static_assert(sizeof(ParticleLayerStruct)                     == 0x10,    "particle layer stride");
 
 static_assert(offsetof(GUIInfo, BuildMenuDirectory) == 0x9B6, "Native build-menu directory moved");
+static_assert(offsetof(TAdynmemStruct, desktopGUI) + offsetof(GUIInfo, WeaponColorLut) == 0xDCB, "GUIInfo::WeaponColorLut moved");
 static_assert(offsetof(GUIInfo, GUIUpdated_b) == 0xCCA, "Native GUI redraw flag moved");
 static_assert(sizeof(GUIInfo) == 0xCCE, "Native GUI context size changed");
 static_assert(offsetof(UnitDefStruct, Side) == 0xA0, "Native constructor faction moved");

@@ -3105,6 +3105,7 @@ TABugFixing::TABugFixing ()
 
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(CrashFix004cbed5Addr, 5, INLINE_5BYTESLAGGERJMP, CrashFix004cbed5Proc));
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(GAFGetCurrentFramePtrAddr, 5, INLINE_5BYTESLAGGERJMP, GAFGetCurrentFramePtrProc));
+	gafFrameDiagnostic = m_hooks.back().get();
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(CompositeAABBClampAddr, 5, INLINE_5BYTESLAGGERJMP, CompositeAABBClampProc));
 
 	// Minimal SetSessionDesc guard (see comment on NullLpszPasswordInUpdateGameInfoAddr).

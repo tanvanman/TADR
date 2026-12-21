@@ -51,13 +51,16 @@
     {"label": "Remote transport animations and cargo unload placement", "macros": ["TRANSPORT_ANIMATIONS_ENABLE"], "kind": "bool"},
     {"label": "Coordinated multi-transport Load/Unload", "macros": ["MULTI_TRANSPORT_ORDERS_ENABLE"], "kind": "bool"},
     {"label": "Guard retaliation respects fire and movement orders", "macros": ["GUARD_STANDING_ORDERS_ENABLE"], "kind": "bool"},
-    {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"}
+    {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"},
+    {"label": "Embedded display backend and hardware renderer", "macros": ["HARDWARE_RENDERER_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",
     "MAX_WRECK_SNAP_RADIUS": "follows the default radius",
     "REPAIR_RATE_FIX_REPAIR_MULTIPLIER": "described in note [3]",
     "REPAIR_RATE_FIX_SELFHEAL_MULTIPLIER": "described in note [3]",
-    "TDRAW_CONFIG_NAME": "the name of the build"
+    "TDRAW_CONFIG_NAME": "the name of the build",
+    "TDRAW_OWNED_DISPLAY": "derived from HARDWARE_RENDERER_ENABLE",
+    "TDRAW_NATIVE_VULKAN": "derived from HARDWARE_RENDERER_ENABLE"
   }
 }

@@ -1,5 +1,8 @@
-#include "TeamColorNanolathe.h"
 #include "config.h"
+#include "TeamColorNanolathe.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "FastParticles.h"
+#endif
 #if REPAIR_HEALTH_SYNC_ENABLE
 #include "RepairHealthSync.h"
 #endif
@@ -442,6 +445,28 @@ unsigned char MapNanoframeColor(unsigned char playerColor, unsigned char stockCo
 	return MapNanoframeColorInternal(playerColor, stockColor);
 }
 
+#if HARDWARE_RENDERER_ENABLE
+unsigned char ResolveNanolathePlayerColor(const Position_Dword* source) {
+	if (!g_enabled) return 0xFF;
+	SetPendingForSource(source);
+	return g_pendingPlayerColor;
+}
+
+unsigned ReserveStreamCursor(unsigned char playerColor, unsigned count) {
+	if (!g_enabled || playerColor >= kPlayerColorCount) return 0;
+	const unsigned base = g_streamCursor[playerColor];
+	g_streamCursor[playerColor] = base + count;
+	return base;
+}
+
+unsigned char StreamColorAt(unsigned char playerColor, unsigned index) {
+	if (!g_enabled || playerColor >= kPlayerColorCount) return kDefault;
+	const ColorConfig& config = g_colorConfigs[playerColor];
+	if (config.streamCount == 0) return kDefault;
+	return config.stream[index % config.streamCount];
+}
+#endif
+
 void Install() {
 #if REPAIR_HEALTH_SYNC_ENABLE
 	if (g_nanoframeStart || g_palette) return;
@@ -457,24 +482,33 @@ void Install() {
 		return;
 	}
 #else
-	if (g_palette) return;
+	if (g_nanoframeStart || g_palette) return;
 	LoadColorConfig();
 	if (!g_enabled) {
 		IDDrawSurface::OutptTxt("[TeamColorNanolathe] disabled");
 		return;
 	}
 #endif
-	g_entry.reset(new InlineSingleHook(kEmitterEntry, 7, INLINE_5BYTESLAGGERJMP, EmitterEntry));
-	g_preTag.reset(new InlineSingleHook(kEmitterPreTag, 6, INLINE_5BYTESLAGGERJMP, PreTagEmitter));
-	g_postTag.reset(new InlineSingleHook(kEmitterPostTag, 5, INLINE_5BYTESLAGGERJMP, PostTagEmitter));
-	g_reverseEntry.reset(new InlineSingleHook(kReverseEmitterEntry, 7, INLINE_5BYTESLAGGERJMP, ReverseEmitterEntry));
-	g_reversePreTag.reset(new InlineSingleHook(kReverseEmitterPreTag, 6, INLINE_5BYTESLAGGERJMP, PreTagEmitter));
-	g_reversePostTag.reset(new InlineSingleHook(kReverseEmitterPostTag, 5, INLINE_5BYTESLAGGERJMP, PostTagEmitter));
-	g_palette.reset(new InlineSingleHook(kPalette, 6, INLINE_5BYTESLAGGERJMP, SetPalette));
-	g_paletteAdvance.reset(new InlineSingleHook(kPaletteAdvance, 11, INLINE_5BYTESLAGGERJMP, AdvancePalette));
+#if HARDWARE_RENDERER_ENABLE
+	if (!FastParticles::IsInstalled())
+#endif
+	{
+		g_entry.reset(new InlineSingleHook(kEmitterEntry, 7, INLINE_5BYTESLAGGERJMP, EmitterEntry));
+		g_preTag.reset(new InlineSingleHook(kEmitterPreTag, 6, INLINE_5BYTESLAGGERJMP, PreTagEmitter));
+		g_postTag.reset(new InlineSingleHook(kEmitterPostTag, 5, INLINE_5BYTESLAGGERJMP, PostTagEmitter));
+		g_reverseEntry.reset(new InlineSingleHook(kReverseEmitterEntry, 7, INLINE_5BYTESLAGGERJMP, ReverseEmitterEntry));
+		g_reversePreTag.reset(new InlineSingleHook(kReverseEmitterPreTag, 6, INLINE_5BYTESLAGGERJMP, PreTagEmitter));
+		g_reversePostTag.reset(new InlineSingleHook(kReverseEmitterPostTag, 5, INLINE_5BYTESLAGGERJMP, PostTagEmitter));
+		g_palette.reset(new InlineSingleHook(kPalette, 6, INLINE_5BYTESLAGGERJMP, SetPalette));
+		g_paletteAdvance.reset(new InlineSingleHook(kPaletteAdvance, 11, INLINE_5BYTESLAGGERJMP, AdvancePalette));
+	}
 	g_nanoframeStart.reset(new InlineSingleHook(kNanoframeStart, 10, INLINE_5BYTESLAGGERJMP, NanoframeStartProc));
 	g_nanoframeColors.reset(new InlineSingleHook(kNanoframeColors, 10, INLINE_5BYTESLAGGERJMP, NanoframeColorsProc));
+#if HARDWARE_RENDERER_ENABLE
+	IDDrawSurface::OutptFmtTxt("[TeamColorNanolathe] installed (fastParticles=%u)", FastParticles::IsInstalled() ? 1u : 0u);
+#else
 	IDDrawSurface::OutptTxt("[TeamColorNanolathe] installed");
+#endif
 }
 void Shutdown() {
 	g_nanoframeColors.reset(); g_nanoframeStart.reset();

@@ -1,4 +1,7 @@
 #include "config.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "DisplayBackend/OwnedBackend.h"
+#endif
 #include "oddraw.h"
 
 #include <vector>
@@ -34,11 +37,19 @@ GUIExpand::GUIExpand ()
 		GameHandlesClose is a unique export added for c&c games, it can't be found in any other wrapper 
 	*/
 
+#if HARDWARE_RENDERER_ENABLE
+	if (OwnedBackend::Entry("GameHandlesClose"))
+	{
+		SyncMenuResolution = new MenuResolution(0, 0);
+	}
+	else if (MyConfig->GetIniInt("MenuWidth", 0))
+#else
 	if (GetProcAddress(SDDraw, "GameHandlesClose"))
 	{
 		SyncMenuResolution = new MenuResolution(0, 0);
 	}
 	else if (MyConfig->GetIniInt("MenuWidth", 0))
+#endif
 	{
 		SyncMenuResolution= new MenuResolution ( MyConfig->GetIniInt ( "MenuWidth", 0), MyConfig->GetIniInt ( "MenuHeight", 0));
 	}

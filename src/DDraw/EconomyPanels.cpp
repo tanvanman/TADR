@@ -1,4 +1,5 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "EconomyPanels.h"
 #include "iddrawsurface.h"
 #include "dialog.h"
@@ -996,7 +997,7 @@ bool EconomyPanels::Message(UINT message, WPARAM wParam, LPARAM lParam)
     }
     // Wheel coordinates are screen-relative; all other mouse messages are client-relative.
     POINT point = { static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
-    if (message == WM_MOUSEWHEEL) ScreenToClient((*TAProgramStruct_PtrPtr)->TAClass_Hwnd, &point);
+    if (message == WM_MOUSEWHEEL) DisplayFrontend::ScreenToClient((*TAProgramStruct_PtrPtr)->TAClass_Hwnd, &point);
     if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE)
     { m_drag = nullptr; m_pressed = m_tabClick = false; return false; }
     if (message == WM_MOUSEMOVE && m_drag)

@@ -1,4 +1,8 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #include "oddraw.h"
 
 #include "iddrawsurface.h"
@@ -315,7 +319,7 @@ bool AlliesWhiteboard::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM 
 			Move= false;
 			Paint= false;
 			InputShown = false;
-			if((GetAsyncKeyState ( VirtualKeyCode)&0x8000)>0)
+			if((DisplayFrontend::GetAsyncKeyState ( VirtualKeyCode)&0x8000)>0)
 			{
 				WBKeyDown = true;
 			}
@@ -471,7 +475,7 @@ bool AlliesWhiteboard::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM 
 		{
 
 			WBKeyDown= true;
-			if((GetAsyncKeyState(17)&0x8000)>0) //ctrl
+			if((DisplayFrontend::GetAsyncKeyState(17)&0x8000)>0) //ctrl
 				ScrollToCenter(LastMarkerX, LastMarkerY);
 			Rtn_Bool= true;
 			break;
@@ -1022,7 +1026,18 @@ void AlliesWhiteboard::DrawLine(int x1, int y1, int x2, int y2, char C, char *Vi
 	y2 = y2 - *MapY;
 
 	if(Clip_Line(x1, y1, x2, y2))
+	{
+#if HARDWARE_RENDERER_ENABLE
+		const RECT clip={min_clip_x,min_clip_y,max_clip_x+1,max_clip_y+1};
+		if(!HardwareFrameBridge::CaptureDisplayLine(VidBuf,Pitch,clip,x1,y1,x2,y2,static_cast<BYTE>(C),false))
+		{
+			HardwareFrameBridge::ObserveLineWrite(VidBuf,Pitch,x1,y1,x2,y2);
+			Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+		}
+#else
 		Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+#endif
+	}
 
 	//Line(x1-*MapX, y1-*MapY, x2-*MapX, y2-*MapY, C, VidBuf, Pitch);
 }
@@ -1030,7 +1045,18 @@ void AlliesWhiteboard::DrawLine(int x1, int y1, int x2, int y2, char C, char *Vi
 void AlliesWhiteboard::DrawFreeLine(int x1, int y1, int x2, int y2, char C, char *VidBuf, int Pitch)
 {
 	if(Clip_Line(x1, y1, x2, y2))
+	{
+#if HARDWARE_RENDERER_ENABLE
+		const RECT clip={min_clip_x,min_clip_y,max_clip_x+1,max_clip_y+1};
+		if(!HardwareFrameBridge::CaptureDisplayLine(VidBuf,Pitch,clip,x1,y1,x2,y2,static_cast<BYTE>(C),true))
+		{
+			HardwareFrameBridge::ObserveLineWrite(VidBuf,Pitch,x1,y1,x2,y2);
+			Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+		}
+#else
 		Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+#endif
+	}
 }
 
 void AlliesWhiteboard::EchoMarker(char *cText, char color)
