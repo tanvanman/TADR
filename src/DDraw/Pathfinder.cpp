@@ -176,7 +176,7 @@ namespace
 		return (size_t)cls >= VA_CLASSES && !(ci % CLASS_STRIDE) && ci / CLASS_STRIDE < CLASS_COUNT ? (int)(ci / CLASS_STRIDE) : -1;
 	}
 
-	__forceinline char* MoverOf(const UnitStruct* u) { return static_cast<char*>(u->Mover); }
+	__forceinline char* MoverOf(const UnitStruct* u) { return reinterpret_cast<char*>(u->Mover); }
 	// A unit's cell and footprint as the remark 0x440830 takes them: two words packed in a dword each.
 	__forceinline unsigned CellWord(const UnitStruct* u) { return *reinterpret_cast<const unsigned*>(&u->XGridPos); }
 	__forceinline unsigned FootWord(const UnitStruct* u) { return *reinterpret_cast<const unsigned*>(&u->SizeFootX); }

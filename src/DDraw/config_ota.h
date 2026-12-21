@@ -240,3 +240,7 @@
 // A map's TNT file is checked when it is read: a damaged or malicious one is refused with a message
 // instead of crashing the game or running code from it; see TntGuard.h.
 #define TNT_GUARD_ENABLE 1
+
+// Initial remote commander visual and position sync from game start (replaces GhostComFix);
+// see CommanderInitialSync.h.
+#define COMMANDER_INITIAL_SYNC_ENABLE 1

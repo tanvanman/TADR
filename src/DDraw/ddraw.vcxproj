@@ -335,6 +335,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="GuardStandingOrders.cpp" />
     <ClCompile Include="CobStatics.cpp" />
     <ClCompile Include="TntGuard.cpp" />
+    <ClCompile Include="CommanderInitialSync.cpp" />
     <ClCompile Include="VtolPickupContentionFix.cpp" />
     <ClCompile Include="TransportQueueCapacity.cpp" />
     <ClCompile Include="LoadedVtolStopFix.cpp" />
@@ -417,6 +418,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="CobStatics.h" />
     <ClInclude Include="TntFile.h" />
     <ClInclude Include="TntGuard.h" />
+    <ClInclude Include="CommanderInitialSync.h" />
+    <ClInclude Include="CommanderInitialSyncLogic.h" />
     <ClInclude Include="VtolPickupContentionFix.h" />
     <ClInclude Include="TransportQueueCapacity.h" />
     <ClInclude Include="LoadedVtolStopFix.h" />
