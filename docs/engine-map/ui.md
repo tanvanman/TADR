@@ -2401,7 +2401,12 @@ PANELBOT[0]. The other art and the block's rules:
   `edx` as main); `0x46B013` (32, the owner record's `+0x146`): the health bar even when the def
   hides damage (`+0x241 & 0x4000`), `esi` loaded with the unit `[esp+0x24]` first (exits
   `0x46B048` / `0x46B033`); `0x46B10E` (32, the unit's `+0xFF`, or the debug bit `main+0x3923B & 2`):
-  the four resource numbers `+0xCC +0xD0 +0xE4 +0xE8` (`0x46B12E..0x46B2B3`), the kills line
+  the four resource numbers `+0xCC +0xD0 +0xE4 +0xE8` (`0x46B12E..0x46B2B3`: copied earlier, at
+  `0x46AC1E..0x46AC3C`, to `[esp+0x4E]`, `[esp+0x4A]`, `[esp+0x56]` and `[esp+0x52]`, then drawn
+  as `+0xE4` with `"+%.1f"` at `0x46B143`, `+0xCC` with `"+%.0f"` at `0x46B19B`, `+0xE8` with
+  `"-%.1f"` at `0x46B208` and `+0xD0` with `"-%.0f"` at `0x46B260`, a value at or below 0 shown as
+  0 (`0x4FD568`) [DISASSEMBLED 2026-12-21]; metal made and used, energy made and used [INFERRED:
+  from the formats and TADR's names]), the kills line
   (from `0x46B2B8`, whose first test is `+0x110` bit 31) and the status text (`0x46B3B3`), else none of them (`0x46B445`);
   `0x46B457` (32, the owner record's `+0x146`): the stockpile bar and the target block, else the
   panel returns (`0x46B8EA`); `0x46B611` (28, the TARGET's owner record, `esi` the target): its
