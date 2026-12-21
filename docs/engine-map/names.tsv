@@ -1,0 +1,3988 @@
+# The functions of TotalA.exe (retail 3.1) and the names of some variables, for address-index.md.
+# The starts were found by script (calls, pointers, order templates), so a few may be missing.
+# Names come from TADR's source and the map's pages. Those that only totala-re gives were left out: several were wrong.
+# Add a row, or a name, when you learn one; keep the rows in address order. Empty name: not named yet.
+address	kind	name
+0x401000	function	
+0x401030	function	
+0x401070	function	
+0x4010B0	function	
+0x401110	function	
+0x401180	function	TestHeal
+0x4011C0	function	
+0x401220	function	
+0x401260	function	
+0x4012A0	function	
+0x401320	function	
+0x401360	function	
+0x401C20	function	Stop
+0x401CC0	function	MakeSelectable
+0x401CE0	function	Wait
+0x401E00	function	AttackUType
+0x401FD0	function	WaitForAttack
+0x402000	function	
+0x402010	function	SelfDestruct / SelfDestructFG
+0x402160	function	Attack_NoMove
+0x4021F0	function	Guard_NoMove
+0x402430	function	SelfRepair
+0x402640	function	BuildingBuild
+0x402B70	function	BuildWeapon
+0x402D10	function	Paralyze
+0x402DA0	function	GetBuilt
+0x402FC0	function	BeCarried
+0x403010	function	Activate
+0x403040	function	Deactivate
+0x403070	function	Cloak_On
+0x4030A0	function	Cloak_Off
+0x4030D0	function	Standing_MoveOrder
+0x403100	function	Standing_FireOrder
+0x403160	function	QMove / QPatrol
+0x403180	function	
+0x403190	function	AttackSpecial
+0x4031D0	function	Move_Ground
+0x403260	function	Attack_Kamikaze
+0x4033A0	function	Patrol
+0x4034A0	function	Attack_Chase
+0x4038A0	function	Suppress
+0x403A20	function	MobileBuild
+0x403F70	function	HelpBuild
+0x404270	function	Capture
+0x404730	function	ReclaimUnit
+0x404AD0	function	Reclaim
+0x404DB0	function	Resurrect
+0x405300	function	RepairUnit
+0x405740	function	RepairUnitNoMove
+0x405980	function	RepairPatrol
+0x405D90	function	
+0x405FE0	function	Standby
+0x406090	function	Standby_Mine
+0x4061A0	function	Park
+0x406300	function	Follow_Ground
+0x406780	function	Ground_Pickup
+0x406900	function	Ground_Unload
+0x406AA0	function	Teleport
+0x406BF0	function	
+0x406C00	function	
+0x406C10	function	
+0x406C40	function	
+0x406C70	function	
+0x406C90	function	
+0x406DA0	function	
+0x406DB0	function	
+0x406E40	function	
+0x406EE0	function	
+0x406F00	function	
+0x406F40	function	
+0x406F50	function	
+0x406F80	function	
+0x4071F0	function	
+0x407350	function	
+0x407380	function	
+0x407390	function	
+0x4073B0	function	
+0x407410	function	
+0x4074A0	function	
+0x407560	function	
+0x4077E0	function	
+0x407930	function	
+0x407980	function	
+0x4079A0	function	
+0x4079D0	function	
+0x4079F0	function	
+0x407A90	function	
+0x407AC0	function	
+0x407AE0	function	
+0x407D40	function	
+0x407E70	function	
+0x407E90	function	
+0x408090	function	PositionInPlayerMapped
+0x408100	function	
+0x4085D0	function	
+0x408600	function	
+0x408620	function	
+0x408670	function	
+0x4086D0	function	
+0x4087E0	function	
+0x408810	function	
+0x408830	function	
+0x408920	function	
+0x4089A0	function	
+0x408BF0	function	
+0x408C40	function	
+0x408CB0	function	
+0x408F10	function	
+0x408F30	function	
+0x409160	function	
+0x409470	function	
+0x409520	function	
+0x4095D0	function	
+0x409730	function	
+0x409DC0	function	
+0x409E90	function	
+0x409F20	function	
+0x409F80	function	
+0x40A040	function	
+0x40A100	function	
+0x40A150	function	
+0x40A260	function	
+0x40A5B0	function	
+0x40A5D0	function	
+0x40A7B0	function	
+0x40AA40	function	
+0x40AD20	function	
+0x40AD70	function	
+0x40AD80	function	
+0x40B0D0	function	
+0x40B1C0	function	
+0x40B2C0	function	
+0x40B320	function	
+0x40B370	function	
+0x40B390	function	
+0x40B530	function	
+0x40B7B0	function	
+0x40BA80	function	
+0x40BAB0	function	
+0x40BB00	function	
+0x40BDB0	function	
+0x40BEB0	function	
+0x40BFE0	function	
+0x40C200	function	
+0x40C230	function	
+0x40C250	function	
+0x40C4F0	function	
+0x40C510	function	
+0x40C530	function	
+0x40C560	function	
+0x40C580	function	
+0x40C5B0	function	
+0x40C5D0	function	
+0x40C600	function	
+0x40C7F0	function	
+0x40C9F0	function	
+0x40CA30	function	
+0x40CA50	function	
+0x40CC30	function	
+0x40CC40	function	
+0x40CC80	function	
+0x40CCA0	function	
+0x40CFB0	function	
+0x40D000	function	
+0x40D020	function	
+0x40D240	function	
+0x40D280	function	
+0x40D290	function	
+0x40D470	function	
+0x40D4A0	function	
+0x40D4B0	function	
+0x40D4C0	function	
+0x40D4E0	function	
+0x40D4F0	function	
+0x40D520	function	
+0x40D550	function	
+0x40D580	function	
+0x40D5B0	function	
+0x40D5E0	function	
+0x40D600	function	
+0x40D620	function	
+0x40D670	function	
+0x40D700	function	
+0x40D740	function	
+0x40D7B0	function	
+0x40D880	function	
+0x40D8B0	function	
+0x40D900	function	
+0x40D9C0	function	
+0x40DA40	function	
+0x40DA70	function	
+0x40DF00	function	
+0x40E050	function	
+0x40E160	function	
+0x40E630	function	
+0x40E9C0	function	
+0x40E9E0	function	
+0x40EB30	function	
+0x40EB70	function	
+0x40EF20	function	
+0x40F000	function	
+0x40F060	function	
+0x40F110	function	
+0x40F1E0	function	
+0x40F200	function	
+0x40F2A0	function	VTOL_LandIfCan
+0x40F790	function	
+0x40F7D0	function	VTOL_Standby
+0x40FA20	function	VTOL_Move
+0x40FBE0	function	VTOL_Follow
+0x4103A0	function	
+0x4103E0	function	VTOL_SeekAttack
+0x410830	function	
+0x410850	function	VTOL_SeekGuard
+0x410C70	function	
+0x410E70	function	VTOL_Patrol
+0x4111B0	function	VTOL_Pickup
+0x411560	function	VTOL_Unload
+0x4118E0	function	VTOL_Landing
+0x411F50	function	AirStrike
+0x412710	function	AirToGround
+0x412D40	function	AirToAir
+0x413470	function	AirToGroundHover
+0x413BC0	function	VTOL_Evade
+0x413D80	function	VTOL_MobileBuild
+0x414330	function	
+0x414350	function	
+0x414380	function	VTOL_HelpBuild
+0x414770	function	VTOL_Reclaim
+0x414A80	function	VTOL_ReclaimUnit
+0x414E70	function	VTOL_RepairUnit
+0x415250	function	VTOL_GetRepaired
+0x4152F0	function	VTOL_RepairPatrol
+0x4158D0	function	
+0x415B20	function	
+0x415B30	function	
+0x415B60	function	PacketBuilder_Initialise
+0x415B90	function	
+0x415BB0	function	PacketBuilder_Resize
+0x415C10	function	PacketBuilder_AppendBits
+0x415DA0	function	PacketBuilder_AssignByteAtOfs
+0x415DC0	function	SerialBitArrayRead
+0x415E60	function	
+0x415E90	function	
+0x415EF0	function	
+0x415F40	function	
+0x415FA0	function	
+0x416150	function	
+0x4161F0	function	
+0x416240	function	
+0x416270	function	
+0x416280	function	
+0x416310	function	
+0x416370	function	
+0x416380	function	
+0x416390	function	BurnAll
+0x4163A0	function	BurnOne
+0x4163D0	function	
+0x416420	function	
+0x416460	function	
+0x4164B0	function	
+0x416500	function	
+0x416510	function	AntiAlias
+0x416550	function	
+0x416590	function	
+0x4165C0	function	SwitchAlt
+0x416630	function	
+0x416660	function	
+0x416690	function	
+0x4166C0	function	
+0x416710	function	
+0x416730	function	
+0x416780	function	
+0x4167F0	function	
+0x416810	function	
+0x416820	function	
+0x416860	function	
+0x4168D0	function	
+0x4169D0	function	
+0x416A30	function	
+0x416A90	function	SeaLevel
+0x416AB0	function	
+0x416B50	function	ViewCommandProc
+0x416BD0	function	
+0x416CF0	function	ScrollSpeed
+0x416D20	function	
+0x416D50	function	TextCommand_LOS
+0x416D80	function	
+0x416DB0	function	
+0x416E00	function	
+0x416E30	function	
+0x416E60	function	NoShake
+0x416E90	function	
+0x417030	function	
+0x417060	function	
+0x417090	function	
+0x4170C0	function	
+0x417130	function	ScreenChat
+0x417150	function	NoMetal
+0x4171F0	function	NoEnergy
+0x417290	function	
+0x4172E0	function	
+0x417300	function	
+0x417330	function	
+0x4173E0	function	
+0x417430	function	
+0x417490	function	
+0x4174D0	function	
+0x4174E0	function	BigBrother
+0x417520	function	
+0x417540	function	NowISee
+0x417570	function	NetStats
+0x4175E0	function	MusicMode
+0x417600	function	
+0x417760	function	
+0x4177A0	function	
+0x4177E0	function	
+0x417890	function	
+0x417A60	function	
+0x417B50	function	InterpretCommand
+0x417BB0	function	
+0x417C00	function	
+0x417C70	function	
+0x417D30	function	
+0x417E00	function	
+0x417F30	function	
+0x417F60	function	
+0x4181D0	function	
+0x418310	function	
+0x418BB0	function	TextCommand_PrintWeights
+0x418C70	function	
+0x418CA0	function	ShootAll
+0x418CD0	function	ShareMetal
+0x418D90	function	ShareEnergy
+0x418E50	function	ShareMapping
+0x418F10	function	
+0x418FD0	function	ShareRadar
+0x419090	function	ShareAll
+0x419340	function	SetShareMetal
+0x419400	function	SetShareEnergy
+0x4194C0	function	ShowRanges
+0x4194D0	function	
+0x419540	function	
+0x419550	function	
+0x419560	function	
+0x4195F0	function	
+0x419630	function	
+0x419670	function	
+0x4197D0	function	TestBuildSpot
+0x419940	function	
+0x4199B0	function	
+0x419AC0	function	
+0x419B00	function	UnitSubBuildClick
+0x419BC0	function	
+0x419BE0	function	
+0x41A120	function	
+0x41A490	function	
+0x41AA00	function	
+0x41AC90	function	
+0x41ACE0	function	
+0x41B0F0	function	
+0x41B200	function	
+0x41B230	function	
+0x41B2A0	function	
+0x41B2E0	function	
+0x41B8D0	function	
+0x41BA60	function	
+0x41BCD0	function	
+0x41BD10	function	UNITS_HealUnit
+0x41BDE0	function	
+0x41BF10	function	
+0x41C060	function	
+0x41C110	function	
+0x41C150	function	
+0x41C180	function	
+0x41C2B0	function	
+0x41C2E0	function	
+0x41C310	function	
+0x41C390	function	
+0x41C3C0	function	ScrollMinimap
+0x41C450	function	
+0x41C4C0	function	SetCamera
+0x41C5E0	function	
+0x41C640	function	
+0x41C6F0	function	
+0x41C7C0	function	
+0x41C8E0	function	
+0x41CA10	function	
+0x41CC60	function	
+0x41CD20	function	
+0x41CD50	function	
+0x41CE90	function	
+0x41D0F0	function	
+0x41D1F0	function	
+0x41D2B0	function	
+0x41D360	function	
+0x41D3B0	function	
+0x41D3F0	function	
+0x41D4A0	function	
+0x41D4B0	function	
+0x41D4C0	function	InitTAHPIAry
+0x41D6A0	function	
+0x41D7B0	function	
+0x41D8A0	function	
+0x41D8B0	function	
+0x41D8C0	function	
+0x41D920	function	
+0x41D9F0	function	
+0x41DA10	function	
+0x41DA30	function	
+0x41DA60	function	
+0x41DC20	function	
+0x41DEE0	function	
+0x41DF20	function	
+0x41DFC0	function	
+0x41E240	function	
+0x41E260	function	
+0x41E270	function	
+0x41E420	function	
+0x41EA30	function	
+0x41EAA0	function	
+0x41EB60	function	
+0x41EC50	function	
+0x41F040	function	
+0x41F0A0	function	
+0x41F400	function	
+0x41F5C0	function	
+0x41F630	function	
+0x41F680	function	
+0x41F700	function	
+0x41F760	function	
+0x41F7F0	function	
+0x4205F0	function	
+0x420610	function	
+0x420620	function	
+0x420920	function	
+0x420960	function	
+0x420A30	function	ShowExplodeGaf
+0x420B00	function	
+0x420CB0	function	
+0x420D20	function	
+0x420E50	function	
+0x420F30	function	
+0x421150	function	
+0x421170	function	
+0x4211A0	function	
+0x4211D0	function	
+0x4213B0	function	
+0x421550	function	
+0x421620	function	
+0x421700	function	
+0x421DA0	function	GetFeatureTypeFromOrder
+0x421E60	function	GetGridPosFeature
+0x421EB0	function	
+0x421F20	function	
+0x422040	function	
+0x422170	function	
+0x4222B0	function	
+0x4222E0	function	
+0x4223E0	function	ReleaseFeature_TdfVector
+0x422460	function	
+0x4224B0	function	LoadFeature
+0x422DD0	function	FeatureName2ID
+0x422E40	function	FeatureNameNotListed2ID
+0x422EA0	function	
+0x423160	function	
+0x4232A0	function	
+0x4232F0	function	
+0x4233A0	function	FEATURES_StartBurn
+0x423550	function	FeatureDie
+0x423710	function	
+0x4237D0	function	
+0x4239C0	function	
+0x423BF0	function	
+0x423C50	function	SpawnFeatureOnMap
+0x424050	function	
+0x4244B0	function	FEATURES_TakeWeaponDamage
+0x4246B0	function	FEATURES_Destroy
+0x424840	function	
+0x424890	function	
+0x424C00	function	
+0x4251E0	function	
+0x4251F0	function	
+0x425210	function	
+0x425430	function	
+0x425470	function	
+0x425480	function	
+0x4256A0	function	
+0x4256D0	function	
+0x425730	function	
+0x425750	function	
+0x4257A0	function	
+0x4257C0	function	
+0x4257E0	function	
+0x425860	function	
+0x425930	function	
+0x4259B0	function	
+0x425A90	function	SetSubMenuState_MainMenu
+0x425B60	function	
+0x425B80	function	
+0x425D80	function	
+0x426190	function	
+0x426200	function	
+0x4263B0	function	
+0x426780	function	
+0x4268B0	function	
+0x4269D0	function	
+0x426E80	function	
+0x428730	function	
+0x4287B0	function	
+0x4287D0	function	
+0x428850	function	
+0x4288D0	function	
+0x428B60	function	
+0x428BB0	function	
+0x428BC0	function	
+0x428BD0	function	
+0x428BE0	function	
+0x428BF0	function	
+0x428C00	function	
+0x428C10	function	
+0x428C20	function	
+0x428C30	function	
+0x428C40	function	
+0x428C50	function	
+0x428C60	function	
+0x428C90	function	
+0x428CD0	function	
+0x428D10	function	
+0x428E90	function	
+0x428F40	function	
+0x428F60	function	
+0x428FC0	function	
+0x428FE0	function	
+0x429000	function	
+0x4290F0	function	GetLocalizedFilePath
+0x429290	function	
+0x4292E0	function	
+0x429330	function	
+0x429470	function	
+0x4295B0	function	
+0x429660	function	LoadTNTFile
+0x429700	function	GAF_OpenAnimsFile
+0x429850	function	
+0x429870	function	
+0x42A010	function	
+0x42A0E0	function	
+0x42A140	function	TextureMatch3DO
+0x42A2C0	function	
+0x42A320	function	
+0x42A3B0	function	
+0x42A400	function	
+0x42A440	function	
+0x42A570	function	
+0x42A610	function	
+0x42A870	function	
+0x42A8D0	function	
+0x42B370	function	
+0x42BCC0	function	
+0x42BD10	function	
+0x42BD40	function	
+0x42BE30	function	
+0x42BF40	function	
+0x42D1F0	function	
+0x42D2E0	function	
+0x42DB60	function	
+0x42DB90	function	
+0x42DCF0	function	
+0x42E120	function	
+0x42E140	function	
+0x42E1D0	function	
+0x42E260	function	
+0x42E2F0	function	
+0x42E300	function	
+0x42E310	function	
+0x42E440	function	LoadWeaponTdf
+0x42F3A0	function	
+0x42F450	function	
+0x42F580	function	
+0x42F740	function	
+0x42F7E0	function	
+0x42F8C0	function	
+0x42F900	function	
+0x42F910	function	
+0x42F960	function	
+0x42F980	function	
+0x42F9A0	function	
+0x430F00	function	REGISTRY_SaveSettings
+0x431740	function	
+0x4318C0	function	
+0x431920	function	
+0x431950	function	
+0x431A20	function	
+0x431A60	function	
+0x432520	function	
+0x432590	function	
+0x4325B0	function	
+0x432610	function	
+0x4326B0	function	
+0x432A80	function	
+0x432B00	function	
+0x432B60	function	
+0x432B80	function	
+0x432BA0	function	
+0x432BE0	function	
+0x432C00	function	
+0x432C20	function	
+0x432C40	function	
+0x432C80	function	
+0x432CB0	function	
+0x432CF0	function	
+0x432D20	function	
+0x432D40	function	
+0x432FB0	function	
+0x4330B0	function	
+0x433130	function	
+0x433270	function	
+0x433380	function	
+0x433500	function	
+0x433520	function	
+0x433540	function	
+0x4335C0	function	
+0x4335E0	function	
+0x4335F0	function	
+0x4336C0	function	
+0x4336F0	function	
+0x4339C0	function	
+0x4339E0	function	
+0x433A10	function	
+0x433A30	function	
+0x433A60	function	
+0x433A80	function	
+0x433B00	function	
+0x433B20	function	
+0x433D50	function	
+0x433D90	function	
+0x433DA0	function	
+0x433DB0	function	
+0x434020	function	
+0x4340B0	function	
+0x4340F0	function	
+0x434360	function	
+0x4343F0	function	
+0x434400	function	
+0x434430	function	
+0x434440	function	
+0x434470	function	
+0x4344E0	function	
+0x4345C0	function	
+0x4345E0	function	
+0x434770	function	
+0x4349C0	function	
+0x4349F0	function	
+0x434A30	function	
+0x434A60	function	
+0x434AB0	function	
+0x434B90	function	
+0x434BF0	function	IterateMaps
+0x434F70	function	
+0x434FF0	function	
+0x435100	function	GetGameingType
+0x435110	function	
+0x4352B0	function	
+0x4352D0	function	
+0x435320	function	
+0x4353A0	function	
+0x4353B0	function	
+0x435430	function	
+0x4356C0	function	
+0x4356F0	function	
+0x435760	function	
+0x4358F0	function	
+0x435900	function	
+0x435910	function	
+0x435920	function	
+0x435980	function	
+0x435A20	function	LoadMap
+0x435C00	function	
+0x435C20	function	
+0x435C30	function	
+0x435C40	function	
+0x435C50	function	
+0x435C60	function	
+0x435D30	function	
+0x435DA0	function	
+0x436860	function	
+0x436C30	function	
+0x437280	function	
+0x437300	function	
+0x437320	function	
+0x4373A0	function	CalculateOTACRC
+0x437580	function	
+0x437800	function	
+0x437820	function	
+0x437840	function	UNITS_SetMetalExtractionRatio
+0x437910	function	SetSpeed
+0x4379A0	function	
+0x4379B0	function	
+0x437A00	function	
+0x437A20	function	
+0x437A30	function	
+0x437B30	function	
+0x437B50	function	
+0x437BE0	function	
+0x437C80	function	
+0x437C90	function	
+0x437CD0	function	
+0x437D30	function	
+0x437D40	function	
+0x437D50	function	
+0x437D60	function	
+0x437DE0	function	
+0x438070	function	
+0x438180	function	
+0x438250	function	
+0x438320	function	
+0x438450	function	
+0x438480	function	
+0x4384A0	function	
+0x438590	function	StartBuilding
+0x4385F0	function	StopBuilding
+0x438650	function	
+0x438700	function	
+0x438730	function	
+0x438760	function	ScriptAction_Name2Index
+0x438830	function	ScriptAction_Index2Handler
+0x438850	function	
+0x438870	function	
+0x438880	function	
+0x4388B0	function	
+0x4388D0	function	ORDERS_BackupMainOrder
+0x438930	function	ORDERS_MovementRelated
+0x438A00	function	
+0x438AD0	function	
+0x438B90	function	
+0x438BE0	function	
+0x438C00	function	
+0x438EA0	function	DrawRangeCircle
+0x4390A0	function	
+0x4394E0	function	
+0x439740	function	
+0x4399F0	function	
+0x439B30	function	
+0x439CF0	function	
+0x439D20	function	GetUnit_BuildWeaponProgress
+0x439D80	function	
+0x439DD0	function	GetUnitFirstOrderTargat
+0x439DF0	function	
+0x439E30	function	
+0x439E80	function	ORDERS_DelayCallback
+0x439EA0	function	
+0x439EB0	function	ORDERS_RemoveAllBuildQueues
+0x439F80	function	
+0x439FE0	function	
+0x43A020	function	ORDERS_RecoverMainOrder
+0x43A0C0	function	ORDERS_CreateObject
+0x43A1E0	function	
+0x43A1F0	function	ORDERS_CancelOrder
+0x43A2D0	function	
+0x43A360	function	
+0x43A420	function	
+0x43A940	function	
+0x43A970	function	
+0x43AC60	function	ORDERS_QueueOrder
+0x43ACB0	function	ORDERS_PushOrder
+0x43AD10	function	
+0x43AD50	function	
+0x43ADC0	function	SubOrder2Unit
+0x43AFC0	function	Order2Unit
+0x43B0B0	function	ORDERS_NewSubBuildOrder
+0x43B1F0	function	
+0x43B400	function	ORDERS_ChaseUnitToBeRepaired
+0x43B700	function	
+0x43B730	function	
+0x43B7C0	function	
+0x43BAD0	function	
+0x43BC90	function	
+0x43C020	function	
+0x43C050	function	
+0x43C350	function	
+0x43C360	function	
+0x43C390	function	
+0x43C3A0	function	
+0x43C6B0	function	
+0x43C720	function	
+0x43C940	function	
+0x43C990	function	
+0x43CA70	function	
+0x43CB20	function	
+0x43CBB0	function	
+0x43CC20	function	
+0x43CD20	function	
+0x43D0D0	function	
+0x43D210	function	
+0x43D290	function	
+0x43D6D0	function	
+0x43DA70	function	
+0x43DB50	function	
+0x43DC00	function	
+0x43DD10	function	FreeMoveClass
+0x43DD20	function	
+0x43DD70	function	
+0x43DE30	function	
+0x43DEF0	function	GetUnitPiecePosition
+0x43E060	function	GetPiecePosition
+0x43E0B0	function	
+0x43E180	function	
+0x43E1E0	function	
+0x43E240	function	UNITS_QueryWeaponPosition
+0x43E2E0	function	UNITS_CallAimScripts
+0x43E3C0	function	
+0x43E400	function	
+0x43E470	function	
+0x43E490	function	
+0x43F0E0	function	ScriptAction_Type2Index
+0x440230	function	
+0x440290	function	
+0x4402E0	function	
+0x440320	function	
+0x440340	function	
+0x440420	function	
+0x440470	function	
+0x4404C0	function	
+0x440500	function	
+0x440830	function	
+0x440930	function	
+0x440940	function	
+0x440A00	function	
+0x440A40	function	
+0x440A70	function	
+0x440AF0	function	
+0x440BE0	function	
+0x440C10	function	
+0x440CA0	function	
+0x440CD0	function	
+0x440D70	function	
+0x441080	function	
+0x441220	function	
+0x441430	function	
+0x441460	function	
+0x441BC0	function	
+0x441C30	function	
+0x442000	function	
+0x442050	function	
+0x4421F0	function	
+0x442380	function	
+0x4423A0	function	
+0x4423C0	function	
+0x442560	function	
+0x4426E0	function	
+0x4427A0	function	
+0x4428F0	function	
+0x442970	function	
+0x442A30	function	
+0x443070	function	
+0x443100	function	
+0x443480	function	
+0x443590	function	
+0x4435A0	function	
+0x4436E0	function	
+0x4437C0	function	
+0x443CB0	function	
+0x443FF0	function	
+0x4441A0	function	
+0x4444D0	function	
+0x444580	function	
+0x444910	function	
+0x444930	function	
+0x444A20	function	UpdateViewMap
+0x444BA0	function	
+0x444BE0	function	
+0x444C40	function	
+0x444CB0	function	
+0x444EA0	function	
+0x445110	function	
+0x445300	function	
+0x4453A0	function	
+0x445450	function	
+0x4455B0	function	
+0x445B70	function	
+0x445C70	function	
+0x445D60	function	
+0x445E20	function	
+0x445E50	function	
+0x445ED0	function	
+0x446020	function	
+0x446080	function	RejectPlayer
+0x4461D0	function	
+0x446310	function	
+0x446450	function	
+0x4464D0	function	
+0x4466B0	function	
+0x4467C0	function	
+0x4467F0	function	
+0x4468C0	function	
+0x4469C0	function	
+0x446A50	function	UpdateTeamSelectionButtonIcons
+0x446C70	function	UpdateAlliancesFromTeamSelections
+0x446E90	function	OnTeamChange_BeforeChange_SendMessage_Conditonal_Team23
+0x446F50	function	
+0x446FB0	function	
+0x447150	function	
+0x447380	function	
+0x4478B0	function	
+0x447B10	function	battleroom_OnCommand
+0x448BF0	function	
+0x448C70	function	
+0x449BB0	function	
+0x44A680	function	
+0x44AFB0	function	
+0x44B020	function	
+0x44B100	function	
+0x44B140	function	
+0x44B230	function	
+0x44B330	function	
+0x44B3C0	function	
+0x44B4E0	function	
+0x44B600	function	
+0x44B690	function	
+0x44B990	function	
+0x44BC10	function	
+0x44BE70	function	
+0x44BFD0	function	
+0x44C0D0	function	
+0x44C220	function	
+0x44C370	function	
+0x44C420	function	
+0x44C7A0	function	
+0x44C7E0	function	
+0x44CE20	function	
+0x44CE40	function	
+0x44CE50	function	
+0x44CE70	function	
+0x44CE80	function	
+0x44CE90	function	
+0x44CEC0	function	
+0x44CED0	function	
+0x44CEF0	function	
+0x44CF00	function	
+0x44CF20	function	
+0x44CF30	function	
+0x44CF40	function	
+0x44CF50	function	
+0x44CF60	function	
+0x44CFE0	function	
+0x44CFF0	function	
+0x44D010	function	
+0x44D090	function	
+0x44D0E0	function	
+0x44D290	function	
+0x44D2C0	function	
+0x44D310	function	
+0x44D350	function	
+0x44D3B0	function	
+0x44D440	function	
+0x44D450	function	
+0x44D470	function	
+0x44D500	function	
+0x44D560	function	
+0x44D720	function	
+0x44D7C0	function	
+0x44D800	function	
+0x44D840	function	
+0x44D8A0	function	
+0x44D900	function	
+0x44D910	function	
+0x44D930	function	
+0x44D9A0	function	
+0x44DA00	function	
+0x44DC60	function	
+0x44DCB0	function	
+0x44DD00	function	
+0x44DDC0	function	
+0x44DE80	function	
+0x44DF70	function	
+0x44DF80	function	
+0x44DFB0	function	
+0x44E080	function	
+0x44E190	function	
+0x44E250	function	
+0x44E2D0	function	
+0x44E330	function	
+0x44E3A0	function	
+0x44E3C0	function	
+0x44E530	function	
+0x44E5B0	function	
+0x44E6B0	function	
+0x44E6C0	function	AirOrder_SetCruiseAltitude
+0x44E720	function	
+0x44E730	function	
+0x44E740	function	
+0x44E7A0	function	
+0x44E7B0	function	
+0x44E7D0	function	
+0x44E880	function	
+0x44E930	function	
+0x44E9C0	function	
+0x44EA50	function	
+0x44EA60	function	
+0x44EB40	function	
+0x44EB60	function	
+0x44EC00	function	
+0x44EC10	function	
+0x44EC20	function	
+0x44EC30	function	
+0x44EE60	function	
+0x44EE70	function	
+0x44EE90	function	
+0x44EEC0	function	
+0x44EEF0	function	
+0x44EF20	function	
+0x44EF40	function	
+0x44EF50	function	
+0x44EF60	function	
+0x44EF80	function	
+0x44EF90	function	
+0x44EFB0	function	
+0x44EFC0	function	
+0x44EFD0	function	
+0x44EFE0	function	
+0x44EFF0	function	
+0x44F000	function	
+0x44F010	function	
+0x44F040	function	
+0x44F080	function	
+0x44F100	function	
+0x44F150	function	
+0x44F1A0	function	
+0x44F260	function	
+0x44F290	function	
+0x44F2A0	function	
+0x44F450	function	
+0x44F480	function	
+0x44F4A0	function	
+0x44F570	function	
+0x44F590	function	
+0x44F5B0	function	
+0x44F5C0	function	
+0x44F650	function	
+0x44F6A0	function	
+0x44F6E0	function	
+0x44F720	function	
+0x44F7A0	function	
+0x44F7E0	function	
+0x44F860	function	
+0x44F8A0	function	
+0x44F900	function	
+0x44F940	function	
+0x44F9C0	function	
+0x44FC10	function	
+0x44FD40	function	
+0x44FD50	function	
+0x44FD60	function	
+0x44FD70	function	
+0x44FD80	function	
+0x44FD90	function	
+0x44FDA0	function	
+0x44FDB0	function	GetLocalPlayerDPID
+0x44FE00	function	
+0x44FE40	function	DirectID2PlayerAry
+0x44FEB0	function	
+0x44FED0	function	
+0x44FFD0	function	PLAYERS_Index2DPlayID
+0x450010	function	
+0x450030	function	GetHostDPID
+0x450090	function	
+0x450140	function	
+0x450240	function	
+0x450380	function	
+0x4504F0	function	
+0x450530	function	
+0x450910	function	
+0x450980	function	
+0x450A10	function	
+0x450D80	function	
+0x450DD0	function	
+0x450E20	function	
+0x450F90	function	REPORTER_PlayerInfo
+0x451090	function	
+0x451180	function	UpdateGameInfo
+0x451220	function	DPlayAddNewPlayer
+0x451540	function	
+0x4515D0	function	
+0x451640	function	
+0x451770	function	
+0x4517B0	function	
+0x451B60	function	
+0x451BC0	function	HAPI_SendMessage
+0x451DF0	function	HAPI_BroadcastMessage
+0x451FD0	function	
+0x452370	function	
+0x4523E0	function	
+0x452570	function	
+0x4526C0	function	
+0x452800	function	
+0x452960	function	
+0x452B70	function	
+0x452BD0	function	SendMessage_Team24
+0x452C40	function	
+0x452CC0	function	
+0x453010	function	Send_PacketPlayerState_1B
+0x453320	function	
+0x453360	function	
+0x4534E0	function	
+0x453640	function	
+0x4538F0	function	
+0x453A50	function	
+0x453C20	function	
+0x453D40	function	
+0x456030	function	
+0x456050	function	
+0x4560C0	function	Send_UnitBuildFinished
+0x456110	function	
+0x456190	function	
+0x456200	function	
+0x456290	function	
+0x456310	function	
+0x4565A0	function	
+0x456760	function	
+0x456850	function	
+0x4568B0	function	
+0x4568C0	function	
+0x456DE0	function	
+0x456EE0	function	
+0x457050	function	
+0x4571C0	function	
+0x4572A0	function	
+0x4573D0	function	
+0x457540	function	
+0x457710	function	
+0x4578D0	function	
+0x4578F0	function	
+0x457A50	function	IsLocalPlayerHost
+0x457AF0	function	
+0x457B40	function	
+0x457B90	function	
+0x457BC0	function	
+0x457C10	function	
+0x457C80	function	
+0x457CB0	function	
+0x457D30	function	
+0x458160	function	
+0x458180	function	
+0x4581C0	function	
+0x4581E0	function	
+0x458310	function	
+0x458430	function	
+0x4584D0	function	
+0x4586A0	function	
+0x4587B0	function	
+0x458810	function	
+0x4589C0	function	
+0x458D20	function	
+0x458D30	function	
+0x458DD0	function	
+0x458FA0	function	
+0x459170	function	
+0x459200	function	
+0x4597F0	function	
+0x459830	function	
+0x459C70	function	
+0x45A470	function	
+0x45A510	function	
+0x45A610	function	
+0x45A790	function	
+0x45A8D0	function	
+0x45A950	function	
+0x45AAA0	function	FreeObjectState
+0x45AB10	function	
+0x45AC20	function	DrawUnit
+0x45AE80	function	
+0x45AEC0	function	
+0x45AF90	function	
+0x45B030	function	
+0x45B0A0	function	
+0x45B150	function	
+0x45B250	function	
+0x45B480	function	
+0x45B490	function	
+0x45B640	function	
+0x45B660	function	
+0x45B670	function	
+0x45B800	function	
+0x45B820	function	
+0x45B860	function	
+0x45B880	function	
+0x45B920	function	
+0x45B9B0	function	
+0x45BA20	function	
+0x45BA60	function	
+0x45BAF0	function	
+0x45BB00	function	
+0x45BBF0	function	
+0x45BCC0	function	
+0x45BD20	function	
+0x45BDE0	function	
+0x45BEA0	function	
+0x45BF60	function	
+0x45C010	function	
+0x45C070	function	
+0x45C170	function	
+0x45C220	function	
+0x45C330	function	
+0x45C3D0	function	
+0x45C3F0	function	
+0x45C510	function	
+0x45C570	function	
+0x45C630	function	
+0x45C6D0	function	
+0x45C740	function	
+0x45C820	function	
+0x45C950	function	
+0x45CA50	function	
+0x45CAE0	function	
+0x45CC50	function	
+0x45CDE0	function	
+0x45CE80	function	
+0x45CF60	function	
+0x45CFC0	function	
+0x45D0C0	function	
+0x45D130	function	
+0x45D280	function	
+0x45D7C0	function	
+0x45D9D0	function	
+0x45DA90	function	
+0x45DE30	function	
+0x45E100	function	OnCommand_VISUALRT_GUI
+0x45E4C0	function	
+0x45E5E0	function	
+0x45EAD0	function	
+0x45ED50	function	
+0x45F190	function	
+0x45F1D0	function	
+0x45F770	function	
+0x45F800	function	
+0x45F8C0	function	
+0x45FAC0	function	
+0x45FB30	function	
+0x45FBC0	function	
+0x45FC40	function	
+0x45FC60	function	
+0x45FFB0	function	DrawOptionsTab
+0x460160	function	
+0x460340	function	
+0x4604A0	function	
+0x4605C0	function	
+0x460680	function	
+0x460800	function	
+0x4608B0	function	
+0x4609A0	function	
+0x4609B0	function	
+0x460CC0	function	
+0x460E20	function	
+0x460F40	function	
+0x460F60	function	
+0x461020	function	
+0x461170	function	
+0x461180	function	
+0x4611E0	function	
+0x461340	function	
+0x461420	function	
+0x4614E0	function	
+0x4615F0	function	
+0x461610	function	
+0x461620	function	
+0x461630	function	
+0x461750	function	
+0x461820	function	
+0x461860	function	
+0x4618A0	function	
+0x461900	function	
+0x461990	function	
+0x4619B0	function	
+0x4619E0	function	
+0x461A70	function	
+0x461AC0	function	
+0x461B10	function	
+0x461C20	function	
+0x461D60	function	
+0x461D70	function	
+0x461D80	function	
+0x461DA0	function	
+0x461DB0	function	
+0x461F90	function	
+0x461FD0	function	
+0x462370	function	
+0x4623B0	function	
+0x4623E0	function	
+0x462470	function	
+0x4624A0	function	
+0x4626E0	function	
+0x462710	function	
+0x462860	function	
+0x4628A0	function	
+0x4628D0	function	
+0x4629B0	function	
+0x462A40	function	
+0x462A60	function	
+0x462AE0	function	
+0x462BD0	function	
+0x462BF0	function	
+0x462C00	function	
+0x462CC0	function	
+0x462D30	function	
+0x462D90	function	
+0x462ED0	function	
+0x462F30	function	
+0x4635B0	function	
+0x463610	function	
+0x463680	function	
+0x4636B0	function	
+0x463710	function	
+0x463730	function	
+0x463790	function	
+0x463BA0	function	
+0x463BD0	function	
+0x463BE0	function	
+0x463C40	function	
+0x463C60	function	
+0x463C80	function	ClearChat
+0x463CA0	function	NewChatText
+0x463E50	function	ShowChatMessage
+0x463EF0	function	
+0x463F60	function	
+0x464000	function	
+0x464060	function	DrawChatText
+0x464290	function	
+0x4644D0	function	
+0x464700	function	InitPlayerStruct
+0x4648E0	function	
+0x464990	function	
+0x4649D0	function	
+0x464A00	function	
+0x464AB0	function	
+0x464AC0	function	
+0x464AD0	function	
+0x464AF0	function	
+0x464B00	function	
+0x464B10	function	
+0x464B30	function	
+0x464C60	function	
+0x464DA0	function	
+0x464DE0	function	
+0x464E70	function	
+0x464F80	function	
+0x4658E0	function	
+0x465AC0	function	UnitInPlayerLOS
+0x465E30	function	
+0x465FB0	function	
+0x466050	function	
+0x4662F0	function	
+0x466580	function	
+0x4665D0	function	
+0x466780	function	BuildMinimapSurface
+0x4669B0	function	InitRadar
+0x466AA0	function	
+0x466B00	function	DrawMinimap
+0x466B70	function	
+0x466C20	function	
+0x466DC0	function	DrawRadarFinal
+0x467440	function	RadarScanForViewPlayer
+0x467840	function	
+0x467950	function	
+0x467960	function	
+0x467980	function	
+0x4679A0	function	
+0x467A20	function	
+0x467A50	function	
+0x467B60	function	
+0x467C00	function	
+0x467CB0	function	
+0x467D70	function	
+0x467E50	function	UnitStateProbe
+0x468310	function	DrawProgressBar
+0x468380	function	
+0x4685A0	function	UnitBuilderProbe
+0x4689C0	function	DrawPopupButtomDialog
+0x468CF0	function	DrawGameScreen
+0x46A400	function	
+0x46A430	function	DrawHealthBars
+0x46A530	function	DrawUnitSelectBoxRect
+0x46A610	function	
+0x46A860	function	
+0x46B900	function	
+0x46B9D0	function	
+0x46BA80	function	
+0x46BAE0	function	
+0x46BC60	function	
+0x46BC70	function	Msg_Reminder
+0x46BCE0	function	
+0x46BF00	function	
+0x46BF20	function	
+0x46BF30	function	
+0x46C190	function	
+0x46C2A0	function	
+0x46C620	function	
+0x46C810	function	
+0x46C8B0	function	
+0x46C8C0	function	
+0x46C8D0	function	
+0x46C8E0	function	
+0x46C920	function	
+0x46CA60	function	
+0x46CBE0	function	
+0x46CC10	function	
+0x46CEC0	function	
+0x46CEF0	function	
+0x46D040	function	
+0x46D1A0	function	
+0x46D2E0	function	
+0x46D4C0	function	
+0x46D500	function	
+0x46D530	function	
+0x46D5B0	function	
+0x46D630	function	
+0x46D6C0	function	
+0x46D860	function	
+0x46D970	function	
+0x46DAD0	function	
+0x46DED0	function	
+0x46DF40	function	
+0x46E000	function	
+0x46E0B0	function	
+0x46E160	function	
+0x46E280	function	
+0x46E330	function	
+0x46E3C0	function	
+0x46E450	function	
+0x46E4D0	function	
+0x46E550	function	
+0x46E5C0	function	
+0x46E5E0	function	
+0x46E610	function	
+0x46E640	function	
+0x46E870	function	
+0x46E880	function	
+0x46E890	function	
+0x46E9B0	function	
+0x46EA10	function	
+0x46EAA0	function	
+0x46EB60	function	
+0x46EBA0	function	
+0x46EF50	function	
+0x46F1E0	function	
+0x46F6D0	function	
+0x46F720	function	
+0x46F7A0	function	
+0x46FAC0	function	
+0x46FAD0	function	
+0x46FAF0	function	
+0x46FB40	function	
+0x46FB80	function	
+0x46FE60	function	
+0x46FEB0	function	
+0x46FF10	function	
+0x46FF70	function	
+0x46FF90	function	
+0x470030	function	
+0x470040	function	
+0x470250	function	
+0x470270	function	
+0x470290	function	
+0x4702A0	function	
+0x4702D0	function	
+0x470300	function	
+0x470390	function	
+0x470560	function	
+0x470770	function	
+0x4707A0	function	
+0x470A40	function	
+0x470A90	function	
+0x470AE0	function	
+0x470B80	function	
+0x470C10	function	
+0x470E50	function	
+0x470EB0	function	
+0x470ED0	function	
+0x470EF0	function	
+0x470F00	function	
+0x470F30	function	
+0x470F60	function	
+0x470F80	function	
+0x470FB0	function	
+0x471050	function	
+0x4710E0	function	
+0x471120	function	
+0x471160	function	
+0x471340	function	
+0x471430	function	
+0x471470	function	
+0x471560	function	
+0x4715A0	function	
+0x4716A0	function	
+0x4716E0	function	
+0x4717E0	function	
+0x471820	function	
+0x471A50	function	
+0x471C80	function	
+0x471CA0	function	
+0x471CC0	function	
+0x471CD0	function	
+0x471D00	function	
+0x471D10	function	
+0x471D50	function	
+0x471D70	function	
+0x471D90	function	
+0x471DE0	function	
+0x471EB0	function	
+0x471F40	function	
+0x471F90	function	
+0x471FD0	function	EmitSfx_Teleport
+0x4720D0	function	EmitSfx_NanoParticles
+0x472200	function	EmitSfx_NanoParticlesReverse
+0x472330	function	
+0x472430	function	
+0x472530	function	EmitSfx_Bubbles
+0x472630	function	
+0x472720	function	
+0x472810	function	EmitSfx_GraySmoke
+0x4728F0	function	EmitSfx_BlackSmoke
+0x4729D0	function	
+0x472AB0	function	EmitSfx_Unk5
+0x472C50	function	EmitSfx_SmokeInfinite
+0x472D30	function	
+0x472D50	function	
+0x472E00	function	
+0x472E30	function	
+0x472E70	function	
+0x472EB0	function	
+0x472F60	function	
+0x472F90	function	
+0x472FD0	function	
+0x473010	function	
+0x4730C0	function	
+0x4730F0	function	
+0x473130	function	
+0x473170	function	
+0x473220	function	
+0x473250	function	
+0x473290	function	
+0x4732D0	function	
+0x4732E0	function	
+0x473500	function	
+0x473530	function	
+0x473560	function	
+0x473590	function	
+0x4736C0	function	
+0x4736E0	function	
+0x4737C0	function	
+0x4739B0	function	
+0x473A00	function	
+0x473B30	function	
+0x473B50	function	
+0x473D50	function	
+0x474130	function	
+0x474170	function	
+0x4742A0	function	
+0x4742C0	function	
+0x4743A0	function	
+0x474580	function	
+0x4745E0	function	
+0x474720	function	
+0x474760	function	
+0x474880	function	
+0x474B00	function	
+0x474B80	function	
+0x474CB0	function	
+0x474CD0	function	
+0x474D10	function	
+0x474D50	function	
+0x474DF0	function	
+0x474F80	function	
+0x474FC0	function	
+0x475040	function	
+0x475090	function	
+0x4750B0	function	
+0x4750F0	function	
+0x475110	function	
+0x475150	function	
+0x4751C0	function	
+0x475330	function	
+0x475340	function	
+0x475440	function	
+0x475470	function	
+0x475600	function	
+0x475700	function	
+0x475770	function	
+0x475840	function	
+0x475870	function	
+0x475880	function	
+0x4758C0	function	
+0x475BD0	function	
+0x475EF0	function	
+0x476210	function	
+0x476490	function	
+0x476710	function	
+0x476740	function	
+0x4767E0	function	
+0x4767F0	function	
+0x476830	function	
+0x476920	function	
+0x4769F0	function	
+0x476A60	function	
+0x476C70	function	
+0x476CA0	function	
+0x476CD0	function	
+0x476D80	function	
+0x476E90	function	
+0x476EF0	function	
+0x477360	function	
+0x477410	function	
+0x4774D0	function	
+0x477510	function	
+0x4775A0	function	
+0x4777A0	function	
+0x477940	function	
+0x4779E0	function	
+0x477AB0	function	
+0x478240	function	
+0x478790	function	
+0x478B40	function	
+0x478CB0	function	
+0x478E80	function	
+0x4794D0	function	
+0x479500	function	
+0x479530	function	
+0x479560	function	
+0x479590	function	
+0x4795E0	function	
+0x479620	function	
+0x479660	function	
+0x479760	function	
+0x4797E0	function	
+0x479BF0	function	
+0x479C50	function	
+0x47A0E0	function	
+0x47A700	function	
+0x47A760	function	
+0x47A8E0	function	
+0x47A910	function	
+0x47AAA0	function	
+0x47AAF0	function	
+0x47ACB0	function	
+0x47ACD0	function	
+0x47AE30	function	
+0x47AE60	function	
+0x47B9F0	function	
+0x47BBB0	function	
+0x47BD70	function	
+0x47BDF0	function	
+0x47BF20	function	
+0x47BF70	function	
+0x47C150	function	
+0x47C230	function	
+0x47C2A0	function	
+0x47C2F0	function	
+0x47C330	function	
+0x47C3A0	function	
+0x47C4D0	function	
+0x47C530	function	
+0x47C6C0	function	
+0x47C770	function	
+0x47C780	function	
+0x47C790	function	
+0x47CAC0	function	
+0x47CAF0	function	
+0x47CB00	function	
+0x47CB40	function	
+0x47CB60	function	
+0x47CBD0	function	
+0x47CC30	function	UNITS_RebuildFootPrint
+0x47D0E0	function	
+0x47D2E0	function	TestGridSpot
+0x47D820	function	TestGridSpotAI
+0x47D970	function	CanCloseOrOpenYard
+0x47DAC0	function	
+0x47DB20	function	
+0x47DB70	function	CanAttachAtGridSpot
+0x47DDC0	function	
+0x47DE60	function	
+0x47DFC0	function	
+0x47E1F0	function	
+0x47E2D0	function	
+0x47E570	function	
+0x47E5C0	function	
+0x47E750	function	
+0x47E890	function	CallbackForUnitsInDistance
+0x47EA40	function	SearchForReclamateFeatures
+0x47ED30	function	
+0x47ED40	function	
+0x47EE30	function	
+0x47EEE0	function	
+0x47EFC0	function	
+0x47EFD0	function	
+0x47EFE0	function	
+0x47F060	function	
+0x47F090	function	
+0x47F0C0	function	PlaySound_2D_ID
+0x47F1A0	function	PlaySound_2D_Name
+0x47F210	function	
+0x47F290	function	
+0x47F300	function	PlaySound_3D_ID
+0x47F610	function	PlaySound_3D_Name
+0x47F680	function	
+0x47F750	function	
+0x47F780	function	PlaySound_UnitSpeech
+0x47F7E0	function	
+0x47F850	function	
+0x47F8C0	function	
+0x47F960	function	
+0x47F990	function	
+0x47FA30	function	
+0x47FAD0	function	
+0x47FCA0	function	
+0x47FD70	function	
+0x47FFA0	function	
+0x480020	function	
+0x4800C0	function	
+0x480100	function	
+0x480160	function	
+0x480190	function	
+0x4801F0	function	
+0x480250	function	UNITS_SetHotKeyGroup
+0x480460	function	
+0x4804E0	function	
+0x480510	function	
+0x480570	function	
+0x4805B0	function	
+0x480720	function	
+0x480770	function	
+0x480B20	function	
+0x480C30	function	
+0x480C50	function	
+0x480CB0	function	
+0x480CE0	function	
+0x480D40	function	
+0x480D50	function	
+0x480DB0	function	
+0x480DF0	function	
+0x480E30	function	
+0x480E50	function	
+0x480E70	function	
+0x480E90	function	
+0x480EA0	function	
+0x480EB0	function	
+0x481340	function	
+0x4813B0	function	
+0x481430	function	
+0x481470	function	
+0x481490	function	
+0x4814B0	function	
+0x4814C0	function	
+0x4814F0	function	
+0x481500	function	
+0x481530	function	
+0x481550	function	GetGridPosPLOT
+0x4815A0	function	Position2GridPlot
+0x4815F0	function	Position2GridPlotWreck
+0x4816A0	function	Game_SetLOSState
+0x481930	function	
+0x481D50	function	
+0x482090	function	
+0x482110	function	
+0x482130	function	
+0x482270	function	
+0x4825B0	function	
+0x4827B0	function	
+0x482830	function	
+0x482910	function	
+0x482AC0	function	UNITS_RebuildLOS
+0x482C20	function	
+0x483210	function	
+0x483370	function	LoadMap_AverageHeightMap
+0x4833B0	function	LoadMap_PLOT3
+0x483610	function	LoadMap
+0x483DD0	function	
+0x483FA0	function	
+0x4843C0	function	
+0x4848E0	function	
+0x484B50	function	GetTPosition
+0x484CE0	function	
+0x484D60	function	
+0x484DF0	function	
+0x484E80	function	
+0x484F50	function	
+0x484FA0	function	
+0x485010	function	
+0x485070	function	GetPosHeight
+0x485140	function	
+0x4851C0	function	
+0x485330	function	
+0x4853B0	function	
+0x485420	function	
+0x4854A0	function	
+0x485940	function	
+0x485980	function	
+0x485A40	function	UNITS_AllocateUnit
+0x485D40	function	UNITS_CreateModelScripts
+0x485E30	function	FreeUnitScriptData
+0x485E50	function	UNITS_AllocateMovementClass
+0x485E90	function	
+0x485F50	function	UNITS_Create
+0x4861D0	function	UNITS_CreateFromNetwork
+0x486360	function	
+0x486460	function	
+0x4864B0	function	Send_UnitDeath
+0x4866D0	function	UNITS_Destroy
+0x486E80	function	
+0x486ED0	function	
+0x486F10	function	
+0x486FD0	function	
+0x487080	function	
+0x4876C0	function	
+0x487AF0	function	
+0x487BF0	function	Campaign_ParseUnitInitialMission
+0x488310	function	LoadCampaign_UniqueUnits
+0x488570	function	GiveUnit
+0x488810	function	
+0x488920	function	
+0x488960	function	
+0x4889D0	function	
+0x488A00	function	
+0x488A50	function	
+0x488B10	function	UNITINFO_Name2ID
+0x488BE0	function	
+0x488BF0	function	
+0x488C50	function	FindSpot_CategorysAry
+0x488D30	function	
+0x488E70	function	
+0x488F30	function	
+0x488FB0	function	
+0x489240	function	
+0x489260	function	
+0x489280	function	
+0x4894F0	function	
+0x489540	function	
+0x489580	function	
+0x4895C0	function	
+0x489600	function	
+0x489650	function	
+0x489690	function	
+0x4896F0	function	
+0x489740	function	FreeUnitOrders
+0x4897B0	function	
+0x4897E0	function	
+0x489800	function	
+0x4898B0	function	
+0x489960	function	
+0x4899B0	function	
+0x489A70	function	
+0x489A90	function	
+0x489BB0	function	UNITS_MakeDamage
+0x489CE0	function	
+0x489FA0	function	
+0x48A060	function	
+0x48A0A0	function	
+0x48A0F0	function	ClearTarget
+0x48A160	function	
+0x48A190	function	
+0x48A1E0	function	TargetCleared
+0x48A440	function	
+0x48A490	function	UNITS_FixYPosOtherType
+0x48A7F0	function	
+0x48A870	function	UNITS_FixYPos
+0x48A980	function	
+0x48A9B0	function	
+0x48A9F0	function	UNITS_NewUnitPosition
+0x48AAC0	function	TA_AttachDetachUnit
+0x48AB70	function	
+0x48AD30	function	
+0x48B090	function	UNITS_SetStateMask
+0x48B200	function	
+0x48B3F0	function	
+0x48B710	function	
+0x48B920	function	
+0x48BAE0	function	
+0x48BCB0	function	
+0x48BD00	function	DeselectAllUnits
+0x48BD50	function	
+0x48BE00	function	SelectAllSelectedUnits
+0x48BF30	function	
+0x48C030	function	
+0x48C150	function	
+0x48C190	function	
+0x48C320	function	
+0x48C390	function	
+0x48C6A0	function	
+0x48C7F0	function	
+0x48C9B0	function	
+0x48CA20	function	
+0x48CC30	function	
+0x48CD80	function	GetUnitAtMouse
+0x48CF30	function	MOUSE_EVENT_2UnitOrder
+0x48D220	function	CorretCursor_InGame
+0x48D420	function	
+0x48D4D0	function	
+0x48D630	function	
+0x48D790	function	
+0x48D920	function	
+0x48D9A0	function	
+0x48DC30	function	
+0x48DD10	function	
+0x48DDC0	function	
+0x48DF90	function	
+0x48DFB0	function	
+0x48E010	function	
+0x48EA00	function	
+0x48EA10	function	
+0x48EA20	function	
+0x48EA30	function	
+0x48EA40	function	
+0x48EAC0	function	
+0x48EB00	function	
+0x48EB40	function	
+0x48EB80	function	
+0x48EBC0	function	
+0x48EC00	function	
+0x48EC20	function	
+0x48ECB0	function	
+0x48ED00	function	
+0x48ED50	function	
+0x48EDB0	function	
+0x48EE30	function	
+0x48EE70	function	
+0x48EEB0	function	
+0x48EF00	function	
+0x48EF40	function	
+0x48EF80	function	
+0x48EFB0	function	
+0x48F070	function	
+0x48F0B0	function	
+0x48F0F0	function	
+0x48F160	function	
+0x48F1B0	function	
+0x48F200	function	
+0x48F250	function	
+0x48F2F0	function	
+0x48F330	function	
+0x48F370	function	
+0x48F3E0	function	
+0x48F440	function	
+0x48F480	function	
+0x48F4C0	function	
+0x48F530	function	
+0x48F590	function	
+0x48F5D0	function	
+0x48F610	function	
+0x48F630	function	
+0x48F670	function	
+0x48F6B0	function	
+0x48F710	function	
+0x48F750	function	
+0x48F790	function	
+0x48F7E0	function	
+0x48F840	function	
+0x48F880	function	
+0x48F8C0	function	
+0x48F900	function	
+0x48F950	function	
+0x48F9A0	function	
+0x48F9D0	function	
+0x48FAB0	function	
+0x48FAF0	function	
+0x48FB30	function	
+0x48FB60	function	
+0x48FBC0	function	
+0x48FC00	function	
+0x48FC40	function	
+0x48FC70	function	
+0x48FCD0	function	
+0x48FD10	function	
+0x48FD50	function	
+0x48FD70	function	
+0x48FDB0	function	
+0x48FDF0	function	
+0x48FE60	function	
+0x48FED0	function	
+0x48FF40	function	
+0x48FFD0	function	
+0x490050	function	
+0x490080	function	
+0x490200	function	
+0x490230	function	
+0x490360	function	
+0x4904B0	function	
+0x4904C0	function	
+0x490520	function	
+0x490580	function	
+0x4905E0	function	
+0x490630	function	
+0x490650	function	
+0x490690	function	
+0x4907E0	function	
+0x490840	function	
+0x490860	function	
+0x490880	function	
+0x4908B0	function	
+0x4908C0	function	
+0x490940	function	
+0x4909A0	function	
+0x4909E0	function	
+0x490A10	function	
+0x490AA0	function	
+0x490AC0	function	
+0x490B00	function	
+0x490B30	function	SetState
+0x490C40	function	
+0x490DA0	function	
+0x490DF0	function	SetGameSpeed
+0x490EE0	function	
+0x490F10	function	
+0x490F40	function	
+0x490F80	function	
+0x490FE0	function	
+0x491200	function	UIPipelinesInit
+0x4916A0	function	
+0x4917D0	function	LoadGameData_Main
+0x491A70	function	
+0x491B60	function	
+0x491C60	function	
+0x491C80	function	SetCursor
+0x491CC0	function	
+0x491D70	function	UpdateIngameGUI
+0x491E10	function	
+0x491E50	function	
+0x491EC0	function	
+0x492330	function	
+0x492360	function	
+0x492B10	function	
+0x492DE0	function	
+0x492DF0	function	
+0x493060	function	
+0x4931D0	function	
+0x493340	function	
+0x493390	function	
+0x4933E0	function	
+0x4934B0	function	
+0x4936F0	function	
+0x493AE0	function	
+0x493BF0	function	
+0x494050	function	
+0x494220	function	
+0x494290	function	
+0x4942E0	function	
+0x494740	function	
+0x494840	function	
+0x494890	function	
+0x4948B0	function	
+0x4948E0	function	DrawPopupF4Dialog
+0x494E70	function	
+0x494FF0	function	
+0x495010	function	
+0x495200	function	
+0x495230	function	
+0x495490	function	
+0x4956C0	function	
+0x495810	function	
+0x495860	function	ApplySelectUnitMenu
+0x4958C0	function	
+0x495930	function	
+0x495A30	function	MakePoster
+0x495E90	function	
+0x496790	function	GameFrame_InGame
+0x496A60	function	
+0x496B10	function	
+0x496BB0	function	
+0x496CE0	function	
+0x496DB0	function	
+0x496E10	function	
+0x496E90	function	
+0x496EE0	function	
+0x497080	function	
+0x497180	function	
+0x497C70	function	
+0x497CE0	function	
+0x497F40	function	
+0x498CD0	function	
+0x498D00	function	
+0x498DA0	function	
+0x498F70	function	TAMapClick
+0x499100	function	
+0x499200	function	
+0x499880	function	
+0x499890	function	IdleTick
+0x499A30	function	
+0x499A80	function	
+0x499AB0	function	
+0x499BA0	function	
+0x499C10	function	
+0x499C70	function	
+0x499CD0	function	
+0x499E50	function	
+0x499EB0	function	WEAPONS_ProjectileDamage
+0x49A0C0	function	
+0x49A120	function	
+0x49A850	function	
+0x49A890	function	
+0x49AA80	function	Trajectory3
+0x49ABB0	function	UnitAutoAim_CheckUnitWeapon
+0x49ADF0	function	
+0x49AE20	function	
+0x49AF90	function	
+0x49B000	function	UnitExplosion
+0x49B090	function	
+0x49B3E0	function	
+0x49B520	function	
+0x49B680	function	
+0x49B6E0	function	
+0x49B720	function	
+0x49BE60	function	
+0x49C740	function	InitProjectile
+0x49C880	function	
+0x49C920	function	
+0x49C980	function	
+0x49C9C0	function	UNITS_FireProjectile_0_3
+0x49CC20	function	UNITS_FireProjectile_1
+0x49CDE0	function	UNITS_FireProjectile_0
+0x49D000	function	
+0x49D0C0	function	
+0x49D120	function	
+0x49D1E0	function	
+0x49D270	function	
+0x49D580	function	fire_callback0
+0x49D880	function	
+0x49D910	function	
+0x49D9C0	function	fire_callback3
+0x49DB70	function	fire_callback1
+0x49DD60	function	fire_callback2
+0x49DF10	function	PROJECTILES_FireMapWeap
+0x49E010	function	
+0x49E070	function	UNITS_StartWeaponsScripts
+0x49E1A0	function	AutoAim
+0x49E570	function	
+0x49E5B0	function	WEAPONS_Name2Ptr
+0x49E610	function	
+0x49E630	function	
+0x49E640	function	
+0x49E680	function	
+0x49E6F0	function	
+0x49E700	function	
+0x49E830	function	WinMain
+0x49ED90	function	
+0x49EDA0	function	main
+0x49EE30	function	CmdlineArgsNormalize
+0x49F0A0	function	
+0x49F540	function	SetCurrentDirectoryToTAPath
+0x49F580	function	
+0x49F5A0	function	GetIniFileInt
+0x49F610	function	
+0x49F620	function	
+0x49F640	function	
+0x49F680	function	
+0x49F6A0	function	
+0x49F6C0	function	
+0x49F710	function	thunk_TDRAW.dll_DirectDrawCreate
+0x49F8C0	function	
+0x49F930	function	
+0x49F9C0	function	
+0x49FA50	function	
+0x49FA70	function	
+0x49FA90	function	SetUIUpdateFlag
+0x49FAB0	function	
+0x49FAD0	function	
+0x49FAF0	function	
+0x49FB10	function	
+0x49FB30	function	
+0x49FB50	function	
+0x49FBA0	function	
+0x49FBF0	function	
+0x49FC40	function	
+0x49FC50	function	
+0x49FCF0	function	
+0x49FD10	function	
+0x49FD20	function	
+0x49FD60	function	GUIGADGET_WasPressed
+0x49FDF0	function	SubGUIIndex
+0x49FE60	function	GUI_FindGadgetByName
+0x49FED0	function	GetPrepareOrderName
+0x49FF10	function	
+0x49FF90	function	
+0x4A0010	function	
+0x4A0090	function	
+0x4A0180	function	
+0x4A0200	function	SubControl_str2ptr
+0x4A0280	function	
+0x4A0300	function	
+0x4A0340	function	
+0x4A03F0	function	
+0x4A04F0	function	GUIGADGET_GetActive
+0x4A0570	function	GUIGADGET_SetActive
+0x4A05E0	function	
+0x4A07D0	function	
+0x4A0880	function	
+0x4A08F0	function	
+0x4A09C0	function	
+0x4A0BF0	function	GUIGADGET_SetText
+0x4A0C70	function	
+0x4A0D00	function	
+0x4A0E00	function	
+0x4A0F30	function	
+0x4A0F60	function	GUIGADGET_GetStatus
+0x4A0FF0	function	
+0x4A1030	function	
+0x4A1080	function	GUIGADGET_SetStatus
+0x4A1110	function	
+0x4A11C0	function	
+0x4A1200	function	
+0x4A1250	function	GUIGADGET_SetGrayed
+0x4A12E0	function	
+0x4A1450	function	GUIGADGET_SetGrayedOut
+0x4A14C0	function	
+0x4A1530	function	
+0x4A15C0	function	
+0x4A1630	function	
+0x4A1680	function	
+0x4A16F0	function	
+0x4A1810	function	
+0x4A18C0	function	
+0x4A1920	function	
+0x4A1950	function	
+0x4A1970	function	
+0x4A1990	function	
+0x4A19F0	function	
+0x4A1A50	function	
+0x4A1AB0	function	
+0x4A1B40	function	
+0x4A23B0	function	
+0x4A2480	function	
+0x4A2580	function	
+0x4A2BE0	function	Gadget_PropagateAssoc
+0x4A2E40	function	
+0x4A31C0	function	
+0x4A32A0	function	
+0x4A35A0	function	
+0x4A36A0	function	
+0x4A3780	function	
+0x4A3EB0	function	
+0x4A3EF0	function	GUI_SliderUpdate
+0x4A4170	function	
+0x4A4440	function	
+0x4A4620	function	
+0x4A4660	function	
+0x4A4890	function	
+0x4A4930	function	
+0x4A4980	function	
+0x4A4B50	function	
+0x4A4C90	function	
+0x4A4D70	function	
+0x4A5010	function	
+0x4A5030	function	GetStrExtent
+0x4A50B0	function	
+0x4A50E0	function	DrawText
+0x4A51D0	function	DrawText_Thin
+0x4A53C0	function	
+0x4A56B0	function	
+0x4A5D30	function	
+0x4A5D50	function	
+0x4A5E50	function	
+0x4A5F40	function	GUI_ButtonDraw
+0x4A69D0	function	
+0x4A6A40	function	
+0x4A6AE0	function	
+0x4A7190	function	
+0x4A7290	function	
+0x4A7560	function	
+0x4A75D0	function	
+0x4A76B0	function	
+0x4A7830	function	
+0x4A7960	function	
+0x4A7F70	function	
+0x4A8150	function	
+0x4A81B0	function	
+0x4A81E0	function	GUI_StageUpdateDraw
+0x4A9660	function	GUI_Pop
+0x4A96D0	function	
+0x4A9780	function	
+0x4A9830	function	List_SelectPrev
+0x4A99C0	function	
+0x4A9B90	function	
+0x4A9FD0	function	
+0x4AA810	function	
+0x4AA850	function	
+0x4AA8D0	function	
+0x4AA8E0	function	
+0x4AA8F0	function	GUI_Load
+0x4AAFE0	function	
+0x4AB040	function	
+0x4AB060	function	GUICONTROL_IsOnTop
+0x4AB0A0	function	ActDone
+0x4AB0B0	function	
+0x4AB170	function	DrawUnitUI
+0x4AB190	function	
+0x4AB1B0	function	
+0x4AB290	function	
+0x4AB2B0	function	
+0x4AB310	function	
+0x4AB3A0	function	
+0x4AB400	function	SetUICursor
+0x4AB440	function	
+0x4AB4C0	function	
+0x4AB4E0	function	
+0x4AB510	function	
+0x4AB570	function	
+0x4AB5B0	function	
+0x4AB5D0	function	
+0x4AB690	function	
+0x4AB6B0	function	
+0x4AB6C0	function	
+0x4AB720	function	
+0x4ABA00	function	
+0x4ABBA0	function	
+0x4ABBD0	function	
+0x4ABD00	function	
+0x4ABD20	function	
+0x4ABD90	function	TA_DialogBox_fn
+0x4AC080	function	
+0x4AC0A0	function	
+0x4AC130	function	
+0x4AC170	function	
+0x4AC300	function	
+0x4AC340	function	
+0x4AC4C0	function	
+0x4AC610	function	
+0x4AC710	function	
+0x4AC7D0	function	
+0x4AC8A0	function	
+0x4AC8C0	function	
+0x4AC970	function	
+0x4ACA20	function	
+0x4ACAE0	function	
+0x4ACBE0	function	
+0x4ACC70	function	
+0x4ACCD0	function	
+0x4ACD00	function	
+0x4ACDA0	function	
+0x4ACDE0	function	
+0x4ACE50	function	
+0x4AD350	function	
+0x4AD4F0	function	
+0x4AD890	function	
+0x4AD980	function	
+0x4ADA10	function	
+0x4ADA40	function	
+0x4ADC70	function	
+0x4ADD60	function	
+0x4ADDF0	function	
+0x4ADE20	function	
+0x4ADF10	function	
+0x4ADF90	function	
+0x4AE170	function	
+0x4AE230	function	
+0x4AE300	function	
+0x4AE380	function	
+0x4AE410	function	
+0x4AE440	function	
+0x4AE4B0	function	
+0x4AE4E0	function	
+0x4AE550	function	
+0x4AE580	function	
+0x4AE610	function	
+0x4AE630	function	
+0x4AEAC0	function	
+0x4AED70	function	
+0x4AEDA0	function	
+0x4AEDD0	function	
+0x4AEEE0	function	
+0x4AEF80	function	
+0x4AEFA0	function	
+0x4AF320	function	
+0x4AF5B0	function	
+0x4AF670	function	
+0x4AFA30	function	
+0x4AFC60	function	
+0x4AFCF0	function	
+0x4AFD20	function	
+0x4AFD40	function	
+0x4AFD60	function	
+0x4AFD80	function	
+0x4AFE90	function	
+0x4AFEC0	function	
+0x4AFF00	function	
+0x4B0090	function	
+0x4B0160	function	
+0x4B0230	function	
+0x4B04B0	function	
+0x4B04E0	function	
+0x4B0510	function	
+0x4B0590	function	
+0x4B0610	function	
+0x4B0650	function	
+0x4B0660	function	
+0x4B0670	function	
+0x4B0680	function	
+0x4B0690	function	
+0x4B06A0	function	
+0x4B06B0	function	
+0x4B06F0	function	
+0x4B0720	function	
+0x4B07A0	function	
+0x4B07B0	function	
+0x4B07C0	function	
+0x4B0830	function	
+0x4B08C0	function	COBEngine_AllocThread
+0x4B0940	function	
+0x4B0A10	function	
+0x4B0A70	function	COBEngine_StartScript
+0x4B0B00	function	
+0x4B0BC0	function	COBEngine_QueryScript
+0x4B0C40	function	
+0x4B0D20	function	
+0x4B0D60	function	DoScriptsNow
+0x4B0DA0	function	
+0x4B1C00	function	
+0x4B1E50	function	
+0x4B1E60	function	
+0x4B1E70	function	
+0x4B1E80	function	
+0x4B1E90	function	
+0x4B1EA0	function	
+0x4B1EB0	function	
+0x4B1EC0	function	
+0x4B2040	function	
+0x4B2290	function	
+0x4B2340	function	
+0x4B2450	function	COBEngine_LoadScriptFromFile
+0x4B2540	function	
+0x4B26F0	function	
+0x4B2840	function	
+0x4B2850	function	
+0x4B2AC0	function	
+0x4B2FB0	function	
+0x4B3000	function	
+0x4B3020	function	
+0x4B3310	function	
+0x4B3370	function	
+0x4B33B0	function	
+0x4B3410	function	
+0x4B3430	function	
+0x4B3490	function	
+0x4B34F0	function	
+0x4B3590	function	
+0x4B3620	function	
+0x4B3630	function	
+0x4B3750	function	
+0x4B3770	function	
+0x4B39C0	function	
+0x4B3C60	function	
+0x4B4270	function	
+0x4B4560	function	HAPIBANK_OpenAccount
+0x4B4630	function	HAPIBANK_WriteInteger
+0x4B46C0	function	
+0x4B4750	function	HAPIBANK_WriteString
+0x4B4800	function	HAPIBANK_ReadInteger
+0x4B4850	function	
+0x4B48A0	function	
+0x4B48F0	function	
+0x4B4910	function	
+0x4B49D0	function	
+0x4B4A80	function	
+0x4B4B50	function	
+0x4B4BA0	function	HAPIBANK_AccessSafeDeposit
+0x4B4BF0	function	HAPIBANK_GetItemSize
+0x4B4C10	function	HAPIBANK_SeekInHex
+0x4B4C50	function	
+0x4B4C80	function	HAPIBANK_ReadBinData
+0x4B4CF0	function	HAPIBANK_WriteBinData
+0x4B4D70	function	
+0x4B4F10	function	MEM_Alloc
+0x4B4F20	function	MEM_Free_PPointer
+0x4B4F30	function	
+0x4B4F40	function	
+0x4B4F50	function	
+0x4B4FD0	function	
+0x4B4FF0	function	
+0x4B5070	function	CheckDirectXVersion
+0x4B52E0	function	
+0x4B5330	function	
+0x4B5370	function	
+0x4B5510	function	DDrawDeviceCreateAndCaps
+0x4B5910	function	
+0x4B5940	function	
+0x4B5980	function	
+0x4B5CC0	function	
+0x4B6110	function	
+0x4B6220	function	GetTAProgramStruct
+0x4B6230	function	
+0x4B6290	function	TerminateProcess_WithWarning
+0x4B62C0	function	
+0x4B62D0	function	Init_srand
+0x4B6330	function	
+0x4B6340	function	GameRunSec
+0x4B6370	function	
+0x4B63F0	function	
+0x4B64D0	function	
+0x4B6510	function	
+0x4B6560	function	thunk_KERNEL32.dll_GetTickCount
+0x4B6570	function	
+0x4B66A0	function	getFrate
+0x4B6700	function	
+0x4B6710	function	
+0x4B6720	function	IsPositionInRect
+0x4B6750	function	
+0x4B67D0	function	
+0x4B6820	function	
+0x4B6840	function	
+0x4B6860	function	
+0x4B6880	function	
+0x4B69B0	function	
+0x4B69D0	function	REGISTRY_ReadInteger
+0x4B6A00	function	
+0x4B6A20	function	
+0x4B6A50	function	SaveSetting
+0x4B6A80	function	
+0x4B6AF0	function	
+0x4B6B20	function	
+0x4B6B50	function	SleepBatch100ms
+0x4B6B60	function	
+0x4B6B80	function	
+0x4B6BA0	function	TaCalcCRC
+0x4B6C30	function	
+0x4B6CA0	function	
+0x4B6CC0	function	
+0x4B6D50	function	
+0x4B6DA0	function	
+0x4B6DF0	function	
+0x4B6E40	function	
+0x4B6E80	function	
+0x4B6EB0	function	
+0x4B6F00	function	
+0x4B6F70	function	
+0x4B6FF0	function	
+0x4B7070	function	
+0x4B70A0	function	
+0x4B70C0	function	
+0x4B70E0	function	
+0x4B70EF	function	TurnXLookup
+0x4B7123	function	TurnZLookup
+0x4B715A	function	TA_Atan2
+0x4B7173	function	
+0x4B7381	function	
+0x4B73B0	function	
+0x4B73C0	function	
+0x4B73E0	function	
+0x4B7410	function	
+0x4B7440	function	
+0x4B74F0	function	
+0x4B7540	function	
+0x4B7590	function	
+0x4B75A0	function	
+0x4B75D0	function	
+0x4B7620	function	
+0x4B7760	function	InitInternalCommand
+0x4B78E0	function	
+0x4B7900	function	DoInterpretCommand
+0x4B7A10	function	
+0x4B7A30	function	
+0x4B7AC0	function	
+0x4B7AD0	function	
+0x4B7B00	function	
+0x4B7E00	function	
+0x4B7E30	function	
+0x4B7E60	function	
+0x4B7EE0	function	
+0x4B7F00	function	
+0x4B7F30	function	GAF_SequenceIndex2Frame
+0x4B7F60	function	
+0x4B7F70	function	
+0x4B7F90	function	CopyGafToContext
+0x4B8150	function	
+0x4B8310	function	
+0x4B8500	function	AlphaCompsteBuf2OFFScreen
+0x4B86E0	function	
+0x4B88D0	function	
+0x4B8A80	function	CompositeBuf2_OFFSCREEN
+0x4B8AE0	function	
+0x4B8B30	function	
+0x4B8B90	function	
+0x4B8BF0	function	
+0x4B8C60	function	
+0x4B8D40	function	GAF_Name2Sequence
+0x4B8DA0	function	CompositeBuffer
+0x4B8E00	function	
+0x4B8E50	function	
+0x4B8EC0	function	
+0x4B90A0	function	
+0x4B91B0	function	
+0x4B9360	function	
+0x4B94C0	function	
+0x4B95A0	function	
+0x4B96A0	function	
+0x4B96E0	function	
+0x4B9740	function	
+0x4B9A50	function	
+0x4B9D70	function	
+0x4B9E60	function	
+0x4B9ED0	function	
+0x4B9F50	function	
+0x4BA000	function	
+0x4BA1B0	function	
+0x4BA200	function	
+0x4BA4C0	function	
+0x4BA590	function	SetGamma
+0x4BA5C0	function	
+0x4BA5F0	function	
+0x4BA610	function	
+0x4BA640	function	
+0x4BA660	function	
+0x4BA690	function	
+0x4BA6B0	function	
+0x4BA6E0	function	
+0x4BA700	function	
+0x4BA730	function	
+0x4BA750	function	
+0x4BA880	function	
+0x4BA920	function	
+0x4BA9D0	function	
+0x4BAAD0	function	
+0x4BAB00	function	
+0x4BAB30	function	
+0x4BAB60	function	
+0x4BAB90	function	
+0x4BABA0	function	
+0x4BABD0	function	
+0x4BAD30	function	
+0x4BADF0	function	
+0x4BAF30	function	
+0x4BAFF0	function	
+0x4BB0A0	function	
+0x4BB0F0	function	
+0x4BB120	function	
+0x4BB150	function	
+0x4BB190	function	
+0x4BB200	function	
+0x4BB260	function	
+0x4BB2C0	function	
+0x4BB2E0	function	fopen_HPI
+0x4BB4E0	function	
+0x4BB5B0	function	
+0x4BB5D0	function	fclose_HPI
+0x4BB650	function	
+0x4BB670	function	
+0x4BB6A0	function	
+0x4BB710	function	
+0x4BB7A0	function	
+0x4BB7C0	function	read_HPI
+0x4BBBE0	function	
+0x4BBC10	function	
+0x4BBC30	function	
+0x4BBC40	function	HAPIFILE_GetFileLength
+0x4BBD00	function	filelen_HPI
+0x4BBD30	function	
+0x4BBE50	function	HAPIFILE_ReadFile
+0x4BBFF0	function	
+0x4BC120	function	
+0x4BC290	function	
+0x4BC2E0	function	
+0x4BC300	function	
+0x4BC320	function	
+0x4BC360	function	
+0x4BC370	function	
+0x4BC4B0	function	HAPIFILE_FindFirst
+0x4BC640	function	HAPIFILE_FindNext
+0x4BC800	function	
+0x4BC8D0	function	HAPIFILE_FindClose
+0x4BC930	function	
+0x4BCA30	function	
+0x4BCB50	function	
+0x4BCD10	function	
+0x4BCE10	function	InitTAPath
+0x4BCE60	function	
+0x4BCEA0	function	
+0x4BCEC0	function	
+0x4BCEE0	function	
+0x4BCF00	function	
+0x4BCF80	function	
+0x4BD150	function	
+0x4BD160	function	
+0x4BD3B0	function	
+0x4BD830	function	
+0x4BDD70	function	OpenHAPIFile
+0x4BE010	function	
+0x4BE070	function	
+0x4BE0B0	function	HAPIFILE_InsertToArray
+0x4BE180	function	
+0x4BE270	function	
+0x4BE320	function	
+0x4BE3B0	function	
+0x4BE400	function	
+0x4BE6C0	function	
+0x4BE950	function	DrawLine
+0x4BEA20	function	CorrecLinetPosition
+0x4BEC70	function	DrawLight
+0x4BED70	function	DrawAlpha
+0x4BEE60	function	DrawPoint
+0x4BEFE0	function	
+0x4BF060	function	
+0x4BF260	function	
+0x4BF4D0	function	DrawTransparentBox
+0x4BF620	function	
+0x4BF6F0	function	DrawBar
+0x4BF7B0	function	
+0x4BF8C0	function	DrawTranspRectangle
+0x4BFD60	function	XorRect
+0x4BFE10	function	
+0x4BFF20	function	
+0x4C0070	function	DrawCircle
+0x4C01A0	function	DrawDotteCircle
+0x4C0310	function	
+0x4C0330	function	
+0x4C06E0	function	
+0x4C07B0	function	
+0x4C0820	function	
+0x4C0A90	function	
+0x4C0B10	function	
+0x4C0C70	function	
+0x4C1000	function	
+0x4C1320	function	
+0x4C13A0	function	SetFontColor
+0x4C13D0	function	
+0x4C13F0	function	GetFontBackgroundColor
+0x4C1400	function	
+0x4C1410	function	
+0x4C1420	function	SetFont
+0x4C1440	function	GetFontType
+0x4C1450	function	GetCustomFontCharWidth
+0x4C1470	function	
+0x4C1480	function	GetCustomFontStrExtent
+0x4C14F0	function	DrawTextCustomFont
+0x4C1760	function	
+0x4C1830	function	
+0x4C1A40	function	
+0x4C1A60	function	
+0x4C1AA0	function	
+0x4C1AB0	function	
+0x4C1B00	function	
+0x4C1B20	function	KeyPressedEvent
+0x4C1B80	function	KeyboardHotkeySampler
+0x4C1D50	function	KeyDownEvent
+0x4C22A0	function	
+0x4C22D0	function	Mouse_SetDrawMouse
+0x4C22F0	function	
+0x4C2310	function	
+0x4C2340	function	
+0x4C2360	function	
+0x4C2380	function	
+0x4C23E0	function	
+0x4C2470	function	
+0x4C24B0	function	
+0x4C25E0	function	
+0x4C2870	function	
+0x4C2990	function	
+0x4C2A80	function	
+0x4C2AC0	function	
+0x4C2B20	function	
+0x4C2BA0	function	
+0x4C2BB0	function	
+0x4C2BD0	function	
+0x4C2CC0	function	
+0x4C2D60	function	
+0x4C2DE0	function	
+0x4C2E30	function	
+0x4C2EA0	function	
+0x4C2EB0	function	
+0x4C2F60	function	
+0x4C3120	function	
+0x4C3240	function	
+0x4C32F0	function	
+0x4C33A0	function	
+0x4C3410	function	TdfFile_SectionExists
+0x4C3490	function	
+0x4C35C0	function	
+0x4C3730	function	
+0x4C3740	function	
+0x4C38A0	function	
+0x4C38F0	function	
+0x4C3950	function	
+0x4C3AA0	function	
+0x4C3AF0	function	
+0x4C3C60	function	
+0x4C3CC0	function	
+0x4C3E10	function	
+0x4C3E20	function	TdfFile_GetRoot
+0x4C3E30	function	TdfFile_SetRoot
+0x4C3E40	function	
+0x4C42A0	function	
+0x4C4340	function	
+0x4C43F0	function	
+0x4C4420	function	
+0x4C4440	function	
+0x4C4450	function	
+0x4C4470	function	
+0x4C44C0	function	
+0x4C45C0	function	
+0x4C45E0	function	
+0x4C4630	function	
+0x4C46C0	function	TdfFile_GetInt
+0x4C4760	function	TdfFile_GetFloat
+0x4C4800	function	
+0x4C48C0	function	TdfFile_GetStr
+0x4C49A0	function	
+0x4C4AC0	function	
+0x4C4B10	function	
+0x4C4C30	function	
+0x4C4C50	function	
+0x4C4D70	function	
+0x4C4FA0	function	
+0x4C50A0	function	
+0x4C5170	function	
+0x4C5190	function	
+0x4C51B0	function	
+0x4C51E0	function	
+0x4C5470	function	
+0x4C54A0	function	
+0x4C54D0	function	
+0x4C54F0	function	
+0x4C5740	function	TranslateString
+0x4C5840	function	
+0x4C58A0	function	
+0x4C59D0	function	
+0x4C5B70	function	
+0x4C5BA0	function	
+0x4C5BC0	function	
+0x4C5C20	function	
+0x4C5C60	function	
+0x4C5CD0	function	
+0x4C5D10	function	
+0x4C5D60	function	
+0x4C5D90	function	
+0x4C5DC0	function	
+0x4C5DE0	function	
+0x4C5DF0	function	
+0x4C5E70	function	GetContext
+0x4C5FA0	function	UnlockAttackedSurface
+0x4C5FF0	function	
+0x4C60D0	function	
+0x4C61B0	function	
+0x4C61F0	function	
+0x4C6210	function	
+0x4C62C0	function	
+0x4C63A0	function	FlipOffscreenToPrimary
+0x4C67C0	function	
+0x4C6890	function	SurfaceFill
+0x4C69A0	function	
+0x4C69C0	function	
+0x4C69F0	function	SurfaceCreateNamed
+0x4C6A60	function	SurfaceAttach
+0x4C6AC0	function	SurfaceFree
+0x4C6AE0	function	
+0x4C6B10	function	
+0x4C6B40	function	
+0x4C6B60	function	
+0x4C6B70	function	
+0x4C6C50	function	
+0x4C6D20	function	
+0x4C6DC0	function	
+0x4C6E70	function	
+0x4C6F10	function	
+0x4C6F80	function	
+0x4C7080	function	
+0x4C70D0	function	
+0x4C7310	function	
+0x4C7580	function	GAF_DrawTransformed
+0x4C7A20	function	
+0x4C8020	function	
+0x4C8760	function	
+0x4C8BB0	function	
+0x4C90B0	function	
+0x4C9180	function	
+0x4C91A0	function	
+0x4C91B0	function	
+0x4C9230	function	
+0x4C9290	function	
+0x4C9310	function	
+0x4C9390	function	
+0x4C93B0	function	
+0x4C93F0	function	
+0x4C9490	function	
+0x4C9530	function	
+0x4C9740	function	
+0x4C9750	function	
+0x4C9790	function	HAPINET_guaranteepackets
+0x4C97B0	function	
+0x4C9800	function	
+0x4C9840	function	DirectPlay
+0x4C9890	function	HAPINET_updategameinfo
+0x4C9920	function	HAPINET_createnewgame
+0x4C9A70	function	HAPINET_createorjoinlobbygame
+0x4C9B70	function	HAPINET_uninitmultiplay
+0x4C9C20	function	
+0x4C9C50	function	
+0x4C9D10	function	
+0x4C9D30	function	
+0x4C9D80	function	
+0x4C9DD0	function	HAPINET_getcurrentplayers
+0x4C9E50	function	HAPINET_getgames
+0x4C9F90	function	
+0x4C9FD0	function	HAPINET_joingame
+0x4CA100	function	
+0x4CA250	function	
+0x4CA330	function	
+0x4CA400	function	
+0x4CA450	function	
+0x4CA490	function	
+0x4CA590	function	
+0x4CA5D0	function	HAPINET_initmultiplay
+0x4CA6A0	function	CreatePlayer
+0x4CA780	function	
+0x4CA7C0	function	GetPlayerName
+0x4CA800	function	
+0x4CA840	function	
+0x4CA880	function	
+0x4CA8C0	function	
+0x4CA900	function	
+0x4CA940	function	
+0x4CA990	function	
+0x4CA9D0	function	
+0x4CA9E0	function	
+0x4CA9F0	function	
+0x4CAA00	function	
+0x4CAA10	function	
+0x4CAA20	function	
+0x4CAA40	function	
+0x4CAC40	function	
+0x4CAEC0	function	
+0x4CAF30	function	
+0x4CB080	function	
+0x4CB170	function	
+0x4CB2F0	function	
+0x4CB330	function	
+0x4CB370	function	
+0x4CB4C0	function	
+0x4CB560	function	Open3DOFile
+0x4CB590	function	Parse3DOFile
+0x4CB5F0	function	
+0x4CB650	function	
+0x4CB6A0	function	
+0x4CB7C0	function	
+0x4CB7D0	function	
+0x4CB7F0	function	
+0x4CB940	function	
+0x4CB9E0	function	
+0x4CBAB0	function	
+0x4CBB70	function	
+0x4CBBE0	function	
+0x4CBCD5	function	
+0x4CBDD1	function	
+0x4CBE70	function	
+0x4CBEF1	function	
+0x4CBF2C	function	
+0x4CBFC4	function	
+0x4CC057	function	
+0x4CC0B0	function	
+0x4CC1BF	function	
+0x4CC332	function	
+0x4CC3D0	function	
+0x4CC51D	function	
+0x4CC570	function	
+0x4CC650	function	
+0x4CC7AB	function	DrawLine2
+0x4CC8DF	function	
+0x4CCA33	function	
+0x4CCDEA	function	
+0x4CCE87	function	
+0x4CCED5	function	
+0x4CCF60	function	
+0x4CD010	function	
+0x4CD896	function	
+0x4CD8DA	function	
+0x4CD91E	function	
+0x4CD962	function	
+0x4CD9B0	function	
+0x4CD9C0	function	
+0x4CD9D0	function	
+0x4CDA00	function	
+0x4CDB40	function	
+0x4CE030	function	
+0x4CE190	function	
+0x4CE1D0	function	
+0x4CE1E0	function	
+0x4CE260	function	
+0x4CE3E0	function	
+0x4CE410	function	
+0x4CE450	function	
+0x4CE460	function	
+0x4CE530	function	
+0x4CE580	function	
+0x4CE5A0	function	
+0x4CE5B0	function	
+0x4CE5E0	function	
+0x4CE680	function	
+0x4CE690	function	
+0x4CE7A0	function	
+0x4CE7C0	function	
+0x4CE7E0	function	
+0x4CE7F0	function	
+0x4CE800	function	
+0x4CE880	function	
+0x4CE8C0	function	
+0x4CE910	function	TAPauseMusic
+0x4CEB60	function	
+0x4CED40	function	
+0x4CEDC0	function	
+0x4CEE40	function	
+0x4CEE50	function	
+0x4CEEE0	function	
+0x4CEF90	function	
+0x4CF0B0	function	
+0x4CF150	function	
+0x4CF180	function	
+0x4CF210	function	
+0x4CF220	function	
+0x4CF230	function	
+0x4CF370	function	
+0x4CF4D0	function	
+0x4CF540	function	
+0x4CF570	function	
+0x4CF800	function	
+0x4CF8A0	function	
+0x4CF940	function	
+0x4CFB40	function	
+0x4CFBA0	function	
+0x4CFBC0	function	
+0x4CFCA0	function	
+0x4CFE40	function	
+0x4CFE80	function	
+0x4CFE90	function	
+0x4CFEA0	function	
+0x4CFEB0	function	
+0x4CFED0	function	
+0x4CFEE0	function	
+0x4CFEF0	function	
+0x4CFF00	function	
+0x4CFF10	function	
+0x4CFF20	function	
+0x4CFF30	function	
+0x4CFFF0	function	
+0x4D0040	function	
+0x4D0070	function	
+0x4D00D0	function	
+0x4D0130	function	
+0x4D01B0	function	
+0x4D02A0	function	
+0x4D0620	function	
+0x4D0640	function	
+0x4D0660	function	
+0x4D0680	function	
+0x4D06C0	function	
+0x4D0720	function	
+0x4D07F0	function	
+0x4D0910	function	
+0x4D09E0	function	
+0x4D0A10	function	
+0x4D0A70	function	
+0x4D0A90	function	
+0x4D0AB0	function	
+0x4D0AE0	function	
+0x4D0B10	function	
+0x4D0B80	function	
+0x4D0C10	function	
+0x4D0C50	function	
+0x4D0DE0	function	
+0x4D0F60	function	
+0x4D1480	function	
+0x4D1670	function	
+0x4D1800	function	
+0x4D1810	function	
+0x4D1820	function	
+0x4D1970	function	
+0x4D1AA0	function	
+0x4D1B00	function	
+0x4D1B40	function	
+0x4D1B70	function	
+0x4D1BA0	function	
+0x4D1BD0	function	
+0x4D1C00	function	
+0x4D1C60	function	
+0x4D1C80	function	
+0x4D1D20	function	
+0x4D1DB0	function	
+0x4D1DE0	function	
+0x4D20F0	function	
+0x4D21F0	function	
+0x4D2300	function	
+0x4D23C0	function	
+0x4D2830	function	
+0x4D28C0	function	
+0x4D28F0	function	
+0x4D2AD0	function	
+0x4D2C70	function	
+0x4D2F90	function	
+0x4D3100	function	
+0x4D3550	function	
+0x4D35A0	function	
+0x4D35F0	function	
+0x4D3780	function	
+0x4D37A0	function	
+0x4D3C60	function	
+0x4D3D60	function	
+0x4D3D70	function	
+0x4D3D90	function	
+0x4D3DA0	function	
+0x4D40A0	function	
+0x4D4210	function	
+0x4D4590	function	
+0x4D4B10	function	
+0x4D4FB0	function	
+0x4D5070	function	
+0x4D5160	function	
+0x4D56E0	function	
+0x4D5810	function	
+0x4D5C60	function	
+0x4D5CD0	function	
+0x4D5E00	function	
+0x4D5E90	function	
+0x4D5F00	function	
+0x4D6B70	function	
+0x4D6BA0	function	
+0x4D6BE0	function	
+0x4D6C60	function	
+0x4D7150	function	
+0x4D72B0	function	
+0x4D73F0	function	
+0x4D7410	function	
+0x4D7450	function	
+0x4D7490	function	
+0x4D7C20	function	
+0x4D7C40	function	
+0x4D7D70	function	
+0x4D80B0	function	
+0x4D80D0	function	
+0x4D8130	function	
+0x4D8140	function	
+0x4D8190	function	
+0x4D81A0	function	
+0x4D8200	function	
+0x4D8250	function	
+0x4D8260	function	
+0x4D82B0	function	
+0x4D82C0	function	
+0x4D8310	function	
+0x4D8360	function	MEM_Size
+0x4D8390	function	
+0x4D83A0	function	
+0x4D83B0	function	MEM_Alloc
+0x4D83C0	function	
+0x4D8450	function	
+0x4D8460	function	
+0x4D84A0	function	
+0x4D84C0	function	
+0x4D8580	function	MEM_ReAlloc
+0x4D85A0	function	MEM_Free
+0x4D85B0	function	
+0x4D8610	function	
+0x4D8660	function	
+0x4D8670	function	MEM_Free_Pointer
+0x4D8680	function	
+0x4D8690	function	
+0x4D86B0	function	
+0x4D86F0	function	
+0x4D8710	function	MEM_SetReadOnly
+0x4D8720	function	
+0x4D8780	function	MEM_AllowReadWrite
+0x4D8790	function	
+0x4D87F0	function	
+0x4D8820	function	
+0x4D8850	function	
+0x4D8870	function	
+0x4D88D0	function	
+0x4D89B0	function	
+0x4D8AE0	function	
+0x4D8B30	function	
+0x4D8B60	function	
+0x4D8BD0	function	
+0x4D8C00	function	
+0x4D8C50	function	
+0x4D8D40	function	
+0x4D8D70	function	
+0x4D8DF0	function	
+0x4D8E20	function	
+0x4D8E50	function	
+0x4D8E60	function	CrashReport_Writer
+0x4D98C0	function	
+0x4D9AB0	function	
+0x4D9C60	function	
+0x4D9CA0	function	
+0x4D9F30	function	
+0x4D9F50	function	
+0x4D9F60	function	
+0x4D9FE0	function	
+0x4DA040	function	
+0x4DA0B0	function	
+0x4DA0C0	function	
+0x4DA0E0	function	
+0x4DA120	function	
+0x4DA150	function	
+0x4DA1D0	function	
+0x4DA2A0	function	
+0x4DA2C0	function	
+0x4DA2E0	function	
+0x4DA380	function	
+0x4DA3E0	function	
+0x4DA3F0	function	
+0x4DA480	function	
+0x4DA4F0	function	
+0x4DA540	function	
+0x4DA590	function	
+0x4DA5B0	function	
+0x4DA780	function	
+0x4DA7C0	function	
+0x4DA7D0	function	
+0x4DA840	function	
+0x4DA860	function	
+0x4DA8A0	function	
+0x4DA8C0	function	
+0x4DA8D0	function	
+0x4DA9F0	function	
+0x4DAA30	function	
+0x4DAB10	function	
+0x4DABB0	function	
+0x4DACF0	function	
+0x4DB000	function	
+0x4DB1C0	function	
+0x4DB450	function	
+0x4DB610	function	
+0x4DB760	function	
+0x4DB7B0	function	
+0x4DB7C0	function	
+0x4DB7D0	function	
+0x4DBA40	function	
+0x4DBAE0	function	
+0x4DBB90	function	
+0x4DBBC0	function	
+0x4DBD00	function	
+0x4DBD20	function	
+0x4DBD80	function	
+0x4DBE10	function	
+0x4DBEB0	function	
+0x4DBEC0	function	
+0x4DC130	function	
+0x4DC620	function	
+0x4DC680	function	
+0x4DC910	function	
+0x4DCE00	function	
+0x4DCE60	function	
+0x4DD150	function	
+0x4DD1B0	function	
+0x4DD1F0	function	
+0x4DD250	function	
+0x4DD2A0	function	
+0x4DD340	function	
+0x4DD3D0	function	
+0x4DD430	function	
+0x4DD710	function	
+0x4DD770	function	
+0x4DD7D0	function	
+0x4DD820	function	
+0x4DD8C0	function	
+0x4DDBE0	function	
+0x4DDC00	function	
+0x4DDC90	function	
+0x4DDCE0	function	
+0x4DDD70	function	
+0x4DDDF0	function	
+0x4DDE70	function	
+0x4DDF00	function	
+0x4DDFA0	function	
+0x4DDFE0	function	
+0x4DE020	function	
+0x4DE0A0	function	
+0x4DE0F0	function	
+0x4DE100	function	
+0x4DE110	function	
+0x4DE180	function	
+0x4DE4C0	function	
+0x4DE4D0	function	
+0x4DE540	function	
+0x4DE550	function	
+0x4DE600	function	
+0x4DE700	function	
+0x4DE810	function	
+0x4DE8A0	function	
+0x4DEA00	function	
+0x4DED60	function	
+0x4DF160	function	
+0x4DF1D0	function	
+0x4DF1E0	function	
+0x4DF250	function	
+0x4DF280	function	
+0x4DF330	function	
+0x4DF380	function	
+0x4DF4E0	function	
+0x4DF590	function	
+0x4DFCD0	function	
+0x4DFD10	function	
+0x4DFD50	function	
+0x4DFE80	function	
+0x4DFEA0	function	
+0x4E03F0	function	
+0x4E0450	function	
+0x4E04E0	function	
+0x4E0520	function	
+0x4E0570	function	
+0x4E05C0	function	
+0x4E05F0	function	
+0x4E06A0	function	
+0x4E06F0	function	
+0x4E0730	function	
+0x4E0740	function	
+0x4E0790	function	
+0x4E07E0	function	
+0x4E0B90	function	
+0x4E1400	function	
+0x4E1410	function	
+0x4E1450	function	
+0x4E1460	function	
+0x4E1480	function	
+0x4E1510	function	
+0x4E1540	function	
+0x4E1560	function	
+0x4E1590	function	
+0x4E1650	function	
+0x4E1680	function	
+0x4E16B0	function	
+0x4E1700	function	
+0x4E1730	function	
+0x4E17C0	function	
+0x4E18C0	function	
+0x4E1990	function	
+0x4E1A30	function	
+0x4E1A80	function	
+0x4E1A90	function	
+0x4E1AC0	function	
+0x4E1B00	function	
+0x4E1B10	function	
+0x4E1BE0	function	
+0x4E1D20	function	
+0x4E1D40	function	
+0x4E1D60	function	
+0x4E1DE0	function	
+0x4E1E30	function	
+0x4E1E50	function	
+0x4E20A0	function	
+0x4E2150	function	
+0x4E2160	function	
+0x4E2180	function	
+0x4E21A0	function	
+0x4E21C0	function	
+0x4E21F0	function	
+0x4E2240	function	
+0x4E2250	function	
+0x4E2580	function	
+0x4E2620	function	
+0x4E2950	function	
+0x4E29B0	function	
+0x4E2A10	function	
+0x4E2A30	function	
+0x4E2AB0	function	
+0x4E2B60	function	
+0x4E2BE0	function	
+0x4E2CB0	function	
+0x4E2CC0	function	
+0x4E2CE0	function	
+0x4E2D00	function	
+0x4E2D70	function	
+0x4E2D90	function	
+0x4E2E00	function	
+0x4E2E20	function	
+0x4E2E60	function	
+0x4E2EA0	function	
+0x4E2EE0	function	
+0x4E2F30	function	
+0x4E2F90	function	
+0x4E2FE0	function	
+0x4E3030	function	
+0x4E3080	function	
+0x4E33D0	function	
+0x4E3400	function	
+0x4E35B0	function	
+0x4E3710	function	
+0x4E3750	function	
+0x4E38E0	function	
+0x4E3930	function	
+0x4E39A0	function	
+0x4E39B0	function	
+0x4E3A40	function	
+0x4E3A70	function	
+0x4E3A90	function	
+0x4E3BC0	function	
+0x4E3C00	function	
+0x4E3E10	function	
+0x4E3E20	function	
+0x4E3E70	function	
+0x4E3E90	function	
+0x4E3EB0	function	
+0x4E4010	function	
+0x4E4140	function	
+0x4E41E0	function	
+0x4E41F0	function	
+0x4E4200	function	
+0x4E4210	function	
+0x4E4220	function	
+0x4E4230	function	
+0x4E4240	function	
+0x4E4250	function	
+0x4E4260	function	
+0x4E4270	function	
+0x4E4280	function	
+0x4E4290	function	
+0x4E42A0	function	
+0x4E42B0	function	sprintf
+0x4E4320	function	
+0x4E4340	function	
+0x4E4350	function	
+0x4E4390	function	
+0x4E43A0	function	_ftol
+0x4E43D0	function	_allshr
+0x4E4400	function	_allmul
+0x4E4440	function	_alldiv
+0x4E44F0	function	_allshl
+0x4E4510	function	
+0x4E4560	function	
+0x4E45D0	function	_cinit
+0x4E4600	function	
+0x4E4620	function	_exit
+0x4E4640	function	
+0x4E4650	function	
+0x4E4660	function	
+0x4E4720	function	
+0x4E4730	function	
+0x4E4740	function	
+0x4E4760	function	
+0x4E4860	function	srand
+0x4E4870	function	rand2
+0x4E48A0	function	
+0x4E48E0	function	
+0x4E4950	function	
+0x4E4990	function	
+0x4E49B0	function	
+0x4E4A30	function	
+0x4E4AC0	function	
+0x4E4AE0	function	
+0x4E4B20	function	
+0x4E4B50	function	
+0x4E4B90	function	
+0x4E4C00	function	
+0x4E4C30	function	
+0x4E4C60	function	
+0x4E4C90	function	
+0x4E4CC0	function	
+0x4E4CF0	function	
+0x4E4D20	function	
+0x4E4D50	function	
+0x4E4D80	function	
+0x4E4DB0	function	
+0x4E4DE0	function	
+0x4E4E10	function	
+0x4E4E20	function	
+0x4E4E30	function	
+0x4E4E80	function	
+0x4E4ED0	function	
+0x4E4F70	function	
+0x4E4F80	function	
+0x4E5050	function	
+0x4E5150	function	
+0x4E5280	function	
+0x4E5370	function	
+0x4E5392	function	
+0x4E5565	function	
+0x4E5590	function	
+0x4E55D0	function	
+0x4E55E0	function	
+0x4E55F0	function	
+0x4E5600	function	
+0x4E5660	function	
+0x4E56A0	function	
+0x4E56C0	function	
+0x4E5720	function	
+0x4E5750	function	
+0x4E5820	function	
+0x4E58B0	function	
+0x4E5930	function	
+0x4E5950	function	
+0x4E5972	function	
+0x4E59DA	function	
+0x4E59FD	function	
+0x4E5A06	function	
+0x4E5A20	function	
+0x4E5A30	function	
+0x4E5AC0	function	
+0x4E5BC0	function	
+0x4E5C00	function	
+0x4E5D40	function	
+0x4E5D80	function	
+0x4E5ED0	function	
+0x4E6080	function	
+0x4E60E0	function	
+0x4E6110	function	
+0x4E6120	function	_beginthreadex
+0x4E61A0	function	_threadstartex
+0x4E6250	function	
+0x4E6290	function	
+0x4E6480	function	
+0x4E65B0	function	
+0x4E65C0	function	
+0x4E6680	function	
+0x4E66D0	function	
+0x4E6710	function	
+0x4E67F0	function	
+0x4E680D	function	
+0x4E68C0	function	
+0x4E6AF0	function	
+0x4E6B80	function	
+0x4E6D90	function	
+0x4E6DD0	function	
+0x4E6DE0	function	
+0x4E6DF0	function	
+0x4E6E20	function	
+0x4E6FA0	function	entry0
+0x4E7150	function	_amsg_exit
+0x4E7180	function	
+0x4E71B0	function	
+0x4E71C0	function	
+0x4E7250	function	
+0x4E7350	function	
+0x4E7380	function	
+0x4E7530	function	
+0x4E7570	function	
+0x4E7610	function	
+0x4E7680	function	
+0x4E77D0	function	
+0x4E7850	function	
+0x4E7900	function	_endthread
+0x4E7950	function	
+0x4E7990	function	
+0x4E79C0	function	
+0x4E79D0	function	
+0x4E7A80	function	
+0x4E7AD0	function	
+0x4E7B50	function	
+0x4E7B80	function	
+0x4E7BC0	function	
+0x4E7CF0	function	
+0x4E7D30	function	
+0x4E7DD0	function	
+0x4E7F00	function	
+0x4E8020	function	
+0x4E8050	function	
+0x4E80E0	function	
+0x4E8110	function	
+0x4E8190	function	
+0x4E81B0	function	
+0x4E81D0	function	
+0x4E8230	function	
+0x4E82A0	function	
+0x4E82C0	function	
+0x4E82E0	function	
+0x4E82F0	function	
+0x4E8320	function	
+0x4E8340	function	
+0x4E83A0	function	
+0x4E8400	function	
+0x4E8460	function	
+0x4E8470	function	
+0x4E8480	function	
+0x4E8490	function	
+0x4E84E0	function	
+0x4E85A0	function	
+0x4E8720	function	
+0x4E8820	function	
+0x4E8890	function	
+0x4E88B0	function	
+0x4E8900	function	_heap_alloc
+0x4E8960	function	
+0x4E8AE0	function	
+0x4E8C60	function	_statusfp
+0x4E8C80	function	
+0x4E8CA0	function	
+0x4E8CE0	function	
+0x4E8D00	function	
+0x4E8D30	function	
+0x4E8DD0	function	
+0x4E8E60	function	
+0x4E8EA0	function	
+0x4E8F50	function	
+0x4E8FB0	function	
+0x4E9020	function	
+0x4E91D0	function	
+0x4E9200	function	
+0x4E9290	function	
+0x4E9360	function	
+0x4E96A0	function	
+0x4E9720	function	
+0x4E9890	function	
+0x4E9980	function	
+0x4E99C0	function	
+0x4E9AF0	function	
+0x4EA480	function	
+0x4EA4D0	function	
+0x4EA510	function	
+0x4EA550	function	
+0x4EA570	function	
+0x4EA590	function	
+0x4EA5B0	function	
+0x4EA5D0	function	
+0x4EA620	function	
+0x4EA650	function	
+0x4EA6B0	function	
+0x4EA720	function	
+0x4EA740	function	
+0x4EA7A0	function	
+0x4EA820	function	
+0x4EA920	function	
+0x4EA990	function	
+0x4EAA50	function	
+0x4EAB10	function	
+0x4EAB80	function	
+0x4EABB0	function	
+0x4EABE0	function	
+0x4EAC60	function	
+0x4EACE0	function	
+0x4EAD00	function	
+0x4EAD40	function	
+0x4EAD70	function	
+0x4EADB0	function	
+0x4EADE0	function	
+0x4EAE00	function	
+0x4EAEC0	function	
+0x4EAF00	function	_fltin
+0x4EAFA0	function	
+0x4EB040	function	
+0x4EB0A0	function	
+0x4EB0D0	function	
+0x4EB0F0	function	
+0x4EB170	function	
+0x4EB220	function	
+0x4EB230	function	
+0x4EB240	function	
+0x4EB2B0	function	
+0x4EB340	function	
+0x4EB380	function	
+0x4EB3C0	function	
+0x4EB400	function	
+0x4EB470	function	
+0x4EB480	function	
+0x4EB540	function	
+0x4EB710	function	
+0x4EB7F0	function	
+0x4EB810	function	
+0x4EB860	function	
+0x4EB8E0	function	
+0x4EB9A0	function	
+0x4EBA90	function	
+0x4EBDD0	function	
+0x4EC100	function	
+0x4EC1B0	function	
+0x4EC1E0	function	
+0x4EC210	function	
+0x4EC250	function	
+0x4EC290	function	
+0x4EC2B0	function	
+0x4EC2E0	function	
+0x4EC320	function	
+0x4EC380	function	
+0x4EC490	function	_statusfp
+0x4EC4A0	function	_clearfp
+0x4EC4C0	function	_ctrlfp
+0x4EC4F0	function	
+0x4EC550	function	
+0x4EC6AE	function	
+0x4EC6F1	function	
+0x4EC760	function	
+0x4EC919	function	
+0x4EC930	function	
+0x4EC947	function	
+0x4EC990	function	
+0x4EC9A5	function	
+0x4EC9BC	function	
+0x4EC9D5	function	
+0x4ECA18	function	
+0x4ECB20	function	
+0x4ECD50	function	
+0x4ECDE0	function	
+0x4ECEB0	function	
+0x4ED170	function	
+0x4ED250	function	
+0x4ED310	function	
+0x4ED330	function	
+0x4ED3C0	function	
+0x4ED4B8	function	
+0x4ED520	function	
+0x4ED550	function	
+0x4ED760	function	
+0x4ED7E0	function	
+0x4ED810	function	
+0x4ED860	function	
+0x4ED8B0	function	
+0x4ED8D7	function	
+0x4ED8F0	function	
+0x4ED910	function	
+0x4ED97E	function	
+0x4ED9A0	function	
+0x4EDC70	function	
+0x4EDDD0	function	
+0x4EDEF0	function	
+0x4EE0F0	function	
+0x4EE100	function	
+0x4EE150	function	
+0x4EE260	function	
+0x4EE2D0	function	
+0x4EE4E0	function	
+0x4EE520	function	
+0x4EE750	function	
+0x4EE780	function	
+0x4EE870	function	
+0x4EE8F0	function	
+0x4EEB20	function	
+0x4EEBA0	function	
+0x4EEDB0	function	
+0x4EEE30	function	
+0x4EEE40	function	
+0x4EEE50	function	
+0x4EF060	function	
+0x4EF0A0	function	
+0x4EF0E0	function	
+0x4EF100	function	
+0x4EF3E0	function	
+0x4EF410	function	
+0x4EF680	function	
+0x4EF820	function	
+0x4EF910	function	
+0x4F0650	function	
+0x4F0690	function	
+0x4F06C0	function	
+0x4F06E0	function	
+0x4F0730	function	
+0x4F0960	function	
+0x4F09B0	function	
+0x4F0A10	function	
+0x4F0A50	function	
+0x4F0C30	function	
+0x4F0C50	function	
+0x4F0C60	function	
+0x4F0D10	function	
+0x4F0D30	function	
+0x4F0D50	function	
+0x4F0D70	function	
+0x4F0D90	function	
+0x4F0DB0	function	
+0x4F0DD0	function	
+0x4F0DF0	function	
+0x4F0E10	function	
+0x4F0E30	function	
+0x4F0E50	function	
+0x4F0E80	function	
+0x4F0EC0	function	
+0x4F0FB0	function	
+0x4F1050	function	
+0x4F1260	function	
+0x4F1460	function	
+0x4F15C0	function	
+0x4F17D0	function	
+0x4F1830	function	
+0x4F1870	function	
+0x4F18B0	function	
+0x4F18F0	function	
+0x4F1AD0	function	
+0x4F1B00	function	
+0x4F1B80	function	
+0x4F1C00	function	
+0x4F1D70	function	
+0x4F1E20	function	
+0x4F1EC0	function	
+0x4F1F10	function	
+0x4F1FC0	function	
+0x4F2030	function	
+0x4F2060	function	
+0x4F20D0	function	
+0x4F2140	function	
+0x4F21E0	function	
+0x4F2240	function	
+0x4F2260	function	
+0x4F2270	function	
+0x4F2280	function	_set_sbh_threshold
+0x4F22A0	function	
+0x4F2410	function	
+0x4F2470	function	
+0x4F2540	function	
+0x4F25A0	function	__sbh_free_block
+0x4F2600	function	__sbh_alloc_block
+0x4F2840	function	
+0x4F29C0	function	
+0x4F2A90	function	
+0x4F2C60	function	
+0x4F2C90	function	
+0x4F2CA0	function	
+0x4F2CC0	function	
+0x4F2D80	function	
+0x4F2DA0	function	
+0x4F2DE0	function	
+0x4F2E60	function	
+0x4F3010	function	
+0x4F30A0	function	
+0x4F3170	function	
+0x4F3210	function	
+0x4F32C0	function	
+0x4F3320	function	
+0x4F3350	function	
+0x4F33C0	function	
+0x4F3440	function	
+0x4F34B0	function	
+0x4F3530	function	
+0x4F35A0	function	
+0x4F3610	function	
+0x4F36B0	function	
+0x4F36D0	function	
+0x4F36E0	function	
+0x4F3700	function	
+0x4F37C0	function	
+0x4F3990	function	
+0x4F39B0	function	
+0x4F39D0	function	
+0x4F3A50	function	
+0x4F3A90	function	
+0x4F3AD0	function	
+0x4F3B10	function	
+0x4F3BB0	function	
+0x4F3C40	function	
+0x4F3D00	function	
+0x4F3D10	function	
+0x4F4370	function	
+0x4F44F0	function	
+0x4F4680	function	
+0x4F47C0	function	
+0x4F4860	function	
+0x4F4880	function	
+0x4F4C20	function	
+0x4F4C30	function	
+0x4F4D70	function	
+0x4F51E6	function	
+0x4F51F9	function	
+0x4F5421	function	
+0x4F5436	function	
+0x4F563C	function	
+0x4F56EE	function	
+0x4F58F4	function	
+0x4F59C0	function	
+0x4F5AC0	function	
+0x4F5AE0	function	
+0x4F5B10	function	
+0x4F5B40	function	_scalb
+0x4F5B60	function	_logb
+0x4F5C80	function	_nextafter
+0x4F5F80	function	
+0x4F5FA0	function	
+0x4F5FD0	function	
+0x4F6070	function	
+0x4F6090	function	
+0x4F60B0	function	
+0x4F60D0	function	
+0x4F60F0	function	
+0x4F61A0	function	
+0x4F6520	function	
+0x4F6760	function	
+0x4F6860	function	
+0x4F6A60	function	
+0x4F6AA0	function	
+0x4F6B90	function	
+0x4F6CE0	function	
+0x4F6D20	function	
+0x4F6D90	function	
+0x4F7050	function	
+0x4F7060	function	
+0x4F70A0	function	
+0x4F7240	function	
+0x4F72A0	function	
+0x4F7330	function	
+0x4F7610	function	
+0x4F7670	function	
+0x4F7750	function	
+0x4F7790	function	
+0x4F7830	function	
+0x4F7850	function	
+0x4F7940	function	
+0x4F7970	function	
+0x4F7A00	function	
+0x4F7A40	function	
+0x4F7B70	function	
+0x4F7BB0	function	
+0x4F7BE0	function	
+0x4F7C60	function	
+0x4F7E50	function	
+0x4F7E90	function	
+0x4F7F10	function	
+0x4F8010	function	
+0x4F8040	function	
+0x4F80D0	function	
+0x4F80F0	function	
+0x4F8180	function	
+0x4F8220	function	
+0x4F8430	function	
+0x4F8470	function	
+0x4F8740	function	
+0x4F8770	function	
+0x4F8980	function	
+0x4F8A00	function	
+0x4F8A70	function	_stricmp
+0x4F8B40	function	
+0x4F8B70	function	
+0x4F8BE0	function	
+0x4F8C10	function	
+0x4F8C40	function	
+0x4F8D40	function	
+0x4F90D0	function	
+0x4F9390	function	
+0x4F9420	function	
+0x4F9680	function	
+0x4F9770	function	
+0x4F9860	function	
+0x4F9BD0	function	
+0x4F9BF0	function	
+0x4F9D40	function	
+0x4FA2E0	function	
+0x4FA310	function	
+0x4FA3B0	function	
+0x4FA420	function	
+0x4FA770	function	
+0x4FA920	function	
+0x4FA930	function	
+0x4FA970	function	
+0x4FA9E0	function	
+0x4FAA30	function	
+0x4FAA50	function	
+0x4FAAA0	function	
+0x4FAB30	function	
+0x4FAB50	function	_strnicmp
+0x4FAC60	function	
+0x4FAD30	function	
+0x4FAD80	function	
+0x4FAEB0	function	
+0x4FAFF0	function	thunk_TPLAYX.dll_Ordinal_2_1
+0x4FAFF6	function	thunk_TPLAYX.dll_Ordinal_4
+0x4FAFFC	function	thunk_TPLAYX.dll_Ordinal_1
+0x4FB002	function	thunk_DSOUND.dll_DirectSoundCreate
+0x4FB13A	function	thunk_KERNEL32.dll_RtlUnwind
+0x4FB368	function	thunk_USER32.dll_SetTimer
+0x4FB440	function	_hypot
+0x4FB460	function	_cabs
+0x4FB480	function	_hypothlp
+0x4FB7A0	function	
+0x4FB7B4	function	
+0x4FB7BD	function	
+0x4FB860	function	
+0x4FB870	function	
+0x4FB880	function	
+0x4FB890	function	
+0x4FB8A0	function	
+0x4FB8B0	function	
+0x4FB8C0	function	
+0x4FB8D0	function	
+0x4FB8E0	function	
+0x4FB8F0	function	
+0x4FB910	function	
+0x501DF4	data	LosTypeShouldBeACheatCodeAddr
+0x5026E4	data	SpecialOrders
+0x50271C	data	ImmediateOrders
+0x50289C	data	CrackCd2Addr
+0x5028CC	data	Rev31GP3_Name
+0x5028D8	data	Rev31GP3_31
+0x505264	data	QueryTertiary
+0x505274	data	QuerySecondary
+0x505284	data	QueryPrimary
+0x505598	data	FIXEDLOC
+0x5098A3	data	Totala_ini
+0x5119B8	data	Null_str
+0x511DE8	data	TAdynmemStructPtr
+0x5122D4	data	MultiplayerMapsList
+0x512344	data	COBScriptHandler_Begin
+0x512348	data	COBScriptHandler_End
+0x512358	data	TAMovementClassArray
+0x512990	data	OldMapName
+0x51E6B0	data	TAunitsCategory
+0x51F2D8	data	ScoreBoardRoll
+0x51FBA4	data	G_DESKTOP_GUI

@@ -710,6 +710,16 @@
 #error "TNT_GUARD_ENABLE must be 0 or 1"
 #endif
 
+// StaleAttackerGuard: clears dangling UnitStruct::Attacker_p (+0xF0) pointers on unit death and
+// validates attacker liveness in Follow_Ground / VTOL_Follow so guarding units never chase an
+// unrelated unit whose slot recycled a dead attacker's ID. See StaleAttackerGuard.h.
+#ifndef STALE_ATTACKER_GUARD_ENABLE
+#error "config_*.h must define STALE_ATTACKER_GUARD_ENABLE"
+#endif
+#if STALE_ATTACKER_GUARD_ENABLE != 0 && STALE_ATTACKER_GUARD_ENABLE != 1
+#error "STALE_ATTACKER_GUARD_ENABLE must be 0 or 1"
+#endif
+
 // Embedded display backend (OwnedDisplay) and native Vulkan 3D hardware renderer (with OpenGL/CPU
 // fallback), configured from the Ctrl+F2 Display tab. Display-only; changes no simulation state.
 // Every config_*.h must define this explicitly as 0 or 1.

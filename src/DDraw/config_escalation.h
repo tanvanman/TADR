@@ -321,5 +321,9 @@
 // instead of crashing the game or running code from it; see TntGuard.h.
 #define TNT_GUARD_ENABLE 1
 
+// Clear stale Attacker_p (+0xF0) pointers on unit death and require live attackers in guard retaliation;
+// see StaleAttackerGuard.h.
+#define STALE_ATTACKER_GUARD_ENABLE 0
+
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
 #define HARDWARE_RENDERER_ENABLE 0
