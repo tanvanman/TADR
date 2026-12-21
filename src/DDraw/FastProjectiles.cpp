@@ -5,6 +5,7 @@
 #include "FunctionPatch.h"
 #include "HardwareFrameBridge.h"
 #include "ModelCapture.h"
+#include "ModelOptions.h"
 #include "NativeStockDraws.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -270,12 +271,20 @@ namespace
 		}
 		const BYTE* laserColorLut = ta->desktopGUI.WeaponColorLut;
 
+		const bool smooth = ModelOptions::Smooth();
 		LARGE_INTEGER now, freq;
 		QueryPerformanceCounter(&now);
 		QueryPerformanceFrequency(&freq);
 		if (startIdx == 0)
 		{
-			g_history.BeginFrame(gameTime, camX, camZ, now.QuadPart, freq.QuadPart);
+			if (smooth)
+			{
+				g_history.BeginFrame(gameTime, camX, camZ, now.QuadPart, freq.QuadPart);
+			}
+			else
+			{
+				g_history.Clear();
+			}
 		}
 
 		const RECT clip = target.clip;
@@ -369,13 +378,17 @@ namespace
 			const uintptr_t attacker = reinterpret_cast<uintptr_t>(projStruct.AttackerUnitPtr);
 			const uint16_t groundH = projStruct.GroundHeight;
 
-			const FastProjectiles::ProjectileKey key = {
-				reinterpret_cast<uintptr_t>(weaponStruct), spawnTick, deathTick, attacker
-			};
-			const FastProjectiles::ProjectileSample sample = {
-				headXFp, headAltFp, headZFp, tailXFp, tailAltFp, tailZFp, groundH
-			};
-			const auto tracks = g_history.Resolve(key, sample, isBeamOrBolt);
+			FastProjectiles::ProjectileTracks tracks;
+			if (smooth)
+			{
+				const FastProjectiles::ProjectileKey key = {
+					reinterpret_cast<uintptr_t>(weaponStruct), spawnTick, deathTick, attacker
+				};
+				const FastProjectiles::ProjectileSample sample = {
+					headXFp, headAltFp, headZFp, tailXFp, tailAltFp, tailZFp, groundH
+				};
+				tracks = g_history.Resolve(key, sample, isBeamOrBolt);
+			}
 
 			const int syShadow = headZ - static_cast<int>(groundH >> 1) + biasY;
 
@@ -855,17 +868,26 @@ namespace
 			{
 				try
 				{
-					LARGE_INTEGER now, freq;
-					QueryPerformanceCounter(&now);
-					QueryPerformanceFrequency(&freq);
-					g_debrisHistory.BeginTick(in.gameTime, in.camX, in.camZ, now.QuadPart, freq.QuadPart);
-					const std::array<uint16_t, 3> body = { in.angles[2], in.angles[1], in.angles[0] };
-					const auto dm = g_debrisHistory.Resolve(
-						reinterpret_cast<uintptr_t>(debrisPtr),
-						reinterpret_cast<uintptr_t>(in.node),
-						in.wx, in.walt, in.wz, body);
-					const auto safeMotion = ModelMotionInsideClip(sx, sy, in.target.clip, dm.motion, 64)
-						? dm.motion : std::shared_ptr<const VisualMotion::Track>{};
+					FastProjectiles::DebrisMotion dm;
+					std::shared_ptr<const VisualMotion::Track> safeMotion;
+					if (ModelOptions::Smooth())
+					{
+						LARGE_INTEGER now, freq;
+						QueryPerformanceCounter(&now);
+						QueryPerformanceFrequency(&freq);
+						g_debrisHistory.BeginTick(in.gameTime, in.camX, in.camZ, now.QuadPart, freq.QuadPart);
+						const std::array<uint16_t, 3> body = { in.angles[2], in.angles[1], in.angles[0] };
+						dm = g_debrisHistory.Resolve(
+							reinterpret_cast<uintptr_t>(debrisPtr),
+							reinterpret_cast<uintptr_t>(in.node),
+							in.wx, in.walt, in.wz, body);
+						if (ModelMotionInsideClip(sx, sy, in.target.clip, dm.motion, 64))
+							safeMotion = dm.motion;
+					}
+					else
+					{
+						g_debrisHistory.Clear();
+					}
 					HardwareFrameBridge::Unit unit;
 					if (ModelCapture::CaptureEffect(in.node, in.angles, unit, safeMotion, in.playerColor,
 						dm.previousPose, dm.currentTick, dm.currentTickStart, dm.poseIdentity) &&
@@ -971,6 +993,12 @@ namespace FastProjectiles
 		int32_t gameTime, int16_t camX, int16_t camZ,
 		DebrisMotion& out)
 	{
+		if (!ModelOptions::Smooth())
+		{
+			g_blastDebrisHistory.Clear();
+			out = {};
+			return;
+		}
 		LARGE_INTEGER now, freq;
 		QueryPerformanceCounter(&now);
 		QueryPerformanceFrequency(&freq);

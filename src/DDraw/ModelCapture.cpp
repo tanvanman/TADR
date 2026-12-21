@@ -846,7 +846,7 @@ namespace ModelCapture
         auto instance=std::make_shared<GpuModels::Instance>();instance->mesh=found->mesh;instance->smooth=false;instance->current.pieces.resize(1);
         // RotateByAngles(4B6CC0): XY, YZ, XZ pairs = Z, X, Y axes.
         instance->current.body={angles[2],angles[1],angles[0]};
-        if(previousPose && currentTickStart>0)
+        if(ModelOptions::Smooth() && previousPose && currentTickStart>0)
         {
             instance->current.identity=poseIdentityArg;
             instance->current.model=reinterpret_cast<uintptr_t>(source);
