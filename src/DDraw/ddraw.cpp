@@ -358,7 +358,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ArenaCapacityFix::Install();
 #endif
 #if FAST_SIMULATION_ENABLE
-		TargetCandidates::Install();
+		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
 		ParticleWalk::Install();
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();

@@ -59,21 +59,46 @@
 // bytes and that call's target again first; on a difference the scan's requests walk the records from then on. The compare
 // covers the scan's own code; the functions it calls rest on the reading in TargetCandidates.cpp.
 //
-// CHECK BUILD. TDRAW_TARGET_CANDIDATES_VERIFY=1 also runs the engine's own function beside this
-// one, compares the lists, counts radar walks and times both; tdrawlog.txt gets the totals
-// periodically and on Shutdown(), with the number of scans inside which a listed unit's position
-// or a player's vector changed (it must stay 0). Developer measurements only; release builds leave it 0.
+// CLOAK PROXIMITY CHECK (0x40B0D0). Right after 0x40AD80 sits its sibling boolean predicate
+// 0x40B0D0, __stdcall(int player, const int* point, int radius), `ret 0x0C`, which returns 1 if
+// any alive, non-dying unit in `player`'s seen vector (+0x09/+0x0D) is within `radius` of
+// `point` (using the exact same __allmul / __allshr 32-bit wrapped distance check), else 0. Its
+// sole caller in the stock exe is the cloak loop (4th of 5 unit loops) of DrawOtherPlayer_MAPPEDMEM
+// (0x467440, loop at 0x467672..0x4676FE, call at 0x4676C8), which runs once every 30 ticks for
+// every live cloakable unit owned by an active local human or AI player (controller 1 or 2). In late-game matches with hundreds of cloakable units and
+// thousands of seen enemies, those millions of CRT helper calls produce 10-34 ms single-tick
+// spikes every 30 ticks.
 //
-// Other code at these addresses: none in tdraw or the recorder (the function, its four callers,
-// 0x408F30, the table at 0x5119C0 and the scan's two call sites are not hooked or patched elsewhere).
+// Install() fingerprints all 229 stock bytes of 0x40B0D0 and patches it to AnyEnemyInRange(),
+// using the same inline __emul check. When the cloak loop (0x467672..0x4676FE) and the single call
+// site to 0x467440 in 0x464F80 (0x46556D) match the stock bytes, Install() also wraps 0x46556D so
+// that calls returning to 0x4676CD (the call inside those 141 fingerprinted bytes) reuse the same
+// 8-wide SSE2 16-bit coordinate columns on the seen vector (at most one column build per player
+// per 30-tick pass, since the unit array is grouped by player). The cloak loop calls nothing else
+// and writes only the tested unit's decloak timer (+0xB0) and flag (+0x110 |= 0x1000), never
+// moving a unit or modifying a player's seen vector; every call to 0x467440 re-checks the 141
+// stock bytes of 0x467672..0x4676FE and falls back to walking the records if they ever change (or
+// if column allocation fails, returning the exact stock result with no desync risk).
+//
+// CHECK BUILD. TDRAW_TARGET_CANDIDATES_VERIFY=1 also runs the engine's own functions beside these,
+// compares their results, counts radar walks and times both; tdrawlog.txt gets the totals
+// periodically and on Shutdown(), with the number of scans/passes inside which a listed unit's
+// position or a player's vector changed (it must stay 0). Developer measurements only; release
+// builds leave it 0.
+//
+// Other code at these addresses: none in tdraw or the recorder at 0x40AD80, 0x40B0D0, 0x408F30,
+// 0x5119C0, 0x408C9A, 0x408CA7, 0x46556D, or the cloak loop (0x467672..0x4676FE). Recorder's
+// LOS_AllyPlayer hooks 0x46555F (6 bytes) and jumps directly to 0x46556D; TenPlayerReplay
+// (0x46754A), TABugFix (0x467608; 0x467440/0x465572 are unused constants) and LOS_Radar
+// (0x4674AB, 0x46750E, 0x46782F) all sit outside the cloak loop 0x467672..0x4676FE.
 
 namespace TargetCandidates
 {
-	// Compares the function with the stock bytes and, only on a match, installs the jump; then, when
-	// the weapon scan is one it was read as, retargets the scan's two calls. Idempotent.
+	// Compares 0x40AD80 and 0x40B0D0 with the stock bytes and, on a match, installs their jumps
+	// and column wrappers (weapon scan 0x408C9A/0x408CA7, radar/cloak pass 0x46556D). Idempotent.
 	void Install();
 
-	// Restores the engine's bytes: the jump at 0x40AD80 and the scan's two calls. Safe to call even
-	// if Install() patched nothing.
+	// Restores all patched engine bytes and frees column scratch storage. Safe to call even if
+	// Install() patched nothing.
 	void Shutdown();
 }
