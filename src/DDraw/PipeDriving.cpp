@@ -1,3 +1,4 @@
+#include "FloatingHud.h"
 #include "PipeDriving.h"
 
 #ifdef TADR_DEBUG_PIPE
@@ -204,6 +205,12 @@ static BOOL WINAPI Hook_GetCursorPos(LPPOINT p)
 	return TRUE;
 }
 
+// The pointer while the shield is on, for a caller that does not go through the import.
+bool PipeInjectedPointer(POINT* p)
+{
+	return Real_GetCursorPos && ShieldedPointer(p);
+}
+
 // TA's mouse thread reads the pointer at one call, 0x4C2610. cnc-ddraw (ProTA, Total Mayhem and
 // Twilight ship it) points the exe's GetCursorPos import at itself after tdraw has, so the call is
 // hooked too. With the shield off it goes on to whatever the import holds then: cnc-ddraw's answer
@@ -295,7 +302,8 @@ static void InstallInputHooks()
 		IDDrawSurface::OutptFmtTxt("[DebugPipe] input hooks: %d of 4 in %s", n, m == mods[0] ? "the exe" : "tdraw");
 	}
 	IDDrawSurface::OutptFmtTxt("[DebugPipe] input hooks: the mouse thread's pointer call %s",
-		HookPointerCall() ? "hooked" : "NOT hooked (its bytes differ, or cannot be written)");
+		FloatingHud::OwnsPointer() ? "is the floating HUD's, which asks here first"
+		: HookPointerCall() ? "hooked" : "NOT hooked (its bytes differ, or cannot be written)");
 }
 
 // ----------------------------------------------------------------------------- delivery
@@ -314,6 +322,7 @@ struct InEvent
 	unsigned short code;
 	short x, y;
 	unsigned short tok;                 // the token it came from, for the reply
+	bool game;                          // x, y are the game's, not the display's (FloatingHud.h)
 };
 
 // Posted events awaiting delivery, by sequence number. A slot is delivered once, and only by the
@@ -389,8 +398,10 @@ static void DeliverMouse(HWND hwnd, const InEvent& e)
 	PipeFrame f = Frame();
 	if (f.game_width > 0 && f.game_height > 0)
 	{
-		x = max(0, min(x, f.game_width - 1));
-		y = max(0, min(y, f.game_height - 1));
+		// by now a display pixel, as a hand's is (InputJob::Step)
+		const bool floating = FloatingHud::Active();
+		x = max(0, min(x, (floating ? FloatingHud::DisplayWidth() : f.game_width) - 1));
+		y = max(0, min(y, (floating ? FloatingHud::DisplayHeight() : f.game_height) - 1));
 	}
 	InterlockedExchange(&s_cursor, (LONG)(((unsigned)y << 16) | ((unsigned)x & 0xFFFF)));
 	InterlockedExchange(&s_cursorSet, 1);
@@ -575,7 +586,19 @@ public:
 		// onto empty rings only: a full ring drops a push (0x4C2E4A), which would then read as consumed
 		if (!Rings(&mouse, &key) || mouse || key)
 			return Stalled(reply);
-		const InEvent& e = q[next];
+		InEvent e = q[next];
+		if (e.game && e.kind == EV_MOUSE && e.x != HERE)
+		{   // the layout is the one of the last frame: every event before this one has been seen
+			POINT p = { e.x, e.y };
+			if (!FloatingHud::FrameToScreen(&p))
+			{
+				reply = "ERR not on the screen: " + toks[e.tok] + " (that part is off, or something covers it)";
+				ReleaseHeld();
+				return true;
+			}
+			e.x = (short)p.x;
+			e.y = (short)p.y;
+		}
 		if (!Post(hwnd, e, &seq))
 			return Stalled(reply);
 		Track(e);
@@ -599,11 +622,12 @@ private:
 	bool inflight = false;
 	DWORD last = GetTickCount();
 	unsigned char held[256] = {};
+	bool game = true;                   // what the points of the token being read are
 
 	void Push(int kind, int up, int code, int x, int y)
 	{
 		InEvent e = { (unsigned char)kind, (unsigned char)up, (unsigned short)code, (short)x, (short)y,
-			(unsigned short)(toks.size() - 1) };
+			(unsigned short)(toks.size() - 1), game };
 		q.push_back(e);
 	}
 
@@ -614,7 +638,10 @@ private:
 		Push(EV_MOUSE, 0, right ? M_RUP : M_LUP, x, y);
 		// parked at the screen's centre: a pointer left at an edge edge-scrolls for ever
 		PipeFrame f = Frame();
-		if (f.game_width > 0 && f.game_height > 0)
+		game = false;
+		if (FloatingHud::Active())
+			Push(EV_MOUSE, 0, M_MOVE, FloatingHud::DisplayWidth() / 2, FloatingHud::DisplayHeight() / 2);
+		else if (f.game_width > 0 && f.game_height > 0)
 			Push(EV_MOUSE, 0, M_MOVE, f.game_width / 2, f.game_height / 2);
 	}
 
@@ -653,10 +680,15 @@ private:
 			for (int i = nmods; i-- > 0;) Push(EV_KEY, 1, mods[i], 0, 0);
 			return true;
 		}
-		// TADR draws 1:1, so a device pixel is a game pixel: the d-tokens are the plain ones
+		// A plain token's point is the game's own, as the gadget tree and the roster give them; a
+		// d-token's is a pixel of the display. They differ only while the HUD floats over the map.
+		game = true;
 		if (p[0] == 'd' && (!strncmp(p, "dclick:", 7) || !strncmp(p, "drclick:", 8) || !strncmp(p, "dmove:", 6)
 			|| !strncmp(p, "ddown:", 6) || !strncmp(p, "dup:", 4) || !strncmp(p, "dwheel:", 7)))
+		{
+			game = false;
 			++p;
+		}
 		int v[3];
 		if (Ints(p, "mouse:", 2, v) || Ints(p, "pmove:", 2, v) || Ints(p, "move:", 2, v))
 		{
@@ -864,8 +896,9 @@ void PipeDriving::ClampEye(int* x, int* y)
 	int lowX = 0, lowY = 0;
 	if (SmallMapCameraEnabled())
 	{
-		lowX = CameraBounds::Minimum(ta->MapSizeX, (int)ta->GameScreenWidth);
-		lowY = CameraBounds::Minimum(ta->MapSizeY, (int)ta->GameScreenHeight);
+		const CameraBounds::Margins margins = FloatingHud::CameraMargins();
+		lowX = CameraBounds::Minimum(ta->MapSizeX, (int)ta->GameScreenWidth, margins.left, margins.right);
+		lowY = CameraBounds::Minimum(ta->MapSizeY, (int)ta->GameScreenHeight, margins.top, margins.bottom);
 	}
 	*x = max(lowX, min(*x, GetMaxScrollX()));
 	*y = max(lowY, min(*y, GetMaxScrollY()));

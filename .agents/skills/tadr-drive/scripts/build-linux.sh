@@ -48,7 +48,7 @@ for d in "${EXTRA[@]}"; do CLFLAGS+=("/D${d#-D}"); done
 
 # The sources the project compiles, in project order (no file is excluded from the build).
 mapfile -t SRCS < <(grep -o '<ClCompile Include="[^"]*"' ddraw.vcxproj | sed 's/.*Include="//; s/"$//; s#\\#/#g')
-NEWEST_H=$(find . \( -iname '*.h' -o -iname '*.hpp' \) -printf '%T@\n' | sort -n | tail -1)
+NEWEST_H=$(find . ../widgets \( -iname '*.h' -o -iname '*.hpp' \) -printf '%T@\n' | sort -n | tail -1)
 
 todo=()
 for s in "${SRCS[@]}"; do
@@ -66,12 +66,18 @@ for s in "${SRCS[@]}"; do
 		todo+=("$s|$o")
 	fi
 done
+"$TADR/src/3rdparty/luajit/build-linux.sh"
 echo "tdraw $CONF$SUFFIX: ${#todo[@]} of ${#SRCS[@]} sources to compile"
 
 export MSVC
 [ ${#todo[@]} -eq 0 ] || printf '%s\n' "${todo[@]}" | xargs -P "$JOBS" -I{} bash -c '
 	s="${1%%|*}"; o="${1##*|}"; shift
 	rm -f "$o"                  # a failed compile must leave no object behind to be linked
+	# The .c files are the widget host: C, and /Gd as the LuaJIT headers expect.
+	case "$s" in *.c)
+		for f; do shift; case "$f" in /Gz|/TP) ;; *) set -- "$@" "$f";; esac; done
+		set -- "$@" /TC /Gd "/I../3rdparty/luajit/src" "/I../3rdparty/luajit/out";;
+	esac
 	"$MSVC/cl" "$@" "/Fo$o" "$s" 2>&1 | grep -v -E "^[^ ]+\.(cpp|CPP|c)\s*$" || true
 	[ -f "$o" ] && [ "$o" -nt "$s" ] || { echo "COMPILE FAILED: $s"; exit 255; }
 ' _ {} "${CLFLAGS[@]}"
@@ -81,7 +87,7 @@ export MSVC
 objs=(); for s in "${SRCS[@]}"; do objs+=("$OBJ/$(echo "$s" | tr '/' '_' | sed 's/\.[^.]*$//').obj"); done
 "$MSVC/link" /nologo /DLL /MACHINE:X86 /INCREMENTAL:NO /DEF:tdraw.def "/OUT:$OUT/tdraw.dll" \
 	"/MAP:$OUT/tdraw.map" "/IMPLIB:$OBJ/ddraw.lib" \
-	"${objs[@]}" "$OBJ/ddraw.res" \
+	"${objs[@]}" "$OBJ/ddraw.res" ../3rdparty/luajit/out/lua51.lib \
 	imm32.lib user32.lib kernel32.lib gdi32.lib advapi32.lib winspool.lib comdlg32.lib shell32.lib \
 	ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib
 echo "OK: $DDRAW/$OUT/tdraw.dll"

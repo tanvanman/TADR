@@ -18,6 +18,9 @@
 #include "megamaptastuff.h "
 #include "ProjectilesMap.h"
 #include "MegamapControl.h"
+#if LUA_WIDGETS_ENABLE
+#include "FloatingHud.h"
+#endif
 #include "fullscreenminimap.h"
 #include "dialog.h"
 #include "gaf.h"
@@ -62,6 +65,7 @@ FullScreenMinimap::FullScreenMinimap(BOOL Doit, int FPSlimit)
 	IDDrawSurface::OutptTxt ( "FullScreenMinimap init");
 	LoadMap_hook= NULL;
 	BuiltInMinimapReady_hook= NULL;
+	Widget_p= NULL;
 	MyMinimap_p= NULL;
 	GameDrawer= NULL;
 	UnitsMap= NULL;
@@ -168,6 +172,9 @@ FullScreenMinimap::FullScreenMinimap(BOOL Doit, int FPSlimit)
 
 FullScreenMinimap::~FullScreenMinimap (void)
 {
+#if LUA_WIDGETS_ENABLE
+	FreeWidgetPicture ( );
+#endif
 
 	if (NULL!=LoadMap_hook)
 	{
@@ -238,6 +245,27 @@ FullScreenMinimap::~FullScreenMinimap (void)
 	}
 }
 
+// The units' layer at a size, with the options of the megamap's own.
+UnitsMinimap * FullScreenMinimap::NewUnitsMap (int Width, int Height)
+{
+	return new UnitsMinimap (  this, Width, Height,
+		MyConfig->GetIniInt ( "MegamapRadarMinimum", -1),
+		MyConfig->GetIniInt ( "MegamapSonarMinimum", -1),
+		MyConfig->GetIniInt ( "MegamapSonarJamMinimum", -1),
+		MyConfig->GetIniInt ( "MegamapRadarJamMinimum", -1),
+		MyConfig->GetIniInt ( "MegamapAntiNukeMinimum", -1),
+		MyConfig->GetIniInt ( "MegamapWeapon1Color", -1),
+		MyConfig->GetIniInt ( "MegamapWeapon2Color", -1),
+		MyConfig->GetIniInt ( "MegamapWeapon3Color", -1),
+		MyConfig->GetIniInt ( "MegamapRadarColor", -1),
+		MyConfig->GetIniInt ( "MegamapSonarColor", -1),
+		MyConfig->GetIniInt ( "MegamapRadarJamColor", -1),
+		MyConfig->GetIniInt ( "MegamapSonarJamColor", -1),
+		MyConfig->GetIniInt ( "MegamapAntinukeColor", -1),
+		MyConfig->GetIniBool ( "UnderAttackFlash", FALSE),
+		DataShare->PlayerDotColors);
+}
+
 void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen)
 {
 	if (!(IDirectDraw*)LocalShare->TADirectDraw)
@@ -246,6 +274,9 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 	}
 
 	QuitMegaMap ( );
+#if LUA_WIDGETS_ENABLE
+	FreeWidgetPicture ( );
+#endif
 	if (MyMinimap_p)
 	{
 		delete MyMinimap_p;
@@ -264,6 +295,16 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 
 	int GameWidth= GameScreen->right- GameScreen->left;
 	int GameHeight= GameScreen->bottom- GameScreen->top;
+#if LUA_WIDGETS_ENABLE
+	// The floating HUD's parts lie on the map's edges; the picture stays clear of them. The hidden
+	// margin is as wide as the parts, so the visible map less that margin is what is left.
+	const bool floating= FloatingHud::FrameIsLarger ( );
+	if (floating)
+	{
+		GameWidth-= FloatingHud::MARGIN_LEFT;
+		GameHeight-= FloatingHud::MARGIN_TOP+ FloatingHud::MARGIN_BOTTOM;
+	}
+#endif
 
 	POINT MinimapAspect;
 
@@ -276,6 +317,14 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 		MyMinimap_p->PictureInfo ( NULL, &MinimapAspect);
 
 		GameDrawer->TAWGameAreaRect ( &MegaMapInscren);
+#if LUA_WIDGETS_ENABLE
+		if (floating)
+		{
+			MegaMapInscren.left+= FloatingHud::MARGIN_LEFT;
+			MegaMapInscren.top+= FloatingHud::MARGIN_TOP;
+			MegaMapInscren.bottom-= FloatingHud::MARGIN_BOTTOM;
+		}
+#endif
 
 		MegamapWidth= MinimapAspect.x;
 		MegamapHeight= MinimapAspect.y;
@@ -303,6 +352,13 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 		MegaMapInscren.bottom= MegaMapInscren.top+ MegamapHeight;
 		MegaMapInscren.left= MegaMapInscren.left+ MegamapRect.left;
 		MegaMapInscren.right= MegaMapInscren.left+ MegamapWidth;
+#if LUA_WIDGETS_ENABLE
+		// MegamapRect is a place in the game area's picture, which starts under the hidden margin.
+		if (floating)
+		{
+			OffsetRect ( &MegamapRect, FloatingHud::MARGIN_LEFT, FloatingHud::MARGIN_TOP);
+		}
+#endif
 
 		TAMAPTAPos.left= 0;
 		TAMAPTAPos.top= 0;
@@ -338,22 +394,7 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 		MaxIconWidth= MyConfig->GetIniInt ( "MaxIconWidth", ICONMAXWIDTH) ;
 		MaxIconHeight=  MyConfig->GetIniInt ( "MaxIconHeight", ICONMAXHEIGHT) ;
 		
-		UnitsMap= new UnitsMinimap (  this, MinimapAspect.x, MinimapAspect.y,
-			MyConfig->GetIniInt ( "MegamapRadarMinimum", -1),
-			MyConfig->GetIniInt ( "MegamapSonarMinimum", -1),
-			MyConfig->GetIniInt ( "MegamapSonarJamMinimum", -1),
-			MyConfig->GetIniInt ( "MegamapRadarJamMinimum", -1),
-			MyConfig->GetIniInt ( "MegamapAntiNukeMinimum", -1),
-			MyConfig->GetIniInt ( "MegamapWeapon1Color", -1),
-			MyConfig->GetIniInt ( "MegamapWeapon2Color", -1),
-			MyConfig->GetIniInt ( "MegamapWeapon3Color", -1),
-			MyConfig->GetIniInt ( "MegamapRadarColor", -1),
-			MyConfig->GetIniInt ( "MegamapSonarColor", -1),
-			MyConfig->GetIniInt ( "MegamapRadarJamColor", -1),
-			MyConfig->GetIniInt ( "MegamapSonarJamColor", -1),
-			MyConfig->GetIniInt ( "MegamapAntinukeColor", -1),
-			MyConfig->GetIniBool ( "UnderAttackFlash", FALSE),
-			DataShare->PlayerDotColors);
+		UnitsMap= NewUnitsMap ( MinimapAspect.x, MinimapAspect.y);
 		//UnitsMap->InitSurface ( (IDirectDraw*)LocalShare->TADirectDraw, !VsyncOn);
 
 
@@ -629,6 +670,146 @@ void FullScreenMinimap::Blit(LPDIRECTDRAWSURFACE DestSurf)
 	}
 }
 
+#if LUA_WIDGETS_ENABLE
+// ---------------------------------------------------------------- the megamap for the Lua widgets
+
+// A second set of the megamap's layers, at the size a widget draws it. The terrain is the
+// megamap's own, made smaller once; the fog, the projectiles and the units are drawn anew at most
+// as often as the megamap's own.
+struct WidgetLayers
+{
+	int askW, askH;                 // the room it was asked for
+	int w, h;                       // the map's proportions inside it
+	std::vector<BYTE> terrain;
+	std::vector<BYTE> picture;      // what the widget is given
+	MappedMap* mapped;
+	UnitsMinimap* units;
+	ProjectileMap* projectiles;
+	DWORD made;
+	bool ready;
+};
+
+// Each pixel the average of the ones it stands for, then the nearest of the colours the terrain
+// has, as the megamap's own downscaler does.
+static void ShrinkTerrain(const BYTE* from, int fromW, int fromH, BYTE* to, int w, int h)
+{
+	const BYTE* pal = MegamapColormap();
+	MegamapPaletteSubset subset;
+	BuildMegamapPaletteSubsetFromImage(&subset, pal, from, fromW, fromH, fromW);
+	int rgb[256][3];
+	for (int i = 0; i < 256; ++i)
+		MegamapIndexRGB(pal, (BYTE)i, &rgb[i][0], &rgb[i][1], &rgb[i][2]);
+	for (int y = 0; y < h; ++y)
+	{
+		const int top = y * fromH / h, bottom = max(top + 1, (y + 1) * fromH / h);
+		for (int x = 0; x < w; ++x)
+		{
+			const int left = x * fromW / w, right = max(left + 1, (x + 1) * fromW / w);
+			int r = 0, g = 0, b = 0, n = 0;
+			for (int sy = top; sy < bottom; ++sy)
+				for (int sx = left; sx < right; ++sx)
+				{
+					const int* c = rgb[from[sy * fromW + sx]];
+					r += c[0]; g += c[1]; b += c[2]; ++n;
+				}
+			to[y * w + x] = subset.count ? MegamapSnap(&subset, r / n, g / n, b / n) : MegamapNearestIndex(pal, r / n, g / n, b / n);
+		}
+	}
+}
+
+void FullScreenMinimap::FreeWidgetPicture ()
+{
+	if (!Widget_p)
+		return;
+	delete Widget_p->projectiles;
+	if (Widget_p->units)
+	{
+		Widget_p->units->ReleaseSurface ( );
+		delete Widget_p->units;
+	}
+	delete Widget_p->mapped;
+	delete Widget_p;
+	Widget_p= NULL;
+}
+
+bool FullScreenMinimap::WidgetPicture (int Width, int Height, const BYTE ** Bits, int * Pitch, int * PicWidth, int * PicHeight)
+{
+	LPBYTE terrain = NULL;
+	POINT size = { 0, 0 };
+	if (!Do_b || !MyMinimap_p || !UnitsMap || TAInGame != DataShare->TAProgress
+		|| gameingstate::EXITGAME == (*TAmainStruct_PtrPtr)->GameStateMask || !LocalShare->TADirectDraw
+		|| Width < 8 || Height < 8 || Width > 2048 || Height > 2048)
+		return false;
+	MyMinimap_p->PictureInfo ( &terrain, &size);
+	if (!terrain || size.x < 8 || size.y < 8)
+		return false;
+
+	if (Widget_p && (Widget_p->askW != Width || Widget_p->askH != Height))
+		FreeWidgetPicture ( );
+	if (!Widget_p)
+	{
+		WidgetLayers* l = new WidgetLayers ( );
+		l->askW = Width;
+		l->askH = Height;
+		// the megamap's proportions; never larger than its own picture
+		l->w = min(Width, size.x);
+		l->h = l->w * size.y / size.x;
+		if (l->h > Height)
+		{
+			l->h = Height;
+			l->w = max(1, l->h * size.x / size.y);
+		}
+		l->terrain.resize ( l->w * l->h);
+		l->picture.resize ( l->w * l->h);
+		ShrinkTerrain ( terrain, size.x, size.y, &l->terrain[0], l->w, l->h);
+		l->mapped = new MappedMap ( l->w, l->h);
+		l->units = NewUnitsMap ( l->w, l->h);
+		l->units->ReSet ( l->w, l->h);
+		l->units->InitSurface ( (IDirectDraw*)LocalShare->TADirectDraw, FALSE);
+		l->projectiles = new ProjectileMap ( this, l->units);
+		l->made = 0;
+		l->ready = false;
+		Widget_p = l;
+	}
+
+	WidgetLayers* l = Widget_p;
+	const DWORD now = GetTickCount ( );
+	if (!l->ready || !megamapFps || now - l->made >= (DWORD)(1000 / megamapFps))
+	{
+		PROFILE_SCOPE("MM.Widget");
+		POINT aspect = { l->w, l->h };
+		LPBYTE bits = &l->terrain[0];
+		if (DrawMapped && MM_TryNowDrawMapped ( l->mapped, bits, &aspect))
+			MM_TryMappedPictureInfo ( l->mapped, &bits, &aspect);
+		if (aspect.x != l->w || aspect.y != l->h)
+			return false;
+		// only on a copy: the terrain is kept for the next time
+		if (DrawProjectile && bits != &l->terrain[0])
+			MM_TryNowDrawProjectile ( l->projectiles, bits, &aspect);
+		const BYTE* from = bits;
+		int pitch = l->w;
+		LPBYTE locked = NULL;
+		POINT lockedSize = { 0, 0 };
+		if (DrawUnits && MM_TryNowDrawUnits ( l->units, bits, &aspect) && l->units->LockOn ( &locked, &lockedSize) && locked)
+		{
+			from = locked;
+			pitch = lockedSize.x;
+		}
+		for (int y = 0; y < l->h; ++y)
+			memcpy ( &l->picture[y * l->w], from + y * pitch, l->w);
+		if (locked)
+			l->units->Unlock ( locked);
+		l->made = now;
+		l->ready = true;
+	}
+	*Bits = &l->picture[0];
+	*Pitch = l->w;
+	*PicWidth = l->w;
+	*PicHeight = l->h;
+	return true;
+}
+#endif
+
 void FullScreenMinimap::LockBlit_MEGA (LPVOID lpSurfaceMem, int dwWidth,int dwHeight, int lPitch)
 {
 	if (Do_b
@@ -734,6 +915,9 @@ void FullScreenMinimap::InitSurface (LPDIRECTDRAW TADD)
 
 void FullScreenMinimap::ReleaseSurface (void) 
 {
+#if LUA_WIDGETS_ENABLE
+	FreeWidgetPicture ( );
+#endif
 	if (GameDrawer)
 	{
 		GameDrawer->ReleaseSurface ( );

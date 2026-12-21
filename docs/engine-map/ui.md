@@ -1181,8 +1181,13 @@ that is not G does not count.
   `main+0x1431F`/`+0x14323` divided by 16 at `+0x24`/`+0x28` of that copy, and the screen's
   half-size at `+0x1C`/`+0x20`, and centres the cursor there (`0x4C22F0` at half of `0x4B6700` and
   `0x4B6710`). While `main+0x2CDF` is set the mouse handler gives every record to `0x41CD50`
-  (`0x499387..0x499391`). A mouse-owned view mode [INFERRED: a drag scroll]; the wiki does not
-  model it, and a type-0 Ctrl + right press does nothing in its simulations.
+  (`0x499387..0x499391`). It is a drag scroll [DISASSEMBLED 2026-12-21]: `0x41CD50` sets the eye to
+  the saved one plus a quarter of the pointer's distance from the screen's middle, in 16-pixel cells,
+  saves it again and puts the pointer back at the middle (`0x41CE4E`); a record without `MK_RBUTTON` ends
+  the mode and returns the pointer to where the press was (`0x41CE59..0x41CE79`), as `0x41CD20`
+  does. `0x4C22F0(x, y)` is `SetCursorPos` (import slot `0x4FC354`, called at `0x4C22FA`), and these
+  two functions and `0x41CC60` are its only callers (`0x41CD08`, `0x41CD3B`, `0x41CE4E`, `0x41CE79`).
+  The wiki does not model it, and a type-0 Ctrl + right press does nothing in its simulations.
 - **MEASURED** on a retail skirmish at Interface Type 0, an ARMCK selected, its order chain and
   `main+0x2CBE` (the cursor) read back:
 

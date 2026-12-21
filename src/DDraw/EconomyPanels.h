@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config.h"
 #include "oddraw.h"
 #include "tamem.h"
 #include <array>
@@ -23,6 +24,12 @@ public:
         double metalConsumed, double energyConsumed,
         unsigned char flag);
     static void ResetPacketSamples();
+#if LUA_WIDGETS_ENABLE
+    // The player's income and use a second, metal before energy, out of their packets. False while unknown.
+    static bool PacketRates(const PlayerStruct& player, int slot, double (&made)[2], double (&spent)[2]);
+    // Who is here watches: a replay, or as a spectator. They see every player's economy.
+    static bool Observing();
+#endif
 
 private:
     static const int Width = 184;
@@ -59,6 +66,10 @@ private:
         double counters[4] = {}, rates[4] = {};
     };
     static std::array<RateSample, 10> s_packetRates;
+#if LUA_WIDGETS_ENABLE
+    static const RateSample* PacketSample(const PlayerStruct& player, int slot);
+    static bool Fresh(const RateSample& sample);
+#endif
     static unsigned s_packetSeq;
     std::array<RateSample, 10> m_rates;
     unsigned m_packetSeq = 0;

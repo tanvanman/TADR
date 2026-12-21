@@ -17,6 +17,13 @@ exe. Its [engine pages](https://github.com/Code-Herder/ta-impure-patch/tree/main
 parallel map that is updated often, so they may explain addresses this one doesn't. Check what they say against the exe,
 which has the last word.
 
+## Lua widgets
+
+HUD widgets are small Lua files that draw on the screen or stand in for parts of TA's HUD.
+
+- [How to use and write them](src/widgets/examples/README.md)
+- [Reference: every function, by topic](docs/lua-widgets.md)
+
 ## Agent skills
 
 TADR skills follow the Agent Skills format (https://agentskills.io) and thus are stored under

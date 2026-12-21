@@ -28,7 +28,7 @@ def add_parsers(sub):
     cl.add_argument("--right", action="store_true", help="right click (orders)")
     cl.add_argument("--device", action="store_true",
                     help="x,y are CLIENT-AREA pixels: the DLL converts them as a hardware click's "
-                         "(TADR draws 1:1, so they are the game's own)")
+                         "(the game's own, except with the Minimalistic Left Sidebar)")
 
     wh = _verb(sub, "wheel", tokens.cmd_wheel, "turn the mouse wheel (scroll a list)")
     wh.add_argument("name")

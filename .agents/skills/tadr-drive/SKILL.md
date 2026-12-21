@@ -111,7 +111,7 @@ tadr-cli skirmish p1 --mapping mapped --los permanent      # menu -> in game, re
 tadr-cli ui p1                      # the screen's gadgets, by name
 tadr-cli ui p1 click SINGLE         # act on one by name
 tadr-cli keys p1 s ctrl+a "down:shift" pclick:400,300 "up:shift"
-tadr-cli click p1 320 240           # game pixels (TADR draws 1:1)
+tadr-cli click p1 320 240           # the game's own pixels
 tadr-cli roster p1 --json           # live units, their world and screen points
 tadr-cli eye p1 1200 900            # pin the camera; --release frees it
 tadr-cli shot p1 -o p1.png          # the game's screen
@@ -132,8 +132,11 @@ and lets up every key it held.
   delete home end pause f1`…`f12`, letters, digits), combos (`ctrl+d`, `shift+2`, `ctrl+shift+a`),
   `char:c`, `down:<tok>`/`up:<tok>` to hold a key or `lbutton`/`rbutton`/`mbutton`, `mouse:x,y`,
   `pmove:x,y`, `click:x,y`, `rclick:x,y`, `pclick:x,y`, `prclick:x,y`, `click`, `rclick`, `wheel:n`,
-  `wheel:x,y,n`. The device tokens (`dclick:`, `dmove:`, `ddown:`, `dup:`, …) are the plain ones:
-  TADR draws the game 1:1.
+  `wheel:x,y,n`. A plain token's point is the game's own, the one `ui`, `roster` and `peek` give.
+  The device tokens (`dclick:`, `dmove:`, `ddown:`, `dup:`, …) take a pixel of the display, the one
+  a screenshot shows. The two are the same except in a game with the Minimalistic Left Sidebar, where TA
+  draws on a larger frame than the display: there, a plain point that is hidden or covered ends
+  `ERR not on the screen`.
 - **A click parks the pointer at the screen's centre** afterwards, and the pointer starts there
   (a pointer left on an edge scrolls the map for ever); `down:`/`up:` at a point do not park, which is how a drag is made:
   `ddown:x,y dmove:x2,y2 dup:x2,y2`.

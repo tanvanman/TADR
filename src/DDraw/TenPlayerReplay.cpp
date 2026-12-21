@@ -3,7 +3,7 @@
 #include "ReplayEconomyRates.h"
 #include "ReplayFunnelInfo.h"
 #include "HexDump.h"
-#if MODERN_ALLY_RESOURCE_UI_ENABLE
+#if MODERN_ALLY_RESOURCE_UI_ENABLE || LUA_WIDGETS_ENABLE
 #include "EconomyPanels.h"
 #endif
 
@@ -589,7 +589,7 @@ int __stdcall FunnelEconSampleProc(PInlineX86StackBuffer X86StrackBuffer)
 	const auto* pkt = *(const ResourcePacket28**)(X86StrackBuffer->Esp + 4);
 	PlayerStruct* player = *(PlayerStruct**)(X86StrackBuffer->Esp + 8);
 	SampleReplayEconomy(pkt, player);
-#if MODERN_ALLY_RESOURCE_UI_ENABLE
+#if MODERN_ALLY_RESOURCE_UI_ENABLE || LUA_WIDGETS_ENABLE
 	if (pkt && player)
 	{
 		EconomyPanels::RecordEconomyPacket(
