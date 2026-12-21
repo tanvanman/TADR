@@ -2,6 +2,10 @@
 
 Every function, callback and field a HUD widget has, by topic: what it takes, what it gives back, and where it does something you might not expect.
 
+https://github.com/user-attachments/assets/2dbeddd2-1b19-4d20-9e02-9f3f26ef8b9e
+
+*Escalation with its widgets and the Minimalistic Left Sidebar, in a build with `LUA_WIDGETS_ENABLE 1`. The feature is off in every mod's build for now: a mod turns it on in its `config_*.h`.*
+
 New to this? Start with [the guide and the example widgets](../src/widgets/examples/README.md), then come back to look things up.
 
 | | |
