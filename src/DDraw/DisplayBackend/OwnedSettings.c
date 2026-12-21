@@ -148,7 +148,7 @@ void TDrawDisplaySettingsInitialize(const char* iniPath)
  g_config.windowed=TRUE;
  g_config.fullscreen=TRUE;
  g_config.owned_native_window=FALSE;
- g_config.maintas=FALSE;
+ g_config.maintas=TRUE;
  g_config.boxing=FALSE;
  g_config.vsync=TRUE;
  g_config.border=TRUE;

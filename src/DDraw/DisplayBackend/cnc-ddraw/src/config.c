@@ -27,7 +27,7 @@ void cfg_load()
     g_config.window_rect.bottom = 0;
     g_config.fullscreen = TRUE;
     g_config.windowed = TRUE;
-    g_config.maintas = FALSE;
+    g_config.maintas = TRUE;
     g_config.aspect_ratio[0] = 0;
     g_config.boxing = FALSE;
     g_config.maxfps = -1;
