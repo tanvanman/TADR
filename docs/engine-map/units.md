@@ -728,6 +728,10 @@ index `+0xA6` holds.
   VTOL_Follow `0x40FD29`, the death message `0x48662E` and the destructor's kill credit
   `inc word [[+0xF0]+0xB8]` (`0x48699D..0x4869CA`) — so its slot is state after that unit dies;
   the saver writes 0 for a dead one.
+  **Another unit's death doesn't clear it** [DISASSEMBLED 2026-12-21]: the walk at a death (`0x489740`, called at
+  `0x486D75`) visits the dying unit's `+0xA2` chain, which `+0xF0` is not linked into. Once a create
+  reuses the slot, the survivors' `+0xF0` names the new unit, which never hit them. TADR clears it at
+  `0x486D7A` (`StaleAttackerGuard.cpp`).
 
 **What the values carry** — fields the saver writes raw or skips that the layout keeps as values:
 
@@ -998,7 +1002,7 @@ them runs below UNITINFOCount `main+0x1438F`, the count the engine's own loops o
 | def `+0x1A6`, i32 | `pitchscale` | stored at `0x42C1C5` (`0x503E08`); the bank's twin `0x43D1DB` |
 | def `+0x1FA`, u32 | the hit points at most | the build step loads it as a dword (`0x41BB26`) and widens it with a zero high dword to a qword `fild` (`0x41BB2C`, `0x41BB46`), so unsigned; its cap compares unsigned (`0x41BC79..0x41BC81`); the unit tick divides by it unsigned (`div` at `0x48AE8D`) |
 | `0x505200`, 11 signed bytes | the ground step's slope table, `25 55 70 85 100 100 75 50 25 20 15` in the pristine exe | its only reference in `.text` is `movsx eax, byte [eax+0x505205]` at `0x43CC61`, the index clamped to −5..5 first; RT_TYPES copies the eleven bytes from the running image, so a patched executable's table is the one a recording carries |
-| `main+0x142A3`, u32 | the sort buckets' columns | LoadMap sets it to `((main+0x14223 << 16) + 0x7FFFFF) >> 23` and the rows `main+0x142A7` the same from `main+0x14227` (`0x482C6C..0x482CA6`), the buckets' count rounded up to a multiple of 8 (`0x482CAE..0x482CBA`): the map's size in 128-unit cells, rounded up. Moon Quartet's 610-cell width gives 77, MEASURED by reproduction |
+| `main+0x142A3`, u32 | the sort buckets' columns | LoadMap sets it to `((main+0x14223 << 16) + 0x7FFFFF) >> 23` and the rows `main+0x142A7` the same from `main+0x14227` (`0x482C6C..0x482CA6`), the buckets' count rounded up to a multiple of 8 (`0x482CAE..0x482CBA`): the map's size in 128-unit cells, rounded up. Moon Quartet's 610-cell width gives 77, MEASURED by reproduction. The sum is a signed 32-bit one (`0x482C84..0x482C9D`), so an axis above 32,640 pixels (2,040 cells) comes out negative [DISASSEMBLED 2026-12-21] |
 
 The loader takes each of the five through `0x4C4800` (the key pushed at `0x42C129`, `0x42C14B`,
 `0x42C16F`, `0x42C18C`, `0x42C1A8`; `damagemodifier` follows at `0x42C1CF`), which finds the key by a

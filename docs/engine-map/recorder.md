@@ -493,7 +493,9 @@ and [[Impure GitHub] *Rebuild, takeover and rewind, measured*](https://github.co
     less the waterline def `+0x22C`, `0x43D712..0x43D75A`) through `0x48A9F0(unit, pos, move
     object +0x2E & 3)` (`0x43D775`), turned from `0x43E180` (`0x43D78E..0x43D7A1`), given its
     carrier's speed and velocity or zeroes (`0x43D7AB..0x43D7E8`), and `+0x110` bit 16 is cleared
-    (`0x43D7EB`). Otherwise the new position is the position plus the velocity and **the layer is
+    (`0x43D7EB`). `0x43E180(out, carrier, piece)` adds the carrier's turn `+0x64..+0x68` to the piece's
+    three angle words with no bound on the piece (`0x43E18D..0x43E1BF`): for −1, hidden cargo, it adds
+    the words at model `−4`, `−2` and `+0`, so that turn is garbage [DISASSEMBLED 2026-12-21]. Otherwise the new position is the position plus the velocity and **the layer is
     the move object's** `+0x2E & 3` (`0x43D7FF..0x43D839`); unchanged position and layer do
     nothing (`0x43D83D..0x43D854`), else it stamps `+0x2A` with GameTime (`0x43D85A..0x43D865`),
     moves the unit and writes `+0x2E` bit 2 = (`0x47DB70` answered 0) (`0x43D912..0x43D92C`)
@@ -2191,7 +2193,11 @@ GameTime + 90 to `+0xB0` and sets `+0x110` bit 12 (`0x4676C8..0x4676E8`). **`0x4
 first radar pass after the flip. It walks the record's list from `+0x09` to `+0x0D` and leaves at
 once when they are equal (`0x40B0EC..0x40B100`); the constructor zeroes both (`0x4091A1`,
 `0x4091A4`), so the pass at T sets neither field for a record made at T, unless something between the
-construction and the pass appends to the list [not read].
+construction and the pass appends to the list [not read]. **What it
+answers** [DISASSEMBLED 2026-12-21]: `stdcall(seat, pos, radius)`, `ret 0xC`, that one caller; 1 at the first
+unit of the seat's sight list within the radius, measured on x and z alone in whole world units
+(`dx² + dz² <= radius²`, signed, `0x40B16B`), whose `+0x110` has bit 28 set and bit 14 clear
+(`0x40B175..0x40B183`).
 
 **The order dispatchers clear `+0x06` before each handler call**: `0x43B7C0` stores 0 at `0x43B83D`
 and `0x43BAD0` at `0x43BB09`, after reading `+0x0A`, the deadline, against GameTime

@@ -173,3 +173,4 @@ Fix: turn the recorder's patch off where `tdraw.dll` has its own.
 | `ReclaimAssist.cpp:76` | `0x404C65` | that code is in Escalation's exe, not in retail | the comment says which exe it describes |
 | `GroundToAirGuard.h:121` | `0x43FBA9` loads `"FOLLOW_GROUND"` | `0x43FBAD` does | a comment |
 | `ExactFpu.cpp:119` | the test at `0x4FB83B` chooses between two returns of the same root | that test is at `0x4FB7DE`; `0x4FB83B` is the error exit | a comment |
+| `CobInterpreter.cpp:371-373` | on a refused create the mobile builders retry after 300 ticks (`0x40290C`) and the factory keeps the order (`0x4140BD`) | `0x40290C` is the factory's (BuildingBuild `0x402640`), which sleeps 300 ticks as MobileBuild and Resurrect do; `0x4140BD` is VTOL_MobileBuild's (`0x413D80`), which returns 8, so an aircraft builder's order is dropped [DISASSEMBLED 2026-12-21] | a comment |
