@@ -306,14 +306,16 @@ static void write_items(JOUT* out, const GUI2IDControl* g)
 
    GUIGADGET_SetListText takes a fifth argument — a u8 array, one byte per item,
    stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The restriction screen
-   stores its own block there without that bit (0x44C899, 0x44C8B7) and ORs bit 1
-   into its bytes (0x44C2F0..0x44C30A). It sets a row's byte as the row first
-   shows, so a row not yet shown holds what the allocator left there (MEASURED,
-   OTA on Windows). The listbox draw path reads any non-NULL pointer, and no
-   reader tests 0x800: a list of text draws a row grey when its byte is exactly 1
-   (0x4A1DFF), a list of pictures when bit 0 is set (0x4A21FD). A grey row can be
-   selected all the same: the list box reads the flags nowhere but in its
-   drawing. */
+   stores its own block there without that bit (0x44C899, 0x44C8B7). It writes
+   a row's byte, 0 or 1 (0x44BF79, 0x44C076, 0x44C2D0), then ORs 2 into it
+   (0x44BFB8, 0x44C30A). The drawing path writes the rows it shows (top +0xBC
+   plus the row, 0x44BF4C..0x44BFB8), and 0x44C220 every row whose unit it
+   matches, so a row neither shown nor matched holds what the allocator left
+   there (MEASURED, OTA on Windows). No reader tests 0x800: a list of text reads the
+   pointer when it is non-NULL and draws a row grey when its byte is exactly 1
+   (0x4A1DFF); a list of pictures reads it without a test and draws a row grey
+   when bit 0 is set (0x4A21F4, 0x4A21FD). A grey row can be selected all the
+   same: the list box reads the flags nowhere but in its drawing. */
 static void write_itemflags(JOUT* out, const GUI2IDControl* g)
 {
     const unsigned char* flags = g->itemflags;

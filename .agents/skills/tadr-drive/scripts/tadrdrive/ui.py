@@ -572,8 +572,13 @@ def _ui_select_row(inst: Inst, before: dict, g: dict, idx: int,
         if sel == seen:
             stalls += 1
             if stalls >= 3:
+                nxt = sel + (1 if idx > sel else -1)
+                seps = hits[0].get("separator") or []
+                why = (f'#{nxt} is a "&G" separator row, which the arrow keys never stop on'
+                       if 0 <= nxt < len(seps) and seps[nxt] else
+                       'the game stopped taking the arrow keys')
                 die(f'{g["name"]} stopped moving at #{sel} on the way to #{idx}, over three '
-                    'rounds — a "&G" separator row is in the way: the arrow keys never stop on one')
+                    f'rounds — {why}')
         else:
             stalls = 0
         seen = sel
