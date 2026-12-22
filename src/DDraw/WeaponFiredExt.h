@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "config.h"
+
 // Extended weapon-fired packet for IDs >= 256.
 //
 // TA's WEAPON_FIRED_0D packet carries the weapon ID as a single byte at
@@ -44,10 +46,24 @@ static_assert(sizeof(WeaponFiredExtMessage) == 65,
 static_assert(offsetof(WeaponFiredExtMessage, pad) + sizeof(WeaponFiredExtMessage::pad) == 65,
               "pad must occupy through byte 64; byte 64 must remain zero-init");
 
+// A second message of the same layout, ChatHijackId::ExtraWeaponFired (0x33), carries the shot of
+// a weapon past a unit's third (EXTRA_WEAPONS_ENABLE, ExtraWeapons.h): its 0x0D payload has the
+// slot's number, 3 to 15, in byte +0x23, where the engine's own packet only ever holds 0 to 2 and a
+// game without ExtraWeapons would read past the unit. So that payload never travels as a 0x0D, and
+// a client or a replay that does not know the id drops the shot.
+
 namespace WeaponFiredExt {
-    // Install send-side and receive-side hooks. Idempotent.
+    // Install send-side and receive-side hooks. Idempotent. With TDRAW_EXTENDED_WEAPON_IDS the
+    // ids >= 256; with EXTRA_WEAPONS_ENABLE the slots past the third.
     void Install();
 
     // Tear down hooks.
     void Shutdown();
+
+#if EXTRA_WEAPONS_ENABLE
+    // How many shots of weapons past the third left this game as an ExtraWeaponFired message,
+    // how many of them were held back (their weapon was not found), and how many messages
+    // arrived and were played. For the debug pipe's `weapons` command.
+    void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received);
+#endif
 }

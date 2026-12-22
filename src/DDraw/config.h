@@ -266,6 +266,28 @@
 // 1: that rewrites the code this replaces (CobInterpreter.h). Every config_*.h must
 // define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
+// EXTRA_WEAPONS_ENABLE -- up to sixteen weapons a unit: Weapon4= to Weapon16= and
+// wN_badTargetCategory= in a unit's FBI (ExtraWeapons.h, docs/extra-weapons.md). It changes what
+// units can do, so every player needs the same build with the same value: a game with it and a
+// game without disagree on the checksum of each type that names a fourth weapon, and the engine
+// then leaves those types out of the game on every machine. For a unit with more than three
+// weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so it does not install
+// where another DLL has patched that loop, the lob solver, the interceptor search's call or the
+// slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
+// WeaponAimNTrajectory with UseInterceptsOnlyList, WeaponsIDPatch); the recorder DLLs TADR ships
+// hold none of them. Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no
+// fallback here).
+#ifndef EXTRA_WEAPONS_ENABLE
+#error "config_*.h must define EXTRA_WEAPONS_ENABLE"
+#endif
+#if EXTRA_WEAPONS_ENABLE != 0 && EXTRA_WEAPONS_ENABLE != 1
+#error "EXTRA_WEAPONS_ENABLE must be 0 or 1"
+#endif
+// TargetCandidates.cpp stands at the weapon scan's calls and hands the scanned units on.
+#if EXTRA_WEAPONS_ENABLE && !FAST_SIMULATION_ENABLE
+#error "EXTRA_WEAPONS_ENABLE requires FAST_SIMULATION_ENABLE"
+#endif
+
 #ifndef COB_INTERPRETER_ENABLE
 #error "config_*.h must define COB_INTERPRETER_ENABLE"
 #endif

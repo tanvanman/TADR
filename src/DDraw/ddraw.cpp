@@ -82,6 +82,7 @@ using namespace std;
 #include "SelfHealRate.h"
 #include "ArenaCapacityFix.h"
 #include "TargetCandidates.h"
+#include "ExtraWeapons.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
 #include "ExactFpu.h"
@@ -345,7 +346,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TDRAW_EXTENDED_WEAPON_IDS
 		WeaponIdOverflow::Install();
-		WeaponFiredExt::Install();
+#endif
+#if TDRAW_EXTENDED_WEAPON_IDS || EXTRA_WEAPONS_ENABLE
+		WeaponFiredExt::Install();           // with EXTRA_WEAPONS_ENABLE alone: only its send hook at 0x451DF0 and the 0x33 message
 #endif
 		// After WeaponFiredExt: both hook ReceiveWeaponFired, but at different
 		// addresses (0x0049D27E entry vs 0x0049D42A dispatch), so they do not
@@ -365,6 +368,13 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ParticleWalk::Install();
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
+#endif
+#if EXTRA_WEAPONS_ENABLE
+		// Function entries: 0x49E070, 0x49E1A0, 0x43E2E0, 0x43E240, 0x43E1E0, 0x406F80, 0x4897E0, 0x4898B0, 0x489800, 0x48A060, 0x48A0A0, 0x48A0F0, 0x48A160, 0x49ADF0, 0x48A190, 0x42B370.
+		// Splices: 0x42D2E0, 0x42CEF2, 0x42B004, 0x49D364, 0x49CB86, 0x49CD41, 0x49CF65, 0x49D5B9, 0x49D63B, 0x49D6A3, 0x49D7D9, 0x49D9D4, 0x49DAD5, 0x49DB8D, 0x49DC27, 0x49DCA4, 0x49DD78, 0x49DE73, 0x40B965, 0x40B9FD, 0x49AAA5, 0x49ABC6, 0x48A1F6, 0x4039BE.
+		// Patches: 0x49CBAE, 0x49CD69, 0x49CF8D, 0x49D7EB. It reads, and stays out unless they are stock, 0x406FB4, 0x49AA50, 0x49E21E, 0x49E2E8, 0x49E35D, 0x49E4EC, 0x49DC2F, 0x485F04, 0x4860AC, 0x4862C4.
+		// After TABugFix (the jump at 0x49D120) and TargetCandidates (the weapon scan's two calls), which it asks for.
+		ExtraWeapons::Install();
 #endif
 #if COB_INTERPRETER_ENABLE
 		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
@@ -505,8 +515,10 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		ShareUnitSettings::Shutdown();
 		UnitIdentity::Shutdown();
-#if TDRAW_EXTENDED_WEAPON_IDS
+#if TDRAW_EXTENDED_WEAPON_IDS || EXTRA_WEAPONS_ENABLE
 		WeaponFiredExt::Shutdown();
+#endif
+#if TDRAW_EXTENDED_WEAPON_IDS
 		WeaponIdOverflow::Shutdown();
 #endif
 #if REPAIR_RATE_FIX_ENABLE
@@ -517,6 +529,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
+#endif
+#if EXTRA_WEAPONS_ENABLE
+		ExtraWeapons::Shutdown();
 #endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Shutdown();

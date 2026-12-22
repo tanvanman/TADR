@@ -1,5 +1,8 @@
 #include "WeaponFiredExt.h"
+#include "config.h"
 #include "ChatHijackIds.h"
+#include "ExtraWeapons.h"
+#include "iddrawsurface.h"
 #include "PacketChatRouter.h"
 #include "WeaponIdOverflow.h"
 #include "tamem.h"
@@ -24,6 +27,10 @@ thread_local uint16_t t_pendingFullId = 0;
 // hook must not recursively interpret it.
 thread_local bool t_inBroadcastHook = false;
 
+#if EXTRA_WEAPONS_ENABLE
+unsigned g_extraSent, g_extraDropped, g_extraReceived;   // WeaponFiredExt::ExtraShots()
+#endif
+
 // ---- hook objects ----------------------------------------------------------
 
 InlineSingleHook* g_broadcastHook   = nullptr;
@@ -31,21 +38,26 @@ InlineSingleHook* g_receiveEdxHook  = nullptr;
 
 // ---- helpers ---------------------------------------------------------------
 
-bool IsWeaponFiredExtMessage(const WeaponFiredExtMessage& m)
+bool IsWeaponFiredExtMessage(const WeaponFiredExtMessage& m, unsigned char msgId = ChatHijackId::WeaponFiredExt)
 {
     return m.chatByte == 0x05
         && m.nullText == 0x00
-        && m.msgId    == ChatHijackId::WeaponFiredExt
+        && (unsigned char)m.msgId == msgId
         && m.size     == sizeof(WeaponFiredExtMessage);
 }
 
 // Look up the firing weapon from a 0x0D packet payload. shooterIdx is the
 // UnitInGameIndex at +0x21; weaponSlot at +0x23 selects which of the unit's
-// up to three UnitWeapons fired. Returns nullptr if any lookup fails.
+// UnitWeapons fired (three, or with EXTRA_WEAPONS_ENABLE up to sixteen). Returns
+// nullptr if any lookup fails.
 WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 {
     const uint16_t shooterIdx = *(const uint16_t*)(buf + 0x21);
+#if EXTRA_WEAPONS_ENABLE
+    const uint8_t  weaponSlot = buf[0x23];      // 0 to 15: ExtraWeapons' fire code writes the slot's number
+#else
     const uint8_t  weaponSlot = (uint8_t)(buf[0x23] & 0x03);
+#endif
     if (shooterIdx == 0) return nullptr;
 
     TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
@@ -53,6 +65,16 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 
     UnitStruct* shooter = (UnitStruct*)((char*)taPtr->BeginUnitsArray_p
                                         + (size_t)shooterIdx * sizeof(UnitStruct));
+#if EXTRA_WEAPONS_ENABLE
+    if (weaponSlot >= 3)
+    {
+        // Past the third, the slot is ExtraWeapons'; null past the unit's own count, and for a
+        // record that holds no unit. Asked before the test below, which a building fails: its
+        // record begins with a null pointer (docs/engine-map/tadr-mismatches.md).
+        const UnitWeaponSlot* slot = ExtraWeapons::Slot(shooter, weaponSlot);
+        return slot ? slot->Weapon : nullptr;
+    }
+#endif
     if (!shooter || shooter->IsUnit == 0) return nullptr;
 
     // UnitStruct embeds three UnitWeapon-shaped sub-records starting at
@@ -83,6 +105,8 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 //   * Not a WEAPON_FIRED_0D packet      -> pass through
 //   * Firing weapon resolves to id<256  -> pass through (legacy 0x0D unchanged)
 //   * Firing weapon resolves to id>=256 -> emit WeaponFiredExt instead, suppress original
+//   * Slot number at +0x23 is 3 or more  -> emit ExtraWeaponFired instead, suppress original
+//     (EXTRA_WEAPONS_ENABLE; whatever the weapon's id, which the message carries too)
 constexpr DWORD kBroadcastHookAddr = 0x00451DF0u;
 constexpr DWORD kBroadcastHookLen  = 6u;
 
@@ -111,10 +135,25 @@ int __stdcall BroadcastEntryHook(PInlineX86StackBuffer pBuf)
         return 0;
 
     WeaponStruct* w = WeaponFromPacket0D(buffer);
+#if EXTRA_WEAPONS_ENABLE
+    // A slot number past 2 never leaves as a 0x0D: a game without ExtraWeapons would take it
+    // for an offset into the unit.
+    const bool extraSlot = buffer[0x23] >= 3;
+    if (extraSlot && (!w || WeaponIdOverflow::GetId(w) < 0))
+    {
+        if (g_extraDropped++ < 4)
+            IDDrawSurface::OutptFmtTxt("[WeaponFiredExt] a shot of weapon %u of unit %u was not sent: weapon record %p, id %d",
+                buffer[0x23] + 1u, *(const uint16_t*)(buffer + 0x21), w, w ? WeaponIdOverflow::GetId(w) : -1);
+        pBuf->rtnAddr_Pvoid = (LPVOID)&BroadcastSuppressEpilogue;
+        return X86STRACKBUFFERCHANGE;
+    }
+#else
+    const bool extraSlot = false;
+#endif
     if (!w)
         return 0;
     const int fullId = WeaponIdOverflow::GetId(w);
-    if (fullId < 0 || fullId < WeaponIdOverflow::kBaseCapacity)
+    if (!extraSlot && (fullId < 0 || fullId < WeaponIdOverflow::kBaseCapacity))
         return 0;  // base-array weapon — let legacy 0x0D broadcast as normal
 
     // Build extended packet and broadcast it. Re-entrance flag prevents the
@@ -123,7 +162,7 @@ int __stdcall BroadcastEntryHook(PInlineX86StackBuffer pBuf)
     std::memset(&ext, 0, sizeof(ext));
     ext.chatByte     = 0x05;
     ext.nullText     = 0x00;
-    ext.msgId        = ChatHijackId::WeaponFiredExt;
+    ext.msgId        = (char)(extraSlot ? ChatHijackId::ExtraWeaponFired : ChatHijackId::WeaponFiredExt);
     ext.size         = sizeof(ext);
     ext.fullWeaponId = (uint16_t)fullId;
     std::memcpy(ext.packet0D, buffer, sizeof(ext.packet0D));
@@ -131,6 +170,9 @@ int __stdcall BroadcastEntryHook(PInlineX86StackBuffer pBuf)
     t_inBroadcastHook = true;
     HAPI_BroadcastMessage(fromPID, (const char*)&ext, sizeof(ext));
     t_inBroadcastHook = false;
+#if EXTRA_WEAPONS_ENABLE
+    g_extraSent += extraSlot;
+#endif
 
     // Suppress the original 0x0D broadcast — redirect to a stub that
     // returns 0 with __stdcall arg cleanup.
@@ -161,6 +203,23 @@ void HandleWeaponFiredExt(unsigned /*fromDpid*/, const void* buf)
 
     t_pendingFullId = 0;
 }
+
+#if EXTRA_WEAPONS_ENABLE
+// The same for a shot of a weapon past the third. Without ExtraWeapons in place the engine's
+// receiver would read past the unit for its slot, so the shot is dropped.
+void HandleExtraWeaponFired(unsigned /*fromDpid*/, const void* buf)
+{
+    const WeaponFiredExtMessage* m = (const WeaponFiredExtMessage*)buf;
+    if (!m || !IsWeaponFiredExtMessage(*m, ChatHijackId::ExtraWeaponFired) || !ExtraWeapons::Installed())
+        return;
+    // An id of 256 or more needs the read hook below, which only TDRAW_EXTENDED_WEAPON_IDS
+    // installs; a smaller one is the byte the payload already carries at +0x19.
+    t_pendingFullId = m->fullWeaponId;
+    kReceiveWeaponFired(0, m->packet0D);
+    t_pendingFullId = 0;
+    ++g_extraReceived;
+}
+#endif
 
 // ---- receive-side: ReceiveWeaponFired EDX substitution ---------------------
 
@@ -215,17 +274,43 @@ void Install()
 {
     if (g_broadcastHook)
         return;
+#if !TDRAW_EXTENDED_WEAPON_IDS
+    // Hooked here for the first time in this mod's build: only over the bytes the comment
+    // above the hook describes.
+    static const BYTE kBroadcastEntry[kBroadcastHookLen] = { 0x53, 0x55, 0x8B, 0x6C, 0x24, 0x0C };
+    if (std::memcmp((const void*)kBroadcastHookAddr, kBroadcastEntry, sizeof(kBroadcastEntry)) != 0)
+    {
+        IDDrawSurface::OutptFmtTxt("[WeaponFiredExt] not installed: 0x%08X does not hold the stock bytes", kBroadcastHookAddr);
+        return;
+    }
+#endif
     g_broadcastHook = new InlineSingleHook(
         kBroadcastHookAddr, kBroadcastHookLen,
         INLINE_5BYTESLAGGERJMP,
         (InlineX86HookRouter)BroadcastEntryHook);
+#if TDRAW_EXTENDED_WEAPON_IDS
     g_receiveEdxHook = new InlineSingleHook(
         kReceiveEdxHookAddr, kReceiveEdxHookLen,
         INLINE_5BYTESLAGGERJMP,
         (InlineX86HookRouter)ReceiveEdxHookProc);
     PacketChatRouter::GetInstance()->RegisterHandler(
         ChatHijackId::WeaponFiredExt, HandleWeaponFiredExt, /*fireInDemo=*/true);
+#endif
+#if EXTRA_WEAPONS_ENABLE
+    PacketChatRouter::GetInstance()->RegisterHandler(
+        ChatHijackId::ExtraWeaponFired, HandleExtraWeaponFired, /*fireInDemo=*/true,
+        /*fireForWatchers=*/true);   // a watcher's game plays a 0x0D too
+#endif
 }
+
+#if EXTRA_WEAPONS_ENABLE
+void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received)
+{
+    *sent = g_extraSent;
+    *dropped = g_extraDropped;
+    *received = g_extraReceived;
+}
+#endif
 
 void Shutdown()
 {
