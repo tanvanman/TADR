@@ -3,29 +3,41 @@
 #include <cstdint>
 #include <cstring>
 
+struct TAdynmemStruct;
 bool SmallMapCameraEnabled();
+// Part of the map view lies outside the map: the map is smaller than the view, or the camera has
+// scrolled past an edge to show what is under a HUD part (Margins below).
+bool CameraSeesPastMap(const TAdynmemStruct* ta);
 
 // Small-map camera fix by TAG_Venom. An undersized axis has one centred
 // origin; source clipping in the companion terrain pass makes it safe.
 namespace CameraBounds
 {
-    inline int Minimum(int mapExtent, int viewportExtent)
+    // Pixels at each edge of the view that HUD parts lie on. The camera may go that much past the
+    // map's edge, so that nothing on the map stays under a part. All 0 in the classic layout.
+    struct Margins { int left, top, right, bottom; };
+
+    inline int Minimum(int mapExtent, int viewportExtent, int before = 0, int after = 0)
     {
-        return mapExtent < viewportExtent ? -(viewportExtent - mapExtent) / 2 : 0;
+        const int open = viewportExtent - before - after;
+        return mapExtent < open ? -before - (open - mapExtent) / 2 : -before;
     }
-    inline int Maximum(int mapExtent, int viewportExtent)
+    inline int Maximum(int mapExtent, int viewportExtent, int before = 0, int after = 0)
     {
-        return mapExtent > viewportExtent ? mapExtent - viewportExtent : Minimum(mapExtent, viewportExtent);
+        return mapExtent > viewportExtent - before - after ? mapExtent - viewportExtent + after
+            : Minimum(mapExtent, viewportExtent, before, after);
     }
-    inline int Clamp(int position, int mapExtent, int viewportExtent)
+    inline int Clamp(int position, int mapExtent, int viewportExtent, int before = 0, int after = 0)
     {
-        const int low = Minimum(mapExtent, viewportExtent), high = Maximum(mapExtent, viewportExtent);
+        const int low = Minimum(mapExtent, viewportExtent, before, after),
+            high = Maximum(mapExtent, viewportExtent, before, after);
         return position < low ? low : (position > high ? high : position);
     }
-    inline void ClampPair(int& x, int& y, int mapWidth, int mapHeight, int viewWidth, int viewHeight)
+    inline void ClampPair(int& x, int& y, int mapWidth, int mapHeight, int viewWidth, int viewHeight,
+        const Margins& margins = Margins())
     {
-        x = Clamp(x,mapWidth,viewWidth);
-        y = Clamp(y,mapHeight,viewHeight);
+        x = Clamp(x,mapWidth,viewWidth,margins.left,margins.right);
+        y = Clamp(y,mapHeight,viewHeight,margins.top,margins.bottom);
     }
 
     static const std::uint8_t CurrentExpected[] = {

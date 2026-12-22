@@ -367,7 +367,7 @@ All unit scripts share one Lua state, but each file has its own globals: a globa
 ## For TADR's developers
 
 - The host is plain C in [`src/units/host.c`](../src/units/host.c), with its interface to the game in `host.h`. `src/DDraw/LuaUnits.cpp` binds it to the engine, and `CobInterpreter.cpp` hands a unit to it when its type has a Lua file.
-- The guards on what a script may do (memory, the count of instructions, the second, depth, lines written, the libraries it gets) are not the host's own: they are in [`src/lua/core.c`](../src/lua/core.c), written to be shared with whatever runs Lua in the game next, so that a guard added for one is there for the other. It is in the build when `LUA_UNIT_SCRIPTS_ENABLE` is 1.
+- The guards on what a script may do (memory, the count of instructions, the second, depth, lines written, the libraries it gets) are not the host's own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [widgets](lua-widgets.md) run on too, so that a guard added for one is there for the other. It is in the build when either `LUA_UNIT_SCRIPTS_ENABLE` or `LUA_WIDGETS_ENABLE` is 1.
 - The host is tested without the game by `python3 src/units/test/host_test.py`.
 - **`src/units/test/ingame/abtest.py` tests it in a running game**: it makes pairs of unit types from stock units, one with a generated `.cob` and one with the same script in Lua, and compares what the engine saw of each, tick by tick. It also runs Lua check files and the reload steps. Run it after every change to the host. Its [README](../src/units/test/ingame/README.md) says how.
 - The feature is on only where a mod's `config_*.h` says so. The test above builds from a copy of the sources in which it sets the switch to 1, so no config in the repository changes for it.

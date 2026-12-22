@@ -1,8 +1,8 @@
 #ifndef LUA_CORE_H
 #define LUA_CORE_H
-/* What every Lua state in the game needs, whoever hosts it: the units' scripts (../units/host.c)
-   now, and whatever runs Lua next. Every guard on what a script may do is here and nowhere else, so
-   that no host can be without one another has. In the DLL when a host is. */
+/* What every Lua state in the game needs, whoever hosts it: the widgets (../widgets/host.c) and the
+   units' scripts (../units/host.c). Every guard on what a script may do is here and nowhere else, so
+   that neither host can be without one the other has. In the DLL when either host is. */
 #include <stddef.h>
 #ifndef lua_h
 typedef struct lua_State lua_State;             /* for the DLL's C++, which includes this without Lua's headers */

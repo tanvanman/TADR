@@ -21,6 +21,9 @@
 #include "DrawnMove.h"
 #include "Profiler.h"
 
+#if LUA_WIDGETS_ENABLE
+#include "FloatingHud.h"
+#endif
 #include <math.h>
 #include <vector>
 using namespace std;
@@ -394,7 +397,11 @@ void MegaMapControl::EnterMegaMap ()
 	POINT Pos;
 	PubCursorX= -1;
 	PubCursorY= -1;
+#if LUA_WIDGETS_ENABLE
+	if (FloatingHud::FramePointer ( &Pos))
+#else
 	if (GetCursorPos ( &Pos))
+#endif
 	{
 		int xPos = Pos.x;  // horizontal position of cursor 
 		int yPos = Pos.y;  // vertical position of cursor 

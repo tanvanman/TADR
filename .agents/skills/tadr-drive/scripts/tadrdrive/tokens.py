@@ -2,9 +2,10 @@
 
 Every token goes to the pipe's `input` (core.send_input), which returns once the engine has
 consumed every event the tokens make: a click's orders are issued and a key's handler has run, so
-an effect written while the event is handled can be read straight after. TADR draws the game 1:1,
-so a device token (`dclick:`, `dmove:`, `dwheel:`, ...) names the same pixel as its plain twin; the
-DLL takes both (PipeDriving.cpp, ParseToken).
+an effect written while the event is handled can be read straight after. A plain token's point is
+the game's own, as the gadget tree and the roster give it; a device token's (`dclick:`, `dmove:`,
+`dwheel:`, ...) is a pixel of the display. They differ only in a game with the Minimalistic Left Sidebar; the
+DLL takes both and converts (PipeDriving.cpp, ParseToken and InputJob::Step).
 """
 from .core import Inst, Pipe, out, send_input
 

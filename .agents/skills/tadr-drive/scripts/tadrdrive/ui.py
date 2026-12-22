@@ -625,11 +625,15 @@ def _ui_label_diff(before: dict, after: dict):
     return [t for t in dict.fromkeys(labels(after)) if t not in was]
 
 
-def device_point(snap: dict, gx: int, gy: int):
-    """Where the engine's pixel (gx, gy) is DRAWN, in client-area pixels: the snapshot's viewport
+def device_point(snap: dict, g: dict):
+    """Where gadget g's click point is DRAWN, in client-area pixels: what the DLL says when the HUD
+    floats over the battlefield (the gadget's `device`), otherwise the snapshot's viewport
     offset plus the point scaled by viewport/surface. TADR draws 1:1, so this is the identity
     wherever the viewport is the whole screen; it is computed from the snapshot rather than
     assumed, so a device click aims where the gadget is drawn and the DLL works back on its own."""
+    if g.get("device"):
+        return tuple(g["device"])
+    gx, gy = g["click"]
     vx, vy, vw, vh = snap.get("viewport") or (0, 0, 0, 0)
     sw, sh = snap.get("surface") or (0, 0)
     if not (vw and vh and sw and sh):
@@ -639,13 +643,13 @@ def device_point(snap: dict, gx: int, gy: int):
 
 def _ui_click_gadget(inst: Inst, g: dict, before: dict, settle: bool = True, device: bool = False):
     """Click a gadget. With `device` (`ui --device`) the click is aimed in CLIENT-AREA pixels, where
-    the snapshot's viewport says the gadget is drawn, and the DLL works back to a game pixel. TADR
-    draws 1:1, so the two coordinates agree; every click of one `ui` call takes the same path,
-    because a walk that mixes the two proves nothing about the pointer path."""
+    the snapshot's viewport says the gadget is drawn, and the DLL works back to a game pixel.
+    Every click of one `ui` call takes the same path, because a walk that mixes the two proves
+    nothing about the pointer path."""
     x, y = g["click"]
     tok = f"pclick:{x},{y}"
     if device:
-        d = device_point(before, *g["click"])
+        d = device_point(before, g)
         if d is None:
             die("ui click --device: the snapshot carries no viewport "
                 "(no frame yet) — cannot aim a device-space click")

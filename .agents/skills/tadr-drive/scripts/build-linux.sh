@@ -48,7 +48,7 @@ for d in "${EXTRA[@]}"; do CLFLAGS+=("/D${d#-D}"); done
 
 # The sources the project compiles, in project order (no file is excluded from the build).
 mapfile -t SRCS < <(grep -o '<ClCompile Include="[^"]*"' ddraw.vcxproj | sed 's/.*Include="//; s/"$//; s#\\#/#g')
-NEWEST_H=$(find . ../lua ../units \( -iname '*.h' -o -iname '*.hpp' \) -printf '%T@\n' | sort -n | tail -1)
+NEWEST_H=$(find . ../lua ../widgets ../units \( -iname '*.h' -o -iname '*.hpp' \) -printf '%T@\n' | sort -n | tail -1)
 
 todo=()
 for s in "${SRCS[@]}"; do

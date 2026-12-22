@@ -253,24 +253,24 @@ BOOL TAGameAreaReDrawer::MixBitsInBlit (LPRECT DescRect, LPBYTE SrcBits, LPPOINT
 				CopyWidth= static_cast<DWORD>(SrcAspect->x);
 			}
 
-			if ((CopyHeight)>DescHeight)
+			if ((CopyHeight)>DescHeight- DescYStart)
 			{
-				CopyHeight= DescHeight;
+				CopyHeight= DescHeight- DescYStart;
 			}
-			if ((CopyWidth)>DescWidth)
+			if ((CopyWidth)>DescWidth- DescXStart)
 			{
-				CopyWidth= DescWidth;
+				CopyWidth= DescWidth- DescXStart;
 			}
 			
 			DWORD TailCopyWidth= CopyWidth% 4;
 			DWORD i, i_1, i_2, i_3;
 			CopyWidth= CopyWidth- TailCopyWidth;
 
-			for ( i= DescYStart, i_1= SrcYStart; i< CopyHeight; ++i, ++i_1)
+			for ( i= DescYStart, i_1= SrcYStart; i< DescYStart+ CopyHeight; ++i, ++i_1)
 			{
 				int DescYOffset= i* DescPitch;
 				int SrcYOffset= i_1* SrcAspect->x;
-				for ( i_2= DescXStart, i_3= SrcXStart; i_2< CopyWidth; i_2= i_2+ 4, i_3= i_3+ 4)
+				for ( i_2= DescXStart, i_3= SrcXStart; i_2< DescXStart+ CopyWidth; i_2= i_2+ 4, i_3= i_3+ 4)
 				{
 					*reinterpret_cast<LPDWORD>( &(DescMem[DescYOffset+ i_2]))= *reinterpret_cast<LPDWORD>( &(SrcBits[SrcYOffset+ i_3]));
 				}

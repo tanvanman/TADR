@@ -1,4 +1,4 @@
-# LuaJIT, for the unit scripts in `src/units/`
+# LuaJIT, for the widgets in `src/widgets/` and the unit scripts in `src/units/`
 
 Upstream: https://github.com/LuaJIT/LuaJIT, branch `v2.1`, commit
 `b82d612fe6d4d9901e63cb9fb9d7ddd201b03180`. MIT licence, see `COPYRIGHT`.
@@ -28,5 +28,6 @@ differ from upstream's `msvcbuild.bat` in this:
 
 To take a newer LuaJIT: copy its `src/` and `dynasm/` over these, delete what is listed above, make the
 changes above again (`git log -p` of those files shows them), put the commit's date
-(`git show -s --format=%ct`) in `src/luajit_relver.txt`, and change the commit here. The host's test
-(`src/units/test/host_test.py`) fails by running out of time if one is lost.
+(`git show -s --format=%ct`) in `src/luajit_relver.txt`, and change the commit here. Both hosts' tests
+(`src/widgets/test/host_test.py`, `src/units/test/host_test.py`) fail by running out of time if
+one is lost.

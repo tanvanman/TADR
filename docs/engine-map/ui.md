@@ -1181,8 +1181,13 @@ that is not G does not count.
   `main+0x1431F`/`+0x14323` divided by 16 at `+0x24`/`+0x28` of that copy, and the screen's
   half-size at `+0x1C`/`+0x20`, and centres the cursor there (`0x4C22F0` at half of `0x4B6700` and
   `0x4B6710`). While `main+0x2CDF` is set the mouse handler gives every record to `0x41CD50`
-  (`0x499387..0x499391`). A mouse-owned view mode [INFERRED: a drag scroll]; the wiki does not
-  model it, and a type-0 Ctrl + right press does nothing in its simulations.
+  (`0x499387..0x499391`). It is a drag scroll [DISASSEMBLED 2026-12-21]: `0x41CD50` sets the eye to
+  the saved one plus a quarter of the pointer's distance from the screen's middle, in 16-pixel cells,
+  saves it again and puts the pointer back at the middle (`0x41CE4E`); a record without `MK_RBUTTON` ends
+  the mode and returns the pointer to where the press was (`0x41CE59..0x41CE79`), as `0x41CD20`
+  does. `0x4C22F0(x, y)` is `SetCursorPos` (import slot `0x4FC354`, called at `0x4C22FA`), and these
+  two functions and `0x41CC60` are its only callers (`0x41CD08`, `0x41CD3B`, `0x41CE4E`, `0x41CE79`).
+  The wiki does not model it, and a type-0 Ctrl + right press does nothing in its simulations.
 - **MEASURED** on a retail skirmish at Interface Type 0, an ARMCK selected, its order chain and
   `main+0x2CBE` (the cursor) read back:
 
@@ -2396,7 +2401,12 @@ PANELBOT[0]. The other art and the block's rules:
   `edx` as main); `0x46B013` (32, the owner record's `+0x146`): the health bar even when the def
   hides damage (`+0x241 & 0x4000`), `esi` loaded with the unit `[esp+0x24]` first (exits
   `0x46B048` / `0x46B033`); `0x46B10E` (32, the unit's `+0xFF`, or the debug bit `main+0x3923B & 2`):
-  the four resource numbers `+0xCC +0xD0 +0xE4 +0xE8` (`0x46B12E..0x46B2B3`), the kills line
+  the four resource numbers `+0xCC +0xD0 +0xE4 +0xE8` (`0x46B12E..0x46B2B3`: copied earlier, at
+  `0x46AC1E..0x46AC3C`, to `[esp+0x4E]`, `[esp+0x4A]`, `[esp+0x56]` and `[esp+0x52]`, then drawn
+  as `+0xE4` with `"+%.1f"` at `0x46B143`, `+0xCC` with `"+%.0f"` at `0x46B19B`, `+0xE8` with
+  `"-%.1f"` at `0x46B208` and `+0xD0` with `"-%.0f"` at `0x46B260`, a value at or below 0 shown as
+  0 (`0x4FD568`) [DISASSEMBLED 2026-12-21]; metal made and used, energy made and used [INFERRED:
+  from the formats and TADR's names]), the kills line
   (from `0x46B2B8`, whose first test is `+0x110` bit 31) and the status text (`0x46B3B3`), else none of them (`0x46B445`);
   `0x46B457` (32, the owner record's `+0x146`): the stockpile bar and the target block, else the
   panel returns (`0x46B8EA`); `0x46B611` (28, the TARGET's owner record, `esi` the target): its

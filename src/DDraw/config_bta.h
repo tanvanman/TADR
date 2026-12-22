@@ -257,6 +257,13 @@
 // see CommanderInitialSync.h.
 #define COMMANDER_INITIAL_SYNC_ENABLE 1
 
+// The new HUD: widgets written in Lua (HudWidgets.h), the Minimalistic Left Sidebar (FloatingHud.h)
+// and, in single-player games, a panel to change and debug them (Ctrl+F3). Off in every mod for now;
+// a mod that wants it sets 1. 1 alone changes nothing on the screen: the widgets are files from the
+// mod's archives, or the player's own in single-player games, and the sidebar is off until the mod's
+// .ini or the player turns it on.
+#define LUA_WIDGETS_ENABLE 0
+
 // Unit scripts in Lua (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua beside
 // its NAME.cob runs the Lua file, in skirmish and campaign games only. Off everywhere for now: this
 // is the first of several steps, and nothing of it is sent in a network game. 1 alone changes
