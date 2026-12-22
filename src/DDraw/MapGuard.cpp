@@ -68,6 +68,8 @@ namespace
 	typedef void (__stdcall *RedrawFn)(void* gui);
 	typedef _GUI0IDControl* (__stdcall *GadgetFn)(_GUI0IDControl* controls, const char* name);
 	typedef void (__stdcall *BoxFn)(void* gui, const char* text, int width, int, int);
+	typedef char* (__stdcall *WrapFn)(void* gui, const char* text, int width, int gadget);
+	typedef void (__cdecl *MemFreeFn)(void* block);
 	typedef int (__cdecl *ScanFn)(const char* text, const char* format, ...);
 	typedef GAFFrame* (__stdcall *NewFrameFn)(const char* tag, DWORD width, DWORD height);
 	typedef int (__stdcall *PlaceFn)(void* cell, int feature, int, int, int);
@@ -80,6 +82,8 @@ namespace
 	const RedrawFn EngineRedraw = reinterpret_cast<RedrawFn>(0x0049FA90u);
 	const GadgetFn EngineGadget = reinterpret_cast<GadgetFn>(0x004A0280u);
 	const BoxFn EngineBox = reinterpret_cast<BoxFn>(0x004ABD90u);
+	const WrapFn EngineWrap = reinterpret_cast<WrapFn>(0x004AC4C0u);
+	const MemFreeFn EngineMemFree = reinterpret_cast<MemFreeFn>(0x004D85A0u);
 	const ScanFn EngineScan = reinterpret_cast<ScanFn>(0x004E6680u);
 	const NewFrameFn EngineNewFrame = reinterpret_cast<NewFrameFn>(0x004B8DA0u);
 	const PlaceFn EnginePlace = reinterpret_cast<PlaceFn>(0x00423C50u);
@@ -314,8 +318,11 @@ namespace
 	int __stdcall GreyRow(PInlineX86StackBuffer at)
 	{
 		const _GUI2IDControl* const list = reinterpret_cast<const _GUI2IDControl*>(at->Edi);
-		if (list->itemflags == g_greyed.data()
-			&& list->top_i + *reinterpret_cast<const int*>(at->Esp + 0x10) == list->selected_i)
+		const int row = list->top_i + *reinterpret_cast<const int*>(at->Esp + 0x10);
+		// Only a row we flagged: the engine also greys one whose text starts with "&G" (0x4A1E17), in any
+		// list and in ours where its flag is 0. A list without flags has none, and an empty g_greyed no data.
+		if (list->itemflags && list->itemflags == g_greyed.data() && row == list->selected_i
+			&& row >= 0 && static_cast<size_t>(row) < g_greyed.size() && g_greyed[row] == 1)
 			TADrawTransparentBox(reinterpret_cast<OFFSCREEN*>(at->Eax), reinterpret_cast<RECT*>(at->Esp + 0x18), 30);
 		return 0;
 	}
@@ -376,6 +383,41 @@ namespace
 		return std::string();
 	}
 
+	// The message box 0x4ABD90 copies its text whole into 256 bytes of its stack (0x4ABDD3), wraps it
+	// to its width, and copies the lines into another 256 with strncpy(0xFE) and no terminator
+	// (0x4ABE12), which strtok then splits (0x4ABE3B). Both stay sound up to 253 characters.
+	const size_t kMostBoxText = 0xFE - 1;
+	const int kBoxWidth = 0x1E0;
+
+	// Whether the box shows `text` whole, measured with its own wrap and the same arguments (0x4ABDFF).
+	bool FitsBox(void* gui, const std::string& text)
+	{
+		if (text.size() > kMostBoxText)
+			return false;
+		char* const lines = EngineWrap(gui, text.c_str(), kBoxWidth, -1);
+		if (!lines)
+			return true;
+		const bool fits = std::strlen(lines) <= kMostBoxText;
+		EngineMemFree(lines);                    // as the box does (0x4AC03F)
+		return fits;
+	}
+
+	// The box's text for a map that cannot be played: the reason is cut to what the box holds, and the
+	// log has it whole (SetDamaged).
+	std::string Refusal(void* gui, const std::string& name, const char* why)
+	{
+		const std::string head = "Invalid map. " + name.substr(0, 100) + " cannot be played: ";
+		std::string reason(why, (std::min)(std::strlen(why), kMostBoxText));
+		for (;;)
+		{
+			const bool cut = std::strlen(why) > reason.size();
+			const std::string text = head + reason + (cut ? "..." : ".");
+			if (reason.empty() || FitsBox(gui, text))
+				return text;
+			reason.pop_back();
+		}
+	}
+
 	// A menu's Load, or a double click on a row. True when the map is refused. The .tnt is read whole
 	// here and not when a row is selected, so that going through the list stays quick.
 	bool RefuseChosen(void* gui, bool network)
@@ -390,7 +432,7 @@ namespace
 		{
 			_snprintf_s(text, sizeof(text), _TRUNCATE, "Invalid map. %.100s... cannot be played by several players: "
 				"its name is too long.", name.c_str());
-			EngineBox(gui, text, 0x1E0, 1, 1);
+			EngineBox(gui, text, kBoxWidth, 1, 1);
 			return true;
 		}
 		if (!Damaged(name.c_str()))
@@ -403,9 +445,7 @@ namespace
 				g_greyed[rows->selected_i] = 1;
 			ShowDamaged(name.c_str(), why.c_str());
 		}
-		_snprintf_s(text, sizeof(text), _TRUNCATE, "Invalid map. %.100s cannot be played: %.200s.",
-			name.c_str(), Damaged(name.c_str()));
-		EngineBox(gui, text, 0x1E0, 1, 1);
+		EngineBox(gui, Refusal(gui, name, Damaged(name.c_str())).c_str(), kBoxWidth, 1, 1);
 		return true;
 	}
 
@@ -439,7 +479,8 @@ namespace
 		if (loaded || g_why.empty())
 			return loaded;
 		SetDamaged(name, g_why);
-		_snprintf_s(g_startText, sizeof(g_startText), _TRUNCATE, "Invalid map. %.100s cannot be played: %.200s.", name, g_why.c_str());
+		const std::string text = Refusal(&(*TAmainStruct_PtrPtr)->desktopGUI, name, g_why.c_str());   // the box's gui (0x47B0CB)
+		strcpy_s(g_startText, text.c_str());
 		return 0;
 	}
 
