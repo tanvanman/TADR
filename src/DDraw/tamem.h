@@ -653,7 +653,7 @@ struct TAdynmemStruct{
 	short int GameSpeed;
 	short int GameSpeed_Init;
 	short int field_38A4F;
-	bool IsGamePaused;
+	unsigned char IsGamePaused; // 0x38A51: low byte of engine pause/throttle flag word (bit 0 = paused, bit 1 = lag catchup, bit 2 = GameSpeed < GameSpeed_Init)
 	unsigned char field_38A52;
 
 	char  Image_Output_Dir[256];  // 0x38a47+c= TA截图目录的字符串，即TA目录+当前用户名 
@@ -1065,10 +1065,13 @@ static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cob
 
 enum UnitSelectState
 {
-	UnitValid_State        = 0x4,
-	UnitSelected_State     = 0x10,
-	UnitValid2_State       = 0x20,
-	UnitInSight_State		 = 0x40
+	UnitValid_State          = 0x4,
+	UnitSelected_State       = 0x10,
+	UnitValid2_State         = 0x20,
+	UnitInSight_State        = 0x40,
+	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
+	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitAlive_State          = 0x10000000  // FUN_00485a40 (0x485A70): live unit slot
 };
 
 // One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
@@ -1085,10 +1088,25 @@ struct UnitWeaponSlot {
   unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0
 };
 
+// Engine mover object pointed to by UnitStruct::Mover (+0x00), allocated as 0x2F bytes at 0x4862D8
+// / 0x4860C4 and constructed by FUN_0043dc00. Serialized speed (+0x20) is read by FUN_0048b200 and
+// written by FUN_0048b3f0; ClaimStamp (+0x26) is written by FUN_0047cc30; Flags (+0x2E) bit 2 (0x04)
+// is the blocked flag written by FUN_0044f5c0.
+struct UnitMoverStruct {
+  void* MoveCourse;            // 0x00: MoveClass (Land / RemoteLand / Air / RemoteAir)
+  void* MovementClass;         // 0x04: UnitDefStruct::movementclass
+  char data08[0x18];           // 0x08..0x1F
+  unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
+  char data24[0x02];           // 0x24..0x25
+  unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30 / Pathfinder MOVER_STAMP)
+  char data2A[0x04];           // 0x2A..0x2D
+  unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
+};                             // 0x2F
+
 struct UnitStruct {
   union {
-    int IsUnit;   // non-zero in a slot that holds a unit
-    void *Mover;  // 0x00: the unit's mover object (its course at +0, its movement class at +4)
+    int IsUnit;                // non-zero in a slot that holds a unit
+    UnitMoverStruct *Mover;    // 0x00: the unit's mover object (0x2F bytes, FUN_0043dc00)
   };
   union {
     struct {
@@ -2001,6 +2019,7 @@ enum UNITINFOMASK_0
 	canfly           = 0x800,
 	canhover         = 0x1000,
 	hidedamage		 = 0x4000,
+	activatewhenbuilt = 0x40000,
 	antiweapons      = 0x20000000
 };
 enum UNITINFOMASK_1
@@ -2313,6 +2332,32 @@ static_assert(offsetof(GUIInfo, BuildMenuDirectory) == 0x9B6, "Native build-menu
 static_assert(offsetof(GUIInfo, GUIUpdated_b) == 0xCCA, "Native GUI redraw flag moved");
 static_assert(sizeof(GUIInfo) == 0xCCE, "Native GUI context size changed");
 static_assert(offsetof(UnitDefStruct, Side) == 0xA0, "Native constructor faction moved");
+
+static_assert(sizeof(UnitMoverStruct)                            == 0x2F,    "UnitMoverStruct size");
+static_assert(offsetof(UnitMoverStruct, MoveCourse)              == 0x00,    "UnitMoverStruct.MoveCourse");
+static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "UnitMoverStruct.MovementClass");
+static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
+static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
+static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
+static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");
+static_assert(offsetof(HAPINETStruct, toDpid)                    == 0x4B9,   "HAPINETStruct.toDpid");
+static_assert(offsetof(TAdynmemStruct, hapinet)                  == 0x14,    "TAdynmemStruct.hapinet");
+static_assert(offsetof(TAdynmemStruct, PacketBufferSize)         == 0x2A34,  "TAdynmemStruct.PacketBufferSize");
+static_assert(offsetof(TAdynmemStruct, PacketBuffer_p)           == 0x2A38,  "TAdynmemStruct.PacketBuffer_p");
+static_assert(offsetof(TAdynmemStruct, MapSizeX)                 == 0x1422B, "TAdynmemStruct.MapSizeX");
+static_assert(offsetof(TAdynmemStruct, MapSizeY)                 == 0x1422F, "TAdynmemStruct.MapSizeY");
+static_assert(offsetof(TAdynmemStruct, UNITINFOCount_SignificantBitsCount) == 0x14393, "TAdynmemStruct.UNITINFOCount_SignificantBitsCount");
+static_assert(offsetof(TAdynmemStruct, PlayerUnitsNumber_Skim)   == 0x37EE6, "TAdynmemStruct.PlayerUnitsNumber_Skim");
+static_assert(offsetof(TAdynmemStruct, RaceCounter)              == 0x37F39, "TAdynmemStruct.RaceCounter");
+static_assert(offsetof(TAdynmemStruct, RaceSideDataAry)          == 0x37F3D, "TAdynmemStruct.RaceSideDataAry");
+static_assert(sizeof(RaceSideData)                               == 0x232,   "RaceSideData stride");
+static_assert(offsetof(RaceSideData, commanderUnitName)          == 0x22,    "RaceSideData.commanderUnitName");
+static_assert(offsetof(TAdynmemStruct, GameTime)                 == 0x38A47, "TAdynmemStruct.GameTime");
+static_assert(offsetof(TAdynmemStruct, IsGamePaused)             == 0x38A51, "TAdynmemStruct.IsGamePaused");
+static_assert(offsetof(PlayerStruct, WholeUnitsCounters)         == 0x140,   "PlayerStruct.WholeUnitsCounters");
+static_assert(offsetof(PlayerStruct, UnitsNumber)                == 0x144,   "PlayerStruct.UnitsNumber");
+static_assert(offsetof(PlayerStruct, PlayerAryIndex)             == 0x146,   "PlayerStruct.PlayerAryIndex");
+static_assert(offsetof(UnitStruct, Health)                       == 0x108,   "UnitStruct.Health");
 
 #pragma pack()
 
