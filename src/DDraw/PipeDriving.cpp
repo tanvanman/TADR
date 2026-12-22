@@ -75,6 +75,7 @@ static __declspec(thread) bool s_inPlay; // inside a Tick drain
 // field is a byte or one packed LONG, so nothing tears.
 static volatile unsigned char s_down[256], s_toggle[256], s_async[256];
 static volatile LONG s_cursor;          // (y << 16) | x, client pixels
+static volatile LONG s_cursorSet;       // an injected mouse event has placed it
 
 bool PipeInPlay()
 {
@@ -167,14 +168,30 @@ static SHORT WINAPI Hook_GetKeyState(int vk)
 	return s_shield ? s : (SHORT)(Real_GetKeyState(vk) | (s & 0x8000));
 }
 
-// The pointer the pipe has put on the game's window, in its pixels: only while the shield is on.
+// The pointer the pipe has put on the game's window, in its pixels. The screen's centre until the
+// first mouse event: (0,0) is an edge, which the scroll poll (0x41CE90) would follow for ever.
+static POINT InjectedPointer()
+{
+	POINT p;
+	if (!s_cursorSet)
+	{
+		PipeFrame f = Frame();
+		p.x = f.game_width > 0 ? f.game_width / 2 : 0;
+		p.y = f.game_height > 0 ? f.game_height / 2 : 0;
+		return p;
+	}
+	LONG c = s_cursor;
+	p.x = (short)(c & 0xFFFF);
+	p.y = (short)(c >> 16);
+	return p;
+}
+
+// The injected pointer, only while the shield is on.
 static bool ShieldedPointer(POINT* p)
 {
 	if (!s_shield || !p)
 		return false;
-	LONG c = s_cursor;
-	p->x = (short)(c & 0xFFFF);
-	p->y = (short)(c >> 16);
+	*p = InjectedPointer();
 	return true;
 }
 
@@ -366,9 +383,9 @@ static void DeliverKey(HWND hwnd, int vk, bool up)
 
 static void DeliverMouse(HWND hwnd, const InEvent& e)
 {
-	LONG c = s_cursor;
-	int x = e.x == HERE ? (short)(c & 0xFFFF) : e.x;
-	int y = e.y == HERE ? (short)(c >> 16) : e.y;
+	POINT at = InjectedPointer();
+	int x = e.x == HERE ? at.x : e.x;
+	int y = e.y == HERE ? at.y : e.y;
 	PipeFrame f = Frame();
 	if (f.game_width > 0 && f.game_height > 0)
 	{
@@ -376,6 +393,7 @@ static void DeliverMouse(HWND hwnd, const InEvent& e)
 		y = max(0, min(y, f.game_height - 1));
 	}
 	InterlockedExchange(&s_cursor, (LONG)(((unsigned)y << 16) | ((unsigned)x & 0xFFFF)));
+	InterlockedExchange(&s_cursorSet, 1);
 
 	UINT msg = WM_MOUSEMOVE;
 	int vk = 0, wheel = 0;

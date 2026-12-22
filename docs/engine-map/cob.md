@@ -698,7 +698,10 @@ create (`0x4860B2` in the local create `0x485F50`, `0x4862CA` in `0x4861D0`, `0x
   commander spawn takes the finished branch]. Bit 18 is FBI **`activatewhenbuilt`**: the loader
   reads the key (`0x503B6C`) with `0x4C46C0`, keeps `and 1`, shifts it to bit 18 and merges it into
   def `+0x241` (`0x42C6B9..0x42C6DE`). It is `0x41B8D0`'s only script start: without
-  ActivateWhenBuilt a finished structure is not switched on by the engine.
+  ActivateWhenBuilt a finished structure is not switched on by the engine. `CreateFromNetwork
+  0x4861D0` has no such block (it passes finished 0, `0x486299`), so a peer's copy is not switched
+  on at its create; the owner's `0x11` or round robin sets `+0x10E` later ([units](units.md),
+  *What finishes a peer's copy of a level-start commander*) [DISASSEMBLED 2026-12-21].
   The create's whole finished-only block is `0x48611A..0x486171`, skipped to `0x486177` when
   `finished` (edi) is 0: `0x4560C0(u, u)` when def `+0x22F` is 0 (`0x48611E..0x48612A`), the
   activation above, and for def `+0x241` bit 24 (`0x48614D..0x48615F`) `+0xF5 = 7` and `+0x110 |=

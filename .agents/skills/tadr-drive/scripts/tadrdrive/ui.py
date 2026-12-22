@@ -573,7 +573,7 @@ def _ui_select_row(inst: Inst, before: dict, g: dict, idx: int,
             stalls += 1
             if stalls >= 3:
                 die(f'{g["name"]} stopped moving at #{sel} on the way to #{idx}, over three '
-                    "rounds — a separator or a disabled row is in the way")
+                    'rounds — a "&G" separator row is in the way: the arrow keys never stop on one')
         else:
             stalls = 0
         seen = sel

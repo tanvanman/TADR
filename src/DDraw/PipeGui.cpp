@@ -22,7 +22,6 @@
 #define GLYPH_H     0x02          /* i16                                      */
 
 #define L_ATTR_TEXT 0x10          /* listbox attribs bit: items are the itemtext blob   */
-#define L_ATTR_FLAG 0x800         /* listbox attribs bit: itemflags is a real flag array */
 #define S_ATTR_HORZ 0x01          /* slider attribs bit: knob travels along x           */
 #define S_ATTR_DEAF 0x10          /* slider attribs bit: ignore the mouse entirely      */
 
@@ -303,21 +302,25 @@ static void write_items(JOUT* out, const GUI2IDControl* g)
     jc(out, ']');
 }
 
-/* Per-item grey flags.
+/* Per-item flags, each byte as it is.
 
    GUIGADGET_SetListText takes a fifth argument — a u8 array, one byte per item,
-   stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The listbox draw path
-   draws a row whose byte is 1 grey (0x4A1DFF, and 0x4A21FD for a list of
-   pictures). It can be selected all the same: the list box reads them nowhere
-   but in its drawing. The lists of RESTRICT2.GUI have none. */
+   stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The restriction screen
+   stores its own block there without that bit (0x44C899, 0x44C8B7) and ORs bit 1
+   into its bytes (0x44C2F0..0x44C30A). It sets a row's byte as the row first
+   shows, so a row not yet shown holds what the allocator left there (MEASURED,
+   OTA on Windows). The listbox draw path reads any non-NULL pointer, and no
+   reader tests 0x800: a list of text draws a row grey when its byte is exactly 1
+   (0x4A1DFF), a list of pictures when bit 0 is set (0x4A21FD). A grey row can be
+   selected all the same: the list box reads the flags nowhere but in its
+   drawing. */
 static void write_itemflags(JOUT* out, const GUI2IDControl* g)
 {
     const unsigned char* flags = g->itemflags;
     int count = g->count;
-    int attr  = g->attribs;
     int k;
 
-    if (!(attr & L_ATTR_FLAG) || count <= 0 || !readable(flags, (size_t)count))
+    if (!flags || count <= 0 || !readable(flags, (size_t)count))
     {
         jp(out, ",\"itemflags\":null");
         return;
@@ -329,7 +332,7 @@ static void write_itemflags(JOUT* out, const GUI2IDControl* g)
     jp(out, ",\"itemflags\":[");
 
     for (k = 0; k < count; k++)
-        jp(out, "%s%d", k ? "," : "", flags[k] & 1);
+        jp(out, "%s%d", k ? "," : "", flags[k]);
 
     jc(out, ']');
 }

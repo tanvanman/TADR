@@ -134,8 +134,8 @@ and lets up every key it held.
   `pmove:x,y`, `click:x,y`, `rclick:x,y`, `pclick:x,y`, `prclick:x,y`, `click`, `rclick`, `wheel:n`,
   `wheel:x,y,n`. The device tokens (`dclick:`, `dmove:`, `ddown:`, `dup:`, …) are the plain ones:
   TADR draws the game 1:1.
-- **A click parks the pointer at the screen's centre** afterwards (a pointer left on an edge
-  scrolls the map for ever); `down:`/`up:` at a point do not park, which is how a drag is made:
+- **A click parks the pointer at the screen's centre** afterwards, and the pointer starts there
+  (a pointer left on an edge scrolls the map for ever); `down:`/`up:` at a point do not park, which is how a drag is made:
   `ddown:x,y dmove:x2,y2 dup:x2,y2`.
 - **Polled input works** — a held Shift, the pointer's place, focus: the DLL hooks
   `GetAsyncKeyState`, `GetKeyState`, `GetCursorPos` and `GetFocus`, and TA's own pointer poll

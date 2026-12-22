@@ -1617,7 +1617,7 @@ typedef struct _GUI2IDControl
 	char* itemtext;          // 0xC2: the items, one blob separated by '\0' or '\n' (0x4B6AF0), when attribs bit 0x10
 	char field_C6[12];
 	int unk_3;
-	unsigned char* itemflags; // 0xD6: a byte per item, 1 drawn grey (0x4A1DFF), when attribs bit 0x800 (0x4A33A8)
+	unsigned char* itemflags; // 0xD6: a byte per item, 1 drawn grey (0x4A1DFF) whenever non-NULL; SetListText also sets attribs 0x800 (0x4A33A8), the restriction screen not (0x44C899)
 	__int16 itemheight;
 	char field_DC[2];
 	int unk_1;
