@@ -884,7 +884,7 @@ namespace
 			{
 				return;
 			}
-			const int sx = WholePixel(in.wx - (static_cast<int32_t>(in.camX) << 16)) + in.vis.left;
+			const int sx = WholePixel(in.wx - (static_cast<int32_t>(in.camX) << 16)) + 128;
 			const int sy = WholePixel(in.wz - (static_cast<int32_t>(in.camZ) << 16)) - (WholePixel(in.walt) >> 1) + 32;
 			if (sx < in.vis.left || sx > in.vis.right || sy < in.vis.top || sy > in.vis.bottom)
 			{
@@ -918,7 +918,7 @@ namespace
 					}
 					HardwareFrameBridge::Unit unit;
 					if (ModelCapture::CaptureEffect(in.node, in.angles, unit, safeMotion, in.playerColor,
-						dm.previousPose, dm.currentTick, dm.currentTickStart, dm.poseIdentity) &&
+						dm.previousPose, dm.currentTick, dm.currentTickStart, dm.poseIdentity, true) &&
 						HardwareFrameBridge::CaptureEffect(std::move(unit), in.target.pixels, in.target.pitch,
 							in.target.clip, sx, sy, false))
 					{
@@ -955,9 +955,13 @@ namespace FastProjectiles
 	bool Install()
 	{
 		if (g_installed) return true;
-		if (!MemoryMatches(kAddrDrawWeapons, kBytesDrawWeapons, sizeof(kBytesDrawWeapons)))
+		// Also verify the recorder's WeaponProjectileFlameStreamHook site inside 0x49BE60.
+		static constexpr DWORD kAddrFlameStreamHook = 0x0049C39Eu;
+		static const BYTE kBytesFlameStreamHook[6] = { 0x8B, 0xBF, 0xF3, 0x47, 0x01, 0x00 };
+		if (!MemoryMatches(kAddrDrawWeapons, kBytesDrawWeapons, sizeof(kBytesDrawWeapons)) ||
+			!MemoryMatches(kAddrFlameStreamHook, kBytesFlameStreamHook, sizeof(kBytesFlameStreamHook)))
 		{
-			IDDrawSurface::OutptTxt("[FastProjectiles] refused: prologue mismatch at 0x49BE60; stock projectiles preserved");
+			IDDrawSurface::OutptTxt("[FastProjectiles] refused: prologue or interior splice mismatch in 0x49BE60; stock projectiles preserved");
 			return false;
 		}
 		g_drawWeaponsPatch.reset(new FunctionPatch("[FastProjectiles]", kAddrDrawWeapons,

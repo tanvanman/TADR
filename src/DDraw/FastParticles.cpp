@@ -1173,6 +1173,12 @@ namespace FastParticles
 		if (hasFog && !store.nanoBursts.empty())
 		{
 			const bool tcnEnabled = TeamColorNanolathe::IsEnabled();
+			// Honour custom nanolathe particle colours patched by the recorder's Colors plugin.
+			const unsigned nanoBase = (*reinterpret_cast<const WORD*>(0x00473F3Bu) == 0xC281u)
+				? *reinterpret_cast<const BYTE*>(0x00473F3Du) : 161u;
+			const unsigned rawNanoCount = (*reinterpret_cast<const WORD*>(0x004739D4u) == 0x3D66u)
+				? *reinterpret_cast<const BYTE*>(0x004739D6u) : 7u;
+			const unsigned nanoCount = rawNanoCount ? rawNanoCount : 7u;
 			const size_t burstCount = store.nanoBursts.size();
 			for (size_t bi = 0; bi < burstCount; ++bi)
 			{
@@ -1235,7 +1241,7 @@ namespace FastParticles
 						}
 						else
 						{
-							color = static_cast<BYTE>(0xA0u | (((di + u) % 7u) + 1u));
+							color = static_cast<BYTE>((nanoBase + ((di + u) % nanoCount)) & 0xFFu);
 						}
 
 						g_dotScratch.push_back({ static_cast<SHORT>(sx), static_cast<SHORT>(sy), color, 0 });

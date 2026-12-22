@@ -74,24 +74,6 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
                     g_config.d3d9on12 = TRUE;
                 }
 
-                if (_strcmpi(s, "WIN95") == 0 || _strcmpi(s, "WIN98") == 0 || _strcmpi(s, "NT4SP5") == 0)
-                {
-                    char mes[280] = { 0 };
-
-                    _snprintf(
-                        mes,
-                        sizeof(mes) - 1,
-                        "Warning: Compatibility modes detected. \n\nIf there are issues with the game then try to "
-                        "disable the '%s' compatibility mode for all game executables.\n\n"
-                        "Note: You can disable this warning via ddraw.ini -> 'no_compat_warning=true'",
-                        s);
-
-                    if (!g_config.no_compat_warning)
-                        MessageBoxA(NULL, mes, "Compatibility modes detected - cnc-ddraw", MB_OK);
-
-                    break;
-                }
-
                 s = strtok(NULL, " ");
             }
         }

@@ -420,9 +420,17 @@ namespace GpuModels
     void Construction(Instance& i,float remaining,unsigned slot,uint32_t tick)
     {
         i.constructing=remaining>0;if(!i.constructing)return;
-        auto triangle=[](unsigned phase){return static_cast<float>((phase&16)?175-(phase&15):160+(phase&15));};
-        float first=triangle((slot^5u)+static_cast<unsigned>(static_cast<uint64_t>(tick)*33/30));
-        float second=triangle((slot^9u)+static_cast<unsigned>(static_cast<uint64_t>(tick)*57/30));i.wireIndex=second;
+        BYTE surfaceLo=160,surfaceHi=175,outlineLo=160,outlineHi=175;
+#ifndef TADR_MODEL_TEST
+        // Honour custom under-construction colours patched by the recorder's Colors plugin.
+        if(*reinterpret_cast<const BYTE*>(0x00458E5Eu)==0xBEu)surfaceHi=*reinterpret_cast<const BYTE*>(0x00458E5Fu);
+        if(*reinterpret_cast<const WORD*>(0x00458E6Au)==0xC381u)surfaceLo=*reinterpret_cast<const BYTE*>(0x00458E6Cu);
+        if(*reinterpret_cast<const BYTE*>(0x00458E7Au)==0xBBu)outlineHi=*reinterpret_cast<const BYTE*>(0x00458E7Bu);
+        if(*reinterpret_cast<const WORD*>(0x00458E86u)==0xC181u)outlineLo=*reinterpret_cast<const BYTE*>(0x00458E88u);
+#endif
+        auto triangle=[](unsigned phase,BYTE lo,BYTE hi){return static_cast<float>(static_cast<BYTE>((phase&16)?(hi-(phase&15)):(lo+(phase&15))));};
+        float first=triangle((slot^5u)+static_cast<unsigned>(static_cast<uint64_t>(tick)*33/30),surfaceLo,surfaceHi);
+        float second=triangle((slot^9u)+static_cast<unsigned>(static_cast<uint64_t>(tick)*57/30),outlineLo,outlineHi);i.wireIndex=second;
         int p=static_cast<int>((std::min)(1.f,(std::max)(0.f,remaining))*255);
         int t=0;
         if(p>235){t=(p-235)*255/20;i.nanoColors={{-2,first,-2}};}

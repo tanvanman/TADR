@@ -7,6 +7,9 @@
 #include "DisplayBackend/OwnedSettings.h"
 #endif
 #ifndef TADR_MODEL_TEST
+#if REPAIR_HEALTH_SYNC_ENABLE
+#include "RepairHealthSync.h"
+#endif
 #include "TeamColorNanolathe.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -486,7 +489,7 @@ namespace
                     float length=sqrtf(Dot(n,n));if(length>1e-6f){n.x/=-length;n.y/=-length;n.z/=-length;}else n={0,1,0};
                     for(WORD index:owned.indices){normals[index].x+=n.x;normals[index].y+=n.y;normals[index].z+=n.z;++counts[index];}
                 }
-                else if(teamMaterial)++captureProfile.uncachedNormalFacesSkipped;
+                else if(unitLighting && teamMaterial)++captureProfile.uncachedNormalFacesSkipped;
                 faces.push_back(std::move(owned));
             }
             for(size_t j=0;j<normals.size();++j)if(counts[j]){normals[j].x/=counts[j];normals[j].y/=counts[j];normals[j].z/=counts[j];}
@@ -513,7 +516,7 @@ namespace
                 // Owner-colour material is not automatically a decal. Sloping
                 // wings/doors must keep physical depth; only a flat badge plane
                 // needs the retail subpixel-height tie allowance.
-                bool flatBadge=teamMaterial && (f.flags&4);
+                bool flatBadge=unitLighting && teamMaterial && (f.flags&4);
                 for(const auto& vertex:polygon)if(fabsf(vertex.y-polygon[0].y)>1.f/65536.f)flatBadge=false;
                 std::vector<unsigned> order;if(!Triangulate(polygon,order))return false;
                 float qa=-1,qb=1;
@@ -547,7 +550,7 @@ namespace
         asset.mesh=std::move(mesh);return true;
     }
 #endif
-    bool Build(const BYTE* object,const std::vector<const Node*>& addresses,BYTE color,Asset& asset,bool teamMaterial,CaptureWorkspace& workspace)
+    bool Build(const BYTE* object,const std::vector<const Node*>& addresses,BYTE color,Asset& asset,bool teamMaterial,CaptureWorkspace& workspace,bool unitLighting=true)
     {
         ProfileTimer timer(captureProfile.buildTicks);
 #ifdef TADR_MODEL_TEST
@@ -586,7 +589,7 @@ namespace
             auto& raw=workspace.raw;raw.resize(node.vertexCount*3);if(!raw.empty() && !Copy(node.vertices,raw.data(),raw.size()*sizeof(int)))return false;
             // Cache is part of the mesh stamp. Recaching rebuilds normals;
             // dont-shade alone does not, so a later shade opcode can reuse them.
-            bool needNormals=teamMaterial && (flags&2);
+            bool needNormals=unitLighting && teamMaterial && (flags&2);
             auto& vertices=workspace.vertices;vertices.resize(node.vertexCount);auto& normals=workspace.normals;normals.assign(needNormals?node.vertexCount:0,{});auto& counts=workspace.counts;counts.assign(needNormals?node.vertexCount:0,0);
             for(int j=0;j<node.vertexCount;++j)vertices[j]={raw[j*3]/65536.f,raw[j*3+1]/65536.f,raw[j*3+2]/65536.f};
             auto& faces=workspace.faces;faces.clear();faces.reserve(node.faceCount);
@@ -602,7 +605,7 @@ namespace
                     float length=sqrtf(Dot(n,n));if(length>1e-6f){n.x/=-length;n.y/=-length;n.z/=-length;}else n={0,1,0};
                     for(unsigned k=0;k<owned.count;++k){WORD index=owned.indices[k];normals[index].x+=n.x;normals[index].y+=n.y;normals[index].z+=n.z;++counts[index];}
                 }
-                else if(teamMaterial)++captureProfile.uncachedNormalFacesSkipped;
+                else if(unitLighting && teamMaterial)++captureProfile.uncachedNormalFacesSkipped;
                 faces.push_back(std::move(owned));
             }
             for(size_t j=0;j<normals.size();++j)if(counts[j]){normals[j].x/=counts[j];normals[j].y/=counts[j];normals[j].z/=counts[j];}
@@ -629,7 +632,7 @@ namespace
                 // Owner-colour material is not automatically a decal. Sloping
                 // wings/doors must keep physical depth; only a flat badge plane
                 // needs the retail subpixel-height tie allowance.
-                bool flatBadge=teamMaterial && (f.flags&4);
+                bool flatBadge=unitLighting && teamMaterial && (f.flags&4);
                 for(const auto& vertex:polygon)if(fabsf(vertex.y-polygon[0].y)>1.f/65536.f)flatBadge=false;
                 triangleOrder.clear();if(!Triangulate(polygon,triangleOrder))
                 {
@@ -813,7 +816,8 @@ namespace ModelCapture
     bool CaptureEffect(const void* source,const std::array<WORD,3>& angles,HardwareFrameBridge::Unit& output,
         const std::shared_ptr<const VisualMotion::Track>& motion,BYTE playerColor,
         const std::shared_ptr<const UnitPose::Sample>& previousPose,
-        uint32_t currentTick,int64_t currentTickStart,uint64_t poseIdentityArg)
+        uint32_t currentTick,int64_t currentTickStart,uint64_t poseIdentityArg,
+        bool useTeamColor)
     {
         SnapshotTimer snapshotTimer(1);
         std::lock_guard<std::recursive_mutex> lock(captureMutex);
@@ -830,17 +834,18 @@ namespace ModelCapture
 #endif
         BYTE state[kObjSize+kPrimSize]={};const BYTE* base=state+kObjSize;memcpy(state+kBaseObjOff,&base,4);state[kObjSize+kPrimFlagsOff]=1;
         WorkspaceLease lease(16);auto& workspace=lease.value;auto& addresses=workspace.addresses;addresses.push_back(&node);auto& stamp=workspace.stamp;uint64_t poseIdentity=0;
-        bool shared=(playerColor==0) && SharedEffects() && SolidEffectStamp(node,stamp);
+        const BYTE cacheColor=useTeamColor?playerColor:0xFF;
+        bool shared=!useTeamColor && (playerColor==0) && SharedEffects() && SolidEffectStamp(node,stamp);
         if(shared){workspace.nodes.assign(1,node);++captureProfile.sharedEffectRequests;captureProfile.sharedEffectBytes+=stamp.size();}
         bool stable=!shared && SharedEffects() && node.vertexCount>0 && node.vertexCount<=64 && node.faceCount>0 && node.faceCount<=64;
-        if(!shared){stamp.clear();if(!SnapshotPieces(state,1,workspace) || !CurrentStamp(state,addresses,playerColor,stamp,poseIdentity,false,workspace,stable?static_cast<const Node*>(source):nullptr))return false;if(stable && !SmallEffectGeometry(node,stamp))return false;}
+        if(!shared){stamp.clear();if(!SnapshotPieces(state,1,workspace) || !CurrentStamp(state,addresses,playerColor,stamp,poseIdentity,useTeamColor,workspace,stable?static_cast<const Node*>(source):nullptr))return false;if(stable && !SmallEffectGeometry(node,stamp))return false;}
         if(stable)++captureProfile.stableEffectRequests;
-        uintptr_t root=shared?static_cast<uintptr_t>(AssetHash(AssetGroup(0,playerColor,true),stamp)):reinterpret_cast<uintptr_t>(source);
-        const Asset* found=FindAsset(AssetGroup(root,playerColor,true),stamp);if(shared && found)++captureProfile.sharedEffectHits;if(stable && found)++captureProfile.stableEffectHits;
+        uintptr_t root=shared?static_cast<uintptr_t>(AssetHash(AssetGroup(0,cacheColor,true),stamp)):reinterpret_cast<uintptr_t>(source);
+        const Asset* found=FindAsset(AssetGroup(root,cacheColor,true),stamp);if(shared && found)++captureProfile.sharedEffectHits;if(stable && found)++captureProfile.stableEffectHits;
         if(!found)
         {
-            Asset asset;if(!Build(state,addresses,playerColor,asset,false,workspace) || asset.mesh->vertices.empty())return false;
-            asset.root=root;asset.color=playerColor;asset.effect=true;asset.stamp=std::move(stamp);asset.poseIdentity=poseIdentity;
+            Asset asset;if(!Build(state,addresses,playerColor,asset,useTeamColor,workspace,false) || asset.mesh->vertices.empty())return false;
+            asset.root=root;asset.color=cacheColor;asset.effect=true;asset.stamp=std::move(stamp);asset.poseIdentity=poseIdentity;
             found=RememberAsset(std::move(asset));if(!found)return false;
         }
         auto instance=std::make_shared<GpuModels::Instance>();instance->mesh=found->mesh;instance->smooth=false;instance->current.pieces.resize(1);
@@ -1037,6 +1042,9 @@ namespace ModelCapture
         count=hdr.count;id=hdr.id;cloak=hdr.cloak;renderFlags=hdr.renderFlags;
         owner=hdr.owner;color=hdr.color;sea=hdr.sea;local=hdr.local;
         defFlags=hdr.defFlags;flags=hdr.flags;tick=hdr.tick;remaining=hdr.remaining;
+#if REPAIR_HEALTH_SYNC_ENABLE
+        remaining=RepairHealthSync::DisplayNanoframe(reinterpret_cast<const UnitStruct*>(unit));
+#endif
         body=hdr.body;position=hdr.position;
         if((cloak&4) && (capturePath.size()>1 || cargo)){refusal="cloaked attached group remains software";return false;}
 #else

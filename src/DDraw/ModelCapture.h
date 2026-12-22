@@ -17,11 +17,13 @@ namespace ModelCapture
     // remain owned by that synchronous draw; the returned packet owns its bytes.
     bool Capture(const unsigned char* object,unsigned width,unsigned height,int hotX,int hotY,
                  unsigned char key,bool hasHeight,HardwareFrameBridge::Unit& output);
-    // Single-node 46BAE0 effect/weapon path: no unit owner, COB or child traversal.
+    // Single-node 46BAE0 / 4211D0 effect/weapon/debris path: no unit owner, COB or child traversal.
+    // Set useTeamColor=true only for callers with a team-logo branch (0x4211D0 flying debris).
     bool CaptureEffect(const void* node,const std::array<WORD,3>& angles,HardwareFrameBridge::Unit& output,
         const std::shared_ptr<const VisualMotion::Track>& motion={},BYTE playerColor=0,
         const std::shared_ptr<const UnitPose::Sample>& previousPose={},
-        uint32_t currentTick=0,int64_t currentTickStart=0,uint64_t poseIdentity=0);
+        uint32_t currentTick=0,int64_t currentTickStart=0,uint64_t poseIdentity=0,
+        bool useTeamColor=false);
     void GameState(bool active);
     void ObserveTick();
     bool WorldPalette(DWORD* palette);
