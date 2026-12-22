@@ -25,6 +25,7 @@
 #include "lj_bcdump.h"
 #include "lj_char.h"
 #include "lj_strfmt.h"
+#include "lj_dispatch.h"
 #include "lj_lib.h"
 
 /* ------------------------------------------------------------------------ */
@@ -161,6 +162,7 @@ typedef struct MatchState {
   lua_State *L;
   int level;  /* total number of captures (finished or unfinished) */
   int depth;
+  size_t work;  /* TADR: steps not yet counted, see match_work() */
   struct {
     const char *init;
     ptrdiff_t len;
@@ -262,6 +264,24 @@ static int singlematch(int c, const char *p, const char *ep)
 
 static const char *match(MatchState *ms, const char *s, const char *p);
 
+/* TADR: the matcher counts its steps toward the count hook. A pattern can
+** backtrack for hours inside one call, where no hook would be called. A step
+** is one item of the pattern tried at one place, and counts as one
+** instruction (measured: about the same time); `n` is 1, or the bytes the
+** step reads. Steps are handed on MATCH_WORK at a time, and what is left
+** when a call ends is not counted.
+*/
+#define MATCH_WORK	64
+
+static LJ_AINLINE void match_work(MatchState *ms, size_t n)
+{
+  if ((ms->work += n) >= MATCH_WORK) {
+    size_t w = ms->work & ~(size_t)(MATCH_WORK-1);
+    ms->work -= w;
+    lj_dispatch_work(ms->L, w > 0x40000000u ? 0x40000000 : (int32_t)w);
+  }
+}
+
 static const char *matchbalance(MatchState *ms, const char *s, const char *p)
 {
   if (*p == 0 || *(p+1) == 0)
@@ -273,6 +293,7 @@ static const char *matchbalance(MatchState *ms, const char *s, const char *p)
     int e = *(p+1);
     int cont = 1;
     while (++s < ms->src_end) {
+      match_work(ms, 1);
       if (*s == e) {
 	if (--cont == 0) return s+1;
       } else if (*s == b) {
@@ -287,8 +308,10 @@ static const char *max_expand(MatchState *ms, const char *s,
 			      const char *p, const char *ep)
 {
   ptrdiff_t i = 0;  /* counts maximum expand for item */
-  while ((s+i)<ms->src_end && singlematch(uchar(*(s+i)), p, ep))
+  while ((s+i)<ms->src_end && singlematch(uchar(*(s+i)), p, ep)) {
+    match_work(ms, (size_t)(ep-p));
     i++;
+  }
   /* keeps trying to match with the maximum repetitions */
   while (i>=0) {
     const char *res = match(ms, (s+i), ep+1);
@@ -305,8 +328,10 @@ static const char *min_expand(MatchState *ms, const char *s,
     const char *res = match(ms, s, ep+1);
     if (res != NULL)
       return res;
-    else if (s<ms->src_end && singlematch(uchar(*s), p, ep))
+    else if (s<ms->src_end && singlematch(uchar(*s), p, ep)) {
+      match_work(ms, (size_t)(ep-p));
       s++;  /* try with one more repetition */
+    }
     else
       return NULL;
   }
@@ -342,6 +367,7 @@ static const char *match_capture(MatchState *ms, const char *s, int l)
   size_t len;
   l = check_capture(ms, l);
   len = (size_t)ms->capture[l].len;
+  if ((size_t)(ms->src_end-s) >= len) match_work(ms, len >> 4);
   if ((size_t)(ms->src_end-s) >= len &&
       memcmp(ms->capture[l].init, s, len) == 0)
     return s+len;
@@ -354,6 +380,7 @@ static const char *match(MatchState *ms, const char *s, const char *p)
   if (++ms->depth > LJ_MAX_XLEVEL)
     lj_err_caller(ms->L, LJ_ERR_STRPATX);
   init: /* using goto's to optimize tail recursion */
+  match_work(ms, 1);
   switch (*p) {
   case '(':  /* start capture */
     if (*(p+1) == ')')  /* position capture? */
@@ -377,6 +404,7 @@ static const char *match(MatchState *ms, const char *s, const char *p)
       if (*p != '[')
 	lj_err_caller(ms->L, LJ_ERR_STRPATB);
       ep = classend(ms, p);  /* points to what is next */
+      match_work(ms, (size_t)(ep-p));
       previous = (s == ms->src_init) ? '\0' : *(s-1);
       if (matchbracketclass(uchar(previous), p, ep-1) ||
 	 !matchbracketclass(uchar(*s), p, ep-1)) { s = NULL; break; }
@@ -403,6 +431,7 @@ static const char *match(MatchState *ms, const char *s, const char *p)
   default: dflt: {  /* it is a pattern item */
     const char *ep = classend(ms, p);  /* points to what is next */
     int m = s<ms->src_end && singlematch(uchar(*s), p, ep);
+    match_work(ms, (size_t)(ep-p));
     switch (*ep) {
     case '?': {  /* optional */
       const char *res;
@@ -493,6 +522,7 @@ static int str_find_aux(lua_State *L, int find)
     int anchor = 0;
     if (*pstr == '^') { pstr++; anchor = 1; }
     ms.L = L;
+    ms.work = 0;
     ms.src_init = strdata(s);
     ms.src_end = strdata(s) + s->len;
     do {  /* Loop through string and try to match the pattern. */
@@ -533,6 +563,7 @@ LJLIB_NOREG LJLIB_CF(string_gmatch_aux)
   const char *src = s + tvpos->u32.lo;
   MatchState ms;
   ms.L = L;
+  ms.work = 0;
   ms.src_init = s;
   ms.src_end = s + str->len;
   for (; src <= ms.src_end; src++) {
@@ -627,6 +658,7 @@ LJLIB_CF(string_gsub)
     lj_err_arg(L, 3, LJ_ERR_NOSFT);
   luaL_buffinit(L, &b);
   ms.L = L;
+  ms.work = 0;
   ms.src_init = src;
   ms.src_end = src+srcl;
   while (n < max_s) {

@@ -391,6 +391,26 @@ static void callhook(lua_State *L, int event, BCLine line)
   }
 }
 
+/* TADR: work a library function does in C counts toward the count hook, as
+** bytecode does, so that a hook which stops a script that runs too long also
+** stops one call that does (lib_string.c's pattern matcher). `n` is in
+** instructions. Nothing happens without a count hook, with one whose count
+** is not above zero (the interpreter never calls that one), or inside a hook.
+*/
+void LJ_FASTCALL lj_dispatch_work(lua_State *L, int32_t n)
+{
+  global_State *g = G(L);
+  while ((g->hookmask & LUA_MASKCOUNT) && g->hookcstart > 0 && !hook_active(g)) {
+    if (g->hookcount > n) {  /* The interpreter fires at 0: stay above it. */
+      g->hookcount -= n;
+      break;
+    }
+    n -= g->hookcount;
+    g->hookcount = g->hookcstart;
+    callhook(L, LUA_HOOKCOUNT, -1);
+  }
+}
+
 /* -- Dispatch callbacks -------------------------------------------------- */
 
 /* Calculate number of used stack slots in the current frame. */

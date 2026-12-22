@@ -30,6 +30,7 @@ The COB object, the loaded script, the runner and its opcodes, piece animation, 
   - [COB guarded-runtime integration [DISASSEMBLED + MEASURED 2026-09-28]](#cob-guarded-runtime-integration-disassembled--measured-2026-09-28)
   - [COB child allocation caller keys](#cob-child-allocation-caller-keys)
   - [COB explosion additions and their child smoke](#cob-explosion-additions-and-their-child-smoke)
+  - [Two units with one script are asked the same things — `0x49D580`, `0x481490`, and what breaks it](#two-units-with-one-script-are-asked-the-same-things--0x49d580-0x481490-and-what-breaks-it)
 
 </details>
 <!-- /contents -->
@@ -294,7 +295,7 @@ no COB entry:
 | `0x4B0BC0` | 14 (`0x4027FB`, `0x4113B1`, `0x41189C`, `0x411A35`, `0x411AA6`, `0x411BF5`, `0x411CF1`, `0x43E227`, `0x43E291`, `0x43E32C`, `0x43E370`, `0x43E3E4`, `0x43E427`, `0x4865C3`) | queries |
 | `0x4B0D60` | 1 (`0x48ADEB`) | DoScriptsNow |
 | `0x4B1EC0` | `0x48773D` | the saved game's save |
-| `0x4B2040` | `0x487600` | the saved game's load; it comes after the restore's create (`0x48718E`) has started `Create`, so the saved statics and threads replace what that set [DISASSEMBLED 2026-12-21] |
+| `0x4B2040` | `0x487600` | the saved game's load; it comes after the restore's create (`0x48718E`) has started `Create`, so the saved statics and threads replace what that set [DISASSEMBLED 2026-12-21]. The pieces too: a turn a Lua `Create` made before its first sleep was gone after a load, the piece back where the save had it [MEASURED 2026-12-22, `abtest.py`'s `saved` step] |
 | `0x4B2450` | `0x42D294`, `0x42D8EF` | the script file's load, in the unit-def loader |
 | `0x4B2540` | `0x42D275`, `0x42DC3C` | the script file's release, in the unit-def loader |
 
@@ -1937,3 +1938,46 @@ count band rejects three. The owner-approved comparator allowance bounds only
 this child key by its already-accepted parent difference, with matching direction
 and at most one child per parent on each side; both count pairs are reported.
 This policy does not identify the individual missing parent calls.
+
+### Two units with one script are asked the same things — `0x49D580`, `0x481490`, and what breaks it
+
+`[MEASURED 2026-12-22, TADR's src/units/test/ingame/abtest.py, OTA, skirmish at speed +10]` The
+test places two unit types that differ only in their script file and records, per game tick, every
+script the engine starts on each with its arguments, every answer a script gives through the weapon
+slot's `0x481490`, and every pose change. **Placed alike, the two are asked the same things at the
+same ticks**: 843 trace lines over 600 ticks for a turret tank that attacks, the same in three runs.
+None of what follows was disassembled for this entry; where the map already explains a cause, the
+link says so.
+
+"Placed alike" turned out to mean all of these:
+
+- **Flat, dry, bare ground on the same 32-pixel grid.** On uneven ground the two get different
+  pitches in `AimPrimary`. Two walking units on a 16-pixel grid, near other units, differed; which
+  of the two caused it was not separated.
+- **Targets that stand still and face the same way.** A building placed without a facing gets its
+  own; a target whose model opens (the solar collector) is aimed at a little differently.
+- **No damaged shooter.** The turret fire handler `0x49D580` spreads a damaged unit's shots with a
+  draw from the shared generator ([keys: `accuracy`](keys.md)), and every draw after it differs.
+- **Stores that cover both shots.** A weapon with `energypershot` does not fire in the tick the
+  other unit's shot took the energy (the Doomsday Machine's main gun, 800 a shot).
+- **Fire held, and no computer player planning.** At will, a unit with nothing left to shoot picks
+  another target, and the two pick differently.
+
+Four more things the same runs showed:
+
+- **An aim script that answers 0 is not started again while the target stands still**, for at
+  least 600 ticks, for a unit ordered to attack with fire held. An answer of 1 after a wait fires
+  the weapon at the tick after the answer.
+- **A Doomsday Machine holding fire, ordered to attack, fires none of its three weapons**; at will
+  it fires all three.
+- **A script's unit of length is 2.5 map pixels**: a `MOVE` of `[6]` (6 × 163840) raises what the
+  piece transform `0x43E060` gives for the piece by 15.
+- **The game type is known when the level's scripts are read.** `GameingState +0` read 2
+  (skirmish) at each of the 388 script loads of a skirmish's level load (`0x42D8EF`, on the loader
+  thread), before any unit exists. TADR's Lua unit scripts read a type's Lua file there only where
+  that value is 1 or 2, and that gate behaved as the value's setter `0x434AB0(type)` suggests
+  (`push 2` at `0x4273ED` and `0x430B8B`, `push 1` at `0x42753B` and `0x427563`, `push 3` at
+  `0x427125`, the saved game's own `Gametype` at `0x49268F`): a network game hosted through
+  DirectPlay read no file, the same folder's skirmish read it, and a skirmish saved and then
+  loaded from the main menu of a freshly started game read it too. A campaign's value at that
+  point is `[INFERRED]` from the same order of events.

@@ -4,6 +4,7 @@
 #include "iddraw.h"
 
 #include "iddrawsurface.h"
+#include "LuaCommands.h"
 
 #include <vector>
 using namespace std;
@@ -262,6 +263,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		FixTABug= new TABugFixing;
 		InstallCrashTrace();
 		EngineLimits::Install();
+#if LUA_CORE
+		LuaCommands::Install();              // +units: 0x4195DD, before AutoTeam's hook at the same site
+#endif
 
 		StartPositions::GetInstance();
 		AutoTeam::Install();

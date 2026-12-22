@@ -1,5 +1,7 @@
 #pragma once
 
+#include "config.h"
+
 // The units' COB scripts on our interpreter (CobVm.h), on the engine's own COB objects. The same
 // results as the engine's interpreter, call for call, but where the engine's interpreter reads or
 // writes memory its thread does not own, calls through a word a script wrote, or ends the game
@@ -20,7 +22,8 @@
 // (CobVm::Uncovered); EXACT otherwise, every access the engine's at the engine's address (CobVm.h).
 // CobVm keeps every word of the object where the engine keeps it, so the engine's own readers (the
 // vtable's piece slots, the saved game) read it as theirs.
-//   * THE TAIL: each object carries, after the engine's 0x544 bytes, 68 bytes of its own: its script, the entries in
+//   * THE TAIL: each object carries, after the engine's 0x544 bytes, 68 bytes of its own (72 with
+//     LUA_UNIT_SCRIPTS_ENABLE, for the unit's Lua script, LuaUnits.h): its script, the entries in
 //     progress on it, whether it is to be covered again, its turn schedule and the extension of a
 //     deep program (CobVm.h, THE DEEP STACK), allocated at its first entry. The size is the push at
 //     0x485D73, its operand at 0x485D74. The constructor's call 0x485D88 writes the tail and zeroes
@@ -104,4 +107,17 @@ namespace CobInterpreter
 
 	// Restores the engine's bytes.
 	void Shutdown();
+
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// For LuaUnits.cpp. A game file through the engine's reader, as the scripts' load reads the .cob
+	// (0x4BBE50, with the size), and its free (0x4D85A0).
+	void* ReadFile(const char* path, unsigned* size);
+	void FreeFile(void* blob);
+	// The simulation's own draw, 0..n-1, as RAND takes it (0x4B6C30).
+	int Random(int n);
+	// +units reload: every unit type's Lua file read again, or NAME's alone, and a file added since
+	// the level's load read for the first time; how many now run, and how many failed. The units of a
+	// type whose Lua script begins to run here pass to it at their next tick.
+	void ReloadLua(const char* name, int* loaded, int* failed);
+#endif
 }

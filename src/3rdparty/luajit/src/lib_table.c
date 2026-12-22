@@ -19,6 +19,7 @@
 #include "lj_buf.h"
 #include "lj_tab.h"
 #include "lj_ff.h"
+#include "lj_dispatch.h"
 #include "lj_lib.h"
 
 /* ------------------------------------------------------------------------ */
@@ -177,8 +178,16 @@ static void set2(lua_State *L, int i, int j)
   lua_rawseti(L, 1, j);
 }
 
+/* TADR: a comparison counts toward the count hook as SORT_WORK instructions
+** (measured: 10 ns, and an instruction a little under 2), as the pattern
+** matcher's steps do in lib_string.c. One table.sort is one instruction to
+** the interpreter, and takes seconds on a table of a million.
+*/
+#define SORT_WORK	6
+
 static int sort_comp(lua_State *L, int a, int b)
 {
+  lj_dispatch_work(L, SORT_WORK);
   if (!lua_isnil(L, 2)) {  /* function? */
     int res;
     lua_pushvalue(L, 2);

@@ -4,6 +4,7 @@
 
 #include "PipeJson.h"
 #include "PipeScenario.h"
+#include "ScriptTrace.h"
 #include "DebugPipeServer.h"
 #include "GameTickHook.h"
 #include "iddrawsurface.h"
@@ -1011,6 +1012,9 @@ static const Command s_commands[] = {
 	{ "switches", PipeWhere::Any, 5000 },
 	{ "roster", PipeWhere::Play, 10000 },
 	{ "scenario_apply", PipeWhere::Play, 60000 },
+#if COB_INTERPRETER_ENABLE
+	{ "script_trace", PipeWhere::Play, 5000 },
+#endif
 };
 
 bool PipeDriving::Knows(const std::string& cmd, PipeWhere* where, DWORD* timeoutMs)
@@ -1159,6 +1163,14 @@ std::string PipeDriving::Execute(const std::string& line, PipePoint at, std::uni
 		return Roster();
 	if (cmd == "switches")
 		return Switches(iss);
+#if COB_INTERPRETER_ENABLE
+	if (cmd == "script_trace")
+	{
+		std::string verb, file;
+		iss >> verb >> file;
+		return ScriptTrace::Command(verb, file);
+	}
+#endif
 	if (cmd == "scenario_apply")
 	{
 		std::string path, err;

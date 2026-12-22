@@ -11,6 +11,8 @@
 #include "CobInterpreter.h"
 
 #include "CobVm.h"
+#include "LuaUnits.h"
+#include "ScriptTrace.h"
 #include "FunctionPatch.h"
 #include "StockCode.h"
 #include "hook/hook.h"
@@ -190,6 +192,10 @@ namespace
 		bool released;
 		bool stopped;       // EXACT stopped a thread of it, logged once
 		char path[64];
+#if LUA_UNIT_SCRIPTS_ENABLE
+		int lua;            // the type's Lua script (LuaUnits.h): its kind, 0 for none
+		bool adopt;         // it began to run in play (ReloadLua()): the type's COB units pass to it
+#endif
 	};
 
 	// After the object's engine bytes, 0x544, which VA_SIZE's push makes kObjectBytes + sizeof(Tail).
@@ -201,8 +207,11 @@ namespace
 		uint8_t bound;      // the first entry looked its script up (Bind(), once): BOUND_RUNS or BOUND_IDLE
 		Schedule schedule;
 		int32_t* deep;      // a deep program's extension (CobVm::DeepBytes), from the first entry on
+#if LUA_UNIT_SCRIPTS_ENABLE
+		LuaUnits::Unit* lua;    // the unit's Lua script, which then runs in place of the program
+#endif
 	};
-	static_assert(sizeof(Tail) == 68, "CobInterpreter.h gives the tail's size");
+	static_assert(sizeof(Tail) == 68 + 4 * LUA_UNIT_SCRIPTS_ENABLE, "CobInterpreter.h gives the tail's size");
 
 	DWORD s_bytes;                              // the object with its tail: VA_SIZE's push
 	__forceinline Tail* TailOf(unsigned char* cob) { return reinterpret_cast<Tail*>(cob + s_bytes - sizeof(Tail)); }
@@ -300,13 +309,14 @@ namespace
 		{
 			if (id >= 9 && id <= 11)
 				a = UnitId(a);
-			return reinterpret_cast<GetFn>(Slot(m_cob, 0x44))(m_cob, id, a, b, c, d);
+			return reinterpret_cast<GetFn>(Slot(m_cob, VT_GET))(m_cob, id, a, b, c, d);
 		}
 		int32_t Rand(int32_t n) override { return reinterpret_cast<RandFn>(VA_RAND)(n); }
 		int32_t Cargo(int32_t id) override { return reinterpret_cast<Read1Fn>(Slot(m_cob, 0x48))(m_cob, id); }
 		int32_t Carrier() override { return reinterpret_cast<Read0Fn>(Slot(m_cob, 0x4C))(m_cob); }
 		void Done(uint32_t callback, int32_t value) override
 		{
+			SCRIPT_TRACE(Done(static_cast<unsigned char*>(m_cob), callback, value));
 			void* object = reinterpret_cast<void*>(callback);
 			reinterpret_cast<DoneFn>(Slot(object, 0))(object, value);
 		}
@@ -314,6 +324,8 @@ namespace
 		{
 			if (slot == VT_ATTACH || slot == VT_DROP)
 				a = UnitId(a);
+			if (slot == VT_EMIT_SFX || slot == VT_EXPLODE)
+				SCRIPT_TRACE(Line(static_cast<unsigned char*>(m_cob), "%c %d %d", slot == VT_EMIT_SFX ? 'E' : 'X', a, b));
 			Commit(Slot(m_cob, slot), m_cob, slot, a, b, c);
 		}
 		void Stopped(uint32_t pc) override { LogStopped(TailOf(static_cast<unsigned char*>(m_cob))->script, pc); }
@@ -346,6 +358,10 @@ namespace
 			if (s->file)
 				reinterpret_cast<FreeFn>(VA_FREE)(s->file);
 			Free(s->program);
+#if LUA_UNIT_SCRIPTS_ENABLE
+			if (s->lua)
+				LuaUnits::DropKind(s->lua);
+#endif
 			delete s;
 		}
 	}
@@ -561,6 +577,10 @@ namespace
 		}
 		if (!p->fast)
 			LogExact(path, why);
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (type != kNoType && s_layout != LAYOUT_ENGINE)       // the engine's interpreter gives no unit a Lua script
+			s->lua = LuaUnits::LoadKind(path, blob, p->pieces, false);
+#endif
 		return blob;
 	}
 
@@ -638,9 +658,15 @@ namespace
 	// The deleting destructor's body: the object's ref on its script let go first.
 	void __fastcall Destruct(unsigned char* cob, void*)
 	{
+		SCRIPT_TRACE(Gone(cob));
 		if (s_layout == LAYOUT_OURS)
 		{
 			Tail* t = TailOf(cob);
+#if LUA_UNIT_SCRIPTS_ENABLE
+			if (t->lua)                     // before its script, whose last ref lets the Lua kind go
+				LuaUnits::Destroy(t->lua);
+			t->lua = nullptr;
+#endif
 			if (t->script)
 			{
 				EnterCriticalSection(&s_lock);
@@ -683,6 +709,10 @@ namespace
 			t->script = s;
 		}
 		LeaveCriticalSection(&s_lock);
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (t->bound == BOUND_RUNS && s->lua)
+			t->lua = LuaUnits::Create(s->lua, cob, s->program->pieces);
+#endif
 	}
 
 	// The program the object runs; null when the object has no script or lacks its blocks (Bind()), or
@@ -816,6 +846,87 @@ namespace
 	int Checked(unsigned char* cob, Tail* t, const Call& k);
 #endif
 
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// The call on the unit's Lua script (LuaUnits.h), by the name the .cob has at the index. A start
+	// the script has nothing for is refused as a full pool refuses it (CobVm::Start): 0x4B0B00's
+	// reports 0 at once, the others call nothing.
+	int OnLua(unsigned char* cob, Tail* t, const Call& k)
+	{
+		const Program* p = t->script->program;
+		const char* name = k.kind == BY_NAME ? k.name : (uint32_t)k.idx < p->scripts ? p->names[k.idx] : nullptr;
+		if (k.kind == TICK)
+		{
+			LuaUnits::Tick(t->lua);
+			return 0;
+		}
+		if (k.kind == QUERY)
+		{
+			int32_t io[4];
+			QueryIn(k, io);
+			const int r = name ? LuaUnits::Query(t->lua, name, io) : 0;
+			for (int i = 0; r && i < 4; i++)
+				if (k.p[i])
+					*k.p[i] = io[i];
+			return r;
+		}
+		const int r = name ? LuaUnits::Start(t->lua, name, k.kind == BY_INDEX ? k.argc : 0, k.args, k.cb, k.now) : 0;
+		if (!r && k.kind == BY_INDEX && k.cb)
+			GameHost(cob).Done(k.cb, 0);
+		return r;
+	}
+
+	// A unit that runs its type's COB program, at a tick after the type's Lua script began to run in
+	// play: its threads end where they are, without their answers, as a signal ends them; its pieces
+	// go to rest, and the Lua script starts through Create.
+	void Adopt(unsigned char* cob, Tail* t)
+	{
+		const Script* s = t->script;
+		if (t->depth != 1 || t->bound != BOUND_RUNS || s->released)
+			return;
+		t->lua = LuaUnits::Create(s->lua, cob, s->program->pieces);
+		if (!t->lua)
+			return;
+		memset(cob + kRecords, 0, kThreads * kRecordBytes);
+		*reinterpret_cast<uint32_t*>(cob + kCount) = 0;
+		t->schedule = Schedule();
+		t->cover = 1;
+		LuaUnits::Restart(t->lua);
+	}
+#endif
+
+#if defined(TADR_DEBUG_PIPE)
+	// The call and its result, for the test's trace (ScriptTrace.h).
+	void Asked(unsigned char* cob, const Tail* t, const Call& k)
+	{
+		if (!ScriptTrace::g_on || k.kind == TICK)
+			return;
+		const Program* p = t->script ? t->script->program : nullptr;
+		const char* name = k.kind == BY_NAME ? k.name : p && (uint32_t)k.idx < p->scripts ? p->names[k.idx] : "-";    // -: a script the file has not
+		if (k.kind == QUERY)
+			ScriptTrace::Line(cob, "Q %s %d %d %d %d", name, k.p[0] ? *k.p[0] : 0, k.p[1] ? *k.p[1] : 0, k.p[2] ? *k.p[2] : 0,
+				k.p[3] ? *k.p[3] : 0);
+		else
+			ScriptTrace::Line(cob, "C %s %d %d %d %d %d", name, k.now, k.argc > 0 ? k.args[0] : 0, k.argc > 1 ? k.args[1] : 0,
+				k.argc > 2 ? k.args[2] : 0, k.argc > 3 ? k.args[3] : 0);
+	}
+
+	void Answered(unsigned char* cob, const Call& k, int r)
+	{
+		if (!ScriptTrace::g_on)
+			return;
+		if (k.kind == TICK)
+			ScriptTrace::Pose(cob);
+		else if (k.kind == QUERY)
+			ScriptTrace::Line(cob, "R %d %d %d %d %d", r, k.p[0] ? *k.p[0] : 0, k.p[1] ? *k.p[1] : 0, k.p[2] ? *k.p[2] : 0,
+				k.p[3] ? *k.p[3] : 0);
+		else
+			ScriptTrace::Line(cob, "R %d", r);
+	}
+#else
+	__forceinline void Asked(unsigned char*, const Tail*, const Call&) {}
+	__forceinline void Answered(unsigned char*, const Call&, int) {}
+#endif
+
 	int Dispatch(unsigned char* cob, const Call& k)
 	{
 		if (s_layout != LAYOUT_OURS)
@@ -825,11 +936,22 @@ namespace
 			return Engine(cob, k);
 #endif
 		Tail* t = Enter(cob);
+		Asked(cob, t, k);
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (t->lua)
+		{
+			const int r = OnLua(cob, t, k);
+			Answered(cob, k, r);
+			Leave(t);
+			return r;
+		}
+#endif
 #if TDRAW_COB_VERIFY
 		const int r = Checked(cob, t, k);
 #else
 		const int r = OnCore(cob, t, k);
 #endif
+		Answered(cob, k, r);
 		Leave(t);
 		return r;
 	}
@@ -869,15 +991,31 @@ namespace
 	{
 		if (s_unannounced)
 			Announce();
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (LuaUnits::g_news)
+			LuaUnits::Announce();
+#endif
 #if !TDRAW_COB_VERIFY
 		if (s_layout == LAYOUT_OURS)
 		{
 			Tail* t = Enter(cob);
+#if LUA_UNIT_SCRIPTS_ENABLE
+			if (!t->lua && t->script && t->script->adopt)
+				Adopt(cob, t);
+			if (t->lua)
+			{
+				LuaUnits::Tick(t->lua);
+				SCRIPT_TRACE(Pose(cob));
+				Leave(t);
+				return;
+			}
+#endif
 			if (const Program* p = ProgramOf(t))
 			{
 				GameHost host(cob);
 				Tick(VmOf(cob, t, p, &host), dt);
 			}
+			SCRIPT_TRACE(Pose(cob));
 			Leave(t);
 			return;
 		}
@@ -1812,6 +1950,43 @@ namespace CobInterpreter
 #endif
 			);
 	}
+
+#if LUA_UNIT_SCRIPTS_ENABLE
+	void* ReadFile(const char* path, unsigned* size) { return reinterpret_cast<ReadFn>(VA_READ)(path, size); }
+	void FreeFile(void* blob) { reinterpret_cast<FreeFn>(VA_FREE)(blob); }
+	int Random(int n) { return reinterpret_cast<int (__stdcall *)(int)>(VA_RAND)(n); }
+
+	// On the game thread, in play, where no file is read or released (Script): the map does not change
+	// under the walk, and a script's own calls back into an entry take the lock again on this thread.
+	void ReloadLua(const char* name, int* loaded, int* failed)
+	{
+		if (s_layout != LAYOUT_OURS || !s_scripts)
+			return;
+		EnterCriticalSection(&s_lock);
+		for (auto& entry : *s_scripts)
+		{
+			Script* s = entry.second;
+			const unsigned type = TypeOf(s->path);
+			if (type == kNoType || (name && _stricmp(name, (*TAmainStruct_PtrPtr)->UnitDef[type].UnitName)))
+				continue;
+			const bool ran = s->lua && LuaUnits::KindRuns(s->lua);
+			bool good;
+			if (s->lua)
+				good = LuaUnits::ReloadKind(s->lua);
+			else
+			{   // a file added since the level's load
+				s->lua = LuaUnits::LoadKind(s->path, entry.first, s->program->pieces, true);
+				if (!s->lua)
+					continue;
+				good = LuaUnits::KindRuns(s->lua);
+			}
+			++*(good ? loaded : failed);
+			if (good && !ran)
+				s->adopt = true;
+		}
+		LeaveCriticalSection(&s_lock);
+	}
+#endif
 
 	void Shutdown()
 	{
