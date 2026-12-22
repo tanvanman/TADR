@@ -436,7 +436,7 @@ namespace
     }
 #include "ModelSolidTessellation.inl"
 #ifdef TADR_MODEL_TEST
-    bool LegacyBuild(const BYTE* object,const std::vector<const Node*>& addresses,BYTE color,Asset& asset,bool teamMaterial=true)
+    bool LegacyBuild(const BYTE* object,const std::vector<const Node*>& addresses,BYTE color,Asset& asset,bool teamMaterial=true,bool unitLighting=true)
     {
         auto mesh=std::make_shared<GpuModels::Mesh>();mesh->skeleton.joints.resize(addresses.size());
         if(!BasePiece(object,addresses.size(),mesh->skeleton.base))return false;
@@ -473,7 +473,7 @@ namespace
             if(!!(flags&2)!=(order<nodes.size()))continue;
             const Node& node=nodes[p];if(node.vertexCount<0 || node.vertexCount>16384 || node.faceCount<0 || node.faceCount>8192)return false;
             std::vector<int> raw(node.vertexCount*3);if(!raw.empty() && !Copy(node.vertices,raw.data(),raw.size()*sizeof(int)))return false;
-            bool needNormals=teamMaterial && (flags&2);
+            bool needNormals=unitLighting && teamMaterial && (flags&2);
             std::vector<UnitPose::Vec3> vertices(node.vertexCount),normals(needNormals?node.vertexCount:0);std::vector<unsigned> counts(needNormals?node.vertexCount:0,0);
             for(int j=0;j<node.vertexCount;++j)vertices[j]={raw[j*3]/65536.f,raw[j*3+1]/65536.f,raw[j*3+2]/65536.f};
             struct OwnedFace {Face face;std::vector<WORD> indices;};std::vector<OwnedFace> faces;
@@ -554,7 +554,7 @@ namespace
     {
         ProfileTimer timer(captureProfile.buildTicks);
 #ifdef TADR_MODEL_TEST
-        if(legacyAssets)return LegacyBuild(object,addresses,color,asset,teamMaterial);
+        if(legacyAssets)return LegacyBuild(object,addresses,color,asset,teamMaterial,unitLighting);
 #endif
         auto mesh=std::make_shared<GpuModels::Mesh>();mesh->skeleton.joints.resize(addresses.size());
         if(!BasePiece(object,addresses.size(),mesh->skeleton.base))return false;
@@ -1045,6 +1045,15 @@ namespace ModelCapture
 #if REPAIR_HEALTH_SYNC_ENABLE
         remaining=RepairHealthSync::DisplayNanoframe(reinterpret_cast<const UnitStruct*>(unit));
 #endif
+        // Recorder's NanoFrameUnits plugin splices 0x458E18 after DllMain to give
+        // placement ghosts (unit index 0xFFFE/0xFFFF) fixed non-shimmering colours.
+        static const BYTE kStockNanoSlotLoad[7]={0x66,0x8B,0x8A,0xA8,0x00,0x00,0x00};
+        if((id==0xFFFEu || id==0xFFFFu) && remaining>0.f &&
+            memcmp(reinterpret_cast<const void*>(0x00458E18u),kStockNanoSlotLoad,sizeof(kStockNanoSlotLoad))!=0)
+        {
+            refusal="recorder build-spot nanoframe hook at 0x458E18";
+            return false;
+        }
         body=hdr.body;position=hdr.position;
         if((cloak&4) && (capturePath.size()>1 || cargo)){refusal="cloaked attached group remains software";return false;}
 #else
@@ -1185,7 +1194,15 @@ namespace ModelCapture
             // Structures (0x20000000) skip 0x459641 and factory cargo
             // (capturePath.size()>1) uses 0x459670..0x459686 without it, so
             // both keep the full 5-stage wireframe-to-texture progression.
-            if(instance->constructing && capturePath.size()==1 && !(flags&0x20000000))
+            // Escalation and the recorder's Builders plugin patch 0x45961B
+            // from 0x13 to 0x00 so mobile units also use the 5-stage colours.
+#ifndef TADR_MODEL_TEST
+            const bool retailMobileFill=(*reinterpret_cast<const BYTE*>(0x0045961Au)!=0x74u) ||
+                (*reinterpret_cast<const BYTE*>(0x0045961Bu)!=0x00u);
+#else
+            const bool retailMobileFill=true;
+#endif
+            if(instance->constructing && retailMobileFill && capturePath.size()==1 && !(flags&0x20000000))
                 instance->nanoColors={{-1.f,-1.f,-1.f}};
         }
 #ifndef TADR_MODEL_TEST

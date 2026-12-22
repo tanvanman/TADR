@@ -1630,6 +1630,14 @@ namespace
         // preserving flashes first, then each model immediately before its sprite.
         if(!enabled || !b->Edx || b->Edx>3000 || b->Esi!=b->Ecx+4 ||
             !HardwareFrameBridge::CanReplaceCPU())return;
+#ifndef TADR_MODEL_TEST
+        // Recorder's ExplosionsGameUIExpand splices 0x420BA2/0x420C47 after DllMain
+        // to widen explosion culling past GameSreen_Rect; fall back to stock if patched.
+        static const BYTE kStockExplosionCall1[8]={0x57,0x56,0x50,0xE8,0x76,0x5B,0x09,0x00};
+        static const BYTE kStockExplosionCall2[8]={0x57,0x53,0x50,0xE8,0xD1,0x5A,0x09,0x00};
+        if(memcmp(reinterpret_cast<const void*>(0x00420BA2u),kStockExplosionCall1,sizeof(kStockExplosionCall1))!=0 ||
+           memcmp(reinterpret_cast<const void*>(0x00420C47u),kStockExplosionCall2,sizeof(kStockExplosionCall2))!=0)return;
+#endif
         const BYTE *root=nullptr,*program=nullptr;
         const void* targetAddress=nullptr;
         Screen target={};

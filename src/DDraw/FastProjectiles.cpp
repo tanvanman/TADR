@@ -249,6 +249,28 @@ namespace
 		const ProjectileStruct* projectileArray = ta->Projectiles;
 		if (!projectileArray) return -1;
 
+		// Recorder's WeaponProjectileFlameStreamHook splices 0x49C39E after DllMain
+		// to substitute custom flame GAFs when a renderType-5 weapon has Color1 != 0.
+		// Check at draw time so late recorder patches are seen, and defer to stock
+		// 0x49BE60 whenever a custom-colour flame projectile is active.
+		static constexpr DWORD kAddrFlameStreamHook = 0x0049C39Eu;
+		static const BYTE kBytesFlameStreamHook[6] = { 0x8B, 0xBF, 0xF3, 0x47, 0x01, 0x00 };
+		if (startIdx == 0 &&
+			std::memcmp(reinterpret_cast<const void*>(kAddrFlameStreamHook),
+				kBytesFlameStreamHook, sizeof(kBytesFlameStreamHook)) != 0)
+		{
+			for (int i = 0; i < numProjectiles; ++i)
+			{
+				const ProjectileStruct& p = projectileArray[i];
+				if (p.InactiveFlag == 0 && p.Weapon &&
+					static_cast<BYTE>(p.Weapon->RenderType) == 5u &&
+					p.Weapon->Color1 != 0)
+				{
+					return -1;
+				}
+			}
+		}
+
 		ProjectileFog fog = {};
 		if (!ReadFog(ta, fog)) return -1;
 
@@ -955,13 +977,9 @@ namespace FastProjectiles
 	bool Install()
 	{
 		if (g_installed) return true;
-		// Also verify the recorder's WeaponProjectileFlameStreamHook site inside 0x49BE60.
-		static constexpr DWORD kAddrFlameStreamHook = 0x0049C39Eu;
-		static const BYTE kBytesFlameStreamHook[6] = { 0x8B, 0xBF, 0xF3, 0x47, 0x01, 0x00 };
-		if (!MemoryMatches(kAddrDrawWeapons, kBytesDrawWeapons, sizeof(kBytesDrawWeapons)) ||
-			!MemoryMatches(kAddrFlameStreamHook, kBytesFlameStreamHook, sizeof(kBytesFlameStreamHook)))
+		if (!MemoryMatches(kAddrDrawWeapons, kBytesDrawWeapons, sizeof(kBytesDrawWeapons)))
 		{
-			IDDrawSurface::OutptTxt("[FastProjectiles] refused: prologue or interior splice mismatch in 0x49BE60; stock projectiles preserved");
+			IDDrawSurface::OutptTxt("[FastProjectiles] refused: prologue mismatch at 0x49BE60; stock projectiles preserved");
 			return false;
 		}
 		g_drawWeaponsPatch.reset(new FunctionPatch("[FastProjectiles]", kAddrDrawWeapons,
