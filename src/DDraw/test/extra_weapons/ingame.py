@@ -3,8 +3,8 @@
 tadr-cli (.agents/skills/tadr-drive). README.md beside this file says what each game checks.
 
     python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>    the first time: makes the instance
-    python3 src/DDraw/test/extra_weapons/ingame.py                                the first two games, every check
-    python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the two network games
+    python3 src/DDraw/test/extra_weapons/ingame.py                                the four skirmish games, every check
+    python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the four network games
     python3 src/DDraw/test/extra_weapons/ingame.py --only extended --keep         one of them; the game left running
 
 The games, one after the other:
@@ -23,8 +23,18 @@ extended  Three unit types are made on the fly from stock ones (their .fbi with 
           target has left. At its end the game is saved, ended, and the save loaded in a game
           started afresh.
 
+scenes    The scenario files of scenarios/, one over the other in one game: towers, peewees, bad-target,
+          return-fire, mixed, guard, paralysis, hold-fire. README.md has a line for each.
+
+battle    A skirmish as it is played, with the computer's player: scenarios/battle.json.
+
 network   With --join: two machines, both with the module. The eight lasers are the host's, their
           target the joiner's.
+
+versus    With --join: both players have such units and fight each other: scenarios/mp-host.json and
+          mp-join.json.
+
+forged    With --join: the host's game sends shots with wrong numbers, in the battle room and in play.
 
 mismatch  With --join: the host with the module, the joiner without. The type with eight weapons
           must be in neither machine's game, and the game played without it.
@@ -36,6 +46,7 @@ in its config file only), with the debug pipe. Nothing the run makes is kept in 
 Exit status: 0 when every check passed, 1 when one failed, 2 when the run itself broke.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -57,15 +68,19 @@ import cobclone                          # noqa: E402
 
 SWITCH = "EXTRA_WEAPONS_ENABLE"
 LOG_TAG = "[ExtraWeapons] "
-MADE = r"zx[tk]\d\w?\.(fbi|cob)"         # the files this test writes into the game folder
+MADE = r"zx[tka]\d\w?\.(fbi|cob)"        # the files this test writes into the game folder
 ENEMY = (160, -96)                       # a unit's target, from the unit
 APART = 800                              # two groups are this far apart at least: no weapon here reaches 400
 CLEAR = 640                              # and every group this far from a commander
 STORE = 1000000
 STURDY = "CORFUS"                        # a target that outlasts the test and stands still
+SCENARIOS = HERE / "scenarios"
+SCENE_MAP = "Two Continents"             # the scenario files' map
 OWN_C_PATHS = ("start", "aim", "names", "retaliate", "scan", "helpers", "splice", "ground")
 
 
+NETWORK_GAMES = ("network", "versus", "forged", "mismatch")
+GAMES = ("stock", "extended", "scenes", "battle", *NETWORK_GAMES)
 SAVE = "xw8"            # the saved game's name
 
 
@@ -178,18 +193,20 @@ class Types:
         found = re.findall(r"(?im)^\s*Category\s*=([^;]*);", self.stock(f"{self.folder}/{base}.fbi").decode("latin-1"))
         return set(found[0].upper().split()) if found else set()
 
-    def make(self, name, base, label, numbers, more="") -> str:
+    def make(self, name, base, label, numbers, more="", **keys) -> str:
         """`base` under a new name, its first weapon also in each slot of `numbers`: the Weapon1
-        line of its .fbi followed by a line for each number and by `more`. Returns the weapon's name."""
+        line of its .fbi followed by a line for each number and by `more`. As a dict, `numbers`
+        names each slot's own weapon. `keys` are lines of the .fbi to change. Returns the first weapon's name."""
         fbi = self.stock(f"{self.folder}/{base}.fbi").decode("latin-1")
-        for key, value in (("UnitName", name), ("Name", label), ("UnitNumber", str(31000 + self.made))):
+        for key, value in (("UnitName", name), ("Name", label), ("UnitNumber", str(31000 + self.made)), *keys.items()):
             fbi, n = re.subn(rf"(?im)^(\s*{key}\s*=)[^;]*;", lambda m: m.group(1) + value + ";", fbi)
             if n != 1:
                 die(f"{self.folder}/{base}.fbi: {n} lines set {key}")
         first = re.findall(r"(?im)^\s*Weapon1\s*=\s*([^;\s]+)\s*;", fbi)
         if len(first) != 1:
             die(f"{self.folder}/{base}.fbi: {len(first)} lines set Weapon1")
-        lines = "".join(f"\r\n\tWeapon{n}={first[0]};" for n in numbers) + more
+        given = numbers if isinstance(numbers, dict) else dict.fromkeys(numbers, first[0])
+        lines = "".join(f"\r\n\tWeapon{n}={weapon};" for n, weapon in given.items()) + more
         fbi = re.sub(r"(?im)^(\s*Weapon1\s*=[^;]*;)", lambda m: m.group(1) + lines, fbi)
         try:
             cob = cobclone.with_weapons(self.stock(f"scripts/{base}.cob"), list(numbers))
@@ -238,6 +255,15 @@ class Ground:
         die(f"the map has flat ground for {len(found)} of the {count} groups: give --map another")
 
 
+def ground_of(a) -> Ground:
+    inst = core.Inst(a.instance)
+    vfs = archive.Vfs(inst.gamedir, archive=inst.mod["archive"])
+    try:
+        return Ground(vfs, a.map)
+    finally:
+        vfs.close()
+
+
 # ---- the game -------------------------------------------------------------------------------------
 
 def log_lines(inst) -> list:
@@ -256,6 +282,31 @@ def weapons(name) -> dict:
     got = json.loads(reply[reply.index("{"):])
     got["by_index"] = {u["index"]: u for u in got["units"]}
     return got
+
+
+def scenario(name, file) -> dict:
+    """Applies one of the scenario files: the engine's index of each unit, by its handle."""
+    done = json.loads(cli("scenario", "apply", name, SCENARIOS / f"{file}.json", "--json"))
+    return {handle: u["engine_index"] for handle, u in done["units"].items()}
+
+
+def watch(name, seconds, every=0.5) -> list:
+    """A `weapons all` every half second: [reply]."""
+    samples, end = [], time.time() + seconds
+    while time.time() < end:
+        samples.append(weapons(name))
+        time.sleep(every)
+    return samples
+
+
+def on_target(sample, index) -> list:
+    """The weapons of a unit, by number from 1, that have something to shoot at: a unit or a point."""
+    return [s["i"] + 1 for s in sample["by_index"][index]["slots"] if s["target"] or s["spot"] != 0x8000]
+
+
+def shot_slots(samples, index) -> set:
+    """The weapons of a unit seen reloading, by number from 1: each of them has fired."""
+    return {s["i"] + 1 for sample in samples if index in sample["by_index"] for s in sample["by_index"][index]["slots"] if s["reload"] > 0}
 
 
 class Game:
@@ -294,12 +345,7 @@ class Game:
         self.units = {u["id"]: u for u in units}
 
     def watch(self, seconds, every=0.5) -> list:
-        """A `weapons all` every half second: [reply]."""
-        samples, end = [], time.time() + seconds
-        while time.time() < end:
-            samples.append(weapons(self.a.instance))
-            time.sleep(every)
-        return samples
+        return watch(self.a.instance, seconds, every)
 
     def of(self, sample, handle):
         return sample["by_index"].get(self.handles[handle])
@@ -524,16 +570,8 @@ def saved_and_loaded(a, inst, dll, game, order):
 
 def network_game(a, dll, out, report):
     """Two machines: the eight lasers are the host's, their target the joiner's."""
-    host, join = core.Inst(a.instance), core.Inst(a.join)
-    before = {}
-    for inst in (host, join):                   # both with this DLL and the same made unit types
-        before[inst.name] = inst.meta()
-        inst.save_meta(dict(before[inst.name], dll=str(dll)))
-        types = Types(inst.gamedir, inst.mod)
-        types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))
-        ground = Ground(types.vfs, a.map)
-        types.vfs.close()
-    try:
+    ground = ground_of(a)
+    with two_machines(a, (dll, dll), lambda types: types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))):
         cli("mp", "start", a.instance, a.join, "--map", a.map, "--headless", "--speed", "10", timeout=900)
         commanders = [tuple(u["world"]) for u in json.loads(cli("roster", a.instance, "--json"))["units"]]
         spots = ground.spots(2, commanders)
@@ -560,14 +598,6 @@ def network_game(a, dll, out, report):
             samples.append((weapons(a.instance), weapons(a.join)))
             time.sleep(0.5)
         agree = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "check", a.instance], capture_output=True, text=True, timeout=300)
-    finally:
-        for name in (a.instance, a.join):
-            if not a.keep:
-                cli("stop", name, check=False, timeout=120)
-        for inst in (host, join):
-            meta = inst.meta()
-            meta["dll"] = before[inst.name]["dll"]
-            inst.save_meta(meta)
     (out / "samples.json").write_text(json.dumps([[{k: v for k, v in s.items() if k != "by_index"} for s in pair] for pair in samples]))
     here, there = samples[-1]
     seen = there["by_index"].get(index["eight"])
@@ -604,17 +634,9 @@ def network_game(a, dll, out, report):
 def mismatch_game(a, dll, plain, out, report):
     """Two machines, the host with the module and the joiner on the same sources without it, both
     with the eight-laser type in their folders."""
-    host, join = core.Inst(a.instance), core.Inst(a.join)
-    before = {}
-    for inst, its in ((host, dll), (join, plain)):
-        before[inst.name] = inst.meta()
-        inst.save_meta(dict(before[inst.name], dll=str(its)))
-        types = Types(inst.gamedir, inst.mod)
-        types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))
-        ground = Ground(types.vfs, a.map)
-        types.vfs.close()
+    ground = ground_of(a)
     answers, rosters, crashes = {}, {}, {}
-    try:
+    with two_machines(a, (dll, plain), lambda types: types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))):
         started = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "start", a.instance, a.join, "--map", a.map,
                                   "--headless", "--speed", "10"], capture_output=True, text=True, timeout=900)
         report.check("mismatch: a game starts between a host with the module and a joiner without", started.returncode == 0,
@@ -636,12 +658,6 @@ def mismatch_game(a, dll, plain, out, report):
             rosters[name] = sorted(u["type"].upper() for u in json.loads(cli("roster", name, "--json"))["units"])
             crashes[name] = cli("crash", name, check=False).strip()
         agree = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "check", a.instance], capture_output=True, text=True, timeout=300)
-    finally:
-        for name in (a.instance, a.join):
-            if not a.keep:
-                cli("stop", name, check=False, timeout=120)
-        for inst in (host, join):
-            inst.save_meta(dict(inst.meta(), dll=before[inst.name]["dll"]))
     (out / "answers.json").write_text(json.dumps({"apply": answers, "rosters": rosters, "crash": crashes}, indent=1))
     # The two games' checksums of the type differ, and the engine leaves such a type out of the game on both machines.
     gone = all("no unit type named 'ZXT8'" in answers[name] and "ZXT8" not in rosters[name] for name in answers)
@@ -653,13 +669,272 @@ def mismatch_game(a, dll, plain, out, report):
     report.check("mismatch: neither game crashed", all("no crash" in text for text in crashes.values()), " / ".join(t.splitlines()[0] for t in crashes.values() if t))
 
 
+def scene_types(types):
+    """The unit types of the scenario files (scenarios/)."""
+    types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))
+    types.make("ZXT10", "ARMLLT", "Ten Lasers", range(4, 11))           # Weapon2 and Weapon3 left out
+    types.make("ZXT16", "ARMLLT", "Sixteen Lasers", range(2, 17))
+    types.make("ZXT5", "ARMLLT", "Mixed Tower", {4: "ARM_DISINTEGRATOR", 5: "EMG"})
+    types.make("ZXT5B", "ARMLLT", "Burst Tower", {5: "EMG"})            # and no script for a weapon 4
+    types.make("ZXK4", "ARMPW", "Peewee Four", [4])
+    types.make("ZXK4G", "ARMPW", "Peewee Guard", [4], canattack="0")
+    types.make("ZXA5", "ARMBRAWL", "Brawler Guard", [4], canattack="0")
+    types.make("ZXT8S", "ARMLLT", "Sturdy Eight", range(2, 9), MaxDamage="30000")
+    types.make("ZXT1", "CORLLT", "Sturdy Tower", [], MaxDamage="30000")
+    types.make("ZXA4", "CORAK", "A.K. Four", [4])
+    barred, free = types.category("CORSOLAR"), types.category("CORRAD")
+    if not barred - free:
+        die("CORSOLAR has no category of its own beside CORRAD's in this game")
+    types.make("ZXK4B", "ARMPW", "Peewee Picky", [4], more=f"\r\n\tw4_badTargetCategory={sorted(barred - free)[0]};")
+
+
+def no_crash(report, where, *names):
+    said = {name: cli("crash", name, check=False).strip() for name in names}
+    report.check(f"{where}: no crash", all("no crash" in text for text in said.values()), " / ".join(t.splitlines()[0] for t in said.values() if t))
+
+
+def scenes_game(a, dll, out, report):
+    """The small scenario files one after the other in one game, each over the units of the one
+    before: so an array slot that had a unit with sixteen weapons gets one with four.
+    The first turns the computer's planner off, which a game takes once: it would order its units about."""
+    cli("launch", a.instance, "--headless", "--res", "1024x768", "--map", SCENE_MAP, "--speed", "10", "--dll", dll,
+        "--player", "0:1:0:0", "--player", "1:2:1:1")
+    kept = {}
+
+    def scene(file, seconds):
+        at = scenario(a.instance, file)
+        kept[file] = watch(a.instance, seconds)
+        return at, kept[file]
+    try:
+        cli("skirmish", a.instance, "--mapping", "mapped", "--los", "permanent")
+        at, seen = scene("towers", a.seconds)
+        ten, sixteen, frame = (shot_slots(seen, at[h]) for h in ("ten", "sixteen", "frame"))
+        report.check("towers: with Weapon2 and Weapon3 left out, the other eight fire and those two never", ten == {1, *range(4, 11)}, f"fired: {sorted(ten)}")
+        report.check("towers: all sixteen weapons of a unit fire", sixteen == set(range(1, 17)), f"fired: {sorted(sixteen)}")
+        stood = sum(at["frame"] in x["by_index"] for x in seen)
+        report.check("towers: a tower under construction fires none of its eight", stood * 2 > len(seen) and not frame, f"fired: {sorted(frame)}; it stood in {stood} of {len(seen)} samples")
+        muzzle = {x["piece"] for sample in seen for x in sample["shots"]}       # one barrel, whichever the weapon
+        report.check("towers: no weapon asked its script for the muzzle while all its threads were busy", seen[-1]["counters"]["no_piece"] == 0 < seen[-1]["counters"]["refused"],
+                     f"unanswered {seen[-1]['counters']['no_piece']}; put off for a tick {seen[-1]['counters']['refused']}")
+        high = [x["up"] for sample in seen for x in sample["shots"] if x["unit"] == at["sixteen"]]
+        report.check("towers: every shot leaves the barrel, none the tower's foot",
+                     bool(high) and min(high) * 2 > max(high), f"{len(high)} shots began {min(high, default=0)} to {max(high, default=0)} above the tower's foot")
+
+        at, seen = scene("peewees", a.seconds)
+        fired = [shot_slots(seen, i) for h, i in at.items() if h.startswith("blob#")]
+        report.check("peewees: six idle Peewees pick the enemy by themselves and each fires weapons 1 and 4",
+                     len(fired) == 6 and all(f == {1, 4} for f in fired), f"fired: {[sorted(f) for f in fired]}")
+
+        at, seen = scene("bad-target", a.seconds)
+        both = [x["by_index"] for x in seen if at["picky"] in x["by_index"] and at["barred"] in x["by_index"]]
+        aims = {there: [x[at["picky"]]["slots"][3]["target"] for x in both if (at["free"] in x) == there] for there in (True, False)}
+        report.check("bad-target: weapon 4 passes its bad target by, the nearer one, for the one behind it",
+                     at["free"] in aims[True] and at["barred"] not in aims[True], f"with both alive it was on the farther in {aims[True].count(at['free'])} of {len(aims[True])} samples, on the nearer in {aims[True].count(at['barred'])}")
+        report.check("bad-target: with nothing else in reach it shoots at that one too, as the engine's own weapons do", at["barred"] in aims[False])
+
+        before = weapons(a.instance)["counters"]["retaliate"]
+        at, seen = scene("return-fire", a.seconds)
+        fired = shot_slots(seen, at["struck"])
+
+        def aimed(tower, slots):
+            return {s["target"] for x in seen if at[tower] in x["by_index"] for s in x["by_index"][at[tower]]["slots"][slots]} - {0}
+        each = {n: aimed("struck", slice(n - 1, n)) for n in range(2, 9)}       # weapon 1's next target is the engine's order to give
+        report.check("return-fire: each of weapons 2 to 8 aims at the tower that hit theirs and at nothing else", all(aims == {at["striker"]} for aims in each.values()),
+                     f"by weapon: {each}, the striker is {at['striker']}")
+        report.check("return-fire: the module's own answer to a hit ran", seen[-1]["counters"]["retaliate"] > before)
+        # A target the weapons picked, not an order's: stopping the tower is all that takes it away.
+        cli("order", a.instance, "--unit", at["striker"], "--expect", "ZXT1", "stop")
+        busy = on_target(watch(a.instance, 1)[-1], at["struck"])
+        cli("order", a.instance, "--unit", at["struck"], "--expect", "ZXT8S", "stop")
+        after = watch(a.instance, 2)
+        idle = [on_target(x, at["struck"]) for x in after[1:]]
+        hits = after[0]["by_index"][at["struck"]]["health"] - after[-1]["by_index"][at["struck"]]["health"]
+        report.check("return-fire: told to stop, all eight weapons let the target they picked go", set(range(4, 9)) <= set(busy) and not any(idle), f"on it before: {busy}; after: {max(idle, key=len)}; it lost {hits} health meanwhile")
+
+        at, seen = scene("mixed", a.seconds)
+        far, near = ([x["by_index"][at[h]]["slots"] for x in seen if at[h] in x["by_index"]] for h in ("far", "near"))
+        fired = shot_slots(seen[2:], at["far"])     # what is ready to fire has begun by then
+        reloads = sum(slots[0]["reload"] > 0 for slots in far[len(far) // 2:])
+        report.check("mixed: ordered onto ground only weapon 1 reaches, it goes on shooting there", fired == {1} and reloads >= 3 and far[-1][0]["spot"] != 0x8000,
+                     f"fired: {sorted(fired)}; weapon 1 reloads in {reloads} of the last {len(far) - len(far) // 2} samples")
+        close = [x["by_index"][at["close"]]["slots"] for x in seen if at["close"] in x["by_index"]]
+        fired = shot_slots(seen, at["close"])
+        report.check("mixed: ordered onto ground that all reach, the commandfire weapon in slot 4 stays silent", fired == {1, 5} and all(slots[3]["spot"] == 0x8000 for slots in close), f"fired: {sorted(fired)}")
+        fired = shot_slots(seen, at["near"])
+        report.check("mixed: at will, weapons 1 and 5 fire and the commandfire weapon does not", fired == {1, 5}, f"fired: {sorted(fired)}")
+        pieces = {x["piece"] for sample in seen for x in sample["shots"] if x["unit"] == at["burst"] and x["weapon"].upper() == "EMG"}
+        report.check("mixed: a burst in slot 5 goes on from its own muzzle", len(muzzle) == 1 and pieces == muzzle != {0}, f"from piece {pieces}; the tower's muzzle is {muzzle}")
+
+        at, seen = scene("guard", a.seconds)
+        # Where a guard stands is the engine's to choose, in reach or not: so what they aim at.
+        for guard, raider, what in (("guard", "raider", "a Peewee"), ("flyer", "air_raider", "a Brawler")):
+            aims = {n: {s["target"] for x in seen if at[guard] in x["by_index"] for s in x["by_index"][at[guard]]["slots"] if s["i"] + 1 == n} - {0} for n in (1, 4)}
+            report.check(f"guard: {what} that takes no attack order turns both guns on who shoots what it guards", all(a == {at[raider]} for a in aims.values()), f"by weapon: {aims}, the raider is {at[raider]}")
+
+        at, seen = scene("paralysis", a.seconds)
+        held = [on_target(x, at["tower"]) for x in seen if at["tower"] in x["by_index"]]
+        first = next((n for n, h in enumerate(held) if h), len(held))
+        let_go = [h for h in held[first:] if 1 not in h]
+        report.check("paralysis: a paralysed tower lets the ground it was ordered to shoot go, with every weapon", held[first:first + 1] == [[1, 2, *range(4, 9)]] and let_go and not any(let_go),
+                     f"on it before: {held[first:first + 1]}; after: {max(let_go, key=len, default=None)}, in {len(let_go)} samples")
+
+        at, seen = scene("hold-fire", 3)
+        busy = on_target(seen[-1], at["tower"])
+        cli("keys", a.instance, "ctrl+a")
+        cli("keys", a.instance, "f")                # the order button: from fire at will to hold fire
+        after = watch(a.instance, 3)
+        idle = [on_target(x, at["tower"]) for x in after[1:]]
+        report.check("hold-fire: told to hold its fire, all eight weapons let their target go", busy == list(range(1, 9)) and not any(idle), f"on a target before: {busy}; after: {max(idle, key=len)}")
+        seen = kept["hold-fire"] = seen + after
+        counters_clean(report, seen[-1], "scenes")
+        no_crash(report, "scenes", a.instance)
+    finally:
+        if not a.keep:
+            cli("quit", a.instance, check=False, timeout=120)
+        (out / "samples.json").write_text(json.dumps({f: [{k: v for k, v in x.items() if k != "by_index"} for x in seen] for f, seen in kept.items()}))
+
+
+def fought(report, where, samples, waves):
+    """Of each side's walking units with a fourth gun: some fired it, and some of each side died."""
+    for side, members in waves.items():
+        fourth = sum(4 in shot_slots(samples, i) for i in members)
+        alive = sum(i in samples[-1]["by_index"] and samples[-1]["by_index"][i]["type"].startswith("ZX") for i in members)
+        report.check(f"{where}: {side} kbots walk into the fight and fire their fourth gun", fourth * 2 >= len(members) > 0, f"{fourth} of {len(members)}")
+        report.check(f"{where}: some of {side} died", alive < len(members), f"{alive} of {len(members)} left")
+
+
+def battle_game(a, dll, out, report):
+    """A skirmish as it is played: commanders, the computer's planner, two armies."""
+    cli("launch", a.instance, "--headless", "--res", "1024x768", "--map", SCENE_MAP, "--speed", "10", "--dll", dll,
+        "--player", "0:1:0:0", "--player", "1:2:1:1")
+    samples = []
+    try:
+        cli("skirmish", a.instance, "--mapping", "mapped", "--los", "true")
+        at = scenario(a.instance, "battle")
+        samples = watch(a.instance, 2 * a.seconds)
+        no_crash(report, "battle", a.instance)
+    finally:
+        if not a.keep:
+            cli("quit", a.instance, check=False, timeout=120)
+        (out / "samples.json").write_text(json.dumps([{k: v for k, v in s.items() if k != "by_index"} for s in samples]))
+    # the first 24 of each group are the ones with a fourth gun
+    fought(report, "battle", samples, {side: [at[f"{group}#{n}"] for n in range(24)] for side, group in (("the player's", "arm"), ("the computer's", "core"))})
+    last = samples[-1]
+    report.check("battle: the game ran on", last["tick"] - samples[0]["tick"] > 15 * a.seconds, f"{last['tick'] - samples[0]['tick']} ticks")
+    built = [u for u in last["units"] if u["owner"] == 1 and u["type"] not in ("CORCOM", "CORAK") and not u["type"].startswith("ZX")]
+    report.check("battle: the computer plays on: it builds", bool(built), ", ".join(sorted({u["type"] for u in built})))
+    counters_clean(report, last, "battle")
+
+
+def forged_game(a, dll, out, report):
+    """A player whose game sends shots with wrong numbers, in the battle room and in play."""
+    bad_room = [(18800, 0, 0, 80), (18800, 0, 3, 80), (1, 0, 3, 80), (65535, 65535, 255, 80)]     # in the room there is no unit at all
+    with two_machines(a, (dll, dll), scene_types):
+        start_match(a, lambda: [forge(a.instance, *numbers) for numbers in bad_room])
+        at = scenario(a.instance, "mp-host")
+        time.sleep(1)
+        before = weapons(a.join)
+        report.check("forged: the joiner's game refused every shot sent to the battle room, and came into play", before["messages"]["refused"] == len(bad_room), f"sent {len(bad_room)}, refused {before['messages']['refused']}")
+        tower = at["host_tower"]                # eight weapons: 0 to 7
+        stock = next(u["index"] for u in before["units"] if u["type"] == "ARMPW")
+        bad_play = [(0, 0, 3, 80), (65535, 0, 3, 80), (18800, 0, 7, 80), (tower, 65535, 3, 80), (tower, 0, 2, 80), (tower, 0, 8, 80), (tower, 0, 255, 80), (stock, 0, 3, 80)]
+        for numbers in bad_play:
+            forge(a.instance, *numbers)
+        forge(a.instance, tower, 0, 7, 80)      # and a right one
+        time.sleep(1)
+        after = weapons(a.join)
+        refused, played = (after["messages"][k] - before["messages"][k] for k in ("refused", "received"))
+        report.check("forged: in play it refused each with a wrong unit, target or slot", refused == len(bad_play), f"sent {len(bad_play)}, refused {refused}")
+        report.check("forged: and played those with right numbers", played >= 1, f"played {played}")
+        time.sleep(2)
+        agree = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "check", a.instance], capture_output=True, text=True, timeout=300)
+        report.check("forged: the two games agree on every unit", agree.returncode == 0, ((agree.stdout + agree.stderr).strip().splitlines() or [""])[-1][:200])
+        no_crash(report, "forged", a.instance, a.join)
+        counters_clean(report, after, "forged, the joiner")
+
+
+def forge(name, shooter, target, slot, weapon):
+    said = cli("pipe", name, "fake_shot", shooter, target, slot, weapon).strip()
+    if "sent" not in said or "ERR" in said:
+        die(f"fake_shot answered {said!r}")
+
+
+def start_match(a, in_the_room):
+    """tadr-cli mp start, with `in_the_room` called in the battle room once both are in it."""
+    from tadrdrive import netgame
+    from tadrdrive.cli import run_verb
+    step, called = netgame.tadr_cli, []
+
+    def with_ours(*args):
+        if "READY0" in args and not called:
+            called.append(1)
+            in_the_room()
+            time.sleep(1)
+        return step(*args)
+    netgame.tadr_cli = with_ours
+    try:
+        run_verb("mp", "start", a.instance, a.join, "--map", SCENE_MAP, "--headless", "--speed", "10")
+    except SystemExit as e:
+        if e.code:
+            die(f"mp start: {e.code}")
+    finally:
+        netgame.tadr_cli = step
+    if not called:
+        die("the battle room was not seen: tadr-cli's lobby walk has changed")
+
+
+def versus_game(a, dll, out, report):
+    """Two players, each with units of more than three weapons, fighting each other."""
+    peers, samples = (a.instance, a.join), []
+    with two_machines(a, (dll, dll), scene_types):
+        cli("mp", "start", *peers, "--map", SCENE_MAP, "--headless", "--speed", "10", timeout=900)
+        at = [scenario(name, file) for name, file in zip(peers, ("mp-host", "mp-join"))]
+        end = time.time() + 2 * a.seconds
+        while time.time() < end:
+            samples.append([weapons(name) for name in peers])
+            time.sleep(0.5)
+        agree = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "check", a.instance], capture_output=True, text=True, timeout=300)
+        no_crash(report, "versus", *peers)
+    (out / "samples.json").write_text(json.dumps([[{k: v for k, v in s.items() if k != "by_index"} for s in pair] for pair in samples]))
+    here, there = samples[-1]
+    for me, (side, wave) in enumerate((("the host's", "host_wave"), ("the joiner's", "join_wave"))):
+        mine = [pair[me] for pair in samples]       # each player's units as its own machine has them
+        fought(report, "versus", mine, {side: [at[me][f"{wave}#{n}"] for n in range(20)]})
+    for sender, receiver, what in ((here, there, "the host's shots reach the joiner"), (there, here, "the joiner's shots reach the host")):
+        sent, got = sender["messages"], receiver["messages"]
+        report.check(f"versus: {what}", sent["sent"] > 0 and sent["dropped"] == 0 and abs(sent["sent"] - got["received"]) <= max(12, sent["sent"] // 20),
+                     f"sent {sent['sent']}, held back {sent['dropped']}, played {got['received']}")
+    report.check("versus: the two games agree on every unit", agree.returncode == 0, ((agree.stdout + agree.stderr).strip().splitlines() or [""])[-1][:200])
+    counters_clean(report, here, "versus, the host")
+    counters_clean(report, there, "versus, the joiner")
+
+
+@contextlib.contextmanager
+def two_machines(a, dlls, make):
+    """The host and the joiner with these DLLs and `make`'s unit types, and as they were after it."""
+    pair = (core.Inst(a.instance), core.Inst(a.join))
+    before = [inst.meta()["dll"] for inst in pair]
+    for inst, dll in zip(pair, dlls):
+        inst.save_meta(dict(inst.meta(), dll=str(dll)))
+        types = Types(inst.gamedir, inst.mod)
+        make(types)
+        types.vfs.close()
+    try:
+        yield
+    finally:
+        for inst, dll in zip(pair, before):
+            if not a.keep:
+                cli("stop", inst.name, check=False, timeout=120)
+            inst.save_meta(dict(inst.meta(), dll=dll))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--instance", default="xw-ota", help="the tadr-cli instance to run in (default xw-ota; made when missing)")
     ap.add_argument("--game", help="an OTA game folder, to make the instance from")
     ap.add_argument("--map", default="Moon Quartet", help="a map with much flat, bare land (default Moon Quartet)")
-    ap.add_argument("--only", default="", help="stock, extended, network or mismatch: one of the games")
-    ap.add_argument("--join", help="a second instance of the same game: with it two more games are played, over the network, "
+    ap.add_argument("--only", default="", help="one of the games: " + ", ".join(GAMES))
+    ap.add_argument("--join", help="a second instance of the same game: with it four more games are played, over the network, "
                                    "this one joining: both machines with the module, then this one without")
     ap.add_argument("--seconds", type=float, default=20, help="how long each game's units are watched (default 20)")
     ap.add_argument("--out", help="where the replies and the report go (default: extra_weapons/ in the instance)")
@@ -667,9 +942,9 @@ def main():
     ap.add_argument("--no-build", action="store_true", help="run the DLL as it was last built")
     ap.add_argument("--keep", action="store_true", help="leave the last game running at the end")
     a = ap.parse_args()
-    if a.only not in ("", "stock", "extended", "network", "mismatch"):
-        die("--only takes stock, extended, network or mismatch")
-    if a.only in ("network", "mismatch") and not a.join:
+    if a.only and a.only not in GAMES:
+        die("--only takes one of " + ", ".join(GAMES))
+    if a.only in NETWORK_GAMES and not a.join:
         die(f"--only {a.only} needs --join <a second instance of the same game>")
 
     inst = core.Inst(a.instance)
@@ -701,7 +976,7 @@ def main():
     if a.out and out.exists() and any(out.iterdir()) and not mark.is_file():
         die(f"{out} holds files that are not this test's: give --out a new or an empty folder")
     shutil.rmtree(out, ignore_errors=True)
-    for game in ("stock", "extended", "network", "mismatch"):
+    for game in GAMES:
         (out / game).mkdir(parents=True)
     mark.write_text("made by src/DDraw/test/extra_weapons/ingame.py, which empties this folder at each run\n")
 
@@ -714,9 +989,19 @@ def main():
             stock_game(a, dll, ground, out / "stock", report)
         if a.only in ("", "extended"):
             extended_game(a, dll, ground, types, out / "extended", report)
+        if a.only in ("", "scenes", "battle"):
+            scene_types(types)
         types.vfs.close()
+        if a.only in ("", "scenes"):
+            scenes_game(a, dll, out / "scenes", report)
+        if a.only in ("", "battle"):
+            battle_game(a, dll, out / "battle", report)
         if a.join and a.only in ("", "network"):
             network_game(a, dll, out / "network", report)
+        if a.join and a.only in ("", "versus"):
+            versus_game(a, dll, out / "versus", report)
+        if a.join and a.only in ("", "forged"):
+            forged_game(a, dll, out / "forged", report)
         if mismatch:
             mismatch_game(a, dll, plain, out / "mismatch", report)
     finally:

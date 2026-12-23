@@ -19,6 +19,7 @@
 
 #include "hook/hook.h"
 #include "iddrawsurface.h"
+#include "PipeJson.h"
 #include "tafunctions.h"
 #include "tamem.h"
 
@@ -36,6 +37,9 @@ namespace
 	const DWORD  kNoAnswer    = 0x004FD6F0u;    // what the create paths put in a slot's AimAnswer
 	const size_t kScanPlayer  = 0x00u;          // the weapon scan's object: its PlayerStruct*,
 	const size_t kScanCursor  = 0x39u;          //   and the last unit a scan passed
+	const size_t kShotPiece   = 0x62u;          // a projectile: the piece its burst's rounds leave from
+	const size_t kThreads     = 0x1Cu;          // a unit's script: its eight threads' records,
+	const size_t kThreadBytes = 0xA4u;          //   each this long, its first dword 0 when it is free
 	const size_t kAiWakeTick  = 0x0Du;          // the AI object at PlayerStruct::AiConfig: the tick it waits for
 	const size_t kTdfBytes    = 0x0Cu;          // a TDF reader,
 	const size_t kTdfSection  = 0x04u;          //   the section its last TdfSection() found,
@@ -45,7 +49,6 @@ namespace
 	const DWORD kStateDying    = 0x4000u;
 	const DWORD kStateFireMask = 0x300000u;     // bits 20-21: 0 hold fire, 1 return fire, 2 fire at will
 	const DWORD kStateFireWill = 0x200000u;
-	const DWORD kStateAlive    = 0x10000000u;
 	const DWORD kStateRuns     = 0x80000000u;   // the scan passes only a unit with it
 
 	const int kCap  = ExtraWeapons::kCapacity;
@@ -93,16 +96,17 @@ namespace
 	enum Counter
 	{
 		C_START, C_AIM, C_NAMES, C_RETALIATE, C_SCAN, C_HELPERS, C_SPLICE, C_LOADER, C_GROUND,
-		C_CHECKSUM, C_STOCK_SPLICE, C_REFUSED, C_VIOLATION, C_MISMATCH, C_COUNT
+		C_CHECKSUM, C_STOCK_SPLICE, C_REFUSED, C_NO_PIECE, C_VIOLATION, C_MISMATCH, C_COUNT
 	};
 	const char* const kCounterNames[C_COUNT] =
 	{
 		"start", "aim", "names", "retaliate", "scan", "helpers", "splice", "loader", "ground",
-		"checksum", "stock_splice", "refused", "violation", "mismatch"
+		"checksum", "stock_splice", "refused", "no_piece", "violation", "mismatch"
 	};
 	// How often each C path ran. The first nine count work for a type with extra weapons and stay
-	// 0 without one. stock_splice counts spliced sites taken for slots 0 to 2, refused the aim
-	// scripts that could not start and were asked again (StartAim). violation (a slot
+	// 0 without one. stock_splice counts spliced sites taken for slots 0 to 2, refused the
+	// weapons put off for a tick because the unit's script had no thread free (AimLoop, StartAim), no_piece
+	// the times it could not say where a shot leaves from all the same. violation (a slot
 	// number past the unit's count) and mismatch (a slot's address and its two index bits
 	// disagreeing on slots 0 to 2) must stay 0.
 	unsigned g_counters[C_COUNT];
@@ -249,7 +253,7 @@ namespace
 	{
 		if (static_cast<unsigned>(i) < 3u)
 			return OwnSlot(unit, i);
-		UnitWeaponSlot* const row = i < CountOf(unit) ? SideRow(unit, false) : nullptr;
+		UnitWeaponSlot* const row = i >= 0 && i < CountOf(unit) ? SideRow(unit, false) : nullptr;
 		if (!row)
 		{
 			if (Violation())
@@ -316,7 +320,7 @@ namespace
 
 	typedef int   (__thiscall *StartScriptFn)(void* script, const char* name, void* answer, int now, int argc,
 		int a0, int a1, int a2, int a3);
-	typedef void  (__thiscall *QueryScriptFn)(void* script, const char* name, int* p0, int* p1, int* p2, int* p3);
+	typedef int   (__thiscall *QueryScriptFn)(void* script, const char* name, int* p0, int* p1, int* p2, int* p3);
 	typedef int   (__thiscall *ScriptIndexFn)(void* script, const char* name);
 	typedef int*  (__stdcall  *PiecePosFn)(int* out, UnitStruct* unit, int piece);
 	typedef WeaponStruct* (__stdcall *WeaponByNameFn)(const char* name);
@@ -429,6 +433,14 @@ namespace
 		out[2] = place[2] + p[2];
 	}
 
+	// QueryWeaponN's piece. Left as it was when the script has no such function, or no thread
+	// free to run it (which AimLoop sees to).
+	void AskPiece(UnitStruct* unit, int i, int* piece)
+	{
+		if (!QueryScript(ScriptOf(unit), QueryName(i), piece, nullptr, nullptr, nullptr))
+			Hit(C_NO_PIECE);
+	}
+
 	// 0x43E2E0: where slot `index` aims from. AimFromWeaponN's piece, else QueryWeaponN's.
 	void __stdcall AimOrigin(UnitStruct* unit, int* out, DWORD index)
 	{
@@ -444,7 +456,7 @@ namespace
 		if (piece == -1)
 		{
 			piece = 0;
-			QueryScript(ScriptOf(unit), QueryName(i), &piece, nullptr, nullptr, nullptr);
+			AskPiece(unit, i, &piece);
 		}
 		AddPiece(unit, piece, out);
 	}
@@ -462,7 +474,7 @@ namespace
 		if (piece < 0)
 		{
 			piece = 0;
-			QueryScript(ScriptOf(unit), QueryName(i), &piece, nullptr, nullptr, nullptr);
+			AskPiece(unit, i, &piece);
 		}
 		AddPiece(unit, piece, out);
 	}
@@ -475,7 +487,7 @@ namespace
 			return EngineMuzzlePiece(unit, index);
 		Hit(C_NAMES);
 		int piece = 0;
-		QueryScript(ScriptOf(unit), QueryName(i), &piece, nullptr, nullptr, nullptr);
+		AskPiece(unit, i, &piece);
 		return piece;
 	}
 
@@ -531,6 +543,22 @@ namespace
 		}
 		Hit(C_HELPERS);
 		ClearTargetOf(unit, index);
+	}
+
+	// Four places take the targets of slots 0 to 2 away by hand, each of which now begins with one
+	// of these for the slots past them: the fire order for hold and return fire (0x403135, only of
+	// a slot that picks its own), the stop order (0x401C33), paralysis (0x402D4F) and the end of
+	// the orders on event 0x10000 (0x43B84B).
+	void __cdecl OnClearPicked(UnitStruct* unit)
+	{
+		for (int i = 3, count = CountOf(unit); i < count; ++i)
+			if (SlotOf(unit, i)->Flags & UWS_MayAcquire)
+				ClearTargetOf(unit, i);
+	}
+	void __cdecl OnClearAll(UnitStruct* unit)
+	{
+		for (int i = 3, count = CountOf(unit); i < count; ++i)
+			ClearTargetOf(unit, i);
 	}
 
 	void __stdcall DropTarget(UnitStruct* unit, int index)                               // 0x48A160
@@ -594,26 +622,6 @@ namespace
 		}
 	}
 
-	void __fastcall HoldSlot(UnitStruct* unit, void* /*edx*/, int n)
-	{
-		const int count = CountOf(unit);
-		n &= 0xFF;
-		if (count <= 3 || n < 3)
-		{
-			EngineHoldSlot(unit, n);
-			return;
-		}
-		Hit(C_HELPERS);
-		if (n > 3)
-		{
-			HoldSlotOf(unit, n);
-			return;
-		}
-		EngineHoldSlot(unit, 3);                // slots 0, 1 and 2
-		for (int i = 3; i < count; ++i)
-			HoldSlotOf(unit, i);
-	}
-
 	// 0x489800: slot n may pick targets again, and loses the one it has; n == 3 means every slot.
 	void FreeSlotOf(UnitStruct* unit, int n)
 	{
@@ -626,25 +634,29 @@ namespace
 		}
 	}
 
-	void __fastcall FreeSlot(UnitStruct* unit, void* /*edx*/, int n)
+	// Either of the two for slot n, or for every slot with n == 3: the engine's own code does slots
+	// 0 to 2, `one` does the rest.
+	void ForSlots(UnitStruct* unit, int n, SlotNumberFn engine, void (*one)(UnitStruct*, int))
 	{
 		const int count = CountOf(unit);
 		n &= 0xFF;
 		if (count <= 3 || n < 3)
 		{
-			EngineFreeSlot(unit, n);
+			engine(unit, n);
 			return;
 		}
 		Hit(C_HELPERS);
 		if (n > 3)
 		{
-			FreeSlotOf(unit, n);
+			one(unit, n);
 			return;
 		}
-		EngineFreeSlot(unit, 3);
+		engine(unit, 3);                        // slots 0, 1 and 2
 		for (int i = 3; i < count; ++i)
-			FreeSlotOf(unit, i);
+			one(unit, i);
 	}
+	void __fastcall HoldSlot(UnitStruct* unit, void* /*edx*/, int n) { ForSlots(unit, n, EngineHoldSlot, HoldSlotOf); }
+	void __fastcall FreeSlot(UnitStruct* unit, void* /*edx*/, int n) { ForSlots(unit, n, EngineFreeSlot, FreeSlotOf); }
 
 	// ---- the slot setup (0x49E070) ----------------------------------------------------------
 
@@ -702,6 +714,20 @@ namespace
 		return true;
 	}
 
+	// Whether the unit's script has a thread to spare, as 0x4B08C0 looks for one: among eight, or as
+	// many as the recorder's IncScriptSlotsLimit wrote there (MaxScriptSlots.pas: 64). A Query script
+	// needs one too, if only for the call: without it the answer is no piece at all, and the shot
+	// would leave from the unit's first.
+	bool ThreadFree(UnitStruct* unit)
+	{
+		const void* const script = ScriptOf(unit);
+		const size_t threads = *reinterpret_cast<const BYTE*>(0x004B08E5u);
+		for (size_t t = 0; t < threads; ++t)
+			if (At<DWORD>(script, kThreads + t * kThreadBytes) == 0)
+				return true;
+		return false;
+	}
+
 	void __stdcall AimLoop(UnitStruct* unit)
 	{
 		const int count = CountOf(unit);
@@ -741,6 +767,11 @@ namespace
 			const FireFn fire = reinterpret_cast<FireFn>(w->Unkn1);
 			if (!fire)
 				continue;
+			if (!ThreadFree(unit))                  // neither aimed nor fired in this tick
+			{
+				Hit(C_REFUSED);
+				continue;
+			}
 			const DWORD wf = FlagsOf(w);
 
 			if (wf & WTM_Turret)
@@ -788,7 +819,10 @@ namespace
 				continue;
 			if (!Reach(unit, PlaceOf(unit), point, i))
 			{
-				unit->BuildWorkFlags |= 0x10u;
+				// Out of reach: the order moves the unit closer, or ends. The first three say so, as
+				// in any unit; a short weapon past them must not end what the others can do.
+				if (i < 3)
+					unit->BuildWorkFlags |= 0x10u;
 				continue;
 			}
 			bool ready;
@@ -801,8 +835,14 @@ namespace
 			}
 			if (!ready)
 				continue;
+			const DWORD outOfReach = unit->BuildWorkFlags & 0x10u;
 			if (!fire(unit, s, TargetUnit(unit, i), point))
+			{
+				// The engine's fire function says out of reach itself, for a lob with no arc (0x49D664).
+				if (i >= 3 && !outOfReach)
+					unit->BuildWorkFlags &= ~0x10u;
 				continue;
+			}
 			if (wf & WTM_Stockpile)
 			{
 				--s->Stockpile;
@@ -824,6 +864,25 @@ namespace
 			if (!(wf & WTM_Stockpile))
 				Charge(unit->ResourceObject, w->energypershot, w->metalpershot);
 		}
+	}
+
+	// Slot i of a unit is given `attacker`, unless it is held, waits for its own order, or has a
+	// target it can and may shoot already.
+	void Turn(UnitStruct* unit, UnitStruct* attacker, int i)
+	{
+		const UnitWeaponSlot* const s = SlotOf(unit, i);
+		if (!(s->Flags & UWS_Present) || !(s->Flags & UWS_MayAcquire) || (FlagsOf(s->Weapon) & WTM_CommandFire))
+			return;
+		UnitStruct* const now = TargetUnit(unit, i);
+		if (now && CanEngage(unit, now, i) && !InMask(TypeBadMask(DefOf(unit), i), static_cast<WORD>(now->UnitID)))
+			return;
+		SetTarget(unit, attacker, i);
+	}
+
+	void __cdecl OnGuardStruck(UnitStruct* guard, UnitStruct* attacker)
+	{
+		for (int i = 3, count = CountOf(guard); i < count; ++i)
+			Turn(guard, attacker, i);
 	}
 
 	// ---- retaliation when hit (0x406F80) ----------------------------------------------------
@@ -850,14 +909,14 @@ namespace
 			attacker = nullptr;
 		UnitDefStruct* const def = DefOf(victim);
 		PlayerStruct* const player = PlayerOf(victim);
-		if (kRetaliateFlee[0] != kNoFlee[0] && (def->UnitTypeMask_1 & 0x1000u) && player->PlayerActive != 0 && player->My_PlayerType == 2)
+		if (kRetaliateFlee[0] != kNoFlee[0] && (def->UnitTypeMask_1 & 0x1000u) && player->PlayerActive != 0 && player->My_PlayerType == Player_LocalAI)
 		{
 			const int r = Random(300);
 			At<int>(reinterpret_cast<void*>(player->AiConfig), kAiWakeTick) = r + 0x1E + Main()->GameTime;
 			ClearBuild(victim, 0);
 		}
 		if (attacker && player->PlayerActive != 0
-			&& (player->My_PlayerType == 1 || player->My_PlayerType == 2)
+			&& (player->My_PlayerType == Player_LocalHuman || player->My_PlayerType == Player_LocalAI)
 			&& (def->UnitTypeMask_0 & 0x10010000u)
 			&& victim->Nanoframe == *kBuilt
 			&& player->AllyFlagAry[static_cast<BYTE>(PlayerOf(attacker)->PlayerAryIndex)] == 0)
@@ -875,19 +934,8 @@ namespace
 			if (!ordered && (victim->UnitSelected & kStateFireMask))
 			{
 				for (int i = 0; i < count; ++i)
-				{
-					const UnitWeaponSlot* const s = SlotOf(victim, i);
-					if (!((s->Flags & UWS_Present) && (s->Flags & UWS_MayAcquire)))
-						continue;
-					if (!CanEngage(victim, attacker, i))
-						continue;
-					if (FlagsOf(s->Weapon) & WTM_CommandFire)
-						continue;
-					UnitStruct* const now = TargetUnit(victim, i);
-					if (now && CanEngage(victim, now, i) && !InMask(TypeBadMask(def, i), static_cast<WORD>(now->UnitID)))
-						continue;
-					SetTarget(victim, attacker, i);
-				}
+					if (CanEngage(victim, attacker, i))
+						Turn(victim, attacker, i);
 			}
 		}
 		if (!(UnitFlags(victim) & 0x80u)
@@ -1019,7 +1067,7 @@ namespace
 
 	// ---- what the spliced sites call (cdecl) ------------------------------------------------
 
-	int SlotNumber(UnitStruct* unit, UnitWeaponSlot* slot)
+	int __cdecl SlotNumber(UnitStruct* unit, UnitWeaponSlot* slot)
 	{
 		const int i = IndexOf(unit, slot);
 		if (i >= 3)
@@ -1038,16 +1086,15 @@ namespace
 		return i;
 	}
 
-	// The fire functions: the slot's number, where they took two bits of its state.
-	int __cdecl OnSlotNumber(UnitStruct* unit, UnitWeaponSlot* slot)
-	{
-		return SlotNumber(unit, slot);
-	}
-
 	// The projectile launchers: the fire script's name, where they indexed the three-name table.
-	const char* __cdecl OnFireName(UnitStruct* unit, UnitWeaponSlot* slot)
+	// The projectile is made by then, and the piece a burst's further rounds leave from is in it:
+	// 0x49C740 looked for the weapon among slots 0 to 2 and took the fourth's piece when it was in
+	// none (0x49C801..0x49C833). A slot past the third has its own.
+	const char* __cdecl OnFireName(UnitStruct* unit, UnitWeaponSlot* slot, void* projectile)
 	{
 		const int i = SlotNumber(unit, slot);
+		if (i >= 3)
+			At<WORD>(projectile, kShotPiece) = static_cast<WORD>(MuzzlePiece(unit, i));
 		++g_fired[i];
 		return FireName(i);
 	}
@@ -1072,7 +1119,8 @@ namespace
 
 	// The attack-ground order (0x4038A0, the branch at 0x40399C) gives the point to slots 0 and 1
 	// by hand and to no other. This stands where it gave it to slot 1, does that, and gives it to
-	// every extra slot on the same terms: the slot stops picking targets first.
+	// every extra slot on the same terms: the slot stops picking targets first. Not to a weapon
+	// that waits for its own order (commandfire), which is the third slot's to have.
 	void __cdecl OnGroundOrder(UnitStruct* unit, int* point)
 	{
 		SetPoint(unit, point, 1);
@@ -1082,6 +1130,8 @@ namespace
 		Hit(C_GROUND);
 		for (int i = 3; i < count; ++i)
 		{
+			if (FlagsOf(SlotOf(unit, i)->Weapon) & WTM_CommandFire)
+				continue;
 			HoldSlotOf(unit, i);
 			SetPoint(unit, point, i);
 		}
@@ -1302,34 +1352,34 @@ namespace
 			&OnPacketSlot, 2, { Reg(R_EBP), Reg(R_EAX) }, R_ECX, 7, { 0x0F,0xB6,0x50,0x23,0x6B,0xD2,0x07 } },
 		// The three projectile launchers: `mov reg,[index*4 + 0x509678]`, the fire script's name.
 		{ "launch 0x49C9C0 name", 0x0049CB86u, 7, { 0x8B,0x14,0x8D,0x78,0x96,0x50,0x00 },
-			&OnFireName, 2, { Reg(R_EBP), Reg(R_EDI) }, R_EDX, 0, {} },
+			&OnFireName, 3, { Reg(R_EBP), Reg(R_EDI), Reg(R_ESI) }, R_EDX, 0, {} },
 		{ "launch 0x49CC20 name", 0x0049CD41u, 7, { 0x8B,0x0C,0x85,0x78,0x96,0x50,0x00 },
-			&OnFireName, 2, { Reg(R_EBP), Reg(R_EDI) }, R_ECX, 0, {} },
+			&OnFireName, 3, { Reg(R_EBP), Reg(R_EDI), Reg(R_ESI) }, R_ECX, 0, {} },
 		{ "launch 0x49CDE0 name", 0x0049CF65u, 7, { 0x8B,0x14,0x8D,0x78,0x96,0x50,0x00 },
-			&OnFireName, 2, { Reg(R_EBX), Reg(R_ESI) }, R_EDX, 0, {} },
+			&OnFireName, 3, { Reg(R_EBX), Reg(R_ESI), Reg(R_EDI) }, R_EDX, 0, {} },
 		// The four fire functions: `shr reg,2; and reg,3` on the slot's state, the slot's number.
 		{ "fire 0x49D580 a", 0x0049D5B9u, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
 		{ "fire 0x49D580 b", 0x0049D63Bu, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
 		{ "fire 0x49D580 c", 0x0049D6A3u, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
 		{ "fire 0x49D580 d", 0x0049D7D9u, 8, { 0xC0,0xE8,0x02,0xC6,0x44,0x24,0x30,0x0D },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 5, { 0xC6,0x44,0x24,0x30,0x0D } },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 5, { 0xC6,0x44,0x24,0x30,0x0D } },
 		{ "fire 0x49D9C0 a", 0x0049D9D4u, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
 		{ "fire 0x49D9C0 b", 0x0049DAD5u, 12, { 0xC0,0xEA,0x02,0x8A,0x88,0x0A,0x01,0x00,0x00,0x80,0xE2,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EDX, 6, { 0x8A,0x88,0x0A,0x01,0x00,0x00 } },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EDX, 6, { 0x8A,0x88,0x0A,0x01,0x00,0x00 } },
 		{ "fire 0x49DB70 a", 0x0049DB8Du, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EBX), Reg(R_ESI) }, R_EAX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EBX), Reg(R_ESI) }, R_EAX, 0, {} },
 		{ "fire 0x49DB70 b", 0x0049DC27u, 6, { 0xC0,0xE9,0x02,0x80,0xE1,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EBX), Reg(R_ESI) }, R_ECX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EBX), Reg(R_ESI) }, R_ECX, 0, {} },
 		{ "fire 0x49DB70 c", 0x0049DCA4u, 18, { 0xC0,0xEA,0x02,0x89,0x4C,0x24,0x29,0x8A,0x88,0x0A,0x01,0x00,0x00,0x33,0xFF,0x80,0xE2,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EBX), Reg(R_ESI) }, R_EDX, 12, { 0x89,0x4C,0x24,0x29,0x8A,0x88,0x0A,0x01,0x00,0x00,0x33,0xFF } },
+			&SlotNumber, 2, { Reg(R_EBX), Reg(R_ESI) }, R_EDX, 12, { 0x89,0x4C,0x24,0x29,0x8A,0x88,0x0A,0x01,0x00,0x00,0x33,0xFF } },
 		{ "fire 0x49DD60 a", 0x0049DD78u, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_EBX) }, R_EAX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_EBX) }, R_EAX, 0, {} },
 		{ "fire 0x49DD60 b", 0x0049DE73u, 6, { 0xC0,0xEA,0x02,0x80,0xE2,0x03 },
-			&OnSlotNumber, 2, { Reg(R_EDI), Reg(R_EBX) }, R_EDX, 0, {} },
+			&SlotNumber, 2, { Reg(R_EDI), Reg(R_EBX) }, R_EDX, 0, {} },
 		// The target finder 0x40B7B0: the slot's weapon (edi the unit, eax the number), and the
 		// type's bad-target mask (edx the type, ebx the number).
 		{ "finder weapon", 0x0040B965u, 13, { 0x8D,0x0C,0xC5,0x00,0x00,0x00,0x00,0x2B,0xC8,0x8B,0x54,0x8F,0x10 },
@@ -1348,6 +1398,22 @@ namespace
 		// the replaced `cmp word [slot+2],dx` on it.
 		{ "target position", 0x0048A1F6u, 14, { 0xC1,0xE0,0x03,0x2B,0xC6,0x66,0x39,0x54,0x87,0x06,0x8D,0x5C,0x87,0x04 },
 			&OnSlot, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EBX, 4, { 0x66,0x39,0x53,0x02 } },
+		// The orders that take targets away, in the engine's own order: the replaced instructions,
+		// the start of its loop over three slots, run after.
+		{ "fire order", 0x00403135u, 5, { 0x33,0xF6,0x8D,0x7D,0x1F },
+			&OnClearPicked, 1, { Reg(R_EBP) }, R_NONE, 5, { 0x33,0xF6,0x8D,0x7D,0x1F } },
+		{ "stop order", 0x00401C2Eu, 5, { 0x8B,0x74,0x24,0x0C,0x56 },
+			&OnClearAll, 1, { Stack(0x0C) }, R_NONE, 5, { 0x8B,0x74,0x24,0x0C,0x56 } },
+		{ "paralysis", 0x00402D4Fu, 7, { 0x33,0xF6,0xBB,0x03,0x00,0x00,0x00 },
+			&OnClearAll, 1, { Reg(R_EDI) }, R_NONE, 7, { 0x33,0xF6,0xBB,0x03,0x00,0x00,0x00 } },
+		{ "orders' end", 0x0043B84Bu, 5, { 0xBB,0x03,0x00,0x00,0x00 },
+			&OnClearAll, 1, { Stack(0x18) }, R_NONE, 5, { 0xBB,0x03,0x00,0x00,0x00 } },
+		// The two guard orders (0x406300, and the aircraft's 0x40FBE0) give who struck the
+		// guarded unit to slots 0 to 2 of a guard that may not leave its place: the start of each loop.
+		{ "guard struck", 0x00406424u, 8, { 0x8D,0x4F,0x1F,0xC6,0x44,0x24,0x10,0x00 },
+			&OnGuardStruck, 2, { Reg(R_EDI), Stack(0x18) }, R_NONE, 8, { 0x8D,0x4F,0x1F,0xC6,0x44,0x24,0x10,0x00 } },
+		{ "air guard struck", 0x0040FDCAu, 8, { 0x8D,0x4E,0x1F,0xC6,0x44,0x24,0x1C,0x00 },
+			&OnGuardStruck, 2, { Reg(R_ESI), Stack(0x24) }, R_NONE, 8, { 0x8D,0x4E,0x1F,0xC6,0x44,0x24,0x1C,0x00 } },
 		// The attack-ground order 0x4038A0: `push 1; push ebx; push edi; call 0x48A0A0`.
 		{ "ground order", 0x004039BEu, 9, { 0x6A,0x01,0x53,0x57,0xE8,0xD9,0x66,0x08,0x00 },
 			&OnGroundOrder, 2, { Reg(R_EDI), Reg(R_EBX) }, R_NONE, 0, {} },
@@ -1711,37 +1777,30 @@ namespace ExtraWeapons
 			out += '"';
 		}
 
-		void Number(std::string& out, const char* format, ...)
-		{
-			char text[256];
-			va_list args;
-			va_start(args, format);
-			_vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
-			va_end(args);
-			out += text;
-		}
+		const int kMostShots = 300;             // the engine's array of them (0x49D2BD)
+		const size_t kShotState = 0x69u;        // bit 1: over
 
 		void DescribeUnit(std::string& out, UnitStruct* unit)
 		{
 			const UnitDefStruct* const def = DefOf(unit);
 			const int count = Count(unit);
-			Number(out, "{\"index\":%d,\"type\":", unit->UnitInGameIndex);
+			jp(&out, "{\"index\":%d,\"type\":", unit->UnitInGameIndex);
 			Name(out, def->UnitName, 32);
-			Number(out, ",\"owner\":%d,\"count\":%d,\"health\":%d", unit->cOwnerID, count, unit->Health);
-			Number(out, ",\"checksum\":\"0x%08X\",\"slots\":[", def->CRC_weapons);
+			jp(&out, ",\"owner\":%d,\"count\":%d,\"health\":%d", unit->cOwnerID, count, unit->Health);
+			jp(&out, ",\"checksum\":\"0x%08X\",\"slots\":[", def->CRC_weapons);
 			for (int i = 0; i < count; ++i)
 			{
 				const UnitWeaponSlot* const s = Slot(unit, i);
 				if (!s)
 					break;
-				Number(out, "%s{\"i\":%d,\"state\":%u,\"weapon\":", i ? "," : "", i, s->Flags);
+				jp(&out, "%s{\"i\":%d,\"state\":%u,\"weapon\":", i ? "," : "", i, s->Flags);
 				if (s->Weapon && s->Weapon->ID)
 					Name(out, s->Weapon->WeaponName, 32);
 				else
 					out += "null";
-				Number(out, ",\"target\":%u,\"spot\":%u,\"reload\":%u", s->Target, s->TargetSpot, s->Reload);
-				Number(out, ",\"heading\":%d,\"pitch\":%d,\"stock\":%u", static_cast<short>(s->AimHeading), static_cast<short>(s->AimPitch), s->Stockpile);
-				Number(out, ",\"aimed\":%d}", s->AimComplete);
+				jp(&out, ",\"target\":%u,\"spot\":%u,\"reload\":%u", s->Target, s->TargetSpot, s->Reload);
+				jp(&out, ",\"heading\":%d,\"pitch\":%d,\"stock\":%u", static_cast<short>(s->AimHeading), static_cast<short>(s->AimPitch), s->Stockpile);
+				jp(&out, ",\"aimed\":%d}", s->AimComplete);
 			}
 			out += "]}";
 		}
@@ -1751,16 +1810,16 @@ namespace ExtraWeapons
 	{
 		std::string out;
 		TAdynmemStruct* const main = Main();
-		Number(out, "{\"installed\":%s,\"cap\":%d,\"tick\":%d,\"extended\":%s,\"counters\":{", g_installed ? "true" : "false", kCap,
+		jp(&out, "{\"installed\":%s,\"cap\":%d,\"tick\":%d,\"extended\":%s,\"counters\":{", g_installed ? "true" : "false", kCap,
 			main ? main->GameTime : 0, g_anyExtended ? "true" : "false");
 		for (int i = 0; i < C_COUNT; ++i)
-			Number(out, "%s\"%s\":%u", i ? "," : "", kCounterNames[i], g_counters[i]);
+			jp(&out, "%s\"%s\":%u", i ? "," : "", kCounterNames[i], g_counters[i]);
 		out += "},\"fired\":[";
 		for (int i = 0; i < kCap; ++i)
-			Number(out, "%s%u", i ? "," : "", g_fired[i]);
-		unsigned sent = 0, dropped = 0, received = 0;
-		WeaponFiredExt::ExtraShots(&sent, &dropped, &received);
-		Number(out, "],\"messages\":{\"sent\":%u,\"dropped\":%u,\"received\":%u},\"units\":[", sent, dropped, received);
+			jp(&out, "%s%u", i ? "," : "", g_fired[i]);
+		unsigned sent = 0, dropped = 0, received = 0, refused = 0;
+		WeaponFiredExt::ExtraShots(&sent, &dropped, &received, &refused);
+		jp(&out, "],\"messages\":{\"sent\":%u,\"dropped\":%u,\"received\":%u,\"refused\":%u},\"units\":[", sent, dropped, received, refused);
 
 		bool all = false;
 		int wanted[64];
@@ -1780,7 +1839,7 @@ namespace ExtraWeapons
 			for (UnitStruct* unit = first + 1; unit < end; ++unit)
 			{
 				const DWORD state = unit->UnitSelected;
-				if (!(state & kStateAlive) || (state & kStateDying) || !DefOf(unit))
+				if (!(state & UnitAlive_State) || (state & kStateDying) || !DefOf(unit))
 					continue;
 				bool want = all;
 				for (size_t k = 0; k < wantedCount && !want; ++k)
@@ -1792,6 +1851,22 @@ namespace ExtraWeapons
 				any = true;
 				DescribeUnit(out, unit);
 			}
+		out += "],\"shots\":[";
+		any = false;
+		// The shots in flight of units with more than three weapons: the piece a burst goes on from,
+		// and how high above its unit the shot began, which is where the muzzle was.
+		const int shots = main && main->Projectiles ? min(max(main->NumProjectiles, 0), kMostShots) : 0;
+		for (int i = 0; i < shots; ++i)
+		{
+			ProjectileStruct* const shot = main->Projectiles + i;
+			UnitStruct* const unit = shot->AttackerUnitPtr;
+			if ((At<BYTE>(shot, kShotState) & 2u) || !shot->Weapon || !first || unit <= first || unit >= end || Count(unit) <= 3)
+				continue;
+			jp(&out, "%s{\"unit\":%d,\"weapon\":", any ? "," : "", unit->UnitInGameIndex);
+			any = true;
+			Name(out, shot->Weapon->WeaponName, 32);
+			jp(&out, ",\"piece\":%d,\"up\":%d}", At<WORD>(shot, kShotPiece), (shot->ZPosStart - *reinterpret_cast<const int*>(&unit->ZPos__)) >> 16);
+		}
 		out += "]}";
 		return out;
 	}

@@ -1,0 +1,92 @@
+{
+  "format": "ta-scenario/1",
+  "description": "The Peewee's guns are the same but for w4_badTargetCategory, which names the nearer enemy: weapon 4 has to pass it by for the farther one, and may turn to it when that one is dead. From the Impure Patch's wpn-badtgt. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "picky",
+      "type": "ZXK4B",
+      "owner": 0,
+      "pos": [
+        2300,
+        1200
+      ],
+      "stance": "hold"
+    },
+    {
+      "id": "barred",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        2360,
+        1200
+      ]
+    },
+    {
+      "id": "free",
+      "type": "CORRAD",
+      "owner": 1,
+      "pos": [
+        2445,
+        1200
+      ]
+    },
+    {
+      "id": "mine",
+      "type": "ARMSOLAR",
+      "owner": 0,
+      "pos": [
+        2120,
+        1330
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "picky"
+  }
+}

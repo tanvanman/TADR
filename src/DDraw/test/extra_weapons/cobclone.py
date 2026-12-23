@@ -141,6 +141,8 @@ def with_weapons(data, weapons):
             name = script_name(primary, n)
             if name.lower() in have:
                 continue
+            if primary not in ranges and primary.startswith("Aim"):
+                continue                        # an aircraft's gun does not turn: nothing to copy
             if primary not in ranges:
                 raise CobError("the script file has no %s" % primary)
             start, end = ranges[primary]

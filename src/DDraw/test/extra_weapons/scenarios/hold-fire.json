@@ -1,0 +1,74 @@
+{
+  "format": "ta-scenario/1",
+  "description": "A tower of eight lasers shoots at a building until it is told to hold its fire, and later to stop: every weapon has to let go. It is the player's only unit, so Ctrl+A selects it alone. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "tower",
+      "type": "ZXT8",
+      "owner": 0,
+      "pos": [
+        2340,
+        1200
+      ],
+      "fire": "at_will"
+    },
+    {
+      "id": "tower_foe",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2460,
+        1200
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "tower"
+  }
+}

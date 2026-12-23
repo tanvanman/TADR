@@ -1,0 +1,96 @@
+{
+  "format": "ta-scenario/1",
+  "description": "Six Peewees with a second gun in Weapon4 stand idle with an enemy solar in reach, and must pick it by themselves. From the Impure Patch's wpn-peewee4. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "blob",
+      "owner": 0,
+      "at": [
+        2340,
+        1200
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 2,
+        "spacing": 40
+      },
+      "composition": [
+        {
+          "type": "ZXK4",
+          "count": 6
+        }
+      ],
+      "facing": 90,
+      "stance": "hold"
+    }
+  ],
+  "units": [
+    {
+      "id": "target",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        2460,
+        1200
+      ]
+    },
+    {
+      "id": "mine",
+      "type": "ARMSOLAR",
+      "owner": 0,
+      "pos": [
+        2120,
+        1330
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "target"
+  }
+}

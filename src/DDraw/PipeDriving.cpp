@@ -11,6 +11,7 @@
 #include "tafunctions.h"
 #include "CameraBounds.h"
 #include "ExtraWeapons.h"
+#include "WeaponFiredExt.h"
 
 #include <windows.h>
 #include <sstream>
@@ -1013,6 +1014,7 @@ static const Command s_commands[] = {
 	{ "roster", PipeWhere::Play, 10000 },
 #if EXTRA_WEAPONS_ENABLE
 	{ "weapons", PipeWhere::Play, 10000 },
+	{ "fake_shot", PipeWhere::Any, 5000 },  // the battle room too
 #endif
 	{ "scenario_apply", PipeWhere::Play, 60000 },
 };
@@ -1167,6 +1169,13 @@ std::string PipeDriving::Execute(const std::string& line, PipePoint at, std::uni
 		std::string which;
 		std::getline(iss, which);
 		return "OK " + ExtraWeapons::Describe(which);
+	}
+	if (cmd == "fake_shot")
+	{
+		unsigned shooter, target, slot, weapon;
+		if (!(iss >> shooter >> target >> slot >> weapon))
+			return "ERR fake_shot <shooter> <target> <slot> <weapon id>";
+		return WeaponFiredExt::SendShot(shooter, target, slot, weapon) ? "OK sent" : "ERR not sent";
 	}
 #endif
 	if (cmd == "switches")

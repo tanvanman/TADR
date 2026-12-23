@@ -1652,6 +1652,35 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   will at a fusion plant, saved and loaded in a game started afresh: all six came back
   "aiming, not aimed" and none fired in the 200 ticks watched, the targets' health unchanged; the
   same with a DLL that has no `ExtraWeapons`. A new order to another point starts them again.
+- **Orders that take targets away count to three by hand** [DISASSEMBLED 2026-12-23], through
+  `0x48A0F0(unit, k)` for k = 0, 1, 2: the fire order `0x403100` for hold and return fire, only of a
+  slot with state bit 4 (`0x403135..0x403150`); Stop `0x401C20` (`0x401C2C..0x401C43`); paralysis,
+  after its `0x4898B0(unit, 3)` (`0x402D4F..0x402D5F`); the order controller on event `0x10000`
+  (`0x43B84B..0x43B85D`). **MEASURED**: a tower with eight lasers and only these loops, told to hold
+  its fire, went on with weapons 4 to 8.
+- **A guard's own weapons answer only when it takes no attack order** [DISASSEMBLED + MEASURED
+  2026-12-23]. Follow_Ground and VTOL_Follow first ask the reaction attack `0x43B1F0` with its third
+  argument 1, which passes over the hold-position and hold-fire tests (`0x43B211..0x43B235`); it
+  refuses when the resolver has no attack for the type. Only then do the loops at `0x406424` and
+  `0x40FDCA` give slots 0 to 2 the attacker, unless a slot is held, waits for its order
+  (`commandfire`), or has a target it can engage and that is not in its bad-target mask. A Peewee on
+  return fire took the order, with weapon 1 alone; one made with `canattack=0` took the loop.
+- **One slot out of reach ends an attack on ground for the unit.** AutoAim posts event `0x1000` for
+  any slot that is loaded and cannot reach its point; the order waits on `0x1C00` (`0x4039C7`) and its
+  step 2 frees every slot (`0x4038E2`), then ends for a unit without a mover (`0x4038FF..0x403960`).
+  Event `0x800`, a `commandfire` shot, ends it at once (`0x4038A7`).
+- **A burst's rounds leave from the piece at projectile `+0x62`** (`0x49B7D6..0x49B7E1`, through
+  `0x43E240`). `0x49C740` sets it when the projectile is made: it looks for the weapon record among the
+  unit's slots 0 to 2 by pointer (`0x49C801..0x49C826`) and asks `0x43E1E0` for that slot's Query piece,
+  so two slots with the same weapon give the first one's, and none of the three gives index 3.
+  At the launchers' fire-script site the projectile is in `esi` (`0x49CB86`, `0x49CD41`) or `edi` (`0x49CF65`).
+- **A Query script needs a free thread too.** `0x4B0BC0` returns 1 when it ran and 0 when it did not,
+  its outputs untouched: no such name, or none of the eight records at script `+0x1C`, `0xA4` apart, has a
+  first dword of 0 (`0x4B08D2..0x4B08E8`). The engine's callers drop the answer, so the piece stays
+  the 0 they put there, the unit's first piece. **MEASURED**: a tower with sixteen lasers was refused
+  1776 times in one scene.
+- **A bad target is a second choice, not a refusal**: the finder keeps the best of each kind and
+  returns the other only when there is no better (`0x40BA0E..0x40BA2D`, `0x40BA4D..0x40BA6F`).
 - **A type needs one of its three weapons to attack.** The FBI loader clears bit 16 of the type's
   `+0x241` when `weapon1`, `weapon2` and `weapon3` (`+0x1EE`, `+0x1F2`, `+0x1F6`) are all the
   null record (`0x42CEF2..0x42CF12`).

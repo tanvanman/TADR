@@ -41,10 +41,51 @@ for byte. They take and give what the first three do: `AimWeapon4(heading, pitch
 is there, and the weapon fires once it has. `TargetCleared` and `SetMaxReloadTime` are the unit's,
 as before.
 
+The four functions of a fourth weapon on a turret of its own, in BOS, for a model with the pieces
+`turret2`, `sleeve2` and `flare2` (and `hide flare2;` in the unit's `Create`):
+
+```c
+#define SIG_AIM4  16        // a signal of its own: each weapon needs one
+
+// Turn the second turret to the target, and answer 1 once it is there.
+AimWeapon4(heading, pitch)
+{
+    signal SIG_AIM4;            // a newer aim ends the one before
+    set-signal-mask SIG_AIM4;
+    turn turret2 to y-axis heading speed <180>;
+    turn sleeve2 to x-axis (0 - pitch) speed <90>;
+    wait-for-turn turret2 around y-axis;
+    wait-for-turn sleeve2 around x-axis;
+    return (1);
+}
+
+// Runs at each shot. Keep it short: it holds one of the unit's eight threads.
+FireWeapon4()
+{
+    show flare2;
+    sleep 100;
+    hide flare2;
+}
+
+// The piece the shot leaves from.
+QueryWeapon4(piecenum)
+{
+    piecenum = flare2;
+}
+
+// The piece the aim is measured from.
+AimFromWeapon4(piecenum)
+{
+    piecenum = turret2;
+}
+```
+
+A weapon that does not turn answers `return (1);` at once.
+
 **A unit's script has eight threads**, for everything it runs. Each weapon needs one while it aims
 and one while its fire script runs, so a unit with many weapons must keep those scripts short and
-must not hold a thread for each weapon. When no thread is free an aim script cannot start; the
-weapon is asked again at the next tick, and a different weapon goes first each tick, so every
+must not hold a thread for each weapon. While no thread is free no weapon of the unit aims or
+fires: it is put off to the next tick. A different weapon goes first each tick, so every
 weapon gets its turn, but the unit fires more slowly than its reload times say. A script made by
 copying one weapon's functions for each new weapon also copies what they share: Escalation's light
 laser tower holds a flag for 800 ms in `FirePrimary` that `AimPrimary` waits on, and eight copies
@@ -58,7 +99,11 @@ As the second and third always did:
   the same one, when the unit fires at will; on hold fire they stay idle.
 - An order to attack the ground gives the point to weapons 1 and 2 and to every weapon from 4.
   Weapon 3 does not get it: that is the engine's rule for the third slot, kept.
-- A weapon with `wN_badTargetCategory` never picks a unit of that category itself.
+- How near the unit goes for that is up to the first two. A shorter weapon from 4 on shoots
+  when it can reach the point, and stays silent when it cannot.
+- A weapon with `wN_badTargetCategory` picks a unit of that category only when nothing else is in
+  its reach.
+- Hold fire, stop and paralysis take the target from all of them.
 
 ## Limits
 
@@ -70,6 +115,9 @@ As the second and third always did:
 - **A saved game keeps three weapons a unit.** When it is loaded the others start as a new unit's
   do: no target, no reload under way. They pick targets again by themselves; a unit that was
   attacking the ground on hold fire may need its order again.
+- **A weapon that waits for its own order** (`commandfire=1`, a D-gun) belongs in the third slot,
+  the one that order fires. Past it, it never fires for a person's units; the computer player's
+  units fire it at will, as they do in the first three.
 - **A stockpile weapon** (`stockpile=1`) belongs in one of the first three slots. The order that
   builds its ammunition knows three, and this was not tried past them.
 - **TADR's other features that read a unit's weapons read the first three**: `ReloadBars`,
@@ -96,5 +144,6 @@ As the second and third always did:
 ## Testing it
 
 `src/DDraw/test/extra_weapons/ingame.py` builds the DLL with the switch on from a copy of the
-sources and plays up to five games with `tadr-cli`:
+sources and plays up to eight games with `tadr-cli`, four in a skirmish and four between two
+machines. The situations are scenario files that can be played by hand as well:
 [its README](../src/DDraw/test/extra_weapons/README.md).

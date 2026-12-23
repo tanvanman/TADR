@@ -28,7 +28,7 @@ thread_local uint16_t t_pendingFullId = 0;
 thread_local bool t_inBroadcastHook = false;
 
 #if EXTRA_WEAPONS_ENABLE
-unsigned g_extraSent, g_extraDropped, g_extraReceived;   // WeaponFiredExt::ExtraShots()
+unsigned g_extraSent, g_extraDropped, g_extraReceived, g_extraRefused;   // WeaponFiredExt::ExtraShots()
 #endif
 
 // ---- hook objects ----------------------------------------------------------
@@ -205,6 +205,22 @@ void HandleWeaponFiredExt(unsigned /*fromDpid*/, const void* buf)
 }
 
 #if EXTRA_WEAPONS_ENABLE
+// Whether a shot can be handed to the engine's receiver, which goes by the message's numbers
+// without a test: the shooter's (+0x21) and the target's (+0x1F, 0 for none) into the unit array,
+// and the slot's (+0x23). The engine takes a 0x0D only while a game is in play (state 6: its table
+// at 0x512BC0, tested at 0x45473F), but the chat this one travels in at any time, and there is no
+// unit array before a game or after it.
+bool ShotFits(const uint8_t* packet0D)
+{
+    TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
+    if (!ta || ta->State_GUI_CallBack != 6 || !ta->BeginUnitsArray_p || !ta->Projectiles)
+        return false;
+    const unsigned target = *(const uint16_t*)(packet0D + 0x1F), shooter = *(const uint16_t*)(packet0D + 0x21);
+    const int slot = packet0D[0x23];
+    return shooter != 0 && shooter < ta->UnitArraySlots && target < ta->UnitArraySlots
+        && slot >= 3 && ExtraWeapons::Slot(&ta->BeginUnitsArray_p[shooter], slot);
+}
+
 // The same for a shot of a weapon past the third. Without ExtraWeapons in place the engine's
 // receiver would read past the unit for its slot, so the shot is dropped.
 void HandleExtraWeaponFired(unsigned /*fromDpid*/, const void* buf)
@@ -212,6 +228,11 @@ void HandleExtraWeaponFired(unsigned /*fromDpid*/, const void* buf)
     const WeaponFiredExtMessage* m = (const WeaponFiredExtMessage*)buf;
     if (!m || !IsWeaponFiredExtMessage(*m, ChatHijackId::ExtraWeaponFired) || !ExtraWeapons::Installed())
         return;
+    if (!ShotFits(m->packet0D))
+    {
+        ++g_extraRefused;
+        return;
+    }
     // An id of 256 or more needs the read hook below, which only TDRAW_EXTENDED_WEAPON_IDS
     // installs; a smaller one is the byte the payload already carries at +0x19.
     t_pendingFullId = m->fullWeaponId;
@@ -304,12 +325,34 @@ void Install()
 }
 
 #if EXTRA_WEAPONS_ENABLE
-void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received)
+void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused)
 {
+    *refused = g_extraRefused;
     *sent = g_extraSent;
     *dropped = g_extraDropped;
     *received = g_extraReceived;
 }
+
+#ifdef TADR_DEBUG_PIPE
+bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId)
+{
+    TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
+    if (!ta || (unsigned)ta->LocalHumanPlayer_PlayerID >= 10)
+        return false;
+    WeaponFiredExtMessage ext;
+    std::memset(&ext, 0, sizeof(ext));
+    ext.chatByte     = 0x05;
+    ext.msgId        = (char)ChatHijackId::ExtraWeaponFired;
+    ext.size         = sizeof(ext);
+    ext.fullWeaponId = (uint16_t)weaponId;
+    ext.packet0D[0]    = 0x0D;
+    ext.packet0D[0x19] = (uint8_t)weaponId;
+    *(uint16_t*)(ext.packet0D + 0x1F) = (uint16_t)target;
+    *(uint16_t*)(ext.packet0D + 0x21) = (uint16_t)shooter;
+    ext.packet0D[0x23] = (uint8_t)slot;
+    return HAPI_BroadcastMessage(ta->Players[ta->LocalHumanPlayer_PlayerID].DirectPlayID, (const char*)&ext, sizeof(ext)) != 0;
+}
+#endif
 #endif
 
 void Shutdown()
