@@ -150,11 +150,20 @@ namespace
         unsigned stride,frameOffset;
         bool fog;
     };
+#ifndef TADR_MODEL_TEST
+    constexpr unsigned SmokeSpriteStride=sizeof(SmokeGraphics);
+    constexpr unsigned SmokeSpriteFrameOff=offsetof(SmokeGraphics,frame);
+    static_assert(sizeof(SmokeGraphics)==0x20,"SmokeGraphics stride");
+    static_assert(offsetof(SmokeGraphics,frame)==0x14,"SmokeGraphics.frame offset");
+#else
+    constexpr unsigned SmokeSpriteStride=0x20;
+    constexpr unsigned SmokeSpriteFrameOff=0x14;
+#endif
     const ParticleFamily spriteFamilies[]={
         {{0x472E30,{0x56,0x57,0x8B,0xF9,0x8B,0x77,0x10},7,FlareSprites},0x4FD588,0x40,0xdd7f39e16ed9f155ull,0x34,0x2C,true},
         {{0x4730F0,{0x56,0x57,0x8B,0xF9,0x8B,0x77,0x10},7,FireSprites},0x4FD5D8,0x40,0x2baffefb35066734ull,0x3C,0x2C,true},
-        {{0x475470,{0x83,0xEC,0x18,0x8B,0x41,0x10},6,SmokeSprites},0x4FD618,0x18e,0xbc9b7e37af73d3d3ull,0x20,0x14,true},
-        {{0x475700,{0x56,0x57,0x8B,0xF9,0x8B,0x77,0x10},7,UnmaskedSmokeSprites},0x4FD638,0x6c,0x5fa2fe64182331b9ull,0x20,0x14,false}
+        {{0x475470,{0x83,0xEC,0x18,0x8B,0x41,0x10},6,SmokeSprites},0x4FD618,0x18e,0xbc9b7e37af73d3d3ull,SmokeSpriteStride,SmokeSpriteFrameOff,true},
+        {{0x475700,{0x56,0x57,0x8B,0xF9,0x8B,0x77,0x10},7,UnmaskedSmokeSprites},0x4FD638,0x6c,0x5fa2fe64182331b9ull,SmokeSpriteStride,SmokeSpriteFrameOff,false}
     };
     constexpr unsigned SpriteFamilyCount=sizeof(spriteFamilies)/sizeof(spriteFamilies[0]);
     bool outlineFrameCertified=false;

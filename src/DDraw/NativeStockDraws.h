@@ -1,6 +1,11 @@
 ﻿#pragma once
+#include "config.h"
 #include "HardwareFrameBridge.h"
 #include "StockPolygonBounds.h"
+#ifndef TADR_MODEL_TEST
+#include "tamem.h"
+#include "tafunctions.h"
+#endif
 #include <algorithm>
 #include <cstdint>
 #include <climits>
@@ -139,11 +144,20 @@ namespace NativeStockDraws
                 {
                     int layer=static_cast<SHORT>(args[2]);
                     if(layer<0 || layer>=10){HardwareFrameBridge::RejectCandidate("unknown-particle-layer");return;}
+#ifndef TADR_MODEL_TEST
+                    const TAdynmemStruct* main=*TAmainStruct_PtrPtr;
+                    if(!main || !main->ParticleLayers){HardwareFrameBridge::RejectCandidate("invalid-particle-bank");return;}
+                    const ParticleLayerStruct& bank=main->ParticleLayers[layer];
+                    void* const* first=bank.begin;
+                    void* const* last=bank.end;
+                    void* const* capacity=bank.capacity;
+#else
                     const BYTE* main=*reinterpret_cast<const BYTE* const*>(0x00511DE8);
                     const BYTE* bank=*reinterpret_cast<const BYTE* const*>(main+0x38D77)+layer*16;
                     const DWORD* first=*reinterpret_cast<const DWORD* const*>(bank+4);
                     const DWORD* last=*reinterpret_cast<const DWORD* const*>(bank+8);
                     const DWORD* capacity=*reinterpret_cast<const DWORD* const*>(bank+12);
+#endif
                     if(!ParticleSpan(reinterpret_cast<uintptr_t>(first),reinterpret_cast<uintptr_t>(last),reinterpret_cast<uintptr_t>(capacity)))
                     {HardwareFrameBridge::RejectCandidate("invalid-particle-bank");return;}
                     for(;first!=last;++first)

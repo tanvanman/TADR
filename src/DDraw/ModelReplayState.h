@@ -14,17 +14,13 @@ namespace ModelReplayState
 {
 #ifndef TADR_MODEL_TEST
     constexpr size_t kObjectTimeVisibleOff = offsetof(Object3doStruct, TimeVisible);
-    constexpr size_t kObjectOwnerOff       = offsetof(Object3doStruct, ThisUnit);
     constexpr size_t kObjectBodyImageOff   = offsetof(Object3doStruct, BodyImage);
     constexpr size_t kObjectShadowImageOff = offsetof(Object3doStruct, ShadowImage);
-    constexpr size_t kUnitCloakedOff       = offsetof(UnitStruct, cIsCloaked);
     constexpr size_t kContextScratchOff    = offsetof(ModelDrawContext, scratch);
 #else
     constexpr size_t kObjectTimeVisibleOff = 0x04;
-    constexpr size_t kObjectOwnerOff       = 0x0C;
     constexpr size_t kObjectBodyImageOff   = 0x10;
     constexpr size_t kObjectShadowImageOff = 0x14;
-    constexpr size_t kUnitCloakedOff       = 0x10E;
     constexpr size_t kContextScratchOff    = 0x10;
 #endif
     #pragma pack(push,1)
@@ -59,19 +55,6 @@ namespace ModelReplayState
         // -1 becomes 0, which schedules the cache build even for unlit objects.
         Frame* empty=nullptr;int rebuild=-1;return Copy(static_cast<BYTE*>(object)+kObjectBodyImageOff,&empty,4) && Copy(static_cast<BYTE*>(object)+kObjectShadowImageOff,&empty,4) && Copy(static_cast<BYTE*>(object)+kObjectTimeVisibleOff,&rebuild,4);
     }
-    struct OpaqueBody
-    {
-        BYTE* address=nullptr;WORD flags=0;bool changed=false;
-        bool Begin(const void* object)
-        {
-            BYTE* owner=nullptr;
-            if(!object || !Copy(&owner,static_cast<const BYTE*>(object)+kObjectOwnerOff,4) || !owner)return false;
-            address=owner+kUnitCloakedOff;if(!Copy(&flags,address,2))return false;
-            changed=(flags&4)!=0;WORD opaque=flags&~4;
-            return !changed || Copy(address,&opaque,2);
-        }
-        bool Restore(){return !changed || Copy(address,&flags,2);}
-    };
     struct Snapshot
     {
         Frame* address=nullptr;Frame header={};std::vector<BYTE> pixels,depth;

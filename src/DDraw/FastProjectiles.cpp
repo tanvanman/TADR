@@ -765,7 +765,7 @@ namespace
 				try
 				{
 					int startIdx = 0;
-					for (int guard = 0; guard < 128; ++guard)
+					for (int guard = 0; guard < kMaxProjectiles; ++guard)
 					{
 						int nextIdx = 0;
 						PendingStockItem pendingStock;
