@@ -9,6 +9,7 @@
 #include "Gaf.h"
 #include "GameTickHook.h"
 #include "PacketChatRouter.h"
+#include "TenPlayerReplay.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tafunctions.h"
@@ -775,7 +776,7 @@ namespace
 		if (pkt->ownerSlot >= 10u || pkt->count == 0 || pkt->count > kMaxPacketUnits)
 			return;
 
-		const PlayerStruct& owner = ta->Players[pkt->ownerSlot];
+		PlayerStruct& owner = ta->Players[pkt->ownerSlot];
 		if (!owner.PlayerActive)
 			return;
 		if (owner.PlayerInfo && (owner.PlayerInfo->PropertyMask & WATCH) != 0)
@@ -785,9 +786,12 @@ namespace
 			const unsigned meSlot = static_cast<unsigned char>(ta->LocalHumanPlayer_PlayerID);
 			if (meSlot < 10u && ta->Players[meSlot].DirectPlayID == fromDpid && fromDpid != 0)
 				return; // Local sender already applied immediately.
-			if (owner.DirectPlayID != 0 && owner.DirectPlayID != fromDpid)
-				return;
+			if (owner.DirectPlayID != fromDpid)
+				return;		// each client sends for its own player only
 		}
+		else if (InferredPlayerTypeIsLocal(&owner) && !TenPlayerReplay_IsFunnelPlayer(&owner))
+			return;			// a recording plays other players' factories, or the tenth player's on the
+							// viewer's row; this machine's own take no orders from outside
 
 		const bool setRepeat = (pkt->commandMask & 1u) != 0;
 		const bool repeatVal = (pkt->commandMask & 2u) != 0;

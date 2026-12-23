@@ -254,14 +254,14 @@ unsigned char GetPlayerDotColor(int n)
 	}
 
 	TAdynmemStruct* Ptr = *TAmainStruct_PtrPtr;
-	char c;
+	unsigned char c;		// 0xFF: a player without a colour
 	if (Ptr && Ptr->Players[n].PlayerInfo) {
 		c = Ptr->Players[n].PlayerInfo->PlayerLogoColor;
 	}
 	else {
 		c = DataShare->PlayerColors[n];
 	}
-	return DataShare->PlayerDotColors[c];
+	return c < _countof(DataShare->PlayerDotColors) ? DataShare->PlayerDotColors[c] : 0u;
 }
 
 bool SetIDMaskInTypeAry (WORD ID, DWORD SelectedUnitTypeIDAry_Dw[])

@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+struct WeaponStruct;
+
 // Extended weapon-fired packet for IDs >= 256.
 //
 // TA's WEAPON_FIRED_0D packet carries the weapon ID as a single byte at
@@ -47,6 +49,10 @@ static_assert(offsetof(WeaponFiredExtMessage, pad) + sizeof(WeaponFiredExtMessag
 namespace WeaponFiredExt {
     // Install send-side and receive-side hooks. Idempotent.
     void Install();
+
+    // The weapon the message being handled names, while the engine's receiver 0x49D270 runs for it;
+    // nullptr for a plain 0x0D and for an id without a definition, when the byte at +0x19 counts.
+    WeaponStruct* PendingWeapon();
 
     // Tear down hooks.
     void Shutdown();

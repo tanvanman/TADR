@@ -22,6 +22,7 @@ The network receivers, unit identity on the wire, the unit sync, match identity 
 - [The network game's end test](#the-network-games-end-test)
   - [The other ends of a network level](#the-other-ends-of-a-network-level)
   - [The duel lever](#the-duel-lever)
+- [Where received frames, the games list and colours are kept](#where-received-frames-the-games-list-and-colours-are-kept)
 
 </details>
 <!-- /contents -->
@@ -1286,3 +1287,40 @@ Everything else that sets the stop bit 2 of main `+0x3923B` in a network game, D
 `tagpu_impai_duel.on`, in a test launch, writes `0x4655E0`'s opcode `75` to `EB` at attach ([[Impure GitHub] the duel lever](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/duel-lever.md); `patch_duel_lever`, `tagpu_patches.c`), after matching `0x4655C5..0x4655E1` byte for byte. The `jmp 0x46563B` is then always taken: the count at `0x4655D9` is still called and its answer ignored, and the end's tail `0x4655E2..0x46563A` never runs. Everything in *The other ends of a network level* is as stock, the count's other call `0x4657E8` included.
 
 MEASURED 2026-11-18 (`codeduel.py --no-humans`, two peers on one build, Lava Mania): `tacli peek` read `85 C0 EB 59` at `0x4655DE` on an instance with the lever and `85 C0 75 59` on one without; with both humans battle-room watchers, the game that ended at GameTime 35 above played to its cap of 6 000 on both peers, each running its own computer seat, the two seats on the map's starts 0 and 1. A peer's copy of another peer's record does not hold that seat's start at `+0x147`: the two peers read 0 and 3, and 2 and 1, for the seats whose commanders stood on starts 0 and 1 [it read the record's index there].
+
+## Where received frames, the games list and colours are kept
+
+[DISASSEMBLED 2026-12-22, for TADR's network checks (`NetTransportGuard.cpp`, `PlayerInfoGuard.cpp`, `UnitMessageGuard.cpp`)]
+
+- **`0x44F720`** allocates, once, the block a received frame is unpacked into: `0x6D60` bytes (`0x44F721`), its
+  address kept at `0x5129F8`. It zeroes `0x5129FC`, `0x512A00` and `0x512A04`, and allocates two more blocks of
+  `0xAF0` bytes.
+- **`0x4D1480`** unpacks a compressed frame and takes only the output and the input, no size of either. It returns
+  the bytes written (`0x4D1638`, `0x4D1662`). `0x4FC190` and `0x4FC0C8`, which it calls through, are the imports
+  `GetCurrentThreadId` and `WaitForSingleObject`: one thread unpacks at a time. The flags `0x526FF8` (set to 1 at
+  `0x4D178E`) and `0x526FFC` (`0x4D1800` clears it, `0x4D1810` sets it) are read by it (`0x4D1531`, `0x4D153B`)
+  and by the packer (`0x4D1089`, `0x4D109C`) [INFERRED: a starting dictionary is loaded, and is used].
+  **`0x4D1670`** opens a file with `0x4E8EA0` and keeps its handle at `0x526FF4`; `0x4D1605` closes it.
+  `0x4E8F50` prints a string to the stream `0x510A10`.
+- **`0x462ED0`** `(ecx = the message queue)` makes it ready for a new game: takes the spare block `+0x1C` as the
+  current `+0x18`, or allocates `0x42A` bytes, and empties the list at `+0x14`. Answers 0 when it cannot allocate.
+- **`0x4C9C50`** is the callback DirectPlay gives each game found (registered at `0x4C9F07`), `ret 0x10`; with
+  bit 0 of its third argument set it answers 0, which ends the search. From `0x4C9C69` it fills row `[context+0x4E9]`
+  of the list at `[context+0x4BD]` and adds one to that count. A row is `0x54` bytes: `+0x04..+0x10` the four user
+  dwords, `+0x14` the players in it, `+0x18` the name, `+0x38` the game's ID. It compares neither the name's length
+  nor the count with the room there is.
+- **The browser** allocates its rows at `0x443CF7`: `0x690` bytes, 20 rows, at `main+0x2AA7`. **`0x441460`** shows
+  them (called at `0x4438F9` and `0x443E7B`): it copies 32 bytes of the name (`0x44162A`), shows the first 16 as
+  the game's name and the next 15 as its map (`0x4416B5`).
+- **`0x4523E0`** gives a player a colour: a requested one of ten or more counts as 0 (`0x4523F1`, a signed compare at
+  `0x4523F4`). **`0x452570`** says whether a colour is free, and answers for 0 to 9 only (`0x452581..0x452592`); it
+  marks the other players' colours in ten bytes of its stack by PlayerInfo `+0x96`, skipping only `0xFF`, no colour
+  (`0x452672..0x452681`).
+- **The map's name in PlayerInfo**, `+0x00`: `0x444E05..0x444E21` copies the whole of it, whatever its length. The
+  next field always written is the screen's width at `+0x8B` (`0x4462E2`), so 138 characters fit. `0x451860` puts up
+  to 11 bytes at `+0x80` from the text at `0x512D28`, and sets bit 0 of `+0x9D`, only when that text is not empty.
+- **`0x499BA0`** and `0x49DF10` send a shot without an attacker as a `0x0D`; they set the start, the target and the
+  weapon, `+0x19`, and leave what the message has after them as the stack held it, so a receiver can use none of it.
+- **The piece a carried unit hangs from**, `[unit+0xF9]`, is a signed byte that `0x43E180` uses every tick as an index
+  into the carrier's model (`0x43E19E`), without a compare. -1 is what shipped scripts use to carry a unit unseen.
+  Both `0x0A` and the `0x2C` round robin write it.
