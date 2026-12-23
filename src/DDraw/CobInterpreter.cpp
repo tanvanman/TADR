@@ -941,7 +941,7 @@ namespace
 	// THE SAVED GAME. The engine writes an object in a section "Script%i" (0x48771F): the file's checksum,
 	// the eight records, the count, the statics and the pieces, in exactly the bytes its load wants
 	// (0x4B207E), or it leaves the unit as its Create made it. So that section stays the engine's, its
-	// count that of the eight, and the records past them go in one of their own, "Script%i threads",
+	// count that of the eight and none of them waiting on another record, and the records past them go in one of their own, "Script%i threads",
 	// which a build without them never asks for: SavedThreads, then the records, their completions 0 as
 	// the engine saves its own (0x4B1F05). It is written only while one of them is busy.
 
@@ -949,6 +949,7 @@ namespace
 	{
 		uint32_t version;           // 1
 		uint32_t records;           // how many follow
+		uint32_t callers;           // FreeCallers(): the eight's that wait on one of these
 	};
 
 	typedef int (__thiscall *SectionFindFn)(SavedGameReader* saved, const char* name, int make);
@@ -993,16 +994,18 @@ namespace
 		Settle(vm);
 		const unsigned busy = BusyMore(vm);
 		uint32_t& count = *reinterpret_cast<uint32_t*>(cob + kCount);
+		const uint32_t callers = FreeCallers(vm);
 		count -= busy;
 		const int r = reinterpret_cast<StreamFn>(VA_SAVE)(cob, saved);
 		count += busy;
+		RejoinCallers(vm, callers);
 		if (busy)
 		{
 			ThreadsSection section(saved, true);
 			if (section.Open())
 			{
 				const SectionMoveFn write = reinterpret_cast<SectionMoveFn>(VA_SECTION_WRITE);
-				SavedThreads head = { 1, t->threads - kThreads };
+				SavedThreads head = { 1, t->threads - kThreads, callers };
 				write(saved, &head, sizeof head);
 				for (unsigned k = 0; k < head.records; k++)
 				{
@@ -1017,7 +1020,8 @@ namespace
 
 	// The records past the eight as the saved game has them: none of them busy without its section, or
 	// with one this does not know. One a file has more of than the object is dropped.
-	void LoadThreads(Tail* t, SavedGameReader* saved)
+	// Returns the callers among the eight.
+	uint32_t LoadThreads(Tail* t, SavedGameReader* saved)
 	{
 		const unsigned past = t->threads - kThreads;
 		std::memset(t->more, 0, past * sizeof(Record));
@@ -1025,15 +1029,16 @@ namespace
 		SavedThreads head;
 		const SectionMoveFn read = reinterpret_cast<SectionMoveFn>(VA_SECTION_READ);
 		if (!section.Open() || read(saved, &head, sizeof head) != sizeof head || head.version != 1)
-			return;
+			return 0;
 		for (unsigned k = 0; k < past && k < head.records; k++)
 		{
 			Record rec;
 			if (read(saved, &rec, sizeof rec) != sizeof rec)
-				return;
+				break;
 			rec.callback = 0;
 			t->more[k] = rec;
 		}
+		return head.callers;
 	}
 
 	// A saved game wrote the records: covered again at the next entry. Where the engine refuses the
@@ -1048,10 +1053,10 @@ namespace
 			t->cover = 1;
 			if (r && t->more)
 			{
-				LoadThreads(t, saved);
+				const uint32_t callers = LoadThreads(t, saved);
 				const Vm vm = VmOf(cob, t, nullptr, nullptr);
 				*reinterpret_cast<uint32_t*>(cob + kCount) += BusyMore(vm);
-				WakeOrphans(vm);
+				RejoinCallers(vm, callers);
 			}
 		}
 		return r;

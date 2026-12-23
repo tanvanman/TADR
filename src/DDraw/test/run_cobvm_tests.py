@@ -11,7 +11,8 @@
 
 The fixed run is the same cases every time, so a failure is the change, not the seed: run it on any
 change to CobVm.cpp. Fuzzing tries new cases every run and suits someone changing the interpreter;
-a finding prints its mode and seed for --repro (with the same --corpus).
+a finding prints its mode, its seed and whether its objects had more records than the engine's
+eight, for --repro (with the same --corpus): --repro load 1234 more.
 
 It builds CobVm.cpp alone, so CobInterpreter.cpp -- the engine hooks, the unit-id bound, the script
 file's lifetime across the engine's read and release, the refused-type gate -- is not exercised here;
@@ -40,13 +41,16 @@ import drawn_move_toolchain as toolchain  # noqa: E402
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--fuzz', type=int, metavar='SECONDS', help='fuzz for SECONDS in each job')
-mode.add_argument('--repro', nargs=2, metavar=('MODE', 'SEED'), help='run one case again, verbose')
+mode.add_argument('--repro', nargs='+', metavar=('MODE', 'SEED'),
+                  help='run one case again, verbose: the mode, the seed and the word after it (more or eight) of a finding')
 parser.add_argument('--jobs', type=int, help='fuzz in this many processes (default 1)')
 parser.add_argument('--seed', type=int, help='the first fuzz seed')
 parser.add_argument('--corpus', help='a folder of .cob files to add to the pool')
 parser.add_argument('--out', help='a folder for the script file of each finding')
 args = parser.parse_args()
 
+if args.repro and len(args.repro) not in (2, 3):
+    parser.error('--repro takes MODE SEED [more|eight]')
 if args.fuzz is None and (args.jobs is not None or args.seed is not None):
     parser.error('--jobs and --seed go with --fuzz')
 

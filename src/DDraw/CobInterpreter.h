@@ -3,7 +3,7 @@
 // The units' COB scripts on our interpreter (CobVm.h), on the engine's own COB objects. The same
 // results as the engine's interpreter, call for call, but where the engine's interpreter reads or
 // writes memory its thread does not own, calls through a word a script wrote, or ends the game
-// (WHAT CHANGES). A unit whose scripts all sleep is not visited until
+// (WHAT CHANGES), and where a script has MORE THREADS than the engine's eight. A unit whose scripts all sleep is not visited until
 // one wakes, which keeps the cost of the checks at the engine's.
 //
 // THE ENGINE'S. Each unit with a script owns a COB object (unit+0x9A, 0x544 bytes, made by 0x485D40):
@@ -25,7 +25,8 @@
 //     stay where they are; the ninth and tenth are in the tail, and an object with more gets all past
 //     the eighth in one block, at its first entry. Nothing is allocated after that. The count at
 //     +0x53C counts them all. The saved game's own section of the object keeps the engine's layout and
-//     its eight records, with their count, so that a build without this loads it; the others go in a
+//     its eight records, with their count, and none of them waiting on one of the others, so that a
+//     build without this loads it and goes on with those eight; the others go in a
 //     section of their own beside it, only while one is busy ("Script%i threads", THE SAVED GAME in
 //     CobInterpreter.cpp).
 //   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
@@ -63,7 +64,8 @@
 //     getters and setters past index 20, which may start or query scripts from inside a running one --
 //     and RAND through 0x4B6C30 for every draw.
 //
-// WHAT CHANGES: nothing a script does, but where the engine's interpreter reads or writes memory its
+// WHAT CHANGES: nothing a script does, but that with MORE THREADS a start succeeds where the engine's
+// eight would refuse it, and but where the engine's interpreter reads or writes memory its
 // thread does not own, calls through a word a script wrote, or ends the game. A script whose stack passes 32 words, within the 128 and the waits CobVm.h's THE DEEP STACK
 // bounds (Escalation's armcrawl, armvcar and cordeci, in Detect): the engine's interpreter writes the
 // words past 32 over the unit's next records, and this one keeps them in the unit's own extension, so

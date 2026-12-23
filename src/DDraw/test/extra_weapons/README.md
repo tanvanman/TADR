@@ -125,7 +125,8 @@ tadr-cli scenario apply xw-ota src/DDraw/test/extra_weapons/scenarios/battle.jso
 ## In a mod
 
 `--instance` may be an instance of any mod that keeps the stock units the test builds on (the
-light laser tower, the Peewee, the fusion plant, the kbot lab, the A.K.). Each made type takes its
+light laser tower, the Peewee, the fusion plant, the kbot lab, the A.K. and the others that
+`scene_types()` names; the Annihilator's model needs 17 pieces or more). Each made type takes its
 base unit's own first weapon. In Escalation the eight lasers must only outdo one tower: its tower
 script holds a flag in `FirePrimary` that every `AimPrimary` waits on, and the copies share it.
 

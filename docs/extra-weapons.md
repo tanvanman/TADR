@@ -85,8 +85,9 @@ A weapon that does not turn answers `return (1);` at once.
 
 **A unit's script has ten threads, and two more for each weapon past the third**: twelve with four
 weapons, thirty-six with sixteen. (The engine gives every unit eight.) A weapon written as above
-takes two at most: one while it aims, or waits to turn the gun back, and one while its fire script
-runs. The other four are for everything else, such as smoke and walking. The number comes from the
+takes two: one while it aims, or waits to turn the gun back, and one while its fire script runs. The
+other four are for everything else, such as smoke and walking, and for the third a weapon has for a
+moment at each shot, until its new aim has ended the one before. The number comes from the
 script file, by the highest N it has an `AimWeaponN` or a `FireWeaponN` for, so name them for the
 weapons the unit has.
 

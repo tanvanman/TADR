@@ -76,7 +76,8 @@ namespace CobVm
 	const unsigned kThreads     = 8u;       // the engine's records: its loop count, 0x4B0D7F, 0x4B08E3
 	const unsigned kSpareThreads = 2u;      // more than those, for a script of up to three weapons
 	const unsigned kWeaponThreads = 2u;     // and for each weapon past the third: one aims, or waits to
-	                                        // turn the gun back, while one fires
+	                                        // turn the gun back, while one fires. A new aim ends the one
+	                                        // before only when it first runs, so for a moment there are three
 	const unsigned kMostWeapons = 16u;      // the last weapon a script is read for
 	const unsigned kMostThreads = kThreads + kSpareThreads + kWeaponThreads * (kMostWeapons - 3u);
 	const unsigned kWords       = 32u;      // a record's stack: 0xA4 - 0x24 bytes
@@ -261,9 +262,12 @@ namespace CobVm
 	// The busy records past the engine's eight, which its own code does not know of.
 	unsigned BusyMore(const Vm& vm);
 
-	// After a saved game gave the records back: a record whose CALL waits on a record past the eight that
-	// did not come back (another number of threads, no room for them) runs on, as if that had returned.
-	void WakeOrphans(const Vm& vm);
+	// For a saved game, whose readers without those records would wait for good on one of them: the
+	// engine's records whose CALL waits on a record past the eight are made to run on, as if it had
+	// returned, and given back as a bit each. RejoinCallers() makes them wait again, but for one whose
+	// child is not busy: that one runs on.
+	uint32_t FreeCallers(const Vm& vm);
+	void RejoinCallers(const Vm& vm, uint32_t callers);
 
 	// Null when the object runs FAST as it is -- one an entry inside a call out, the engine's
 	// interpreter or a saved game wrote -- otherwise why it runs EXACT: the program runs FAST, a deep

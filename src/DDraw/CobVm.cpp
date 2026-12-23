@@ -1595,14 +1595,28 @@ unsigned BusyMore(const Vm& vm)
 	return busy;
 }
 
-void WakeOrphans(const Vm& vm)
+uint32_t FreeCallers(const Vm& vm)
+{
+	uint32_t callers = 0;
+	for (unsigned k = 0; k < kThreads; ++k)
+	{
+		Record* const rec = RecordAt(vm.object, k);
+		if ((rec->status & 0xFFF00000u) != ST_CALL || rec->child < (int32_t)kThreads) continue;
+		rec->status = ST_RUN;
+		callers |= 1u << k;
+	}
+	return callers;
+}
+
+void RejoinCallers(const Vm& vm, uint32_t callers)
 {
 	const unsigned threads = Threads(vm);
-	for (unsigned k = 0; k < threads; ++k)
+	for (unsigned k = 0; k < kThreads; ++k)
 	{
-		Record* const rec = SlotOf(vm, k);
-		if ((rec->status & 0xFFF00000u) != ST_CALL || rec->child < (int32_t)kThreads) continue;
-		if ((uint32_t)rec->child >= threads || !SlotOf(vm, (unsigned)rec->child)->status) rec->status = ST_RUN;
+		Record* const rec = RecordAt(vm.object, k);
+		if (!(callers >> k & 1u) || rec->status != ST_RUN) continue;
+		if (rec->child >= (int32_t)kThreads && (uint32_t)rec->child < threads && SlotOf(vm, (unsigned)rec->child)->status)
+			rec->status = ST_CALL;
 	}
 }
 

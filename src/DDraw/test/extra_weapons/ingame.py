@@ -561,7 +561,10 @@ def threads_game(a, dll, ground, out, report):
     times = {h: harm[h][0] / max(1, harm[h][1]) / max(1e-9, harm["one"][0] / max(1, harm["one"][1])) for h in kinds}
     busy = {h: max(u["busy"] for u in us) for h, us in of.items()}
     said = {h: f"{times[h]:.1f} times a stock tower's harm; up to {busy[h]} threads busy at once" for h in kinds}
-    report.check("threads: sixteen lasers with a copied script each do the harm of sixteen towers", 14.5 <= times["sixteen"] <= 17.5, said["sixteen"])
+    # A mod's tower script may make its copies take turns (extended_game()); the guns' script is the test's own.
+    alone = core.Inst(a.instance).meta()["mod"] == "ota"
+    report.check("threads: sixteen lasers with a copied script each do the harm of sixteen towers" if alone else "threads: sixteen lasers do more harm than one tower",
+                 (14.5 if alone else 1.5) <= times["sixteen"] <= 17.5, said["sixteen"])
     report.check("threads: so do sixteen guns that each turn a part of their own, more of them at once than the engine has threads",
                  14.5 <= times["guns"] <= 17.5 and busy["guns"] >= 16, said["guns"])
     fired = {h: shot_slots(samples, game.handles[h]) for h in kinds}

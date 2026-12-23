@@ -1105,7 +1105,7 @@ void Apply(Obj& o, const Call& c)
 		Settle(o.MakeVm());
 		Scribble(o, c.sub);
 		memset(&o.sched, 0, sizeof o.sched);
-		if (o.threads > kThreads) WakeOrphans(o.MakeVm());
+		if (o.threads > kThreads) RejoinCallers(o.MakeVm(), (uint32_t)c.sub);
 		o.cover = 1;
 		break;
 	case C_OTHER_INTERP: // the check build: HandOver, the engine's interpreter writes, covered again
@@ -1138,6 +1138,9 @@ void SaveBlob(const char* tag)
 }
 
 // Prints the first three of each kind and key, with what repro needs.
+// Whether the objects have more records than the engine's eight; MoreThreads() gives how many.
+bool g_more;
+
 void Finding(const char* kind, const std::string& key, const char* fmt, ...)
 {
 	char msg[2048];
@@ -1150,7 +1153,7 @@ void Finding(const char* kind, const std::string& key, const char* fmt, ...)
 	++g_nFindings;
 	if (n <= 3)
 	{
-		printf("FINDING %s mode=%s seed=%llu file=%s :: %s\n", kind, g_mode, (unsigned long long)g_seed, g_file.c_str(), msg);
+		printf("FINDING %s mode=%s seed=%llu %s file=%s :: %s\n", kind, g_mode, (unsigned long long)g_seed, g_more ? "more" : "eight", g_file.c_str(), msg);
 		SaveBlob(kind);
 	}
 }
@@ -1725,11 +1728,10 @@ struct CaseFile
 
 // The records an object gets in the runs with more than the engine's eight: a unit of up to three weapons,
 // of four, of sixteen.
-bool g_more;
 unsigned MoreThreads(uint64_t seed)
 {
 	static const unsigned kPools[] = { kThreads + kSpareThreads, kThreads + kSpareThreads + kWeaponThreads, kMostThreads };
-	return g_more ? kPools[seed % 3] : kThreads;
+	return g_more ? kPools[Rng(seed).below(3)] : kThreads;
 }
 
 // One case of a mode, from its seed alone (and the pool, and g_more).
@@ -1983,20 +1985,29 @@ unsigned CheckPool()
 		}
 		if (threads == kThreads) continue;
 		{
-			// a saved game whose records past the eight did not come back
+			// a saved game: the caller among the eight waits on a record past them
 			PoolCase t(c, threads);
 			for (unsigned k = 0; k + 1 < kThreads; ++k) t.Run("Sleeper");
 			t.Run("Parent");
-			is("the callee is past the eight", t.o.Rec(kThreads - 1).child, kThreads);
+			Record& caller = t.o.Rec(kThreads - 1);
+			is("the callee is past the eight", caller.child, kThreads);
 			is("the busy records past the eight", BusyMore(t.o.MakeVm()), 1);
+			const uint32_t waiting = caller.status;
+			const uint32_t callers = FreeCallers(t.o.MakeVm());
+			is("the save has it running", caller.status, 0x01000000u);
+			is("and marked", callers, 1u << (kThreads - 1));
+			RejoinCallers(t.o.MakeVm(), callers);
+			is("and it waits again after", caller.status, waiting);
+			// loaded where the others did not come back
+			FreeCallers(t.o.MakeVm());
 			memset(t.o.More(), 0, (threads - kThreads) * sizeof(Record));
 			*(uint32_t*)(t.o.Base() + kCount) = kThreads;
 			t.o.sched = Schedule();
 			t.o.cover = 1;
-			WakeOrphans(t.o.MakeVm());
+			RejoinCallers(t.o.MakeVm(), callers);
 			t.Turn();
-			is("its caller goes on when it is lost", t.Count(), kThreads - 1);
-			is("and the object is FAST again", t.o.sched.exact, 0);
+			is("it goes on when its callee is lost", t.Count(), kThreads - 1);
+			is("and the object is FAST", t.o.sched.exact, 0);
 		}
 		{
 			// Locals() names words past a record's 32: in the last record they would be the heap's
