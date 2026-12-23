@@ -564,7 +564,8 @@
 #endif
 
 // NanoframeNoLos: a unit under construction gives no sight until it completes. Changes who automatic
-// targeting can see, so every mod chooses it explicitly. See NanoframeNoLos.h.
+// targeting can see, so every mod chooses it explicitly. Where it is 1, a unit type whose FBI has
+// NanoframeSight=1 is exempt and keeps its sight. See NanoframeNoLos.h.
 #ifndef NANOFRAME_NO_LOS_ENABLE
 #error "config_*.h must define NANOFRAME_NO_LOS_ENABLE"
 #endif
