@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
+#include "UnitDefExtensions.h"
 
 // The stubs below address these fields with literal offsets.
 static_assert(offsetof(UnitStruct, LosCacheCellX)    == 0x7A,    "UnitStruct::LosCacheCellX moved");
@@ -47,6 +49,45 @@ static bool LiveSightOn()
 	return (ta->LosType & 2) != 0;
 }
 
+// FBI key NANOFRAME_SIGHT_FBI_KEY, registered by Install() before any FBI is read (UnitDefExtensions reads every
+// registered key from each FBI as the engine loads it, 0x42BF97). 0 until registered: getInt then answers 0.
+static UnitDefExtensions* g_ude = nullptr;
+static unsigned g_sightKey = 0;
+static unsigned g_loggedGeneration = 0;
+static std::vector<bool> g_loggedTypes;
+
+// A unit under construction whose type opts in with NanoframeSight=1 (any value but 0) keeps its sight, exactly
+// as without this module: the stubs treat it as complete. They call this only for a unit that fails the
+// complete test, so a finished unit never comes here. __stdcall: preserves EBX ESI EDI EBP; EAX ECX EDX are the
+// callers' business. The answer depends only on the unit's type and the loaded FBIs, the same on every client.
+static int __stdcall SightedFrame(const UnitStruct* unit)
+{
+	const UnitDefStruct* def = unit->UnitType;
+	if (def == nullptr || g_ude == nullptr || g_ude->getInt(def->UnitTypeID, g_sightKey) == 0)
+		return 0;
+
+	// One log line per opted-in type per load of the unit definitions, the first time one of its frames is seen.
+	const unsigned generation = UnitDefExtensions::LoadGeneration();
+	if (generation != g_loggedGeneration)
+	{
+		g_loggedGeneration = generation;
+		g_loggedTypes.assign(g_loggedTypes.size(), false);
+	}
+	const unsigned id = def->UnitTypeID;
+	if (id >= g_loggedTypes.size())
+		g_loggedTypes.resize(id + 1u, false);
+	if (!g_loggedTypes[id])
+	{
+		g_loggedTypes[id] = true;
+		char name[0x21];
+		std::memcpy(name, def->UnitName, 0x20);
+		name[0x20] = '\0';
+		IDDrawSurface::OutptFmtTxt("[NanoframeNoLos] %s=%d: %s keeps its sight under construction",
+			NANOFRAME_SIGHT_FBI_KEY, g_ude->getInt(id, g_sightKey), name);
+	}
+	return 1;
+}
+
 static void Suppress(UnitStruct* unit)
 {
 	unit->LosCacheCellX = 0x7FFF;
@@ -77,6 +118,9 @@ static int __stdcall RegisterCompleted(UnitStruct* unit)
 	return 1;
 }
 
+// The stubs call SightedFrame with the unit pushed twice (argument and a copy kept across the call) or with ECX/EDX
+// saved (the rebuild's code after S4 reads EDX; the rest is caution). POP leaves the flags of the TEST before it.
+
 // S1, 0x482AC0 Los_RevealNewUnit(Unit*): spawn.
 static __declspec(naked) void RevealNewUnitStub()
 {
@@ -88,6 +132,12 @@ static __declspec(naked) void RevealNewUnitStub()
 		jz    original
 		cmp   ecx, 0x7F800000
 		ja    original
+		push  eax
+		push  eax
+		call  SightedFrame
+		test  eax, eax
+		pop   eax
+		jnz   original
 		mov   dword ptr [eax + 0x7A], 0x7FFF7FFF
 		mov   byte ptr [eax + 0xF8], 0
 		ret   4
@@ -112,6 +162,12 @@ static __declspec(naked) void UpdateUnitSightStub()
 		cmp   ecx, 0x7F800000
 		ja    original
 		push  eax
+		push  eax
+		call  SightedFrame
+		test  eax, eax
+		pop   eax
+		jnz   original
+		push  eax
 		call  Unregister
 		ret   4
 	suppressed:
@@ -120,6 +176,12 @@ static __declspec(naked) void UpdateUnitSightStub()
 		jz    completed
 		cmp   ecx, 0x7F800000
 		ja    completed
+		push  eax
+		push  eax
+		call  SightedFrame
+		test  eax, eax
+		pop   eax
+		jnz   completed
 		ret   4
 	completed:
 		push  eax
@@ -163,6 +225,14 @@ static __declspec(naked) void RebuildLoopStub()
 		jz    unitBody
 		cmp   eax, 0x7F800000
 		ja    unitBody
+		push  ecx
+		push  edx
+		push  ebp
+		call  SightedFrame
+		test  eax, eax
+		pop   edx
+		pop   ecx
+		jnz   unitBody
 		mov   dword ptr [ebp + 0x7A], 0x7FFF7FFF
 		mov   byte ptr [ebp + 0xF8], 0
 	skipUnit:
@@ -183,6 +253,14 @@ static __declspec(naked) void DeathEyeStub()
 		jz    eye
 		cmp   eax, 0x7F800000
 		ja    eye
+		push  ecx
+		push  edx
+		push  esi
+		call  SightedFrame
+		test  eax, eax
+		pop   edx
+		pop   ecx
+		jnz   eye
 		add   esp, 0x10
 		jmp   dword ptr [g_deathEyeResume]
 	eye:
@@ -359,6 +437,11 @@ namespace NanoframeNoLos
 			}
 		}
 
+		// Before the splices, so no stub can run with the key unregistered; Install runs at DLL load, before the
+		// engine reads any FBI. Registering twice returns the same index (UnitDefExtensions logs it).
+		g_ude = UnitDefExtensions::GetInstance();
+		g_sightKey = g_ude->registerIntKey(NANOFRAME_SIGHT_FBI_KEY, 0);
+
 		for (size_t i = 0; i < kSpliceCount; ++i)
 		{
 			const Splice& splice = kSplices[i];
@@ -380,7 +463,8 @@ namespace NanoframeNoLos
 		}
 
 		g_installed = true;
-		IDDrawSurface::OutptTxt("[NanoframeNoLos] installed: 0x482AC0 0x4827B0 0x482090 0x481796 0x486748, read back OK");
+		IDDrawSurface::OutptFmtTxt("[NanoframeNoLos] installed: 0x482AC0 0x4827B0 0x482090 0x481796 0x486748, read back OK; "
+			"FBI key %s=1 keeps a type's sight under construction", NANOFRAME_SIGHT_FBI_KEY);
 	}
 
 	void Shutdown()
