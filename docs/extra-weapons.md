@@ -91,6 +91,18 @@ copying one weapon's functions for each new weapon also copies what they share: 
 laser tower holds a flag for 800 ms in `FirePrimary` that `AimPrimary` waits on, and eight copies
 of it take turns at one shot every 800 ms.
 
+What that costs, measured with light lasers that reload in half a second, in 5 seconds at one target:
+
+| unit | hits | for each weapon |
+|---|---|---|
+| the stock tower, one laser | 10 | 10 |
+| eight lasers, the stock scripts copied | 72 | 9 |
+| sixteen lasers, the stock scripts copied | 120 | 7.5 |
+| sixteen lasers, `Aim` that answers at once and an empty `Fire` | 160 | 10 |
+
+Weapons on turrets of their own cost more while they turn: `wait-for-turn` holds a thread until the
+barrel is there, so no more than eight can turn at once.
+
 ## How the weapons pick targets
 
 As the second and third always did:
