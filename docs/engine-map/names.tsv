@@ -132,7 +132,7 @@ address	kind	name
 0x40AD20	function	
 0x40AD70	function	
 0x40AD80	function	
-0x40B0D0	function	
+0x40B0D0	function	EnemyInSightWithin
 0x40B1C0	function	
 0x40B2C0	function	
 0x40B320	function	
@@ -543,7 +543,7 @@ address	kind	name
 0x4292E0	function	
 0x429330	function	
 0x429470	function	
-0x4295B0	function	
+0x4295B0	function	LoadMapPreview
 0x429660	function	LoadTNTFile
 0x429700	function	GAF_OpenAnimsFile
 0x429850	function	
@@ -809,7 +809,7 @@ address	kind	name
 0x43DEF0	function	GetUnitPiecePosition
 0x43E060	function	GetPiecePosition
 0x43E0B0	function	
-0x43E180	function	
+0x43E180	function	PieceTurnOnCarrier
 0x43E1E0	function	
 0x43E240	function	UNITS_QueryWeaponPosition
 0x43E2E0	function	UNITS_CallAimScripts
@@ -1125,7 +1125,7 @@ address	kind	name
 0x456850	function	
 0x4568B0	function	
 0x4568C0	function	
-0x456DE0	function	
+0x456DE0	function	SendLoadProgress
 0x456EE0	function	
 0x457050	function	
 0x4571C0	function	
@@ -1355,7 +1355,7 @@ address	kind	name
 0x466050	function	
 0x4662F0	function	
 0x466580	function	
-0x4665D0	function	
+0x4665D0	function	FitMapPreview
 0x466780	function	BuildMinimapSurface
 0x4669B0	function	InitRadar
 0x466AA0	function	
@@ -2645,8 +2645,8 @@ address	kind	name
 0x4BB650	function	
 0x4BB670	function	
 0x4BB6A0	function	
-0x4BB710	function	
-0x4BB7A0	function	
+0x4BB710	function	fseek_HPI
+0x4BB7A0	function	ftell_HPI
 0x4BB7C0	function	read_HPI
 0x4BBBE0	function	
 0x4BBC10	function	

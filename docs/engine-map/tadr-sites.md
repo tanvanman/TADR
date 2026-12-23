@@ -229,6 +229,7 @@ An order template is 25 bytes: the status text, the handler, the target marker's
 | `0x464E70` | asks `You're out! Continue Watching?` (`YESORNO.GUI`); nothing in the exe calls it | `ta info.txt` |
 | `0x475066` | the 128 in `add edx,0x80` (`0x475064`), the side panel's width | `MinimapExpand.pas` (not registered) |
 | `0x491A75`, `0x491A7F`, `0x491A85` | `0x491A70` sets the screen back to 640×480 (`main+0x37E1F`, `+0x37E23`) | `MenuResolution.cpp` |
+| `0x4A1DFF`, `0x4A21FD` | the list box's drawing (`0x4A1B40`) reads the per-row flags at gadget `+0xD6` (set at `0x4A33B0`): a text row whose byte is 1, or a picture row whose bit 0 is set, is drawn grey. Its click handler (`0x4A3780`) never reads them, so a grey row can be selected `[DISASSEMBLED 2026-12-21]` | `PipeGui.cpp`, `ui.py` |
 | `0x4A3E83` | a list box scrolling by itself: the redraw (`0x4A1B40`, `0x4A2BE0`) | `GuiMouseWheel.cpp` |
 | `0x4CF3CF` | the DirectSound buffer flags `0x92` in the instruction at `0x4CF3CB` | `ddraw.cpp`, `dddta.cpp` |
 

@@ -44,7 +44,21 @@ DirectPlay's name server, `dplaysvr.exe`, listens on port 47624 for the whole ma
   it to every joiner, so games run side by side on 47624: each is named after its host and joined
   by that name. The name server is Windows' own and is left running.
 
+## Two games on one Windows desktop
+
+Each peer needs a window. Without cnc-ddraw (OTA, BTA, TA Zero and Escalation ship none) TA takes
+the whole screen, and once the second peer is up the first has "no UI to read", so `mp start` fails.
+Put a copy of cnc-ddraw's `ddraw.dll` and `ddraw.ini` in each instance's `game` folder first
+(`references/mods.md`); `launch` then sets a window of the game's size.
+
 ## Windows Firewall
+
+**In short:** with the user's yes, run `tadr-cli firewall NAME...` from an administrator's prompt,
+once the instances exist and before their first network game: Windows then does not ask about them.
+`rm` from such a prompt removes the rules with the instances. This goes for any game that is hosted,
+even one that only opens the battle room (its unit restrictions, say). Where the games are started
+without administrator rights, as from a scheduled task, `mp start` cannot add the rules: add them
+first from a prompt that has the rights, which an administrator's SSH session does.
 
 A network game listens for connections, so Windows Firewall asks about a program that does and has
 no rule ("Windows Security Alert"). Each instance is its own path, so without rules it asks once

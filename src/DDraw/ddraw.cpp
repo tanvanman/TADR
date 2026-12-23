@@ -413,7 +413,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		FactoryControl::Install();           // own bytes only: BuildingBuild 0x40278B/0x4027D9/0x4029CA/0x402B34, GetBuilt 0x402F31, Orders UI 0x41A120/0x41A490/0x4A6110
 #endif
 #ifdef TADR_DEBUG_PIPE
-		DebugPipeServer::Start();
+		DebugPipeServer::Start();            // input hooks: the exe's and tdraw's imports, and 0x4C2610 (call ds:[0x4FC2E4])
 #endif
 
 	}
