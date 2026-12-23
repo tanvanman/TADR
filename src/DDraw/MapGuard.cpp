@@ -290,6 +290,18 @@ namespace
 
 	_GUI0IDControl* Controls() { return (*TAmainStruct_PtrPtr)->desktopGUI.TheActive_GUIMEM->ControlsAry; }
 
+	// A reason can quote the file's own text: a section's name keeps its line breaks, and a feature's
+	// name is any bytes. On screen they become spaces; the log has them as they are (SetDamaged). A box
+	// grows 25 pixels a line (0x4ABEEE..0x4ABF02), and one taller than the display is left without its
+	// picture (0x4A8354) and its OK button below the screen.
+	std::string OnOneLine(std::string text)
+	{
+		for (char& c : text)
+			if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F)
+				c = ' ';
+		return text;
+	}
+
 	// In place of 0x444A20, for a map that is not loaded.
 	void ShowDamaged(const char* name, const char* why)
 	{
@@ -298,7 +310,7 @@ namespace
 		_snprintf_s(text, sizeof(text), _TRUNCATE, "%s", name);
 		SetValue_GUI5ID(gui, "MAPNAME", text, 0);
 		SetValue_GUI5ID(gui, "SIZE", "", 0);        // its place is the last line of a long reason
-		_snprintf_s(text, sizeof(text), _TRUNCATE, "Invalid map: %s", why);
+		_snprintf_s(text, sizeof(text), _TRUNCATE, "Invalid map: %s", OnOneLine(why).c_str());
 		SetValue_GUI5ID(gui, "DESCRIPTION", text, 0);
 		GUI6IDControl* const box = reinterpret_cast<GUI6IDControl*>(EngineGadget(Controls(), "MAPPIC"));
 		if (box->picture)
@@ -403,11 +415,11 @@ namespace
 	}
 
 	// The box's text for a map that cannot be played: the reason is cut to what the box holds, and the
-	// log has it whole (SetDamaged).
+	// log has it whole (SetDamaged); the box gets no line break of the file's (OnOneLine).
 	std::string Refusal(void* gui, const std::string& name, const char* why)
 	{
-		const std::string head = "Invalid map. " + name.substr(0, 100) + " cannot be played: ";
-		std::string reason(why, (std::min)(std::strlen(why), kMostBoxText));
+		const std::string head = "Invalid map. " + OnOneLine(name.substr(0, 100)) + " cannot be played: ";
+		std::string reason = OnOneLine(std::string(why, (std::min)(std::strlen(why), kMostBoxText)));
 		for (;;)
 		{
 			const bool cut = std::strlen(why) > reason.size();
@@ -431,7 +443,7 @@ namespace
 		if (network && name.size() > kMostNetworkName)   // a skirmish can have it
 		{
 			_snprintf_s(text, sizeof(text), _TRUNCATE, "Invalid map. %.100s... cannot be played by several players: "
-				"its name is too long.", name.c_str());
+				"its name is too long.", OnOneLine(name.substr(0, 100)).c_str());
 			EngineBox(gui, text, kBoxWidth, 1, 1);
 			return true;
 		}

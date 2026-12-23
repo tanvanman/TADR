@@ -1582,7 +1582,7 @@ fire state, `+0x110` bits 20–21: at reload 0 its gates are `0x49AA80` and, for
   `Weapons\*.tdf` (`0x42E371`), and gives every section of every file to `0x42E440`, which takes
   the slot from the section's `ID` (`0x42E463`, default −1), copies the section's name into the
   slot's first bytes with no bound (`0x42E490..0x42E4A9`) and its `name` into `+0x20`
-  (`0x42E4B1`, 0x40 bytes). A later section with the same `ID` overwrites an earlier one. Nothing
+  (`0x42E4B1`, 0x40 bytes, `""` when the key is missing, `0x5119B8`). So a name of exactly 32 characters keeps its terminator only when there is no `name` key, and a longer one runs on into the description, past it from 96 characters and past the `0x115`-byte slot from 277; `WEAPONS_Name2Ptr 0x49E5B0` compares a unit's name with each slot's whole string (`0x4F8A70`, every `0x115` bytes from `main+0x2CF3`), so only those up to 32 characters, with an empty description for 32, are ever found [DISASSEMBLED 2026-12-22; MEASURED 2026-12-22, OTA: a 32-character weapon with no `name` was the Peewee's `weapon1`, and `NOWEAPON` when cut to 31]. A later section with the same `ID` overwrites an earlier one. Nothing
   else fills the table, so the shell holds none until a level has loaded: **MEASURED
   2026-10-02** on retail, at the main menu of a fresh start, every one of the 256 names at
   `main+0x2CF3` was empty.

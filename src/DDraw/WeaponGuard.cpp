@@ -71,13 +71,17 @@ namespace
 				weapon->name, id, most);
 			return;
 		}
-		// The engine compares a name of any length with the one it kept, so a cut one matches none.
+		// The engine copies the name whole (0x42E49D), then the description over its byte 0x20 on (0x42E4AB),
+		// "" when there is no name= key. So it keeps 32 characters, ended by an empty description; a longer
+		// name runs past the description from 96 characters and past the 0x115-byte slot from 277. Cut to
+		// 32 it keeps what it kept before, and a longer name matches none of the units' (0x49E5B0 compares
+		// it whole), cut or not.
 		char* const name = weapon->name;
-		char cut[kName];
-		if (std::strlen(name) >= kName)
+		char cut[kName + 1];
+		if (std::strlen(name) > kName)
 		{
 			IDDrawSurface::OutptFmtTxt("[WeaponGuard] a weapon's name is longer than %u characters, and cut: %.100s",
-				static_cast<unsigned>(kName - 1), name);
+				static_cast<unsigned>(kName), name);
 			strncpy_s(cut, name, _TRUNCATE);
 			weapon->name = cut;
 		}
@@ -92,7 +96,7 @@ namespace
 		const int found = TdfGetText(in, out, key, size, none);
 		if (!found || static_cast<int>(std::strlen(out)) < room)
 			return found;
-		IDDrawSurface::OutptFmtTxt("[WeaponGuard] the weapon %.31s goes without its %s: its name is longer than %d characters",
+		IDDrawSurface::OutptFmtTxt("[WeaponGuard] the weapon %.32s goes without its %s: its name is longer than %d characters",
 			g_loading, key, room - 1);
 		*out = 0;
 		return 0;
@@ -153,7 +157,7 @@ namespace
 		if (found)
 			found[2] = 0;
 		else
-			IDDrawSurface::OutptFmtTxt("[WeaponGuard] the weapon %.31s goes without the explosion %.64s: its file does not have it",
+			IDDrawSurface::OutptFmtTxt("[WeaponGuard] the weapon %.32s goes without the explosion %.64s: its file does not have it",
 				g_loading, animation);
 		return found;
 	}

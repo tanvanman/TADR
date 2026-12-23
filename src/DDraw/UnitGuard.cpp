@@ -177,7 +177,8 @@ namespace
 		const DWORD most = MostUnits();
 		if (files + 1 <= most)
 			return files + 1;                  // and the one that is none
-		IDDrawSurface::OutptFmtTxt("[UnitGuard] %u unit files, and the game holds %u: the rest are left out", files, most - 1);
+		IDDrawSurface::OutptFmtTxt("[UnitGuard] %u unit files, and the game holds %u: the rest are left out. The .ini's "
+			"UnitType sets how many it holds; at 512 or less it holds the stock 511", files, most - 1);
 		return most;
 	}
 	const DWORD g_counted = 0x0042AA6Cu;
