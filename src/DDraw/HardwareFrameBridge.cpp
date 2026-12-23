@@ -4350,14 +4350,17 @@ namespace HardwareFrameBridge
             if(!width || !height || width>8192 || height>8192)return false;
             const unsigned triCount=count-2;
             unsigned frontTris=0;
+            bool hasNegative=false;
             for(unsigned t=0;t<triCount;++t)
             {
                 const int64_t cross=
                     int64_t(points[(t+1)*2]-points[0])*(points[(t+2)*2+1]-points[1])-
                     int64_t(points[(t+1)*2+1]-points[1])*(points[(t+2)*2]-points[0]);
                 if(cross>0)++frontTris;
+                else if(cross<0)hasNegative=true;
             }
             if(!frontTris)return true; // Back-facing or degenerate polygon: stock 0x4C0330 draws nothing.
+            if(hasNegative)return false; // Mixed winding / concave: defer to stock 0x4C0330.
             if(EmptyOwnership(bounds))return false;
             if(g_layers.size()+frontTris>=MaxWorldLayers ||
                 g_layerBytes+NativeMaskCharge(width,height)*frontTris>64*1024*1024)return false;

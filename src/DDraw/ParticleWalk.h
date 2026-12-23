@@ -3,6 +3,8 @@
 // The particle layers' tick in one pass: the same calls on the same particles in the same order, and
 // each layer left with the same pointers in [begin, end) and the same end; purely faster. (The
 // unused capacity past the end holds other stale pointers than the engine's shifts leave there.)
+// When HARDWARE_RENDERER_ENABLE is enabled, WalkLayers() also ticks FastParticles::Tick() before
+// walking the engine's layers.
 //
 // THE FUNCTION. 0x471EB0, cdecl, no argument, called once a tick from the game loop's step
 // (0x4955BF in 0x495490). It walks the ten particle layers of the table at *(main+0x38D77), 16
@@ -34,8 +36,10 @@
 // places (DISASSEMBLED). That walk does not follow indirect calls, and does not see tdraw's own
 // code inside it: TeamColorNanolathe's hooks at 0x4739E6 (in 0x4739B0, called from slot 1 0x472EB0)
 // and 0x473F3B, which use only their own tag table and the main struct pointer and do not name the
-// layer table -- a change to them must keep it so. The check build below tests the moves at run
-// time as well.
+// layer table -- a change to them must keep it so. When HARDWARE_RENDERER_ENABLE is enabled and
+// FastParticles installs its 13 emitter replacements, those emitters feed FastParticles instead of
+// the engine's particle layers (and TeamColorNanolathe's hooks only run if FastParticles declines).
+// The check build below tests the moves at run time as well.
 //
 // SAFE ACROSS BUILDS AND PEERS. Install() compares the engine's whole walker (0x471EB0 .. 0x471F3E,
 // 0x8F bytes) with the stock function this file mirrors and patches only on a match

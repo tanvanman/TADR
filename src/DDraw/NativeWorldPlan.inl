@@ -37,6 +37,8 @@ struct NativeWorldPlan
     std::vector<TDrawVulkan::WorldChunk> chunks;
     VkExtent2D atlas{};
     size_t maskBytes=0;
+    size_t spriteBytes=0;
+    std::unordered_set<const void*> seenSprites;
     const char* failure="unavailable";
 
     void Reset()
@@ -54,7 +56,17 @@ struct NativeWorldPlan
         chunks.clear();
         atlas={};
         maskBytes=0;
+        spriteBytes=0;
+        seenSprites.clear();
         failure="unavailable";
+    }
+
+    static size_t Align4(size_t bytes){return (bytes+3u)&~size_t(3u);}
+
+    void AccountSprite(const void* ptr,size_t bytes)
+    {
+        if(ptr && bytes && seenSprites.insert(ptr).second)
+            spriteBytes+=Align4(bytes);
     }
 
     bool Fail(const char* reason){failure=reason;return false;}
@@ -74,16 +86,17 @@ struct NativeWorldPlan
             out.maskRect[3]=static_cast<uint32_t>((std::max)(0L,r.bottom));
             return true;
         }
-        // Stay well within OverlayPass's 32 MB total upload budget (leaving
-        // headroom for overlay commands, palette, and sprite staging) so an
-        // over-budget frame falls back to stock without closing Vulkan.
-        constexpr size_t kMaxOwnershipMaskBytes=24*1024*1024;
+        // Fast early-out before allocating packedMasks; the exact combined
+        // OverlayPass 32 MB upload check (commands + palette + masks + sprites
+        // + blend palettes) runs at the end of Build().
+        constexpr size_t kMaxOwnershipMaskBytes=32*1024*1024;
         if(layer.mask.Packed())
         {
             const uint32_t rowBytes=(out.width+7)/8;
             const size_t bytes=size_t(rowBytes)*out.height;
-            if(bytes>kMaxOwnershipMaskBytes-maskBytes)return Fail("ownership budget");
-            maskBytes+=bytes;
+            const size_t alignedBytes=Align4(bytes);
+            if(alignedBytes>kMaxOwnershipMaskBytes-maskBytes)return Fail("ownership budget");
+            maskBytes+=alignedBytes;
             const size_t base=packedMasks.size();
             packedMasks.resize(base+bytes);
             uint8_t* dst=packedMasks.data()+base;
@@ -95,8 +108,9 @@ struct NativeWorldPlan
             packedMaskByteOffset.push_back(base);
             return true;
         }
-        if(area>kMaxOwnershipMaskBytes-maskBytes)return Fail("ownership budget");
-        maskBytes+=area;
+        const size_t alignedArea=Align4(area);
+        if(alignedArea>kMaxOwnershipMaskBytes-maskBytes)return Fail("ownership budget");
+        maskBytes+=alignedArea;
         out.maskMode=3;
         out.mask=layer.mask.data();
         return true;
@@ -312,6 +326,7 @@ struct NativeWorldPlan
                 draw.spriteSerial=sprite.cacheSerial;
                 draw.spriteWidth=sprite.width;
                 draw.spriteHeight=sprite.height;
+                AccountSprite(draw.sprite,size_t(sprite.width)*sprite.height);
                 for(int k=0;k<8;++k){draw.quadVerts[k]=layer.gpuQuadXY[k];draw.quadUV[k]=layer.gpuQuadUV[k];}
             }
             else if(layer.gpuGrayRect)
@@ -329,6 +344,7 @@ struct NativeWorldPlan
                 draw.fogDither=layer.fogDither;
                 draw.sprite=sprite.pixels.data();
                 draw.spriteSerial=sprite.cacheSerial;
+                AccountSprite(draw.sprite,size_t(draw.width)*draw.height);
             }
             else if(layer.sprite)
             {
@@ -337,6 +353,7 @@ struct NativeWorldPlan
                     !PrepareSpritePixels(sprite))return Fail("sprite resource");
                 draw.kind=static_cast<Kind>(1+layer.spriteMode);draw.key=sprite.key;draw.sprite=sprite.pixels.data();
                 draw.spriteSerial=sprite.cacheSerial;
+                AccountSprite(draw.sprite,size_t(draw.width)*draw.height);
                 if(layer.spriteMode==1){draw.opacity*=2;draw.blendPalette=BlendColors(renderer,unit);}
                 if(layer.spriteMotion && draw.maskMode==0)
                 {
@@ -399,6 +416,21 @@ struct NativeWorldPlan
                 tiles.push_back({layers.size(),first,models.size(),{fullWidth,fullHeight}});
             }
             layers.push_back(draw);
+        }
+        // Verify exact worst-case OverlayPass::Upload size (commands + palette +
+        // masks + distinct sprites assuming zero cache hits + blend palettes)
+        // against OverlayPass's 32 MB upload buffer cap so an over-budget frame
+        // falls back to stock cleanly instead of closing Vulkan.
+        {
+            const uint64_t align=(std::max)(uint64_t(4),uint64_t(limits.minStorageBufferOffsetAlignment));
+            const uint64_t cmdBytes=uint64_t(layers.size())*96ull;
+            const uint64_t dataStart=(cmdBytes+align-1)&~(align-1);
+            const uint64_t dataBytes=1024ull+uint64_t(maskBytes)+uint64_t(spriteBytes)+uint64_t(blends.size())*4096ull;
+            constexpr uint64_t kOverlayUploadLimit=32ull*1024ull*1024ull;
+            if(cmdBytes>limits.maxStorageBufferRange ||
+               dataBytes>limits.maxStorageBufferRange ||
+               dataStart+dataBytes>kOverlayUploadLimit)
+                return Fail("overlay upload budget");
         }
         // Resolve packed mask pointers after packedMasks finishes growing.
         for(size_t i=0;i<packedMaskLayerIdx.size();++i)

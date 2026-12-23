@@ -1050,7 +1050,7 @@ namespace
         }
         __except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
-#if TRANSPORT_ANIMATIONS_ENABLE && !defined(TADR_MODEL_TEST)
+#ifndef TADR_MODEL_TEST
     bool __stdcall TryPrepareEarlyAfterTransport(void* renderer,const DWORD* args)
     {
         if(!InterlockedCompareExchange(&armed,0,0) || !InterlockedCompareExchange(&game,0,0) || replaying)return false;
@@ -2590,7 +2590,20 @@ namespace ModelRenderer
             else
 #endif
             {
+#ifndef TADR_MODEL_TEST
+                // Patch the 5-byte `call 0x458810` at 0x45AE73 directly so [esp]
+                // stays 0x0045AE78 when falling through to 0x458810 (preserving
+                // TABugFix's crash-report Unit= lookup without TransportAnimations).
+                auto hook=std::make_unique<Hook>();
+                hook->jump[0]=0xE8;
+                *reinterpret_cast<DWORD*>(hook->jump+1)=
+                    reinterpret_cast<DWORD>(&EarlySubjectAfterTransport)-earlySubjectSite.address-5;
+                hook->entry=std::make_unique<SingleHook>(earlySubjectSite.address,5,INLINE_UNPROTECTEVINMENT,hook->jump);
+                hooks.push_back(std::move(hook));
+                early=true;
+#else
                 early=installSite(earlySubjectSite);
+#endif
             }
         }
         directPosePackets=early;
