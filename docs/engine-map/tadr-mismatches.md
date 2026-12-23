@@ -17,6 +17,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [5. Voting No in the reject dialog](#5-voting-no-in-the-reject-dialog)
   - [6. The structure flag read as dying](#6-the-structure-flag-read-as-dying)
   - [13. A building read as an empty unit record](#13-a-building-read-as-an-empty-unit-record)
+  - [14. The build list copied past its end](#14-the-build-list-copied-past-its-end)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
   - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
@@ -43,6 +44,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [5](#5-voting-no-in-the-reject-dialog) | `VoteReject.cpp` | hooks a path the No button never takes | **Yes, for players now:** a No given in the engine's reject dialog isn't counted |
 | [6](#6-the-structure-flag-read-as-dying) | `MultiTransportOrders.cpp` | takes the structure flag for the dying flag | **Yes, for players now**, in ProTA and TA Zero: a factory selected together with transports can lose its order |
 | [13](#13-a-building-read-as-an-empty-unit-record) | `WeaponFiredExt.cpp` | takes a building's null mover pointer for an empty unit record | **Probably, for players now**, in Escalation, Total Mayhem and Twilight: a building's weapon with an ID of 256 or more is announced to the other players as another weapon. Not run in a network game |
+| [14](#14-the-build-list-copied-past-its-end) | `TABugFix.cpp` | copies 0x48 bytes from a block of 0x3C | **Yes, for players now, rarely:** a crash while a level loads |
 | [7](#7-fire_weapon-on-a-turret-weapon) | `TA_FunctionsU.pas` | wrong calling convention for `0x49D580` | **In the source only**\*: corrupt registers when a script fires a turret weapon |
 | [8](#8-the-sine-and-cosine-lookups) | `TA_FunctionsU.pas` | wrong calling convention for `0x4B70EF` and `0x4B7123` | **In the source only**\*, and only with `WeaponsIDPatch` |
 | [9](#9-the-host-flag-read-as-a-sharing-flag) | `WeaponsExpand.pas` | reads the host flag as a sharing flag, reversed | **In the source only**\*, and only with `WeaponsIDPatch`: players can disagree about burnt features |
@@ -117,6 +119,14 @@ Fix: hook `0x44606C` with 5 bytes (`test eax,eax`, `jne 0x446076`, `push esi`) a
 So for a building's shot the function returns no weapon, the send hook (`BroadcastEntryHook`) lets the engine's own packet go, and that packet carries the weapon's ID as one byte.
 
 **Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), a building whose weapon has an ID of 256 or more would announce its shots to the other players under the ID's low byte, another weapon** [SOURCE + MEASURED 2026-12-22; no network game with such a building was run]. `EXTRA_WEAPONS_ENABLE`'s own path in that function asks `ExtraWeapons::Slot` before the test, so it is not affected. Fix: test bit 28 of `+0x110` (alive) or the type word `+0xA6` in place of `+0x00`.
+
+### 14. The build list copied past its end
+
+The loader reads each builder's `canbuild` keys into one block of 0x3C bytes, 30 types (`0x42D971`: `push 3Ch`), and copies it into the builder's own (`0x42DAC7..0x42DAE1`; [A builder's build list](units.md#a-builders-build-list-temp-utype-list--0x42da58-0x42dac7-0x42beaf0x42bed3-disassembled--measured-2026-09-24)). `CanBuildArrayBufferOverrunFix` makes the copy 0x48 bytes long, block and `rep movs` alike, for the entry the download appender writes past the end. It leaves the block that is copied from at 0x3C, so every builder's copy reads 12 bytes past it.
+
+What is read there lies beyond the count and is never used. But where the block ends with its page and the next page isn't mapped, the read faults: the host of a network test crashed at `0x42DAE1`, reading `0x03065000`, while the level loaded [MEASURED 2026-12-23, seen once, OTA under Wine; DISASSEMBLED].
+
+**Verdict: a rare crash while a level loads, in every mod.** Fix: `push 48h` at `0x42D971` as well (the byte at `0x42D972`).
 
 ## In the recorder's source
 
