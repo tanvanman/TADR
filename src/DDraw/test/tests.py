@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Every test of TADR in one place: list them, run them, find the ones for a change. Run by hand; not CI.
+
+    tests.py list                        every test: what it needs, how long it takes, what it checks
+    tests.py run offline                 all that need no game, side by side
+    tests.py run vote net-play           these, one after another when they need a game
+    tests.py run net-fuzz -- --seed 7    one, with options of its own after the --
+    tests.py changed [--run] [BASE]      the tests for what this branch changes (against the newest of
+                                         upstream/master, origin/master and master, unless BASE is named)
+    tests.py check                       every test file is listed here, and docs/testing.md agrees
+    tests.py map                         write the table in docs/testing.md from the list below
+
+--game DIR is the folder you play from; --exe FILE a stock TotalA.exe (default: the one in --game).
+Exit code: 0 all passed, 1 one failed, 2 none failed but one you named could not run.
+"""
+import argparse
+import concurrent.futures
+import fnmatch
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+import drawn_move_toolchain as toolchain
+from game_instances import ROOT, CannotRun, add_arguments
+
+HERE = pathlib.Path(__file__).resolve().parent
+DOC = ROOT / 'docs/testing.md'
+MARKS = '<!-- tests.py map: begin -->', '<!-- tests.py map: end -->'
+WINE_MSVC = pathlib.Path(os.environ.get('MSVC_BIN', pathlib.Path.home() / '.local/opt/msvc/bin/x86'))
+WINE_PREFIX = os.environ.get('MSVC_WINEPREFIX', str(pathlib.Path.home() / '.local/opt/msvc-wineprefix'))
+
+
+class Test:
+    """`files` are the test's own, under src/DDraw/test, the one that is started first; `watch` the sources it is for, under src/DDraw."""
+    def __init__(self, name, needs, seconds, what, files, watch, command):
+        self.name, self.needs, self.seconds, self.what = name, needs, seconds, what
+        self.files, self.watch, self.command = files.split(), watch.split(), command
+
+    @property
+    def offline(self):
+        return 'game' not in self.needs
+
+
+# ---------------------------------------------------------------- how a test is started
+
+def cpp(test, a, work):
+    """A C++ test of its own: built and run (g++ with sanitizers, or MSVC)."""
+    return [str(toolchain.compile(toolchain.pick('auto'), HERE / test.files[0], work / 'test', optimize=True))]
+
+
+def script(test, a, work):
+    return [sys.executable, str(HERE / test.files[0])]
+
+
+def windows(test, a, work):
+    if os.name != 'nt':
+        raise CannotRun('needs Windows')
+    return script(test, a, work)
+
+
+def win32(work, *args):
+    """Build a 32-bit Windows program in `work` with MSVC, or msvc-wine; how to start it."""
+    exe = work / 'test.exe'
+    env = dict(os.environ)
+    if os.name == 'nt':
+        cl, env = toolchain.cl(), toolchain.msvc_env()
+    elif (WINE_MSVC / 'cl').exists():
+        cl = str(WINE_MSVC / 'cl')
+        env.update(WINEPREFIX=WINE_PREFIX, WINEDEBUG='-all')
+    else:
+        raise CannotRun(f'needs MSVC, or msvc-wine ($MSVC_BIN; not in {WINE_MSVC})')
+    r = subprocess.run([cl, '/nologo', f'/Fe{exe.name}', *args], cwd=work, env=env, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stdout + r.stderr)
+    return [str(exe)] if os.name == 'nt' else ['env', f'WINEPREFIX={WINE_PREFIX}', 'WINEDEBUG=-all', 'wine', str(exe)]
+
+
+def cobvm(test, a, work):
+    if os.name == 'nt':
+        return script(test, a, work)
+    return win32(work, '/std:c++17', '/EHa', '/O2', '/MT', '/utf-8', '/DTDRAW_CONFIG_OTA', str(HERE / 'cobvm_test.cpp'))
+
+
+def transport_exe(test, a, work):
+    exe = a.exe or next((f for f in (pathlib.Path(a.game).iterdir() if a.game else ()) if f.name.lower() == 'totala.exe'), None)
+    if not exe:
+        raise CannotRun("needs the game's exe: --exe FILE or --game DIR")
+    ddraw = HERE.parent
+    sources = [HERE / 'net_transport_exe_test.cpp', ddraw / 'NetTransportGuard.cpp', ddraw / 'FunctionPatch.cpp',
+               *(ddraw / 'hook' / n for n in ('etc.cpp', 'Hook.cpp', 'InlineHook.cpp'))]
+    return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_OTA', *map(str, sources),
+                   '/link', '/BASE:0x10000000', '/STACK:0x10000000,0x10000', '/FIXED', '/DYNAMICBASE:NO',
+                   'user32.lib', 'advapi32.lib'), str(pathlib.Path(exe).resolve())]
+
+
+def in_game(test, a, work):
+    return [*script(test, a, work), '--cli', a.cli, *(['--game', a.game] if a.game else [])]
+
+
+def by_hand(test, a, work):
+    raise CannotRun('started by hand: see docs/testing.md')
+
+
+# ---------------------------------------------------------------- the tests
+# needs: g++ (or MSVC), Windows, MSVC (or msvc-wine), TotalA.exe, "1 game".."3 games", "a game by hand"
+
+NET = 'net_fuzz.py net_fuzz.json NetFuzz.cpp NetFuzz.h'
+GUARDS = 'StockCode.h Net*.cpp Net*.h PlayerInfo*.* UnitMessage*.* UnitState*.* PeerMessageChecks.h'
+PREQUEUE = 'FactoryPrequeue.*'
+MEX = 'MexUpgrade*.* TABugFix.cpp tahook.cpp'
+
+TESTS = [
+    Test('net-frame', 'g++', 5, 'Unpacking a network frame: what the engine unpacks, and never out of its buffers',
+         'net_frame_test.cpp', 'NetFrame.h', cpp),
+    Test('net-transport', 'MSVC, TotalA.exe', 15, "The transport checks against the exe's own receive code",
+         'net_transport_exe_test.cpp', 'NetTransportGuard.* NetFrame.h StockCode.h FunctionPatch.*', transport_exe),
+    Test('player-info', 'g++', 5, 'Names, colours, sides, limits and unit lists other players send',
+         'player_info_rules_test.cpp', 'PlayerInfo*.*', cpp),
+    Test('unit-message', 'g++', 5, 'Which messages about units are refused, and that no honest one is',
+         'unit_message_test.cpp', 'UnitMessage*.*', cpp),
+    Test('unit-state', 'g++', 15, 'The unit state stream (0x2C)',
+         'unit_state_message_test.cpp', 'UnitState*.*', cpp),
+    Test('peer-message', 'g++', 5, "tdraw's own messages: whiteboard, votes, .take, file checks",
+         'peer_message_checks_test.cpp', 'PeerMessageChecks.h whiteboard.*', cpp),
+    Test('net-play', '2 and 3 games', 460, 'Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and '
+         'nothing honest is dropped. By name also a TA Forever recording', 'net_play_test.py',
+         GUARDS + ' TakeClaim.* VoteReject.* ChallengeResponse.*', in_game),
+    Test('net-fuzz', '2 games', 90, 'A running game is given altered messages: no crash, no freeze, no damaged heap', NET,
+         GUARDS + ' CobVm.* CobInterpreter.cpp WeaponFiredExt.*', in_game),
+    Test('vote', '1 game', 60, 'Who counts in a vote to reject a player, and when it carries',
+         'vote_quorum_test.py', 'VoteReject.*', in_game),
+    Test('vote-self', 'a game by hand', 0, 'A timeout vote never rejects the local player (Windows, a two-player game you started)',
+         'vote_self_test.py', 'VoteReject.*', by_hand),
+    Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
+         'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
+    Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',
+         'tnt_file_test.cpp', 'TntFile.h', cpp),
+    Test('drawn-move', 'g++', 50, 'Drawn move formations: the geometry and the input, against a fake engine',
+         'run_drawn_move_tests.py drawn_move_geometry_test.cpp drawn_move_input_test.py drawn_move_input_cases.h '
+         'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',
+         'DrawnMove*.* Widgets/VirtualKeyField.cpp dialog.cpp MegamapControl.cpp tahook.cpp config*.h',
+         script),
+    Test('build-rectangle', 'g++', 5, 'The order buildings of a dragged rectangle are laid in',
+         'build_rectangle_geometry_test.cpp', 'BuildRectangle*.*', cpp),
+    Test('chat-font', 'Windows', 0, 'The chat font: every size, drawn as GDI draws it',
+         'chat_font_test.py chat_font_test.cpp', 'ChatFont.* ddraw.rc resource.h', windows),
+    Test('prequeue', 'g++', 5, 'Orders for an unfinished factory: eligibility, selection, settings, rollback',
+         'factory_prequeue_test.py', PREQUEUE, script),
+    Test('prequeue-selection', 'g++', 5, 'Which selections take a factory',
+         'factory_prequeue_selection_test.py', PREQUEUE + ' ExternQuickKey.* HardCodeFunctions.cpp',
+         script),
+    *(Test('prequeue-' + name, 'Windows', 0, what, file, PREQUEUE + ' hook/*', windows) for name, what, file in (
+        ('native', "Selection and card code: the exe's bytes through the real hooks", 'factory_prequeue_native_test.py'),
+        ('orders', 'Order insertion and factory completion, the same way', 'factory_prequeue_orders_native_test.py'),
+        ('settings', 'Move and fire settings a product inherits, the same way', 'factory_prequeue_settings_native_test.py'))),
+    Test('mex', 'g++', 15, 'Extractor upgrades: placement, footprint, clearance, cancelling',
+         'mex_upgrade_test.py', MEX + ' ConstructionKickout.cpp Megamap*.cpp', script),
+    Test('mex-config', 'g++', 5, 'Which mods have extractor upgrades, and what the switch requires',
+         'mex_upgrade_config_test.py', 'config*.h', script),
+    Test('mex-menu', 'g++', 5, 'Finding the build menus', 'mex_upgrade_menu_io_test.py', 'MexUpgrade*.*',
+         script),
+    Test('mex-queue', 'g++', 5, 'Clearing the old extractor, with the engine\'s queue rules', 'mex_upgrade_queue_test.py',
+         'MexUpgrade*.*', script),
+    Test('mex-row', 'g++', 5, 'Rows of extractors: which slot asks for what', 'mex_upgrade_row_io_test.py', MEX,
+         script),
+    Test('mex-abi', 'Windows', 0, 'The prepared click inside a native caller', 'mex_upgrade_prepared_abi_test.py',
+         'TABugFix.cpp', windows),
+]
+
+# In the test folder, and not a test: what the tests share, and checks of a DLL you built
+OTHER = {'tests.py', 'game_instances.py', 'verify_drawn_move_build.py', 'verify_mex_upgrade.py',
+         'CHAT_FONT_TESTING.md', 'DRAWN_MOVE_TESTING.md'}
+
+
+# ---------------------------------------------------------------- running
+
+def run_one(test, a, extra):
+    """(passed, failed or not run; seconds; what it said)"""
+    began = time.monotonic()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        try:
+            r = subprocess.run([*test.command(test, a, pathlib.Path(folder)), *extra], cwd=ROOT, text=True, errors='replace',
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            state, said = {0: 'passed', 2: 'not run'}.get(r.returncode, 'FAILED'), r.stdout
+        except (CannotRun, SystemExit) as e:        # the toolchain exits when there is no compiler
+            state, said = 'not run', str(e)
+        except (RuntimeError, subprocess.CalledProcessError) as e:
+            state, said = 'FAILED', f'does not build: {e}'
+    return state, time.monotonic() - began, said.strip()
+
+
+def run(chosen, named, a, extra):
+    results = {}
+
+    def report(test, result):
+        results[test.name] = result
+        state, seconds, said = result
+        last = said.splitlines()[-1][:110] if said else ''
+        print(f'{state:<8} {test.name:<20} {seconds:4.0f} s  {last}', flush=True)
+        if state == 'FAILED' or (state == 'not run' and test.name in named) or a.verbose:
+            print('    ' + said[-6000:].replace('\n', '\n    '), flush=True)
+
+    offline = [t for t in chosen if t.offline]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        waiting = {pool.submit(run_one, t, a, extra): t for t in sorted(offline, key=lambda t: -t.seconds)}
+        for done in concurrent.futures.as_completed(waiting):
+            report(waiting[done], done.result())
+    for test in chosen:                             # one at a time: each has the machine to itself
+        if not test.offline:
+            print(f'...      {test.name} ({test.needs}, about {test.seconds} s)', flush=True)
+            report(test, run_one(test, a, extra))
+    count = {s: [n for n, r in results.items() if r[0] == s] for s in ('passed', 'FAILED', 'not run')}
+    print(f"\n{len(count['passed'])} passed, {len(count['FAILED'])} failed, {len(count['not run'])} not run"
+          + ''.join(f"\n{s}: {', '.join(n)}" for s, n in count.items() if n and s != 'passed'))
+    return 1 if count['FAILED'] else 2 if set(count['not run']) & set(named) else 0
+
+
+def git(*args):
+    return subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True).stdout.split()
+
+
+def changed_files(base):
+    if not base:
+        merges = [m[0] for r in ('upstream/master', 'origin/master', 'master') if (m := git('merge-base', 'HEAD', r))]
+        base = max(merges, key=lambda c: int(git('log', '-1', '--format=%ct', c)[0]), default='HEAD')
+    elif not git('rev-parse', '--verify', '--quiet', base + '^{commit}'):
+        sys.exit(f'tests.py: no commit {base}')
+    return sorted({*git('diff', '--name-only', base), *git('ls-files', '--others', '--exclude-standard')})
+
+
+def for_files(files):
+    """The tests for these files, each with the files that call for it."""
+    found = {}
+    for test in TESTS:
+        globs = ['src/DDraw/' + w for w in test.watch] + ['src/DDraw/test/' + f for f in test.files]
+        if hit := [f for f in files if any(fnmatch.fnmatchcase(f, g) for g in globs)]:
+            found[test.name] = hit
+    return found
+
+
+# ---------------------------------------------------------------- the map
+
+def duration(test):
+    return '' if not test.seconds else f'{test.seconds} s' if test.seconds < 120 else f'{test.seconds // 60} min'
+
+
+def table():
+    rows = ['| Test | Run it when you change | Needs | About | What it checks |', '|---|---|---|---|---|']
+    for t in TESTS:
+        rows.append(f"| `{t.name}` | {', '.join(f'`{w}`' for w in t.watch)} | {t.needs} | {duration(t)} | {t.what} |")
+    return '\n'.join(rows)
+
+
+def with_table(text):
+    begin, end = (text.index(m) for m in MARKS)
+    return text[:begin + len(MARKS[0])] + '\n' + table() + '\n' + text[end:]
+
+
+def check():
+    problems = []
+    listed = {f for t in TESTS for f in t.files} | OTHER
+    there = {f.name for f in HERE.iterdir() if f.is_file()}
+    problems += [f'src/DDraw/test/{f} is not listed in tests.py' for f in sorted(there - listed)]
+    problems += [f'tests.py lists {f}, which is not in src/DDraw/test' for f in sorted(listed - there)]
+    sources = [str(f.relative_to(HERE.parent)).replace(os.sep, '/') for f in HERE.parent.rglob('*') if f.is_file()]
+    problems += [f'{t.name}: no file of src/DDraw matches {w}' for t in TESTS for w in t.watch if not fnmatch.filter(sources, w)]
+    # a test elsewhere in the repository belongs on the map too, by the path of its folder
+    text = DOC.read_text(encoding='utf-8')
+    for folder in sorted({str(pathlib.PurePosixPath(f).parent) for f in git('ls-files', '--cached', '--others', '--exclude-standard')
+                          if re.search(r'(^|/)tests?/', f) and not f.startswith('src/DDraw/test/')}):
+        if folder not in text:
+            problems.append(f'docs/testing.md does not mention {folder}')
+    if with_table(text) != text:
+        problems.append('the table in docs/testing.md is not what tests.py lists: run tests.py map')
+    print('\n'.join(problems) or f'{len(TESTS)} tests, every file listed, docs/testing.md agrees')
+    return 1 if problems else 0
+
+
+def main():
+    argv, extra = sys.argv[1:], []
+    if '--' in argv:
+        at = argv.index('--')
+        argv, extra = argv[:at], argv[at + 1:]
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('do', choices=('list', 'run', 'changed', 'check', 'map'))
+    p.add_argument('names', nargs='*', help='run: tests, offline or all; changed: the commit to compare with')
+    add_arguments(p)
+    p.add_argument('--exe', help='a stock TotalA.exe')
+    p.add_argument('--run', action='store_true', help='changed: run them')
+    p.add_argument('--jobs', type=int, default=max(1, min(8, (os.cpu_count() or 2) // 2)), help='offline tests at once')
+    p.add_argument('-v', '--verbose', action='store_true', help='print all that every test says')
+    a = p.parse_args(argv)
+    known = {t.name: t for t in TESTS}
+
+    if a.do == 'list':
+        for t in TESTS:
+            print(f'{t.name:<20} {t.needs:<17} {duration(t):>6}  {t.what}')
+        return 0
+    if a.do == 'check':
+        return check()
+    if a.do == 'map':
+        DOC.write_text(with_table(DOC.read_text(encoding='utf-8')), encoding='utf-8', newline='\n')
+        return check()
+    if a.do == 'changed':
+        found = for_files(changed_files(a.names[0] if a.names else None))
+        for name, files in found.items():
+            print(f"{name:<20} {known[name].needs:<17} {duration(known[name]):>6}  for {', '.join(pathlib.PurePath(f).name for f in files[:4])}"
+                  + (f' and {len(files) - 4} more' if len(files) > 4 else ''))
+        if not found:
+            print('no test is listed for what changed')
+        if not a.run or not found:
+            return 0
+        print()
+        return run([known[n] for n in found], set(), a, extra)
+
+    groups = {'offline': [t.name for t in TESTS if t.offline], 'all': list(known)}
+    if not a.names:
+        p.error('run what? ' + ', '.join([*groups, *known]))
+    if unknown := [n for n in a.names if n not in known and n not in groups]:
+        p.error(f"no such test: {', '.join(unknown)} (tests.py list)")
+    chosen = dict.fromkeys(n for given in a.names for n in groups.get(given, [given]))
+    if extra and len(chosen) != 1:
+        p.error('options after -- go with one test')
+    return run([known[n] for n in chosen], {n for n in a.names if n in known}, a, extra)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
