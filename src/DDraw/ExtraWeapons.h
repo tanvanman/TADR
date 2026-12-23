@@ -29,9 +29,10 @@
 // the engine computed.
 //
 // A UNIT WITH MORE THAN THREE has all its slots run by the C loop, the first three too. A unit's
-// script has eight threads, and the engine's loop never asks again for an aim script that could
-// not start; with eight weapons that leaves weapons waiting for good. The C loop asks again at
-// the next tick, and lets a different slot go first each tick.
+// script gets two threads more for each weapon past the third (CobInterpreter.h, MORE THREADS), but
+// one can use them all, and the engine's loop never asks again for an aim script that could not
+// start: that leaves weapons waiting for good. The C loop asks again at the next tick, and lets a
+// different slot go first each tick.
 //
 // ALL OR NOTHING. Install() compares every site with the bytes of the stock TotalA.exe and builds
 // every stub before it writes anything. If a site differs (another exe, or another patch already

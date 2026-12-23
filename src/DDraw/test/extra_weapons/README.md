@@ -5,7 +5,7 @@
 
 ```
 python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>   # the first time: makes the instance xw-ota
-python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the five skirmish games
+python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the six skirmish games
 python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the four network games
 python3 src/DDraw/test/extra_weapons/ingame.py --only extended --no-build    # one game, the DLL as last built
 python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instance>
@@ -13,7 +13,7 @@ python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instanc
 
 It exits with 0 when every check passed, 1 when one failed, 2 when the run itself broke. The
 replies, the scenarios and the report are left in `extra_weapons/` in the instance's folder
-(`--out` to change it). The five games without `--join` take about four minutes, all nine about
+(`--out` to change it). The six games without `--join` take about four minutes, all ten about
 seven. `--only` with each game's name splits them, on an instance each, to run two at a time.
 
 `EXTRA_WEAPONS_ENABLE` is 0 in every mod's config, and a switch is turned on in its config file
@@ -32,7 +32,7 @@ Run on Linux under Wine. The Windows build line is written and has not been run.
 counters must show that none of its own code ran for them: every pass through a patched site was
 for a slot of the first three, with the value the engine computes.
 
-**`extended`.** Three unit types are made on the fly from stock ones, their `.fbi` with more
+**`extended`.** Four unit types are made on the fly from stock ones, their `.fbi` with more
 weapons and their `.cob` with the first weapon's scripts copied for each (`cobclone.py`):
 
 | type | made from | what it is |
@@ -40,6 +40,7 @@ weapons and their `.cob` with the first weapon's scripts copied for each (`cobcl
 | `ZXT8` | the light laser tower | eight lasers, `Weapon1` to `Weapon8` |
 | `ZXK4` | the Peewee | a second gun in `Weapon4`: a weapon on the arm of a unit that walks |
 | `ZXK4B` | the Peewee | the same with a `w4_badTargetCategory` |
+| `ZXT8H` | the light laser tower | eight lasers whose script starts sixteen threads that sleep, four of them for ten seconds only |
 
 They stand beside stock units with the same targets. The checks: each of the eight slots fires and
 together they do the harm of eight towers; the Peewee's fourth weapon fires and two guns do the
@@ -50,18 +51,26 @@ number past a unit's count, no slot at a wrong address.
 **The saved game**, at the end of `extended`. The game is saved from its own menu, ended, and the
 save loaded in a game started afresh. It must reach play with no crash, the tower must have its
 eight slots, and weapons 4 and up must fire again: at will for the Peewee, and for the tower once
-its order is given again.
+its order is given again. `ZXT8H`'s script must have as many threads busy as at the save, more than
+the engine has: a script begun anew would have four more.
 
 **`patched`.** Once the game is at its menu the pipe's `fake_patch` changes an instruction of the aim
 loop, as a recorder's plugin would, which patches after this DLL is loaded. The tower of eight
 lasers must have three weapons and fire them, and the log must name the place.
+
+**`threads`.** What a unit's script threads allow, each unit beside an enemy of its own that outlasts
+the watch: the script of the stock tower must have ten threads and those of sixteen weapons
+thirty-six; sixteen lasers with copied scripts, and sixteen guns that each turn a part of their own
+(`ZXT16G`, on the Annihilator's model), must do the harm of sixteen towers; and sixteen lasers
+whose script keeps 34 threads asleep (`ZXT16H`) must be put off, each still get its turn, and none
+fire from the unit's foot.
 
 **`scenes`.** Eight small situations, a scenario file each, applied one over the other in one game:
 an array slot that had a unit with sixteen weapons gets one with four.
 
 | file | what must happen |
 |---|---|
-| `towers` | with `Weapon2` and `Weapon3` left out the other eight fire and those two never; all sixteen of a full unit fire, from the barrel, although its script has eight threads; a tower under construction fires none |
+| `towers` | with `Weapon2` and `Weapon3` left out the other eight fire and those two never; all sixteen of a full unit fire, from the barrel, and none is put off for want of a thread; a tower under construction fires none |
 | `peewees` | six idle Peewees pick an enemy by themselves and fire both guns |
 | `bad-target` | weapon 4 passes the nearer enemy, its bad target, for the one behind it, and turns to it when that one is dead |
 | `return-fire` | on return fire, eight weapons answer the tower that hit theirs, and leave the idle building beside it alone; told to stop, all let go |
@@ -87,8 +96,8 @@ without the check the first of them crashes it.
 **`network`, with `--join NAME`.** `NAME` is a second instance of the same game; a network game
 needs DirectPlay, as [tadr-drive's multiplayer page](../../../../.agents/skills/tadr-drive/references/multiplayer.md)
 says. Both machines run the DLL with the switch on. The eight lasers are the host's and their
-target the joiner's: the joiner must have the tower with its eight slots and the same checksum for
-the type, every shot of weapons 4 to 8 must leave the host as an `ExtraWeaponFired` message and be
+target the joiner's: the joiner must have the tower with its eight slots, the same checksum for the type and the
+same number of script threads, every shot of weapons 4 to 8 must leave the host as an `ExtraWeaponFired` message and be
 played by the joiner, the joiner's building must take the harm of eight lasers, and the two games
 must agree on every unit (`tadr-cli mp check`).
 
@@ -126,7 +135,7 @@ script holds a flag in `FirePrimary` that every `AimPrimary` waits on, and the c
 module's counters, the shots launched by slot, the `ExtraWeaponFired` messages sent, held back,
 played and refused, every shot in flight of a unit with more than three (the piece it left from, and how
 high above the unit), and every unit with each of its slots (state, weapon, target, reload, heading, pitch,
-stock, aimed). `weapons 12 15` gives the units of those indices.
+stock, aimed) and its script's threads (how many, how many busy). `weapons 12 15` gives the units of those indices.
 
 `tadr-cli pipe NAME fake_shot SHOOTER TARGET SLOT WEAPON_ID` sends the other players an
 `ExtraWeaponFired` message with those numbers, right or wrong, in the battle room or in play.

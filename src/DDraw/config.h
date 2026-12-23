@@ -270,7 +270,10 @@
 // wN_badTargetCategory= in a unit's FBI (ExtraWeapons.h, docs/extra-weapons.md). It changes what
 // units can do, so every player needs the same build with the same value: a game with it and a
 // game without disagree on the checksum of each type that names a fourth weapon, and the engine
-// then leaves those types out of the game on every machine. For a unit with more than three
+// then leaves those types out of the game on every machine. It also gives every unit's script more
+// threads than the engine's eight: ten, and two for each weapon past the third (CobInterpreter.h, MORE
+// THREADS), so a stock unit whose script runs out of eight does more with it. It needs
+// COB_INTERPRETER_ENABLE and FAST_SIMULATION_ENABLE. For a unit with more than three
 // weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so every unit
 // keeps three where another DLL has patched that loop, the lob solver, the interceptor search's call
 // or the slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
@@ -293,6 +296,10 @@
 #endif
 #if COB_INTERPRETER_ENABLE != 0 && COB_INTERPRETER_ENABLE != 1
 #error "COB_INTERPRETER_ENABLE must be 0 or 1"
+#endif
+// The interpreter gives a unit the script threads its extra weapons need (CobInterpreter.h, MORE THREADS).
+#if EXTRA_WEAPONS_ENABLE && !COB_INTERPRETER_ENABLE
+#error "EXTRA_WEAPONS_ENABLE requires COB_INTERPRETER_ENABLE"
 #endif
 
 //

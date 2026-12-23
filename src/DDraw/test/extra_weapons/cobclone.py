@@ -30,9 +30,10 @@ OPERANDS = {
 }
 PUSH_CONSTANT = 0x10021001
 JUMPS = (0x10064000, 0x10066000)
+TURN, WAIT_FOR_TURN, SLEEP, RETURN = 0x10002000, 0x10011000, 0x10013000, 0x10065000
 START_SCRIPT = 0x10061000                  # operands: the script's number, how many arguments
 # What a Cavedog aim script leaves behind: a thread that sleeps, then turns the weapon back to rest.
-# A unit's script has eight threads; with one of these for each weapon no aim script could start.
+# With one of these for each weapon the script would keep half its threads for them.
 # The copies do not start it, so the unit's one restoring thread is the primary weapon's.
 LEFT_TO_PRIMARY = ("restoreafterdelay",)
 SIGNALS = (0x10067000, 0x10068000)
@@ -126,6 +127,51 @@ def _copy(code, start, end, new_start, mask, dropped=()):
         out += args
         at += 1 + len(args)
     return out
+
+
+def with_hogs(data, count, brief=0):
+    """The .cob `data` with `count` threads that sleep for good, started by its Create after `brief`
+    that sleep ten seconds: a script that leaves its weapons few."""
+    cob = parse(data)
+    index = {name.lower(): i for i, (name, _) in enumerate(cob["scripts"])}
+    if "create" not in index:
+        raise CobError("the script file has no Create")
+    code, scripts = cob["code"], cob["scripts"]
+    scripts[index["create"]][0] = "CreateBefore"
+    for name, ms in (("Brief", 10000), ("Hog", 1000000)):
+        scripts.append([name, len(code)])
+        code += [PUSH_CONSTANT, ms, SLEEP, PUSH_CONSTANT, 0, RETURN]
+    scripts.append(["Create", len(code)])
+    code += [START_SCRIPT, len(scripts) - 3, 0] * brief + [START_SCRIPT, len(scripts) - 2, 0] * count
+    code += [START_SCRIPT, index["create"], 0, PUSH_CONSTANT, 0, RETURN]
+    return build(cob)
+
+
+def turrets(data, weapons, speed):
+    """A new script file for the model of the .cob `data`: each of `weapons` guns turns a piece of its
+    own, waits for it, and turns it back three seconds later, as Cavedog's scripts do for one."""
+    pieces = parse(data)["pieces"]
+    if weapons >= len(pieces):
+        raise CobError("the model has %d pieces for %d guns and its base" % (len(pieces), weapons))
+    code, scripts = [], []
+
+    def script(name, *words):
+        scripts.append([name, len(code)])
+        code.extend(words)
+
+    push, local, done = PUSH_CONSTANT, 0x10021002, (PUSH_CONSTANT, 0, RETURN)
+    script("Create", *done)
+    for n in range(1, weapons + 1):
+        gun, bit = n, 1 << n                    # piece 0 is left alone
+        names = "Primary" if n == 1 else ENGINE_NAMES.get(n, "Weapon%d" % n)
+        script("Restore%d" % n, push, 3000, SLEEP, push, speed, push, 0, TURN, gun, 1, *done)
+        restore = len(scripts) - 1
+        script("Aim" + names, push, bit, SIGNALS[0], push, bit, SIGNALS[1], push, speed, local, 0, TURN, gun, 1,
+               WAIT_FOR_TURN, gun, 1, START_SCRIPT, restore, 0, push, 1, RETURN)
+        script("Fire" + names, 0x10005000, gun, push, 150, SLEEP, *done)
+        for ask in ("Query", "AimFrom"):
+            script(ask + names, push, gun, 0x10023002, 0, *done)
+    return build({"version": 4, "statics": 0, "code": code, "scripts": scripts, "pieces": pieces})
 
 
 def with_weapons(data, weapons):

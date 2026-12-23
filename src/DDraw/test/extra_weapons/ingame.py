@@ -70,11 +70,12 @@ import cobclone                          # noqa: E402
 
 SWITCH = "EXTRA_WEAPONS_ENABLE"
 LOG_TAG = "[ExtraWeapons] "
-MADE = r"zx[tka]\d\w?\.(fbi|cob)"        # the files this test writes into the game folder
+MADE = r"zx[tka]\d\w{0,2}\.(fbi|cob)"        # the files this test writes into the game folder
 ENEMY = (160, -96)                       # a unit's target, from the unit
 APART = 800                              # two groups are this far apart at least: no weapon here reaches 400
 CLEAR = 640                              # and every group this far from a commander
 STORE = 1000000
+HOGS = 34                                # threads a script keeps busy for good, of the 36 of sixteen weapons
 STURDY = "CORFUS"                        # a target that outlasts the test and stands still
 SCENARIOS = HERE / "scenarios"
 SCENE_MAP = "Two Continents"             # the scenario files' map
@@ -82,7 +83,7 @@ OWN_C_PATHS = ("start", "aim", "names", "retaliate", "scan", "helpers", "splice"
 
 
 NETWORK_GAMES = ("network", "versus", "forged", "mismatch")
-GAMES = ("stock", "extended", "patched", "scenes", "battle", *NETWORK_GAMES)
+GAMES = ("stock", "extended", "patched", "threads", "scenes", "battle", *NETWORK_GAMES)
 SAVE = "xw8"            # the saved game's name
 
 
@@ -195,10 +196,11 @@ class Types:
         found = re.findall(r"(?im)^\s*Category\s*=([^;]*);", self.stock(f"{self.folder}/{base}.fbi").decode("latin-1"))
         return set(found[0].upper().split()) if found else set()
 
-    def make(self, name, base, label, numbers, more="", **keys) -> str:
+    def make(self, name, base, label, numbers, more="", script=None, **keys) -> str:
         """`base` under a new name, its first weapon also in each slot of `numbers`: the Weapon1
         line of its .fbi followed by a line for each number and by `more`. As a dict, `numbers`
-        names each slot's own weapon. `keys` are lines of the .fbi to change. Returns the first weapon's name."""
+        names each slot's own weapon. `keys` are lines of the .fbi to change,
+        `script` changes the .cob once it has the weapons. Returns the first weapon's name."""
         fbi = self.stock(f"{self.folder}/{base}.fbi").decode("latin-1")
         for key, value in (("UnitName", name), ("Name", label), ("UnitNumber", str(31000 + self.made)), *keys.items()):
             fbi, n = re.subn(rf"(?im)^(\s*{key}\s*=)[^;]*;", lambda m: m.group(1) + value + ";", fbi)
@@ -212,6 +214,7 @@ class Types:
         fbi = re.sub(r"(?im)^(\s*Weapon1\s*=[^;]*;)", lambda m: m.group(1) + lines, fbi)
         try:
             cob = cobclone.with_weapons(self.stock(f"scripts/{base}.cob"), list(numbers))
+            cob = script(cob) if script else cob
         except cobclone.CobError as e:
             die(f"scripts/{base}.cob: {e}")
         (self.units / f"{name}.fbi").write_bytes(fbi.encode("latin-1"))
@@ -422,6 +425,7 @@ def stock_game(a, dll, ground, out, report):
 def extended_game(a, dll, ground, types, out, report):
     laser = types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))
     types.make("ZXK4", "ARMPW", "Peewee Four", [4])
+    types.make("ZXT8H", "ARMLLT", "Hogged Eight", range(2, 9), script=lambda cob: cobclone.with_hogs(cob, 12, brief=4))
     # Two sturdy buildings, and a category word only one of them has: weapon 4 may not shoot that one.
     barred, free = "CORLAB", STURDY
     words = sorted(types.category(barred) - types.category(free))
@@ -445,7 +449,7 @@ def extended_game(a, dll, ground, types, out, report):
                  unit("barred", barred, 1, (104, -72)), unit("free", free, 1, (104, 48))]
         ordered = [unit("ordered", "ZXT8", 0, (0, 0), fire="hold", stance="hold"), unit("ordered_foe", STURDY, 1, ENEMY)]
         game.apply(out, [pair("eight", "ZXT8"), pair("one", "ARMLLT"), pair("four", "ZXK4", order=True),
-                         pair("two", "ARMPW", order=True), picky, ordered])
+                         pair("two", "ARMPW", order=True), picky, ordered, [unit("hog", "ZXT8H", 0, (0, 0), fire="hold")]])
         samples = game.watch(a.seconds)
 
         # Orders, on a tower that holds its fire: every slot takes the unit, then the ground.
@@ -508,8 +512,8 @@ def extended_game(a, dll, ground, types, out, report):
     held = [(s["target"], s["spot"]) for s in on_ground["slots"]] if on_ground else []
     report.check("extended: an attack-ground order reaches weapons 4 to 8 as it does the first two",
                  bool(held) and held[0][1] != 0x8000 and all(h == held[0] for h in held[:2] + held[3:]), f"the slots hold {held}")
-    ran = {name: last["counters"][name] for name in ("start", "aim", "names", "scan", "helpers", "splice", "ground", "refused")}
-    report.check("extended: the module's own paths ran, the retry of a refused aim script among them", all(ran.values()), str(ran))
+    ran = {name: last["counters"][name] for name in ("start", "aim", "names", "scan", "helpers", "splice", "ground")}
+    report.check("extended: the module's own paths ran", all(ran.values()), str(ran))
     counters_clean(report, last, "extended")
 
     # The saved game, loaded by a game started afresh: the engine's record of a unit has three
@@ -522,11 +526,49 @@ def extended_game(a, dll, ground, types, out, report):
         report.check("saved: ordered again, its weapons 4 to 8 hold the point and shots leave them",
                      bool(eight) and all(x["spot"] != 0x8000 for x in eight["slots"][3:]) and all(n > 0 for n in after["fired"][3:8]),
                      f"shots by slot since the load {after['fired'][:8]}; the slots hold {[(x['target'], x['spot']) for x in eight['slots']] if eight else None}")
+        # Its Create started four threads more, over by the save: a script begun anew would have them.
+        begun, was, now = (game.of(s, "hog") for s in (samples[0], last, loaded[0]))
+        had = [u and (u["threads"], u["busy"]) for u in (begun, was, now)]
+        report.check("saved: a script with more threads busy than the engine has goes on with them where it was",
+                     all(had) and had[1] == had[2] and had[1][0] == 20 and had[0][1] >= had[1][1] + 4 > 12, f"threads and busy at the start {had[0]}, at the save {had[1]}, loaded {had[2]}")
         report.check("saved: the Peewee's fourth weapon fires again",
                      any(game.of(s, "four") and game.of(s, "four")["slots"][3]["reload"] > 0 for s in loaded))
         counters_clean(report, after, "saved")
     (out / "loaded.json").write_text(json.dumps([{k: v for k, v in s.items() if k != "by_index"} for s in loaded]))
     return samples
+
+
+def threads_game(a, dll, ground, out, report):
+    """What a unit's script threads allow: a stock tower, sixteen lasers with a copied script each,
+    sixteen guns that each turn a part of their own, and sixteen lasers whose script keeps all its
+    threads but two busy. Each has an enemy of its own that outlasts the watch and holds its fire."""
+    game = Game(a, dll, ground)
+    kinds = {"one": "ARMLLT", "sixteen": "ZXT16", "guns": "ZXT16G", "hog": "ZXT16H"}
+    try:
+        game.apply(out, [[unit(h, kind, 0, (0, 0), fire="at_will", stance="hold"), unit(h + "_foe", "ZXT1", 1, ENEMY, fire="hold")] for h, kind in kinds.items()])
+        samples = game.watch(min(a.seconds, 12))
+        no_crash(report, "threads", a.instance)
+    finally:
+        if not a.keep:
+            cli("quit", a.instance, check=False, timeout=120)
+    (out / "samples.json").write_text(json.dumps([{k: v for k, v in s.items() if k != "by_index"} for s in samples]))
+    last = samples[-1]
+    of = {h: [u for u in (game.of(s, h) for s in samples) if u] for h in kinds}
+    had = {h: sorted({u["threads"] for u in us}) for h, us in of.items()}
+    report.check("threads: ten for a unit of one weapon, thirty-six for sixteen", had == {"one": [10], "sixteen": [36], "guns": [36], "hog": [36]}, str(had))
+    aimed = [s for s in samples if s["tick"] >= samples[0]["tick"] + 90]    # the guns have turned to their target
+    harm = {h: lost(game, aimed, h + "_foe") for h in kinds}                # the health lost, and the ticks it took
+    times = {h: harm[h][0] / max(1, harm[h][1]) / max(1e-9, harm["one"][0] / max(1, harm["one"][1])) for h in kinds}
+    busy = {h: max(u["busy"] for u in us) for h, us in of.items()}
+    said = {h: f"{times[h]:.1f} times a stock tower's harm; up to {busy[h]} threads busy at once" for h in kinds}
+    report.check("threads: sixteen lasers with a copied script each do the harm of sixteen towers", 14.5 <= times["sixteen"] <= 17.5, said["sixteen"])
+    report.check("threads: so do sixteen guns that each turn a part of their own, more of them at once than the engine has threads",
+                 14.5 <= times["guns"] <= 17.5 and busy["guns"] >= 16, said["guns"])
+    fired = {h: shot_slots(samples, game.handles[h]) for h in kinds}
+    report.check("threads: with two left for sixteen lasers, each still gets its turn", fired["hog"] == set(range(1, 17)) and busy["hog"] == 36, f"fired: {sorted(fired['hog'])}")
+    c = last["counters"]
+    report.check("threads: and none asked its script for the muzzle while all were busy", c["no_piece"] == 0 < c["refused"], f"unanswered {c['no_piece']}; put off for a tick {c['refused']}")
+    counters_clean(report, last, "threads")
 
 
 def saved_and_loaded(a, inst, dll, game, order):
@@ -607,6 +649,8 @@ def network_game(a, dll, out, report):
                  f"the joiner's game has {seen and seen['count']} slots for it")
     report.check("network: the two games give the type the same checksum",
                  bool(seen) and seen["checksum"] == here["by_index"][index["eight"]]["checksum"])
+    report.check("network: and its script the same number of threads",
+                 bool(seen) and seen["threads"] == here["by_index"][index["eight"]]["threads"] == 20, f"{seen and seen['threads']} at the joiner's")
     # Weapons 2 and 3 are the tower's alone and travel as the engine's own packet: 4 to 8, in
     # the message of their own, must keep up with them.
     shots = there["fired"][:8]
@@ -676,6 +720,9 @@ def scene_types(types):
     types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))
     types.make("ZXT10", "ARMLLT", "Ten Lasers", range(4, 11))           # Weapon2 and Weapon3 left out
     types.make("ZXT16", "ARMLLT", "Sixteen Lasers", range(2, 17))
+    laser = types.make("ZXT16H", "ARMLLT", "Hogged Lasers", range(2, 17), script=lambda cob: cobclone.with_hogs(cob, HOGS))
+    types.make("ZXT16G", "ARMANNI", "Sixteen Guns", dict.fromkeys(range(2, 17), laser), Weapon1=laser,
+               script=lambda cob: cobclone.turrets(types.stock("scripts/ARMANNI.cob"), 16, 90 * 182))
     types.make("ZXT5", "ARMLLT", "Mixed Tower", {4: "ARM_DISINTEGRATOR", 5: "EMG"})
     types.make("ZXT5B", "ARMLLT", "Burst Tower", {5: "EMG"})            # and no script for a weapon 4
     types.make("ZXK4", "ARMPW", "Peewee Four", [4])
@@ -741,8 +788,7 @@ def scenes_game(a, dll, out, report):
         stood = sum(at["frame"] in x["by_index"] for x in seen)
         report.check("towers: a tower under construction fires none of its eight", stood * 2 > len(seen) and not frame, f"fired: {sorted(frame)}; it stood in {stood} of {len(seen)} samples")
         muzzle = {x["piece"] for sample in seen for x in sample["shots"]}       # one barrel, whichever the weapon
-        report.check("towers: no weapon asked its script for the muzzle while all its threads were busy", seen[-1]["counters"]["no_piece"] == 0 < seen[-1]["counters"]["refused"],
-                     f"unanswered {seen[-1]['counters']['no_piece']}; put off for a tick {seen[-1]['counters']['refused']}")
+        report.check("towers: no weapon was put off for want of a thread", seen[-1]["counters"]["refused"] == 0, f"put off for a tick {seen[-1]['counters']['refused']}")
         high = [x["up"] for sample in seen for x in sample["shots"] if x["unit"] == at["sixteen"]]
         report.check("towers: every shot leaves the barrel, none the tower's foot",
                      bool(high) and min(high) * 2 > max(high), f"{len(high)} shots began {min(high, default=0)} to {max(high, default=0)} above the tower's foot")
@@ -1024,11 +1070,13 @@ def main():
             stock_game(a, dll, ground, out / "stock", report)
         if a.only in ("", "extended"):
             extended_game(a, dll, ground, types, out / "extended", report)
-        if a.only in ("", "patched", "scenes", "battle"):
+        if a.only in ("", "patched", "threads", "scenes", "battle"):
             scene_types(types)
         types.vfs.close()
         if a.only in ("", "patched"):
             patched_game(a, dll, out / "patched", report)
+        if a.only in ("", "threads"):
+            threads_game(a, dll, ground, out / "threads", report)
         if a.only in ("", "scenes"):
             scenes_game(a, dll, out / "scenes", report)
         if a.only in ("", "battle"):

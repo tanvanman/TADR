@@ -17,7 +17,7 @@ enum PlayerPropertyMask;
 struct PlayerStruct;
 struct PlayerInfoStruct;
 struct UnitStruct;
-struct SavedGameReader;	// the engine's HAPIBANK reader, opaque: 0x4B4560, 0x4B48F0, 0x4B4800
+struct SavedGameReader;	// the engine's HAPIBANK, a saved game being read or written: 0x4B4560, 0x4B48F0, 0x4B4800
 struct UnitOrdersStruct;
 struct WeaponStruct;
 struct GameingState;
@@ -930,6 +930,34 @@ static_assert(offsetof(CobHeader, SoundCount) == 0x14, "CobHeader::SoundCount mo
 static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::MethodEntryPoints moved");
 static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
 static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
+
+// A saved game in memory, being read or written: accounts by name, each with sections by name. The
+// functions that move data work on the open section of the open account.
+struct SavedGameSection {
+	int Type;						// 0x00: 1 a block of bytes (0x4B4B2E)
+	char* Name;						// 0x04: from the heap (0x4B4B27)
+	int Size;						// 0x08: 0x4B4BF0
+	int Position;					// 0x0C: where the next read or write starts (0x4B4C3E)
+	char* Data;						// 0x10
+};
+static_assert(sizeof(SavedGameSection) == 0x14, "a saved game's section is 20 bytes (0x4B4AD4)");
+struct SavedGameAccount {
+	char* Name;						// 0x00: from the heap (0x4B45E8)
+	char data04[4];
+	int SectionCount;				// 0x08: 0x4B4AA8
+	int OpenSection;				// 0x0C: an index, -1 for none (0x4B45F6)
+	char data10[4];
+	SavedGameSection* Sections;		// 0x14: 0x4B4AB2
+};
+static_assert(sizeof(SavedGameAccount) == 0x18, "a saved game's account is 24 bytes (0x4B458C)");
+struct SavedGameBank {
+	int AccountCount;				// 0x00: 0x4B456E
+	SavedGameAccount* Accounts;		// 0x04
+	int OpenAccount;				// 0x08: an index (0x4B460C)
+};
+struct SavedGameReader {
+	SavedGameBank* Bank;			// 0x00: 0x4B456A
+};
 
 // A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
 // thread records, their count and the model's pointer follow it (CobVm.h). The unit

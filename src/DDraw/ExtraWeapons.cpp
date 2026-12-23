@@ -12,6 +12,8 @@
 #include <sstream>
 #include <string>
 
+#include "CobInterpreter.h"
+#include "CobVm.h"
 #include "TargetCandidates.h"
 #include "TerrainFireGate.h"
 #include "VeterancyHack.h"
@@ -37,9 +39,6 @@ namespace
 	const DWORD  kNoAnswer    = 0x004FD6F0u;    // what the create paths put in a slot's AimAnswer
 	const size_t kScanPlayer  = 0x00u;          // the weapon scan's object: its PlayerStruct*,
 	const size_t kScanCursor  = 0x39u;          //   and the last unit a scan passed
-	const size_t kThreads     = 0x1Cu;          // a unit's script: its eight threads' records,
-	const size_t kThreadCount = 8u;
-	const size_t kThreadBytes = 0xA4u;          //   each this long, its first dword 0 when it is free
 	const size_t kAiWakeTick  = 0x0Du;          // the AI object at PlayerStruct::AiConfig: the tick it waits for
 	const size_t kTdfBytes    = 0x0Cu;          // a TDF reader,
 	const size_t kTdfSection  = 0x04u;          //   the section its last TdfSection() found,
@@ -49,6 +48,7 @@ namespace
 	const DWORD kStateRuns     = 0x80000000u;   // the scan passes only a unit with it
 
 	const int kCap  = ExtraWeapons::kCapacity;
+	static_assert(kCap == static_cast<int>(CobVm::kMostWeapons), "a unit's script has threads for every weapon");
 	const int kSide = kCap - 3;                 // slots kept here, not in the unit record
 
 	template <typename T> inline T& At(void* p, size_t off)
@@ -711,16 +711,12 @@ namespace
 		return true;
 	}
 
-	// Whether the unit's script has a thread to spare, as 0x4B08C0 looks for one. A Query script
+	// Whether the unit's script has a thread to spare. A Query script
 	// needs one too, if only for the call: without it the answer is no piece at all, and the shot
 	// would leave from the unit's first.
 	bool ThreadFree(UnitStruct* unit)
 	{
-		const void* const script = ScriptOf(unit);
-		for (size_t t = 0; t < kThreadCount; ++t)
-			if (At<DWORD>(script, kThreads + t * kThreadBytes) == 0)
-				return true;
-		return false;
+		return CobInterpreter::ThreadFree(ScriptOf(unit));
 	}
 
 	void __stdcall AimLoop(UnitStruct* unit)
@@ -737,7 +733,7 @@ namespace
 		// no mod's exe changes the loop itself (compared, the five exes TADR runs in), and
 		// Install() stays out when another DLL has (g_watched).
 		//
-		// A different slot goes first each tick. A unit's script has eight threads for all its
+		// A different slot goes first each tick. A unit's script has only so many threads for all its
 		// weapons' aim and fire scripts and whatever else it runs, and in a fixed order the last
 		// slots of a unit that runs short would never get one.
 		Hit(C_AIM);
@@ -1817,6 +1813,10 @@ namespace ExtraWeapons
 			jp(&out, "{\"index\":%d,\"type\":", unit->UnitInGameIndex);
 			Name(out, def->UnitName, 32);
 			jp(&out, ",\"owner\":%d,\"count\":%d,\"health\":%d", unit->cOwnerID, count, unit->Health);
+			unsigned threads = 0, busy = 0;
+			if (ScriptOf(unit))
+				threads = CobInterpreter::Threads(ScriptOf(unit), &busy);
+			jp(&out, ",\"threads\":%u,\"busy\":%u", threads, busy);
 			jp(&out, ",\"checksum\":\"0x%08X\",\"slots\":[", def->CRC_weapons);
 			for (int i = 0; i < count; ++i)
 			{

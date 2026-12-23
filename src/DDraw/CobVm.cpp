@@ -390,8 +390,21 @@ namespace
 		uint32_t* count;
 		int32_t rate;
 		int32_t* deep;              // the extension, Vm::deep
+		Record* more;               // Vm::more
+		uint32_t* waits;            // Vm::waits
+		unsigned threads;           // the records: eight, or Vm::threads with `more`
 		uint32_t words;             // a record's stack: 32, and a deep program's extension with it
 	};
+
+	unsigned Threads(const Vm& vm) { return vm.more ? vm.threads : kThreads; }
+
+	Record* SlotOf(const Vm& vm, unsigned slot)
+	{
+		return slot < kThreads ? RecordAt(vm.object, slot) : vm.more + (slot - kThreads);
+	}
+
+	// The records to visit: past them every one is free (Schedule::top).
+	__forceinline unsigned Top(const Schedule* s, unsigned threads) { return s->top ? s->top : threads; }
 
 	// The pointers are the object's header words below the records, which no write of a script reaches
 	// (Guard()), so they hold for the whole call.
@@ -408,11 +421,23 @@ namespace
 		r.count = reinterpret_cast<uint32_t*>(vm.object + kCount);
 		r.rate = (int32_t)Word(vm.object + kRate);
 		r.deep = vm.program->deep ? vm.deep : nullptr;
+		r.more = vm.more;
+		r.waits = vm.waits;
+		r.threads = Threads(vm);
 		r.words = kWords + (r.deep ? vm.program->deep : 0);
 		return r;
 	}
 
-	__forceinline Record& At(const Run& r, unsigned slot) { return *RecordAt(r.object, slot); }
+	__forceinline Record& At(const Run& r, unsigned slot)
+	{
+		return slot < kThreads ? *RecordAt(r.object, slot) : r.more[slot - kThreads];
+	}
+
+	// Whether a record lies outside the object (MORE THREADS, CobVm.h).
+	__forceinline bool IsMore(const Run& r, const Record& rec)
+	{
+		return r.more && &rec >= r.more && &rec < r.more + (r.threads - kThreads);
+	}
 
 	// A record's stack as the engine addresses it, `rec + 0x24 + 4 * sp` for any sp (0x4B0E8F..): EXACT
 	// reaches the records around it through it, as the engine's does.
@@ -526,9 +551,10 @@ namespace
 	int Takes(const Run& r, uint32_t script)
 	{
 		if (script >= r.p->scripts) return -1;
-		for (unsigned slot = 0; slot < kThreads; ++slot)
+		const unsigned top = Top(r.s, r.threads);
+		for (unsigned slot = 0; slot < top; ++slot)
 			if (!At(r, slot).status) return (int)slot;
-		return -1;
+		return top < r.threads ? (int)top : -1;
 	}
 
 	// COBEngine_AllocThread 0x4B08C0: -1 for a script the file lacks and for a full pool alike; the
@@ -543,8 +569,9 @@ namespace
 		rec.sp = -1;
 		rec.callback = 0;
 		rec.mask = 1;
-		r.s->written &= ~(1u << slot);
+		r.s->written[slot / 32u] &= ~(1u << slot % 32u);
 		++*r.count;
+		if (r.s->top && (unsigned)slot >= r.s->top) r.s->top = (unsigned)slot + 1u;
 		return slot;
 	}
 
@@ -566,7 +593,8 @@ namespace
 	// every record waiting in a CALL on `slot` goes runnable (0x4B19FF, 0x4B1AB1)
 	void WakeCallers(const Run& r, unsigned slot)
 	{
-		for (unsigned k = 0; k < kThreads; ++k)
+		const unsigned top = Top(r.s, r.threads);
+		for (unsigned k = 0; k < top; ++k)
 		{
 			Record& rec = At(r, k);
 			if ((rec.status & 0xFFF00000u) == ST_CALL && rec.child == (int32_t)slot) rec.status = ST_RUN;
@@ -622,7 +650,8 @@ namespace
 		return (int)k;
 	}
 
-	__forceinline bool Written(const Schedule* s, unsigned slot) { return (s->written >> slot) & 1u; }
+	__forceinline bool Written(const Schedule* s, unsigned slot) { return (s->written[slot / 32u] >> slot % 32u) & 1u; }
+	__forceinline void MarkWritten(Schedule* s, unsigned slot) { s->written[slot / 32u] |= 1u << slot % 32u; }
 
 	__forceinline bool Readable(uint32_t off) { return off < kObjectBytes; }   // every offset is a multiple of 4
 
@@ -646,7 +675,19 @@ namespace
 		uint32_t inside;
 		const int slot = SlotAt(off, inside);
 		if (slot >= 0 && inside == offsetof(Record, callback))
-			r.s->written |= 1u << (unsigned)slot;
+			MarkWritten(r.s, (unsigned)slot);
+	}
+
+	// The same three questions for a record outside the object, whose neighbours are not the engine's:
+	// past its own words it reaches its own header alone, by the rules Writable() and Wrote() have.
+	__forceinline bool OwnHeader(uint32_t i) { return i >= 0u - kHeaderBytes / 4u; }
+	bool MayWriteMore(const Run& r, const Record& rec, uint32_t i)
+	{
+		if (!OwnHeader(i)) return false;
+		const uint32_t inside = kHeaderBytes + 4u * i;
+		if (inside == offsetof(Record, pc) || inside == offsetof(Record, sp)) return false;
+		if (inside == offsetof(Record, callback)) MarkWritten(r.s, kThreads + (unsigned)(&rec - r.more));
+		return true;
 	}
 
 	// EXACT, stack word or local i of the running record: its own words always; past a deep program's
@@ -656,6 +697,7 @@ namespace
 	{
 		if (i < r.words) return true;
 		if (r.p->deep && (int32_t)i >= 0) return false;
+		if (IsMore(r, rec)) return OwnHeader(i);
 		return Readable(WordAt(r, rec, i));
 	}
 
@@ -664,6 +706,7 @@ namespace
 	{
 		if (i < r.words) return true;
 		if (r.p->deep && (int32_t)i >= 0) return false;
+		if (IsMore(r, rec)) return MayWriteMore(r, rec, i);
 		const uint32_t off = WordAt(r, rec, i);
 		if (!Writable(r, rec, off)) return false;
 		Wrote(r, off);
@@ -1032,7 +1075,7 @@ namespace
 			{
 				const int32_t mask = st[rec.sp--];
 				bool stop = false;
-				for (unsigned k = 0; k < kThreads; ++k)
+				for (unsigned k = 0; k < Top(r.s, r.threads); ++k)
 				{
 					Record& o = At(r, k);
 					if (!o.status || !(o.mask & (uint32_t)mask)) continue;
@@ -1218,9 +1261,18 @@ namespace
 		}
 	}
 
+	// Every record in turn (0x4B0D73..0x4B0D82). One a record starts in a slot after its own runs in the same
+	// pass, so where to stop is read again at each.
+	void RunAll(const Run& r, int32_t dt)
+	{
+		for (unsigned k = 0; k < kThreads; ++k) RunThread(r, k, dt);
+		if (r.more)
+			for (unsigned k = kThreads; k < Top(r.s, r.threads); ++k) RunThread(r, k, dt);
+	}
+
 	// After a call: FAST, quiet when every busy record sleeps, waits on a CALL or waits on an axis
-	// (0x4B0E03..0x4B0E35: it wakes at a turn that starts with that axis's speed at 0), at most kWaits
-	// of them; `due` the smallest sleep, INT32_MAX with no sleeper (the owed dt then reaches it after
+	// (0x4B0E03..0x4B0E35: it wakes at a turn that starts with that axis's speed at 0), as many as there
+	// is room for; `due` the smallest sleep, INT32_MAX with no sleeper (the owed dt then reaches it after
 	// 2^31 turns, and that turn runs and settles). EXACT is never quiet.
 	void Reschedule(const Run& r)
 	{
@@ -1228,9 +1280,13 @@ namespace
 		if (r.s->exact) return;
 		int32_t due = INT32_MAX;
 		uint32_t waits = 0;
-		for (unsigned k = 0; k < kThreads; ++k)
+		const uint32_t room = kWaits + (r.waits ? r.threads - kWaits : 0u);
+		const unsigned visited = Top(r.s, r.threads);
+		unsigned top = kThreads;
+		for (unsigned k = 0; k < visited; ++k)
 		{
 			const Record& rec = At(r, k);
+			if (k >= kThreads && rec.status) top = k + 1u;
 			switch (rec.status)
 			{
 			case 0: case ST_CALL: break;
@@ -1238,9 +1294,10 @@ namespace
 				if (rec.sleep < due) due = rec.sleep;
 				break;
 			case ST_WAIT_TURN: case ST_WAIT_MOVE:
-				if (waits == kWaits) return;
-				r.s->wait[waits++] = (uint32_t)rec.piece * kAnimWords +
+				if (waits == room) return;
+				(waits < kWaits ? r.s->wait[waits] : r.waits[waits - kWaits]) = (uint32_t)rec.piece * kAnimWords +
 					(rec.status == ST_WAIT_TURN ? F_TURN_SPEED : F_MOVE_SPEED) + (uint32_t)rec.axis;
+				++waits;
 				break;
 			default:
 				return;
@@ -1249,18 +1306,21 @@ namespace
 		r.s->quiet = 1;
 		r.s->due = due;
 		r.s->waits = waits;
+		r.s->top = top;
 	}
 
 	// The turn Tick() makes when nothing is due, which reads the schedule, the object's header line and
 	// the awaited axes' speeds, never a record: true when it owed the dt and stepped the animations.
-	bool Rest(unsigned char* object, const Program& p, Schedule* s, int32_t dt)
+	bool Rest(const Vm& vm, int32_t dt)
 	{
+		unsigned char* const object = vm.object;
+		Schedule* const s = vm.schedule;
 		if (!s->quiet || dt <= 0 || (int64_t)s->owed + dt >= (int64_t)s->due) return false;
 		const int32_t* anim = *reinterpret_cast<int32_t* const*>(object + kAnim);
 		for (uint32_t i = 0; i < s->waits; ++i)
-			if (anim[s->wait[i]] == 0) return false;
+			if (anim[i < kWaits ? s->wait[i] : vm.waits[i - kWaits]] == 0) return false;
 		s->owed += dt;
-		StepAnim(object, p, dt);
+		StepAnim(object, *vm.program, dt);
 		return true;
 	}
 }
@@ -1355,6 +1415,7 @@ Program* Load(const void* data, size_t size, char* why, size_t capacity)
 	// Every name is a whole string in the file that no relocation writes into (NameInside()).
 	for (uint32_t i = 0; i < p->scripts; ++i)
 		p->names[i] = (const char*)blob + Word(blob + h.scriptNames + i * 4);
+	p->threads = ThreadsOf(*p);
 	for (uint32_t i = 0; i < p->scripts && !exact; ++i)
 		if (p->entries[i] >= p->words) exact = "an entry outside the code";
 	{
@@ -1427,13 +1488,26 @@ int Index(const Program& p, const char* name)
 	return -1;
 }
 
+unsigned ThreadsOf(const Program& p)
+{
+	unsigned last = 3;
+	for (unsigned n = kMostWeapons; n > last; --n)
+	{
+		char aim[16], fire[16];
+		sprintf_s(aim, "AimWeapon%u", n);
+		sprintf_s(fire, "FireWeapon%u", n);
+		if (Index(p, aim) >= 0 || Index(p, fire) >= 0) last = n;
+	}
+	return kThreads + kSpareThreads + kWeaponThreads * (last - 3u);
+}
+
 // ---- the entries -----------------------------------------------------------------------------------
 
 // Every entry settles first, and schedules the next turn from the records it leaves.
 int Start(const Vm& vm, int script, uint32_t callback, int runNow, int argc, const int32_t* args)
 {
 	const Run r = Open(vm);
-	Settle(r.object, r.s);
+	Settle(vm);
 	const int slot = Alloc(r, script);
 	if (slot < 0)
 	{
@@ -1453,7 +1527,7 @@ int Start(const Vm& vm, int script, uint32_t callback, int runNow, int argc, con
 	if (runNow)
 	{
 		if (*r.count)                       // 0x4B0B86, 0x4B09C8, 0x4B0A3D
-			for (unsigned k = 0; k < kThreads; ++k) RunThread(r, k, 0);
+			RunAll(r, 0);
 		StepAnim(r.object, *r.p, 0);
 	}
 	Reschedule(r);
@@ -1463,7 +1537,7 @@ int Start(const Vm& vm, int script, uint32_t callback, int runNow, int argc, con
 int Query(const Vm& vm, int script, int32_t io[4])
 {
 	const Run r = Open(vm);
-	Settle(r.object, r.s);
+	Settle(vm);
 	const int slot = Alloc(r, script);
 	if (slot < 0)                           // 0x4B0C51: io untouched
 	{
@@ -1482,46 +1556,70 @@ int Query(const Vm& vm, int script, int32_t io[4])
 
 bool Tick(const Vm& vm, int32_t dt)
 {
-	if (!vm.schedule->exact && Rest(vm.object, *vm.program, vm.schedule, dt)) return true;
+	if (!vm.schedule->exact && Rest(vm, dt)) return true;
 	const Run r = Open(vm);
-	Settle(r.object, r.s);
+	Settle(vm);
 	if (*r.count)                           // 0x4B0D68
-		for (unsigned k = 0; k < kThreads; ++k) RunThread(r, k, dt);
+		RunAll(r, dt);
 	StepAnim(r.object, *r.p, dt);
 	Reschedule(r);
 	return false;
 }
 
-void Settle(unsigned char* object, Schedule* s)
+void Settle(const Vm& vm)
 {
+	Schedule* const s = vm.schedule;
 	if (!s->owed) return;
-	for (unsigned k = 0; k < kThreads; ++k)
+	const unsigned top = Top(s, Threads(vm));
+	for (unsigned k = 0; k < top; ++k)
 	{
-		Record* rec = RecordAt(object, k);
+		Record* rec = SlotOf(vm, k);
 		if (rec->status == ST_SLEEP) rec->sleep = Sub(rec->sleep, s->owed);
 	}
 	s->due = Sub(s->due, s->owed);
 	s->owed = 0;
 }
 
-void HandOver(unsigned char* object, Schedule* s)
+void HandOver(const Vm& vm)
 {
-	Settle(object, s);
-	s->quiet = 0;
+	Settle(vm);
+	vm.schedule->quiet = 0;
+	vm.schedule->top = 0;
 }
 
-const char* Uncovered(const unsigned char* object, const Program& p, const Schedule& s, const int32_t* deep)
+unsigned BusyMore(const Vm& vm)
 {
+	unsigned busy = 0;
+	for (unsigned k = kThreads; k < Threads(vm); ++k)
+		if (SlotOf(vm, k)->status) ++busy;
+	return busy;
+}
+
+void WakeOrphans(const Vm& vm)
+{
+	const unsigned threads = Threads(vm);
+	for (unsigned k = 0; k < threads; ++k)
+	{
+		Record* const rec = SlotOf(vm, k);
+		if ((rec->status & 0xFFF00000u) != ST_CALL || rec->child < (int32_t)kThreads) continue;
+		if ((uint32_t)rec->child >= threads || !SlotOf(vm, (unsigned)rec->child)->status) rec->status = ST_RUN;
+	}
+}
+
+const char* Uncovered(const Vm& vm)
+{
+	const Program& p = *vm.program;
+	const unsigned threads = Threads(vm);
 	if (!p.fast) return p.why;
-	if (p.deep && !deep) return "no memory for the stack's extension";
+	if (p.deep && !vm.deep) return "no memory for the stack's extension";
 	const char* const records_not_covered = "records the proof does not cover";
 	uint32_t busy = 0;
-	for (unsigned k = 0; k < kThreads; ++k)
+	for (unsigned k = 0; k < threads; ++k)
 	{
-		const Record& rec = *RecordAt(const_cast<unsigned char*>(object), k);
+		const Record& rec = *SlotOf(vm, k);
 		if (!rec.status) continue;
 		++busy;
-		if (rec.callback && Written(&s, k)) return records_not_covered;     // only EXACT's RETURN checks it
+		if (rec.callback && Written(vm.schedule, k)) return records_not_covered;     // only EXACT's RETURN checks it
 		if (rec.pc > p.words || p.starts[rec.pc] != AT_INSTRUCTION) return records_not_covered;
 		const unsigned words = (unsigned)rec.sp + 1u;
 		switch (rec.status)
@@ -1532,13 +1630,13 @@ const char* Uncovered(const unsigned char* object, const Program& p, const Sched
 			break;
 		case ST_CALL:
 			if (rec.child == -1) { if (rec.sp < -1 || words > kWords) return records_not_covered; continue; }   // never runs again
-			if ((uint32_t)rec.child >= kThreads) return records_not_covered;
+			if ((uint32_t)rec.child >= threads) return records_not_covered;
 			break;
 		default: return records_not_covered;
 		}
 		if (rec.sp < -1 || p.lo[rec.pc] == UNSET || words < p.lo[rec.pc] || words > p.hi[rec.pc]) return records_not_covered;
 	}
-	if (busy != Word(object + kCount)) return records_not_covered;
+	if (busy != Word(vm.object + kCount)) return records_not_covered;
 	return nullptr;
 }
 }

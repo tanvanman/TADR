@@ -57,6 +57,12 @@
 //   down, a second time for one an entry released; a START or CALL that would take it, and copy from
 //   below its reset sp, stops. A deep program keeps its layout in EXACT: a stack word past its
 //   extension, and a wait that would leave words in it, stop the thread too.
+//
+// MORE THREADS. An object may have records past the engine's eight (Vm::more), taken only when those
+// are busy, in slot order after them, and run in that order. They lie outside the object, so a thread
+// in one that runs EXACT reaches its own record and nothing else, where one of the eight reaches the
+// object as the engine's does. ThreadsOf() gives a script its number; who makes the records decides.
+//
 // An object goes back to FAST at the first entry that finds it covered again.
 //
 // Where it differs from the engine's in how, not in what: a FAST turn with nothing due visits no
@@ -68,6 +74,11 @@
 namespace CobVm
 {
 	const unsigned kThreads     = 8u;       // the engine's records: its loop count, 0x4B0D7F, 0x4B08E3
+	const unsigned kSpareThreads = 2u;      // more than those, for a script of up to three weapons
+	const unsigned kWeaponThreads = 2u;     // and for each weapon past the third: one aims, or waits to
+	                                        // turn the gun back, while one fires
+	const unsigned kMostWeapons = 16u;      // the last weapon a script is read for
+	const unsigned kMostThreads = kThreads + kSpareThreads + kWeaponThreads * (kMostWeapons - 3u);
 	const unsigned kWords       = 32u;      // a record's stack: 0xA4 - 0x24 bytes
 	const unsigned kDeepWords   = 128u;     // a deep program's stack at most, its extension included
 	// The most statics and pieces a file may count: a limit of this interpreter's, far past any script.
@@ -131,6 +142,7 @@ namespace CobVm
 		uint32_t deep;              // THE DEEP STACK: the words a record takes past its 32, in the object's
 		                            // extension; 0 for the engine's layout
 		uint32_t words, scripts, pieces, statics;
+		uint32_t threads;           // the records its objects take when they get more than eight: ThreadsOf()
 		bool terminalZero;          // the word past the code is 0 (a branch may land there)
 		bool valid;                 // every path a thread can take decodes, inside the file
 		bool fast;                  // runs FAST: valid, the proof bounded, every reachable instruction
@@ -139,8 +151,8 @@ namespace CobVm
 		char why[96];               // why it does not run FAST
 	};
 
-	// The bytes of an object's extension for a deep program: `deep` words a record.
-	inline size_t DeepBytes(const Program& p) { return (size_t)p.deep * kThreads * sizeof(int32_t); }
+	// The bytes of an object's extension for a deep program: `deep` words a record, for `threads` of them.
+	inline size_t DeepBytes(const Program& p, unsigned threads) { return (size_t)p.deep * threads * sizeof(int32_t); }
 
 	// Whether the engine may load a script file of `size` bytes: a whole header; the entries, the code
 	// and the three tables the load relocates (0x4B24A7..0x4B2527), each with entries, and the code's
@@ -160,6 +172,11 @@ namespace CobVm
 
 	// The first script of that name, as 0x4B0940 finds it (0x4B0957..0x4B0993): -1 for none.
 	int Index(const Program& p, const char* name);
+
+	// kThreads and the spare ones, and kWeaponThreads for each weapon from the fourth to the last one the
+	// file has an AimWeaponN or a FireWeaponN for (Load() keeps it in Program::threads). From the file
+	// alone, so every machine gives a unit the same.
+	unsigned ThreadsOf(const Program& p);
 
 	// What a script reaches outside its unit.
 	class Host
@@ -188,17 +205,21 @@ namespace CobVm
 	// `exact`: the object runs EXACT; `quiet`: every busy record sleeps, waits on a CALL or waits on an
 	// axis; `due`: then the dt after which the first sleeper wakes; `owed`: the dt the sleepers have
 	// been given and not yet taken; `wait`: the animation word each of the `waits` records waiting on
-	// an axis waits to see at 0 (the axis's speed). More than kWaits such records: not quiet.
+	// an axis waits to see at 0 (the axis's speed), the first kWaits of them, the others in Vm::waits.
+	// More than both hold: not quiet.
 	// `written`: a bit a record whose completion object a script's word overwrote, EXACT, since the
 	// record was last taken (which clears its completion object, the engine's too): its RETURN would call
 	// through a word no engine code set.
+	// `top`: every record from this one on is free, so nothing visits them; at least kThreads, whose
+	// statuses a script's stray write can set, and 0 for not known.
 	const unsigned kWaits = 8u;
 	struct Schedule
 	{
 		int32_t exact, quiet, due, owed;
 		uint32_t waits;
 		uint32_t wait[kWaits];
-		uint32_t written;
+		uint32_t written[(kMostThreads + 31u) / 32u];
+		uint32_t top;
 	};
 
 	// One call on one object. Everything a call touches is the object, its blocks, the schedule and
@@ -210,6 +231,9 @@ namespace CobVm
 		Schedule* schedule;
 		Host* host;
 		int32_t* deep;              // a deep program's extension, DeepBytes(); null for none
+		Record* more;               // the records past the engine's eight; null for none
+		uint32_t* waits;            // room for `threads` - kWaits axes more than the schedule's; null for none
+		unsigned threads;           // all the records, the eight with them; read only with `more`
 	};
 
 	// A start: 0x4B0940 and 0x4B0A10 with `args` null (no words, sp stays -1, a refusal calls
@@ -227,17 +251,24 @@ namespace CobVm
 	bool Tick(const Vm& vm, int32_t dt);
 
 	// The owed dt taken off the sleepers, as the turns that owed it would have; the schedule kept.
-	void Settle(unsigned char* object, Schedule* s);
+	void Settle(const Vm& vm);
 
 	// Before anything but this interpreter writes the records (the engine's interpreter in the check
 	// build): the owed dt taken off the sleepers, as the turns that owed it would have, and the next
 	// turn made to visit them. A saved game only reads them, so the save takes Settle().
-	void HandOver(unsigned char* object, Schedule* s);
+	void HandOver(const Vm& vm);
+
+	// The busy records past the engine's eight, which its own code does not know of.
+	unsigned BusyMore(const Vm& vm);
+
+	// After a saved game gave the records back: a record whose CALL waits on a record past the eight that
+	// did not come back (another number of threads, no room for them) runs on, as if that had returned.
+	void WakeOrphans(const Vm& vm);
 
 	// Null when the object runs FAST as it is -- one an entry inside a call out, the engine's
 	// interpreter or a saved game wrote -- otherwise why it runs EXACT: the program runs FAST, a deep
 	// program has its extension, each busy record is at an instruction with its words inside the
 	// instruction's bounds, its wait on a piece of the script, its child a slot or -1, and the count
 	// equals the busy records.
-	const char* Uncovered(const unsigned char* object, const Program& p, const Schedule& s, const int32_t* deep);
+	const char* Uncovered(const Vm& vm);
 }

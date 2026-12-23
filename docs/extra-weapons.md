@@ -59,7 +59,8 @@ AimWeapon4(heading, pitch)
     return (1);
 }
 
-// Runs at each shot. Keep it short: it holds one of the unit's eight threads.
+// Runs at each shot. Keep it short: it holds a thread, and while it runs over the
+// weapon's reload time the next shot's holds another.
 FireWeapon4()
 {
     show flare2;
@@ -82,26 +83,28 @@ AimFromWeapon4(piecenum)
 
 A weapon that does not turn answers `return (1);` at once.
 
-**A unit's script has eight threads**, for everything it runs. Each weapon needs one while it aims
-and one while its fire script runs, so a unit with many weapons must keep those scripts short and
-must not hold a thread for each weapon. While no thread is free no weapon of the unit aims or
-fires: it is put off to the next tick. A different weapon goes first each tick, so every
-weapon gets its turn, but the unit fires more slowly than its reload times say. A script made by
-copying one weapon's functions for each new weapon also copies what they share: Escalation's light
-laser tower holds a flag for 800 ms in `FirePrimary` that `AimPrimary` waits on, and eight copies
-of it take turns at one shot every 800 ms.
+**A unit's script has ten threads, and two more for each weapon past the third**: twelve with four
+weapons, thirty-six with sixteen. (The engine gives every unit eight.) A weapon written as above
+takes two at most: one while it aims, or waits to turn the gun back, and one while its fire script
+runs. The other four are for everything else, such as smoke and walking. The number comes from the
+script file, by the highest N it has an `AimWeaponN` or a `FireWeaponN` for, so name them for the
+weapons the unit has.
 
-What that costs, measured with light lasers that reload in half a second, in 5 seconds at one target:
+A script can still use them all, with fire scripts longer than the reload time or loops of its own.
+While no thread is free no weapon of the unit aims or fires: it is put off to the next tick. A
+different weapon goes first each tick, so every weapon gets its turn, but the unit fires more slowly
+than its reload times say.
 
-| unit | hits | for each weapon |
+Measured with light lasers, the damage a second of sixteen on one unit, in towers of one laser:
+
+| unit | with the engine's eight threads | as it is |
 |---|---|---|
-| the stock tower, one laser | 10 | 10 |
-| eight lasers, the stock scripts copied | 72 | 9 |
-| sixteen lasers, the stock scripts copied | 120 | 7.5 |
-| sixteen lasers, `Aim` that answers at once and an empty `Fire` | 160 | 10 |
+| sixteen lasers on one turret, the stock scripts copied | 12.5 | 16.0 |
+| sixteen guns that each turn a part of their own | 3.4 | 15.9 |
 
-Weapons on turrets of their own cost more while they turn: `wait-for-turn` holds a thread until the
-barrel is there, so no more than eight can turn at once.
+A script made by copying one weapon's functions for each new weapon also copies what they share:
+Escalation's light laser tower holds a flag for 800 ms in `FirePrimary` that `AimPrimary` waits on,
+and eight copies of it take turns at one shot every 800 ms, however many threads there are.
 
 ## How the weapons pick targets
 
@@ -126,7 +129,8 @@ As the second and third always did:
   and a stockpile's progress.
 - **A saved game keeps three weapons a unit.** When it is loaded the others start as a new unit's
   do: no target, no reload under way. They pick targets again by themselves; a unit that was
-  attacking the ground on hold fire may need its order again.
+  attacking the ground on hold fire may need its order again. Its scripts go on where they were, in
+  every thread.
 - **A weapon that waits for its own order** (`commandfire=1`, a D-gun) belongs in the third slot,
   the one that order fires. Past it, it never fires for a person's units; the computer player's
   units fire it at will, as they do in the first three.
@@ -145,8 +149,9 @@ As the second and third always did:
 
 - **Every player needs the same build with the switch on.** A type that names `Weapon4` or later
   has a different checksum in a game without the switch, and the engine leaves such a type out of
-  the game on every machine before it starts. The game is played without that unit, and stays in
-  step.
+  the game on every machine before it starts. The game is played without that unit. It can still
+  fall out of step: a script of any other unit that needs a ninth thread gets one only where the
+  switch is on.
 - A shot of weapon 4 or later is told to the other players in a message of its own
   (`ChatHijackId::ExtraWeaponFired`), never in the engine's fired-weapon packet, which a game
   without the switch would read wrongly. The handler is registered to run in a
@@ -156,6 +161,6 @@ As the second and third always did:
 ## Testing it
 
 `src/DDraw/test/extra_weapons/ingame.py` builds the DLL with the switch on from a copy of the
-sources and plays up to nine games with `tadr-cli`, five in a skirmish and four between two
+sources and plays up to ten games with `tadr-cli`, six in a skirmish and four between two
 machines. The situations are scenario files that can be played by hand as well:
 [its README](../src/DDraw/test/extra_weapons/README.md).

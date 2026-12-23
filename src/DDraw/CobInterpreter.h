@@ -20,9 +20,18 @@
 // (CobVm::Uncovered); EXACT otherwise, every access the engine's at the engine's address (CobVm.h).
 // CobVm keeps every word of the object where the engine keeps it, so the engine's own readers (the
 // vtable's piece slots, the saved game) read it as theirs.
-//   * THE TAIL: each object carries, after the engine's 0x544 bytes, 68 bytes of its own: its script, the entries in
-//     progress on it, whether it is to be covered again, its turn schedule and the extension of a
-//     deep program (CobVm.h, THE DEEP STACK), allocated at its first entry. The size is the push at
+//   * MORE THREADS: with EXTRA_WEAPONS_ENABLE each object has ten thread records, and two more for each
+//     weapon past the third its script file has functions for (CobVm::ThreadsOf). The engine's eight
+//     stay where they are; the ninth and tenth are in the tail, and an object with more gets all past
+//     the eighth in one block, at its first entry. Nothing is allocated after that. The count at
+//     +0x53C counts them all. The saved game's own section of the object keeps the engine's layout and
+//     its eight records, with their count, so that a build without this loads it; the others go in a
+//     section of their own beside it, only while one is busy ("Script%i threads", THE SAVED GAME in
+//     CobInterpreter.cpp).
+//   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
+//     entries in progress on it, whether it is to be covered again, its turn schedule, the extension of
+//     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, and its records past the
+//     eighth. The size is the push at
 //     0x485D73, its operand at 0x485D74. The constructor's call 0x485D88 writes the tail and zeroes
 //     the rest, the destructor body's call 0x485E33 lets go of the script and frees the extension.
 //     An object is covered at its first entry, and again at the first outermost entry after other
@@ -101,4 +110,10 @@ namespace CobInterpreter
 
 	// Restores the engine's bytes.
 	void Shutdown();
+
+	// Whether a start on this COB object (UnitStruct::UnkPTR2) would find a thread free.
+	bool ThreadFree(const void* cob);
+
+	// How many threads it has, and how many of them are busy.
+	unsigned Threads(const void* cob, unsigned* busy);
 }
