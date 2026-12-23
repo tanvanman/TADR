@@ -4348,10 +4348,19 @@ namespace HardwareFrameBridge
             const RECT bounds=footprint.rect;
             const unsigned width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
             if(!width || !height || width>8192 || height>8192)return false;
-            if(EmptyOwnership(bounds))return false;
             const unsigned triCount=count-2;
-            if(g_layers.size()+triCount>=MaxWorldLayers ||
-                g_layerBytes+NativeMaskCharge(width,height)*triCount>64*1024*1024)return false;
+            unsigned frontTris=0;
+            for(unsigned t=0;t<triCount;++t)
+            {
+                const int64_t cross=
+                    int64_t(points[(t+1)*2]-points[0])*(points[(t+2)*2+1]-points[1])-
+                    int64_t(points[(t+1)*2+1]-points[1])*(points[(t+2)*2]-points[0]);
+                if(cross>0)++frontTris;
+            }
+            if(!frontTris)return true; // Back-facing or degenerate polygon: stock 0x4C0330 draws nothing.
+            if(EmptyOwnership(bounds))return false;
+            if(g_layers.size()+frontTris>=MaxWorldLayers ||
+                g_layerBytes+NativeMaskCharge(width,height)*frontTris>64*1024*1024)return false;
             const auto* base=CurrentPaletteUnit();
             if(!base)return false;
             const auto unit=SpriteStyle(*base,width,height,0,false,false,{});
@@ -4365,6 +4374,10 @@ namespace HardwareFrameBridge
             {
                 for(unsigned t=0;t<triCount;++t)
                 {
+                    const int64_t cross=
+                        int64_t(points[(t+1)*2]-points[0])*(points[(t+2)*2+1]-points[1])-
+                        int64_t(points[(t+1)*2+1]-points[1])*(points[(t+2)*2]-points[0]);
+                    if(cross<=0)continue;
                     const unsigned index=static_cast<unsigned>(g_layers.size());
                     Layer layer;
                     layer.unit=unit;layer.rect=bounds;
@@ -4585,6 +4598,10 @@ namespace HardwareFrameBridge
         const RECT bounds=footprint.rect;
         const unsigned width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
         if(!width || !height || width>8192 || height>8192)return false;
+        const int64_t cross0=int64_t(dst[2]-dst[0])*(dst[5]-dst[1])-int64_t(dst[3]-dst[1])*(dst[4]-dst[0]);
+        const int64_t cross1=int64_t(dst[4]-dst[0])*(dst[7]-dst[1])-int64_t(dst[5]-dst[1])*(dst[6]-dst[0]);
+        if(cross0<=0 && cross1<=0)return true; // Back-facing or degenerate quad: stock 0x4C7580 draws nothing.
+        if(cross0<0 || cross1<0)return false;  // Mixed winding: defer to stock raster.
         if(EmptyOwnership(bounds))return false;
         if(g_layerBytes+NativeMaskCharge(width,height)>64*1024*1024)return false;
         const auto* base=CurrentPaletteUnit();
@@ -6023,8 +6040,7 @@ namespace HardwareFrameBridge
             if(!IntersectRect(&visible,&visible,&frame) || (region && !IntersectRect(&visible,&visible,region)))return;
             const float x0=layer.gpuQuadXY[0],y0=layer.gpuQuadXY[1],x1=layer.gpuQuadXY[2],y1=layer.gpuQuadXY[3],x2=layer.gpuQuadXY[4],y2=layer.gpuQuadXY[5];
             const float area=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0);
-            if(area==0.f)return;
-            const float s=area>0.f?1.f:-1.f;
+            if(area<=0.f)return;
             const BYTE value=static_cast<BYTE>(layer.gpuPolyColor);
             for(LONG py=visible.top;py<visible.bottom;++py)
             {
@@ -6032,9 +6048,9 @@ namespace HardwareFrameBridge
                 for(LONG px=visible.left;px<visible.right;++px)
                 {
                     const float fx=static_cast<float>(px)+0.5f;
-                    if(((x1-x0)*(fy-y0)-(y1-y0)*(fx-x0))*s<0.f)continue;
-                    if(((x2-x1)*(fy-y1)-(y2-y1)*(fx-x1))*s<0.f)continue;
-                    if(((x0-x2)*(fy-y2)-(y0-y2)*(fx-x2))*s<0.f)continue;
+                    if((x1-x0)*(fy-y0)-(y1-y0)*(fx-x0)<0.f)continue;
+                    if((x2-x1)*(fy-y1)-(y2-y1)*(fx-x1)<0.f)continue;
+                    if((x0-x2)*(fy-y2)-(y0-y2)*(fx-x2)<0.f)continue;
                     const size_t at=static_cast<size_t>(py-layer.rect.top)*layer.unit->width+static_cast<size_t>(px-layer.rect.left);
                     if(!layer.mask[at])continue;
                     const_cast<BYTE*>(static_cast<const BYTE*>(g_tracking.pixels))[static_cast<size_t>(py-ty)*g_tracking.pitch+(px-tx)]=value;
@@ -6059,7 +6075,7 @@ namespace HardwareFrameBridge
                 const float x1=layer.gpuQuadXY[i1*2],y1=layer.gpuQuadXY[i1*2+1];
                 const float x2=layer.gpuQuadXY[i2*2],y2=layer.gpuQuadXY[i2*2+1];
                 const float denom=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0);
-                if(denom==0.f)continue;
+                if(denom<=0.f)continue;
                 const float inv=1.f/denom;
                 const float u0=layer.gpuQuadUV[i0*2],v0=layer.gpuQuadUV[i0*2+1];
                 const float u1=layer.gpuQuadUV[i1*2],v1=layer.gpuQuadUV[i1*2+1];

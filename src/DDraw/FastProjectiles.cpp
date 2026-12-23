@@ -732,6 +732,198 @@ namespace
 		}
 	}
 
+	using DrawLineFn = int(__stdcall*)(void*, int, int, int, int, DWORD);
+
+	void DrawRemainingStockProjectiles(void* targetPtr, const BYTE* root, int startIdx)
+	{
+		const auto* ta = reinterpret_cast<const TAdynmemStruct*>(root);
+		const int numProjectiles = ta->NumProjectiles;
+		if (startIdx < 0 || startIdx >= numProjectiles || numProjectiles > kMaxProjectiles) return;
+		const ProjectileStruct* projectileArray = ta->Projectiles;
+		if (!projectileArray) return;
+		ProjectileFog fog = {};
+		if (!ReadFog(ta, fog)) return;
+
+		const int gameTime = ta->GameTime;
+		const int16_t camX = static_cast<int16_t>(ta->EyeBallMapXPos);
+		const int16_t camZ = static_cast<int16_t>(ta->EyeBallMapYPos);
+		const int biasX = 128 - static_cast<int>(camX);
+		const int biasY = 32 - static_cast<int>(camZ);
+		const BYTE* laserColorLut = ta->desktopGUI.WeaponColorLut;
+		const BYTE* shadowSeq = reinterpret_cast<const BYTE*>(ta->ProjectileShadowGaf);
+		const void* shadowHeader = (shadowSeq && *reinterpret_cast<const WORD*>(shadowSeq) > 0)
+			? *reinterpret_cast<const void* const*>(shadowSeq + offsetof(FXGafStruct, FramePointers))
+			: nullptr;
+
+		const auto drawLine = reinterpret_cast<DrawLineFn>(0x004BE950u);
+		const auto drawGafKeyed = reinterpret_cast<DrawGafFn>(0x004B7F90u);
+		const auto drawGafBlended = reinterpret_cast<DrawGafFn>(0x004B8500u);
+		const auto drawLens = reinterpret_cast<DrawLensFn>(0x004B9360u);
+		const auto draw3DO = reinterpret_cast<Draw3DOFn>(0x0046BAE0u);
+		uint32_t rng = g_lightningRng ^ (static_cast<uint32_t>(gameTime) * 2654435761u) ^ static_cast<uint32_t>(startIdx * 1664525u);
+		g_lightningRng = NextRng(rng);
+
+		for (int i = startIdx; i < numProjectiles; ++i)
+		{
+			const ProjectileStruct& p = projectileArray[i];
+			if (p.InactiveFlag != 0) continue;
+			const int32_t headXFp = (static_cast<int32_t>(p.XPos) << 16) | static_cast<uint16_t>(p.data0_1);
+			const int32_t headAltFp = (static_cast<int32_t>(p.ZPos) << 16) | static_cast<uint16_t>(p.data0_2);
+			const int32_t headZFp = (static_cast<int32_t>(p.YPos) << 16) | static_cast<uint16_t>(p.data0_3);
+			const int headX = WholePixel(headXFp);
+			const int headAlt = WholePixel(headAltFp);
+			const int headZ = WholePixel(headZFp);
+			const int fogY = headZ - (headAlt >> 1);
+			if (!FogVisible(fog, headX, fogY)) continue;
+
+			const WeaponStruct* w = p.Weapon;
+			if (!w) continue;
+			const BYTE renderType = static_cast<BYTE>(w->RenderType);
+			const int hx = headX + biasX;
+			const int hy = fogY + biasY;
+			const int syShadow = headZ - static_cast<int>(p.GroundHeight >> 1) + biasY;
+
+			if (renderType == 0)
+			{
+				const BYTE c1 = laserColorLut[w->Color1];
+				int x0 = hx, y0 = hy;
+				int x1 = WholePixel(p.XPosStart) + biasX;
+				int y1 = WholePixel(p.YPosStart) - (WholePixel(p.ZPosStart) >> 1) + biasY;
+				if (w->Color2 != 0)
+				{
+					const BYTE c2 = laserColorLut[w->Color2];
+					if (std::abs(x0 - x1) > std::abs(y0 - y1))
+					{
+						if (x0 > x1) { std::swap(x0, x1); std::swap(y0, y1); }
+						drawLine(targetPtr, x0, y0 - 1, x1, y1 - 1, c2);
+					}
+					else
+					{
+						if (y0 > y1) { std::swap(x0, x1); std::swap(y0, y1); }
+						drawLine(targetPtr, x0 - 1, y0, x1 + 1, y1, c2);
+					}
+				}
+				drawLine(targetPtr, x0, y0, x1, y1, c1);
+			}
+			else if (renderType == 2)
+			{
+				const RECT vis = ta->GameSreen_Rect;
+				if (hx >= vis.left && hx <= vis.right && hy >= vis.top && hy <= vis.bottom && ta->LensGaf)
+					drawLens(targetPtr, ta->LensGaf, hx, hy);
+			}
+			else if (renderType == 1 || renderType == 3 || renderType == 6)
+			{
+				if (shadowHeader) drawGafBlended(targetPtr, shadowHeader, hx, syShadow);
+				const void* node = reinterpret_cast<const void*>(static_cast<uintptr_t>(w->ModelDebris));
+				if (!node) continue;
+				int32_t sp[3] = { headXFp - (static_cast<int32_t>(camX) << 16), headAltFp, headZFp - (static_cast<int32_t>(camZ) << 16) };
+				WORD rot[3] = { 0, 0, 0 };
+				if (renderType == 1)
+				{
+					rot[0] = p.PitchTurn;
+					rot[1] = static_cast<WORD>(static_cast<WORD>(p.XTurn) + 0x8000u);
+					rot[2] = static_cast<WORD>(static_cast<WORD>(p.ZTurn) + 0x8000u);
+				}
+				else if (renderType == 6)
+				{
+					rot[0] = p.PitchTurn; rot[1] = static_cast<WORD>(p.XTurn); rot[2] = static_cast<WORD>(p.ZTurn);
+				}
+				draw3DO(targetPtr, sp, node, rot);
+				if (renderType == 1 && p.DeathTick > gameTime)
+				{
+					const void* child = static_cast<const Model3DONode*>(node)->pChild;
+					if (child)
+					{
+						WORD flameRot[3] = { rot[0], rot[1], rot[2] };
+						if ((w->WeaponTypeMask >> 21u) & 1u) flameRot[0] = p.FlameTurn;
+						draw3DO(targetPtr, sp, child, flameRot);
+					}
+				}
+			}
+			else if (renderType == 4)
+			{
+				const BYTE color = w->Color1;
+				if (color == 0xFFu) continue;
+				if (shadowHeader) drawGafBlended(targetPtr, shadowHeader, hx, syShadow);
+				if (color <= 4u)
+				{
+					const BYTE* seq = reinterpret_cast<const BYTE*>(ta->PlasmaGafSeqs[color]);
+					if (seq)
+					{
+						const WORD numFrames = *reinterpret_cast<const WORD*>(seq);
+						if (numFrames > 0)
+						{
+							const int frame = (gameTime - p.SpawnTick) % static_cast<int>(numFrames);
+							if (frame >= 0 && frame < static_cast<int>(numFrames))
+							{
+								const void* header = *reinterpret_cast<const void* const*>(seq + offsetof(FXGafStruct, FramePointers) + static_cast<size_t>(frame) * 8u);
+								if (header) drawGafKeyed(targetPtr, header, hx, hy);
+							}
+						}
+					}
+				}
+			}
+			else if (renderType == 5)
+			{
+				const BYTE* seq = reinterpret_cast<const BYTE*>(ta->FlareFireGaf);
+				const WORD lifetime = w->Lifetime;
+				if (seq && lifetime > 0)
+				{
+					const WORD numFrames = *reinterpret_cast<const WORD*>(seq);
+					if (numFrames > 0)
+					{
+						const int n = static_cast<int>(numFrames);
+						const int frame = n - ((p.DeathTick - gameTime) * n) / static_cast<int>(lifetime);
+						if (frame >= 0 && frame < n)
+						{
+							const void* header = *reinterpret_cast<const void* const*>(seq + offsetof(FXGafStruct, FramePointers) + static_cast<size_t>(frame) * 8u);
+							if (header) drawGafBlended(targetPtr, header, hx, hy);
+						}
+					}
+				}
+			}
+			else if (renderType == 7)
+			{
+				const BYTE c1 = laserColorLut[w->Color1];
+				const int32_t tailXFp = p.XPosStart, tailAltFp = p.ZPosStart, tailZFp = p.YPosStart;
+				const double dx = static_cast<double>(static_cast<int64_t>(headXFp) - tailXFp);
+				const double dy = static_cast<double>(static_cast<int64_t>(headAltFp) - tailAltFp);
+				const double dz = static_cast<double>(static_cast<int64_t>(headZFp) - tailZFp);
+				int steps = static_cast<int>(std::floor(std::sqrt(dx * dx + dy * dy + dz * dz) / (65536.0 * 5.0)));
+				if (steps <= 0) continue;
+				if (steps > 256) steps = 256;
+				const int32_t stepX = static_cast<int32_t>((static_cast<int64_t>(headXFp) - tailXFp) / steps);
+				const int32_t stepAlt = static_cast<int32_t>((static_cast<int64_t>(headAltFp) - tailAltFp) / steps);
+				const int32_t stepZ = static_cast<int32_t>((static_cast<int64_t>(headZFp) - tailZFp) / steps);
+				for (int pass = 0; pass < 2; ++pass)
+				{
+					int32_t baseX = tailXFp, baseAlt = tailAltFp, baseZ = tailZFp;
+					int prevSx = WholePixel(baseX) + biasX;
+					int prevSy = WholePixel(baseZ) - (WholePixel(baseAlt) >> 1) + biasY;
+					for (int s = 0; s < steps; ++s)
+					{
+						baseX += stepX; baseAlt += stepAlt; baseZ += stepZ;
+						const int curSx = WholePixel(baseX) + Jitter5(rng) + biasX;
+						const int curSy = WholePixel(baseZ) + Jitter5(rng) - ((WholePixel(baseAlt) + Jitter5(rng)) >> 1) + biasY;
+						drawLine(targetPtr, prevSx, prevSy, curSx, curSy, c1);
+						prevSx = curSx; prevSy = curSy;
+					}
+				}
+			}
+		}
+	}
+
+	void SafeDrawRemainingStockProjectiles(void* targetPtr, const BYTE* root, int startIdx)
+	{
+		__try
+		{
+			DrawRemainingStockProjectiles(targetPtr, root, startIdx);
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+		}
+	}
+
 	int SafeBuildProjectileChunk(const NativeStockDraws::Target& target, const BYTE* root,
 		int startIdx, int& nextIdx, PendingStockItem& pendingStock)
 	{
@@ -761,10 +953,10 @@ namespace
 				HardwareFrameBridge::WantsEffect(target.pixels, target.pitch))
 			{
 				bool anyCommitted = false;
+				int startIdx = 0;
 				struct ClearCommandsOnExit { ~ClearCommandsOnExit() { g_commands.clear(); } } clearCommands;
 				try
 				{
-					int startIdx = 0;
 					for (int guard = 0; guard < kMaxProjectiles; ++guard)
 					{
 						int nextIdx = 0;
@@ -773,7 +965,11 @@ namespace
 						const int built = SafeBuildProjectileChunk(target, root, startIdx, nextIdx, pendingStock);
 						if (built < 0)
 						{
-							if (anyCommitted) return;
+							if (anyCommitted)
+							{
+								SafeDrawRemainingStockProjectiles(targetPtr, root, startIdx);
+								return;
+							}
 							break;
 						}
 						if (!g_commands.empty())
@@ -782,7 +978,11 @@ namespace
 								target.pixels, target.pitch, target.clip, g_commands,
 								HardwareFrameBridge::BattlePass::Projectiles))
 							{
-								if (anyCommitted) return;
+								if (anyCommitted)
+								{
+									SafeDrawRemainingStockProjectiles(targetPtr, root, startIdx);
+									return;
+								}
 								break;
 							}
 							g_commands.clear();
@@ -799,11 +999,19 @@ namespace
 						}
 						startIdx = nextIdx;
 					}
-					if (anyCommitted) return;
+					if (anyCommitted)
+					{
+						SafeDrawRemainingStockProjectiles(targetPtr, root, startIdx);
+						return;
+					}
 				}
 				catch (...)
 				{
-					if (anyCommitted) return;
+					if (anyCommitted)
+					{
+						SafeDrawRemainingStockProjectiles(targetPtr, root, startIdx);
+						return;
+					}
 					// Fail closed to stock 0x49BE60.
 				}
 			}

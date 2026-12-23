@@ -87,6 +87,8 @@ struct OverlayPass::Resources
     VkDeviceSize spriteCacheCapacity = 0;
     VkDeviceSize spriteCacheUsed = 0;
     bool spriteCacheFailed = false;
+    bool spriteCacheResetPending = false;
+    uint32_t spriteCacheResetCooldown = 0;
     std::unordered_map<uint64_t, CachedSprite> cachedSprites;
     std::vector<std::pair<uint64_t, CachedSprite>> stagedCacheSprites;
     VkDeviceSize stagedCacheUsed = 0;
@@ -388,6 +390,8 @@ struct OverlayPass::Resources
         spriteCacheMemory = VK_NULL_HANDLE;
         spriteCacheCapacity = 0;
         spriteCacheUsed = 0;
+        spriteCacheResetPending = false;
+        spriteCacheResetCooldown = 0;
         cachedSprites.clear();
         stagedCacheSprites.clear();
         stagedCacheUsed = 0;
@@ -453,10 +457,61 @@ struct OverlayPass::Resources
         entries.reserve(overlays.size());
         bool anyFog = false;
 
+        // Safe to reset the per-slot cache here: LiveDevice::Present has
+        // already waited for this slot's fence before recording this frame.
+        if (spriteCacheResetCooldown > 0) --spriteCacheResetCooldown;
+        if (spriteCacheResetPending && spriteCacheResetCooldown == 0)
+        {
+            cachedSprites.clear();
+            spriteCacheUsed = 0;
+            spriteCacheResetPending = false;
+            spriteCacheResetCooldown = 120;
+        }
+
         struct StagedSprite { uint64_t serial; const void* src; size_t bytes; VkDeviceSize dstOff; };
         std::vector<StagedSprite> newSprites;
         std::unordered_map<uint64_t, CachedSprite> pendingSprites;
         VkDeviceSize tentativeCacheUsed = spriteCacheUsed;
+        VkDeviceSize frameStagedBytes = 0;
+        constexpr VkDeviceSize kMaxSpriteStagePerFrame = 4 * 1024 * 1024;
+
+        auto tryCacheSprite = [&](uint64_t serial, const void* src, size_t bytes, uint32_t& outOffset, uint32_t& outFlags) -> bool
+        {
+            if (serial == 0 || !EnsureSpriteCache()) return false;
+            auto it = cachedSprites.find(serial);
+            if (it != cachedSprites.end() && it->second.bytes == bytes)
+            {
+                outOffset = it->second.offset;
+                outFlags |= 4u;
+                return true;
+            }
+            if (it != cachedSprites.end()) return false;
+            auto pit = pendingSprites.find(serial);
+            if (pit != pendingSprites.end() && pit->second.bytes == bytes)
+            {
+                outOffset = pit->second.offset;
+                outFlags |= 4u;
+                return true;
+            }
+            if (pit != pendingSprites.end()) return false;
+            const VkDeviceSize aligned = Align(tentativeCacheUsed, 4);
+            const VkDeviceSize padded = Align(bytes, 4);
+            if (aligned + padded <= spriteCacheCapacity && aligned + padded <= UINT32_MAX)
+            {
+                if (frameStagedBytes + padded > kMaxSpriteStagePerFrame) return false;
+                const uint32_t off = static_cast<uint32_t>(aligned);
+                pendingSprites.emplace(serial, CachedSprite{off, bytes});
+                newSprites.push_back({serial, src, bytes, aligned});
+                tentativeCacheUsed = aligned + padded;
+                frameStagedBytes += padded;
+                outOffset = off;
+                outFlags |= 4u;
+                return true;
+            }
+            if (spriteCacheResetCooldown == 0)
+                spriteCacheResetPending = true;
+            return false;
+        };
 
         auto reserve = [&](const void* source, size_t bytes, uint32_t& offset)
         {
@@ -560,42 +615,7 @@ struct OverlayPass::Resources
                 for (int k = 0; k < 8; ++k)
                     if (!std::isfinite(draw.quadVerts[k])) return false;
                 const size_t spriteArea = size_t(draw.spriteWidth) * draw.spriteHeight;
-                bool spriteCached = false;
-                if (draw.spriteSerial != 0 && EnsureSpriteCache())
-                {
-                    auto it = cachedSprites.find(draw.spriteSerial);
-                    if (it != cachedSprites.end() && it->second.bytes == spriteArea)
-                    {
-                        command.options[2] = it->second.offset;
-                        command.options[3] |= 4u;
-                        spriteCached = true;
-                    }
-                    else if (it == cachedSprites.end())
-                    {
-                        auto pit = pendingSprites.find(draw.spriteSerial);
-                        if (pit != pendingSprites.end() && pit->second.bytes == spriteArea)
-                        {
-                            command.options[2] = pit->second.offset;
-                            command.options[3] |= 4u;
-                            spriteCached = true;
-                        }
-                        else if (pit == pendingSprites.end())
-                        {
-                            const VkDeviceSize aligned = Align(tentativeCacheUsed, 4);
-                            const VkDeviceSize padded = Align(spriteArea, 4);
-                            if (aligned + padded <= spriteCacheCapacity && aligned + padded <= UINT32_MAX)
-                            {
-                                const uint32_t off = static_cast<uint32_t>(aligned);
-                                pendingSprites.emplace(draw.spriteSerial, CachedSprite{off, spriteArea});
-                                newSprites.push_back({draw.spriteSerial, draw.sprite, spriteArea, aligned});
-                                tentativeCacheUsed = aligned + padded;
-                                command.options[2] = off;
-                                command.options[3] |= 4u;
-                                spriteCached = true;
-                            }
-                        }
-                    }
-                }
+                const bool spriteCached = tryCacheSprite(draw.spriteSerial, draw.sprite, spriteArea, command.options[2], command.options[3]);
                 if (!spriteCached && !reserve(draw.sprite, spriteArea, command.options[2]))
                     return false;
                 command.options[3] |= ((draw.spriteWidth & 0x1FFFu) << 3u) | ((draw.spriteHeight & 0x1FFFu) << 16u);
@@ -624,42 +644,7 @@ struct OverlayPass::Resources
                 anyFog = true;
                 if (!draw.sprite || draw.key > 255)
                     return false;
-                bool spriteCached = false;
-                if (draw.spriteSerial != 0 && EnsureSpriteCache())
-                {
-                    auto it = cachedSprites.find(draw.spriteSerial);
-                    if (it != cachedSprites.end() && it->second.bytes == area)
-                    {
-                        command.options[2] = it->second.offset;
-                        command.options[3] |= 4u;
-                        spriteCached = true;
-                    }
-                    else if (it == cachedSprites.end())
-                    {
-                        auto pit = pendingSprites.find(draw.spriteSerial);
-                        if (pit != pendingSprites.end() && pit->second.bytes == area)
-                        {
-                            command.options[2] = pit->second.offset;
-                            command.options[3] |= 4u;
-                            spriteCached = true;
-                        }
-                        else if (pit == pendingSprites.end())
-                        {
-                            const VkDeviceSize aligned = Align(tentativeCacheUsed, 4);
-                            const VkDeviceSize padded = Align(area, 4);
-                            if (aligned + padded <= spriteCacheCapacity && aligned + padded <= UINT32_MAX)
-                            {
-                                const uint32_t off = static_cast<uint32_t>(aligned);
-                                pendingSprites.emplace(draw.spriteSerial, CachedSprite{off, area});
-                                newSprites.push_back({draw.spriteSerial, draw.sprite, area, aligned});
-                                tentativeCacheUsed = aligned + padded;
-                                command.options[2] = off;
-                                command.options[3] |= 4u;
-                                spriteCached = true;
-                            }
-                        }
-                    }
-                }
+                const bool spriteCached = tryCacheSprite(draw.spriteSerial, draw.sprite, area, command.options[2], command.options[3]);
                 if (!spriteCached && !reserve(draw.sprite, area, command.options[2]))
                     return false;
                 command.material[0] = draw.key;
@@ -670,42 +655,7 @@ struct OverlayPass::Resources
                 if (!draw.sprite || draw.key > 255 || !std::isfinite(draw.opacity) ||
                     draw.opacity < 0 || draw.opacity > 2)
                     return false;
-                bool spriteCached = false;
-                if (draw.spriteSerial != 0 && EnsureSpriteCache())
-                {
-                    auto it = cachedSprites.find(draw.spriteSerial);
-                    if (it != cachedSprites.end() && it->second.bytes == area)
-                    {
-                        command.options[2] = it->second.offset;
-                        command.options[3] |= 4u;
-                        spriteCached = true;
-                    }
-                    else if (it == cachedSprites.end())
-                    {
-                        auto pit = pendingSprites.find(draw.spriteSerial);
-                        if (pit != pendingSprites.end() && pit->second.bytes == area)
-                        {
-                            command.options[2] = pit->second.offset;
-                            command.options[3] |= 4u;
-                            spriteCached = true;
-                        }
-                        else if (pit == pendingSprites.end())
-                        {
-                            const VkDeviceSize aligned = Align(tentativeCacheUsed, 4);
-                            const VkDeviceSize padded = Align(area, 4);
-                            if (aligned + padded <= spriteCacheCapacity && aligned + padded <= UINT32_MAX)
-                            {
-                                const uint32_t off = static_cast<uint32_t>(aligned);
-                                pendingSprites.emplace(draw.spriteSerial, CachedSprite{off, area});
-                                newSprites.push_back({draw.spriteSerial, draw.sprite, area, aligned});
-                                tentativeCacheUsed = aligned + padded;
-                                command.options[2] = off;
-                                command.options[3] |= 4u;
-                                spriteCached = true;
-                            }
-                        }
-                    }
-                }
+                const bool spriteCached = tryCacheSprite(draw.spriteSerial, draw.sprite, area, command.options[2], command.options[3]);
                 if (!spriteCached && !reserve(draw.sprite, area, command.options[2]))
                     return false;
                 if (draw.kind == OverlayKind::BlendedSprite &&

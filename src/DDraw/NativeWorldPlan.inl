@@ -74,11 +74,15 @@ struct NativeWorldPlan
             out.maskRect[3]=static_cast<uint32_t>((std::max)(0L,r.bottom));
             return true;
         }
+        // Stay well within OverlayPass's 32 MB total upload budget (leaving
+        // headroom for overlay commands, palette, and sprite staging) so an
+        // over-budget frame falls back to stock without closing Vulkan.
+        constexpr size_t kMaxOwnershipMaskBytes=24*1024*1024;
         if(layer.mask.Packed())
         {
             const uint32_t rowBytes=(out.width+7)/8;
             const size_t bytes=size_t(rowBytes)*out.height;
-            if(bytes>48*1024*1024-maskBytes)return Fail("ownership budget");
+            if(bytes>kMaxOwnershipMaskBytes-maskBytes)return Fail("ownership budget");
             maskBytes+=bytes;
             const size_t base=packedMasks.size();
             packedMasks.resize(base+bytes);
@@ -91,7 +95,7 @@ struct NativeWorldPlan
             packedMaskByteOffset.push_back(base);
             return true;
         }
-        if(area>48*1024*1024-maskBytes)return Fail("ownership budget");
+        if(area>kMaxOwnershipMaskBytes-maskBytes)return Fail("ownership budget");
         maskBytes+=area;
         out.maskMode=3;
         out.mask=layer.mask.data();

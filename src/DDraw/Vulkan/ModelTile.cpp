@@ -123,6 +123,8 @@ struct ModelTile::Resources
     std::vector<std::pair<uint64_t, CachedMesh>> stagedCacheMeshes;
     VkDeviceSize stagedCacheUsed = 0;
     bool hasStagedCache = false;
+    bool meshCacheResetPending = false;
+    uint32_t meshCacheResetCooldown = 0;
 
     // Reusable per-frame scratch containers to avoid steady-state heap churn.
     std::vector<DrawHeader> headers;
@@ -445,6 +447,8 @@ struct ModelTile::Resources
         meshCacheMemory = VK_NULL_HANDLE;
         meshCacheCapacity = 0;
         meshCacheUsed = 0;
+        meshCacheResetPending = false;
+        meshCacheResetCooldown = 0;
         cachedMeshes.clear();
         stagedCacheMeshes.clear();
         stagedCacheUsed = 0;
@@ -529,6 +533,17 @@ struct ModelTile::Resources
         drawBindings.resize(draws.size());
         vertexUploadBytes = 0;
 
+        // Safe to reset the per-slot cache here: LiveDevice::Present has
+        // already waited for this slot's fence before recording this frame.
+        if (meshCacheResetCooldown > 0) --meshCacheResetCooldown;
+        if (meshCacheResetPending && meshCacheResetCooldown == 0)
+        {
+            cachedMeshes.clear();
+            meshCacheUsed = 0;
+            meshCacheResetPending = false;
+            meshCacheResetCooldown = 120;
+        }
+
         // First pass: calculate total frame buffer size and reserve persistent mesh cache entries.
         VkDeviceSize frameUsed = VkDeviceSize(draws.size()) * sizeof(DrawHeader);
         struct StagedTable { const void* data; size_t bytes; VkDeviceSize offset; };
@@ -537,6 +552,8 @@ struct ModelTile::Resources
         std::vector<StagedMeshUpload> newCacheMeshes;
         std::unordered_map<uint64_t, CachedMesh> pendingCacheMeshes;
         VkDeviceSize tentativeCacheUsed = meshCacheUsed;
+        VkDeviceSize frameStagedMeshBytes = 0;
+        constexpr VkDeviceSize kMaxMeshStagePerFrame = 8 * 1024 * 1024;
 
         auto findOrAddTable = [&](std::vector<TableKey>& list, const void* ptr, size_t bytes, uint32_t& outOffset) -> bool
         {
@@ -619,14 +636,23 @@ struct ModelTile::Resources
                         const VkDeviceSize cacheEnd = AlignUp(cacheAtlasOff + atlasBytes, 16);
                         if (cacheEnd <= meshCacheCapacity && cacheAtlasOff + atlasBytes <= UINT32_MAX)
                         {
-                            CachedMesh entry{cacheVertOff, static_cast<uint32_t>(cacheAtlasOff), vertexBytes, atlasBytes};
-                            pendingCacheMeshes.emplace(model.meshSerial, entry);
-                            tentativeCacheUsed = cacheEnd;
-                            newCacheMeshes.push_back({model.meshSerial, model.vertices, vertexBytes, model.atlas, atlasBytes, cacheVertOff, cacheAtlasOff});
-                            drawBindings[n] = {meshCache, cacheVertOff};
-                            header.atlasOff = entry.atlasByteOffset;
-                            header.atlasSrc = 1;
-                            inPersistentCache = true;
+                            const VkDeviceSize meshBytes = vertexBytes + atlasBytes;
+                            if (frameStagedMeshBytes + meshBytes <= kMaxMeshStagePerFrame)
+                            {
+                                CachedMesh entry{cacheVertOff, static_cast<uint32_t>(cacheAtlasOff), vertexBytes, atlasBytes};
+                                pendingCacheMeshes.emplace(model.meshSerial, entry);
+                                tentativeCacheUsed = cacheEnd;
+                                frameStagedMeshBytes += meshBytes;
+                                newCacheMeshes.push_back({model.meshSerial, model.vertices, vertexBytes, model.atlas, atlasBytes, cacheVertOff, cacheAtlasOff});
+                                drawBindings[n] = {meshCache, cacheVertOff};
+                                header.atlasOff = entry.atlasByteOffset;
+                                header.atlasSrc = 1;
+                                inPersistentCache = true;
+                            }
+                        }
+                        else if (meshCacheResetCooldown == 0)
+                        {
+                            meshCacheResetPending = true;
                         }
                     }
                 }

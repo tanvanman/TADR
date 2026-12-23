@@ -250,6 +250,9 @@ namespace
 	// One tick: the engine's walker, this one, this one checked, this one, 64 ticks each in turn.
 	void __cdecl WalkAndMeasure()
 	{
+#if HARDWARE_RENDERER_ENABLE
+		FastParticles::Tick();
+#endif
 		const Phase phase = static_cast<Phase>((g_ticks / kBlock) % 4);
 		++g_ticks;
 		const unsigned objects = Count();
