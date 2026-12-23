@@ -37,7 +37,6 @@ namespace
 	const DWORD  kNoAnswer    = 0x004FD6F0u;    // what the create paths put in a slot's AimAnswer
 	const size_t kScanPlayer  = 0x00u;          // the weapon scan's object: its PlayerStruct*,
 	const size_t kScanCursor  = 0x39u;          //   and the last unit a scan passed
-	const size_t kShotPiece   = 0x62u;          // a projectile: the piece its burst's rounds leave from
 	const size_t kThreads     = 0x1Cu;          // a unit's script: its eight threads' records,
 	const size_t kThreadBytes = 0xA4u;          //   each this long, its first dword 0 when it is free
 	const size_t kAiWakeTick  = 0x0Du;          // the AI object at PlayerStruct::AiConfig: the tick it waits for
@@ -46,9 +45,6 @@ namespace
 	const size_t kSectionSum  = 0x25u;          //   and that section's stored checksum
 
 	// UnitStruct::UnitSelected, the unit's state bits
-	const DWORD kStateDying    = 0x4000u;
-	const DWORD kStateFireMask = 0x300000u;     // bits 20-21: 0 hold fire, 1 return fire, 2 fire at will
-	const DWORD kStateFireWill = 0x200000u;
 	const DWORD kStateRuns     = 0x80000000u;   // the scan passes only a unit with it
 
 	const int kCap  = ExtraWeapons::kCapacity;
@@ -445,7 +441,7 @@ namespace
 	void __stdcall AimOrigin(UnitStruct* unit, int* out, DWORD index)
 	{
 		const int i = static_cast<int>(index & 0xFFu);
-		if (i < 3 || i >= kCap)
+		if (i < 3 || i >= CountOf(unit))
 		{
 			EngineAimOrigin(unit, out, index);
 			return;
@@ -465,7 +461,7 @@ namespace
 	void __stdcall Muzzle(UnitStruct* unit, int* out, DWORD index, int piece)
 	{
 		const int i = static_cast<int>(index & 0xFFu);
-		if (i < 3 || i >= kCap)
+		if (i < 3 || i >= CountOf(unit))
 		{
 			EngineMuzzle(unit, out, index, piece);
 			return;
@@ -483,7 +479,7 @@ namespace
 	int __stdcall MuzzlePiece(UnitStruct* unit, DWORD index)
 	{
 		const int i = static_cast<int>(index & 0xFFu);
-		if (i < 3 || i >= kCap)
+		if (i < 3 || i >= CountOf(unit))
 			return EngineMuzzlePiece(unit, index);
 		Hit(C_NAMES);
 		int piece = 0;
@@ -547,7 +543,7 @@ namespace
 
 	// Four places take the targets of slots 0 to 2 away by hand, each of which now begins with one
 	// of these for the slots past them: the fire order for hold and return fire (0x403135, only of
-	// a slot that picks its own), the stop order (0x401C33), paralysis (0x402D4F) and the end of
+	// a slot that picks its own), the stop order (0x401C2E), paralysis (0x402D4F) and the end of
 	// the orders on event 0x10000 (0x43B84B).
 	void __cdecl OnClearPicked(UnitStruct* unit)
 	{
@@ -764,7 +760,7 @@ namespace
 				s->Flags &= ~UWS_Aiming;
 				continue;
 			}
-			const FireFn fire = reinterpret_cast<FireFn>(w->Unkn1);
+			const FireFn fire = reinterpret_cast<FireFn>(w->FireCallback);
 			if (!fire)
 				continue;
 			if (!ThreadFree(unit))                  // neither aimed nor fired in this tick
@@ -931,7 +927,7 @@ namespace
 				if (CanEngage(victim, attacker, 0))
 					ordered = AttackOrder(victim, attacker, 0);
 			}
-			if (!ordered && (victim->UnitSelected & kStateFireMask))
+			if (!ordered && (victim->UnitSelected & UnitFireMask_State))
 			{
 				for (int i = 0; i < count; ++i)
 					if (CanEngage(victim, attacker, i))
@@ -975,7 +971,7 @@ namespace
 		const DWORD state = unit->UnitSelected;
 		if (!(state & kStateRuns))
 			return;
-		if (locking ? !(state & kStateFireWill) : (state & kStateFireMask) != kStateFireWill)
+		if (locking ? !(state & UnitFireAtWill_State) : (state & UnitFireMask_State) != UnitFireAtWill_State)
 			return;
 		for (int i = 3; i < count; ++i)
 		{
@@ -1005,7 +1001,7 @@ namespace
 				else
 					ClearTarget(unit, i);
 			}
-			else if ((unit->UnitSelected & kStateFireMask) == kStateFireWill)
+			else if ((unit->UnitSelected & UnitFireMask_State) == UnitFireAtWill_State)
 			{
 				UnitStruct* const found = FindTarget(unit, i, 1);
 				if (found)
@@ -1094,7 +1090,7 @@ namespace
 	{
 		const int i = SlotNumber(unit, slot);
 		if (i >= 3)
-			At<WORD>(projectile, kShotPiece) = static_cast<WORD>(MuzzlePiece(unit, i));
+			static_cast<ProjectileStruct*>(projectile)->MuzzlePiece = static_cast<WORD>(MuzzlePiece(unit, i));
 		++g_fired[i];
 		return FireName(i);
 	}
@@ -1140,8 +1136,15 @@ namespace
 	// The FBI loader (0x42BF40) has stored weapon1..3: read weapon4.. and their bad-target masks.
 	// `tdf` is the reader the loader itself asks; `none` the null record it stores for an absent
 	// weapon.
+	bool OthersPatched();
+
+	// Whether this game's units keep three weapons, as every unit does without the module.
+	bool g_threeOnly;
+
 	void __cdecl OnLoadType(UnitDefStruct* def, void* tdf, WeaponStruct* none)
 	{
+		if (g_threeOnly)
+			return;
 		char key[32], value[132];
 		int count = 3;
 		WeaponStruct* weapon[kSide];
@@ -1214,7 +1217,7 @@ namespace
 	// defines (checksum 0) vanish, while the unit has those slots here.
 	void __cdecl OnChecksum(UnitDefStruct* def, void* tdf)
 	{
-		if (!def || !tdf)
+		if (!def || !tdf || g_threeOnly)        // the checksum of a game without the module
 			return;
 		char key[16];
 		for (int n = 4; n <= kCap; ++n)
@@ -1233,8 +1236,11 @@ namespace
 	// A new game's unit data is about to load (0x42D2E0's entry, on the loader thread): no type
 	// of the game before it keeps a record. The type array can come back at the same address, so
 	// a record's own pointer would not tell the two games apart.
+	//
+	// The recorder patches from the exe's entry point, after Install(): what it changed shows here.
 	void __cdecl OnUnitDataLoad()
 	{
+		g_threeOnly = OthersPatched();
 		InterlockedExchange(&g_anyExtended, 0);
 		for (TypeRecord* volatile& slot : g_typePages)
 		{
@@ -1582,10 +1588,7 @@ namespace
 			page = nullptr;
 		}
 	}
-}
 
-namespace ExtraWeapons
-{
 	// Places this module writes nothing to, but whose code its C stands in for or calls from a
 	// return address of its own. Anything there but the engine's bytes is another DLL's patch that
 	// the C would drop or mislead, so the module then stays out. The recorder's source has such
@@ -1612,6 +1615,37 @@ namespace ExtraWeapons
 		{ "the slot setup's call 0x4862C4",     0x004862C4u, 5, { 0xE8,0xA7,0x7D,0x01,0x00 } },
 	};
 
+	// Whether another DLL has patched one of our sites, or code our C stands in for or calls,
+	// since Install(). Logs the first it finds.
+	bool OthersPatchedAt(const char* name, DWORD at, const BYTE* expected, BYTE length)
+	{
+		if (std::memcmp(reinterpret_cast<const void*>(at), expected, length) == 0)
+			return false;
+		Log("another DLL has patched 0x%08X (%s): every unit keeps three weapons in this game", at, name);
+		return true;
+	}
+
+	bool OthersPatched()
+	{
+		size_t k = 0;
+		for (const Hook& h : g_hooks)
+			if (OthersPatchedAt(h.name, h.at, g_bytes[k++], h.length))
+				return true;
+		for (const Splice& s : g_splices)
+			if (OthersPatchedAt(s.name, s.at, g_bytes[k++], s.length))
+				return true;
+		for (const Patch& p : g_patches)
+			if (OthersPatchedAt(p.name, p.at, g_bytes[k++], p.length))
+				return true;
+		for (const Watched& w : g_watched)
+			if (OthersPatchedAt(w.name, w.at, w.stock, w.length))
+				return true;
+		return false;
+	}
+}
+
+namespace ExtraWeapons
+{
 	void Install()
 	{
 		if (g_installed)
@@ -1777,9 +1811,6 @@ namespace ExtraWeapons
 			out += '"';
 		}
 
-		const int kMostShots = 300;             // the engine's array of them (0x49D2BD)
-		const size_t kShotState = 0x69u;        // bit 1: over
-
 		void DescribeUnit(std::string& out, UnitStruct* unit)
 		{
 			const UnitDefStruct* const def = DefOf(unit);
@@ -1804,6 +1835,19 @@ namespace ExtraWeapons
 			}
 			out += "]}";
 		}
+	}
+
+	bool PatchAsAnotherDll()
+	{
+		BYTE* const at = reinterpret_cast<BYTE*>(0x0049E4ECu);      // add edx,eax: 03 D0, or 01 C2
+		DWORD old;
+		if (at[0] != 0x03 || at[1] != 0xD0 || !VirtualProtect(at, 2, PAGE_EXECUTE_READWRITE, &old))
+			return false;
+		at[0] = 0x01;
+		at[1] = 0xC2;
+		VirtualProtect(at, 2, old, &old);
+		FlushInstructionCache(GetCurrentProcess(), at, 2);
+		return true;
 	}
 
 	std::string Describe(const std::string& which)
@@ -1836,10 +1880,10 @@ namespace ExtraWeapons
 		UnitStruct* const end = main ? main->EndOfUnitsArray_p : nullptr;
 		bool any = false;
 		if (first && end > first && (all || wantedCount))
-			for (UnitStruct* unit = first + 1; unit < end; ++unit)
+			for (UnitStruct* unit = first + 1; unit <= end; ++unit)    // the last one is a unit too
 			{
 				const DWORD state = unit->UnitSelected;
-				if (!(state & UnitAlive_State) || (state & kStateDying) || !DefOf(unit))
+				if (!(state & UnitAlive_State) || (state & UnitDying_State) || !DefOf(unit))
 					continue;
 				bool want = all;
 				for (size_t k = 0; k < wantedCount && !want; ++k)
@@ -1855,17 +1899,17 @@ namespace ExtraWeapons
 		any = false;
 		// The shots in flight of units with more than three weapons: the piece a burst goes on from,
 		// and how high above its unit the shot began, which is where the muzzle was.
-		const int shots = main && main->Projectiles ? min(max(main->NumProjectiles, 0), kMostShots) : 0;
+		const int shots = main && main->Projectiles ? max(main->NumProjectiles, 0) : 0;
 		for (int i = 0; i < shots; ++i)
 		{
 			ProjectileStruct* const shot = main->Projectiles + i;
 			UnitStruct* const unit = shot->AttackerUnitPtr;
-			if ((At<BYTE>(shot, kShotState) & 2u) || !shot->Weapon || !first || unit <= first || unit >= end || Count(unit) <= 3)
+			if (shot->Inactive.Inactive || !shot->Weapon || !first || unit <= first || unit > end || Count(unit) <= 3)
 				continue;
 			jp(&out, "%s{\"unit\":%d,\"weapon\":", any ? "," : "", unit->UnitInGameIndex);
 			any = true;
 			Name(out, shot->Weapon->WeaponName, 32);
-			jp(&out, ",\"piece\":%d,\"up\":%d}", At<WORD>(shot, kShotPiece), (shot->ZPosStart - *reinterpret_cast<const int*>(&unit->ZPos__)) >> 16);
+			jp(&out, ",\"piece\":%d,\"up\":%d}", shot->MuzzlePiece, (shot->ZPosStart - *reinterpret_cast<const int*>(&unit->ZPos__)) >> 16);
 		}
 		out += "]}";
 		return out;

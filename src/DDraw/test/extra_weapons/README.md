@@ -5,7 +5,7 @@
 
 ```
 python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>   # the first time: makes the instance xw-ota
-python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the four skirmish games
+python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the five skirmish games
 python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the four network games
 python3 src/DDraw/test/extra_weapons/ingame.py --only extended --no-build    # one game, the DLL as last built
 python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instance>
@@ -13,7 +13,7 @@ python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instanc
 
 It exits with 0 when every check passed, 1 when one failed, 2 when the run itself broke. The
 replies, the scenarios and the report are left in `extra_weapons/` in the instance's folder
-(`--out` to change it). The four games without `--join` take about four minutes, all eight about
+(`--out` to change it). The five games without `--join` take about four minutes, all nine about
 seven. `--only` with each game's name splits them, on an instance each, to run two at a time.
 
 `EXTRA_WEAPONS_ENABLE` is 0 in every mod's config, and a switch is turned on in its config file
@@ -52,6 +52,10 @@ save loaded in a game started afresh. It must reach play with no crash, the towe
 eight slots, and weapons 4 and up must fire again: at will for the Peewee, and for the tower once
 its order is given again.
 
+**`patched`.** Once the game is at its menu the pipe's `fake_patch` changes an instruction of the aim
+loop, as a recorder's plugin would, which patches after this DLL is loaded. The tower of eight
+lasers must have three weapons and fire them, and the log must name the place.
+
 **`scenes`.** Eight small situations, a scenario file each, applied one over the other in one game:
 an array slot that had a unit with sixteen weapons gets one with four.
 
@@ -63,8 +67,8 @@ an array slot that had a unit with sixteen weapons gets one with four.
 | `return-fire` | on return fire, eight weapons answer the tower that hit theirs, and leave the idle building beside it alone; told to stop, all let go |
 | `mixed` | a short weapon in slot 5 does not end an attack on ground that weapon 1 reaches; a `commandfire` weapon in slot 4 stays silent; a burst goes on from its own muzzle, with no `Weapon4` in the unit |
 | `guard` | who shoots a guarded building gets both guns of its guard turned on it, a Peewee's and an aircraft's |
-| `paralysis` | a paralysed tower lets the ground it was ordered to shoot go, with every weapon |
 | `hold-fire` | told to hold fire (Ctrl+A, F), all eight weapons let their target go |
+| `paralysis` | a paralysed tower lets the ground it was ordered to shoot go, with every weapon |
 
 **`battle`.** A skirmish as it is played: both commanders, the computer's player at work, and two
 armies of kbots, 24 of each side's with a fourth gun, walking into each other between towers of
@@ -76,8 +80,8 @@ computer builds, nothing crashes.
 both ways, both sides lose units, and the two games agree on what is left.
 
 **`forged`, with `--join NAME`.** The host's game sends shots with wrong numbers, through the pipe's
-`fake_shot`: four in the battle room, where there are no units yet, and eight in play with a wrong
-unit, target or slot. The joiner must refuse each, play the right one that follows, and not crash:
+`fake_shot`: four in the battle room, where there are no units yet, and nine in play with a wrong
+unit, target, slot or weapon. The joiner must refuse each, play the right one that follows, and not crash:
 without the check the first of them crashes it.
 
 **`network`, with `--join NAME`.** `NAME` is a second instance of the same game; a network game
@@ -116,7 +120,7 @@ light laser tower, the Peewee, the fusion plant, the kbot lab, the A.K.). Each m
 base unit's own first weapon. In Escalation the eight lasers must only outdo one tower: its tower
 script holds a flag in `FirePrimary` that every `AimPrimary` waits on, and the copies share it.
 
-## The pipe's `weapons` and `fake_shot` commands
+## The pipe's `weapons`, `fake_shot` and `fake_patch` commands
 
 `tadr-cli pipe NAME weapons all` (debug-pipe builds with the switch on): one line of JSON with the
 module's counters, the shots launched by slot, the `ExtraWeaponFired` messages sent, held back,
@@ -126,3 +130,6 @@ stock, aimed). `weapons 12 15` gives the units of those indices.
 
 `tadr-cli pipe NAME fake_shot SHOOTER TARGET SLOT WEAPON_ID` sends the other players an
 `ExtraWeaponFired` message with those numbers, right or wrong, in the battle room or in play.
+
+`tadr-cli pipe NAME fake_patch` rewrites one instruction of the aim loop (`0x49E4EC`) in its other
+encoding: the patch of another DLL, for the module to notice when the next game loads.

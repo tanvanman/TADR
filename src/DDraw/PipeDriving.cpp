@@ -1015,6 +1015,7 @@ static const Command s_commands[] = {
 #if EXTRA_WEAPONS_ENABLE
 	{ "weapons", PipeWhere::Play, 10000 },
 	{ "fake_shot", PipeWhere::Any, 5000 },  // the battle room too
+	{ "fake_patch", PipeWhere::Any, 5000 }, // the menu, before a game loads its units
 #endif
 	{ "scenario_apply", PipeWhere::Play, 60000 },
 };
@@ -1170,6 +1171,8 @@ std::string PipeDriving::Execute(const std::string& line, PipePoint at, std::uni
 		std::getline(iss, which);
 		return "OK " + ExtraWeapons::Describe(which);
 	}
+	if (cmd == "fake_patch")
+		return ExtraWeapons::PatchAsAnotherDll() ? "OK patched" : "ERR not patched";
 	if (cmd == "fake_shot")
 	{
 		unsigned shooter, target, slot, weapon;

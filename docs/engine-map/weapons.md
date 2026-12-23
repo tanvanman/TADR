@@ -1603,8 +1603,9 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   pointer is at hand). The aim script's name is `[n*4+0x509688]` (`0x49E370`). The query names are
   the strings at `0x505284`, `0x505274`, `0x505264` (`QueryPrimary`, `QuerySecondary`,
   `QueryTertiary`) and the aim-from names those at `0x5052B8`, `0x5052A4`, `0x505294`
-  (`AimFromPrimary`, `AimFromSecondary`, `AimFromTertiary`). The setup scales the height of the
-  muzzle over the aim-from piece by the double at `0x4FDA98`, 1.25, into slot `+0x10`.
+  (`AimFromPrimary`, `AimFromSecondary`, `AimFromTertiary`). The setup scales how far the
+  muzzle lies from the aim-from piece along the map's z (`0x49E0FB..0x49E105`, the third dword of
+  each point) by the double at `0x4FDA98`, 1.25, into slot `+0x10`.
 - **Reach `0x49AA80` and can-engage `0x49ABB0` use the slot's number once**, to fetch the weapon
   (`0x49AAA8 mov ebx,[edx+ecx*4+0x10]`; `0x49ABC6 shl ecx,3; sub ecx,eax; mov edi,[esi+ecx*4+0x10]`),
   and so does the target finder `0x40B7B0` (`0x40B965..0x40B96E`), which also takes the type's

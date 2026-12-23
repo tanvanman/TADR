@@ -175,7 +175,7 @@ struct PlayerStruct
 struct WeaponStruct {
   char WeaponName[0x20];
   char WeaponDescription[0x40];
-  int Unkn1;                       // 0x60: Fire_CallBack
+  int FireCallback;                // 0x60: the function that fires the weapon, one of four (0x49D580, 0x49D9C0, 0x49DB70, 0x49DD60)
   int pDamageArray;                // 0x64
   // 0x68: the divisor in UNITS_FireProjectile_Ballistic @0049CE6A. It is ZERO
   // for WeaponsTypedefArray[0], the "no weapon" entry that an unarmed unit's
@@ -838,7 +838,9 @@ struct ProjectileStruct {
 	short YTurn;
 	char data2a[0x16];          // 0x3C
 	UnitStruct *AttackerUnitPtr;// 0x52  set by engine in WEAPONS_ProjectileDamage
-	char data2b[0x10];          // 0x56
+	char data2b[0x0C];          // 0x56
+	unsigned short MuzzlePiece; // 0x62: the piece the shot left from (stored at 0x49C833); a burst's later rounds leave from it (0x49B7D6)
+	char data2c[2];             // 0x64
 	char myLos_PlayerID;        // 0x66
 	short int field_67;
 
@@ -1075,7 +1077,10 @@ enum UnitSelectState
 	UnitValid2_State         = 0x20,
 	UnitInSight_State        = 0x40,
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
+	UnitDying_State          = 0x00004000,
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
+	UnitFireMask_State       = 0x00300000,
 	UnitAlive_State          = 0x10000000  // FUN_00485a40 (0x485A70): live unit slot
 };
 
@@ -1088,7 +1093,7 @@ struct UnitWeaponSlot {
   void *AimAnswer;             // 0x04: the vtable 0x4FD6F0 of the two-dword object an aim script answers through; AimComplete is its second dword
   unsigned int AimComplete;    // 0x08: non-zero once the aim script has finished
   WeaponStruct *Weapon;        // 0x0C: written only by the slot init
-  int ZOffset;                 // 0x10: the muzzle's height over the aim-from piece, times 1.25 (0x49E070)
+  int ZOffset;                 // 0x10: how far the muzzle lies from the aim-from piece along the map's z, times 1.25 (0x49E0FB..0x49E11B)
   unsigned short Reload;       // 0x14: ticks until the next shot
   unsigned short AimHeading;   // 0x16
   unsigned short AimPitch;     // 0x18
@@ -2272,21 +2277,17 @@ static_assert(offsetof(UnitWeaponSlot, AimAnswer)             == 0x04,   "UnitWe
 static_assert(offsetof(UnitWeaponSlot, ZOffset)               == 0x10,   "UnitWeaponSlot.ZOffset");
 static_assert(offsetof(UnitWeaponSlot, Reload)                == 0x14,   "UnitWeaponSlot.Reload");
 static_assert(offsetof(UnitStruct, Turn)                      == 0x64,   "UnitStruct.Turn (the heading is its Y, +0x66)");
-static_assert(offsetof(UnitStruct, XPos__)                    == 0x6A,   "UnitStruct position");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UnitType");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
 static_assert(offsetof(UnitStruct, UnkPTR2)                   == 0x9A,   "UnitStruct script object");
 static_assert(offsetof(UnitStruct, UnitID)                    == 0xA6,   "UnitStruct.UnitID");
 static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
 static_assert(offsetof(UnitStruct, PendingEvents)             == 0xBA,   "UnitStruct.PendingEvents");
-static_assert(offsetof(UnitStruct, BuildWorkFlags)            == 0xBB,   "UnitStruct.BuildWorkFlags");
 static_assert(offsetof(UnitStruct, ResourceObject)            == 0xBC,   "UnitStruct.ResourceObject");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr1)          == 0xEC,   "UnitStruct.Owner_PlayerPtr1");
 static_assert(offsetof(UnitStruct, ThisPlayer_ID)             == 0xF4,   "UnitStruct.ThisPlayer_ID");
 static_assert(offsetof(UnitStruct, LastDamageType)            == 0xF5,   "UnitStruct.LastDamageType");
-static_assert(offsetof(UnitStruct, Nanoframe)                 == 0x104,  "UnitStruct.Nanoframe");
 static_assert(offsetof(UnitStruct, Health)                    == 0x108,  "UnitStruct.Health");
-static_assert(offsetof(UnitStruct, cIsCloaked)                == 0x10E,  "UnitStruct activation bits");
 static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDefStruct.weapon1");
 static_assert(offsetof(UnitDefStruct, weapon3)                == 0x1F6,  "UnitDefStruct.weapon3");
 static_assert(offsetof(UnitDefStruct, wpri_badTargetCategory_MaskAryPtr) == 0x231, "UnitDefStruct bad-target masks");
@@ -2294,7 +2295,7 @@ static_assert(offsetof(UnitDefStruct, wspe_badTargetCategory_MaskAryPtr) == 0x23
 static_assert(offsetof(UnitDefStruct, noChaseCategory_MaskAryPtr)        == 0x23D, "UnitDefStruct.noChaseCategory");
 static_assert(offsetof(UnitDefStruct, UnitTypeMask_0)         == 0x241,  "UnitDefStruct.UnitTypeMask_0");
 static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
-static_assert(offsetof(WeaponStruct, Unkn1)                   == 0x60,   "WeaponTypedef fire function");
+static_assert(offsetof(WeaponStruct, FireCallback)            == 0x60,   "WeaponTypedef fire function");
 static_assert(offsetof(WeaponStruct, energypershot)           == 0xC0,   "WeaponTypedef.energypershot");
 static_assert(offsetof(WeaponStruct, metalpershot)            == 0xC4,   "WeaponTypedef.metalpershot");
 static_assert(offsetof(WeaponStruct, minbarrelangle)          == 0xC8,   "WeaponTypedef.minbarrelangle");
@@ -2306,9 +2307,10 @@ static_assert(offsetof(PlayerStruct, UnitsAry_End)            == 0x6B,   "Player
 static_assert(offsetof(PlayerStruct, AiConfig)                == 0x74,   "PlayerStruct.AiConfig");
 static_assert(offsetof(PlayerStruct, AllyFlagAry)             == 0x108,  "PlayerStruct.AllyFlagAry");
 static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
+static_assert(offsetof(ProjectileStruct, MuzzlePiece)         == 0x62,   "ProjectileStruct.MuzzlePiece");
+static_assert(offsetof(ProjectileStruct, Inactive)            == 0x69,   "ProjectileStruct.Inactive");
 static_assert(offsetof(ProjectileStruct, data0_1)             == 0x04,   "ProjectileStruct position (three 16.16 dwords)");
 static_assert(offsetof(TAdynmemStruct, EndOfUnitsArray_p)     == 0x1435B,"TAdynmemStruct.EndOfUnitsArray_p");
-static_assert(offsetof(TAdynmemStruct, GameTime)              == 0x38A47,"TAdynmemStruct.GameTime");
 static_assert(offsetof(TAdynmemStruct, Weapons)               == 0x2CF3, "TAdynmemStruct.Weapons");
 static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
 static_assert(offsetof(TAdynmemStruct, BeginUnitsArray_p)     == 0x14357,"TAdynmemStruct.BeginUnitsArray_p");

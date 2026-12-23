@@ -36,10 +36,14 @@
 // ALL OR NOTHING. Install() compares every site with the bytes of the stock TotalA.exe and builds
 // every stub before it writes anything. If a site differs (another exe, or another patch already
 // there), or a write does not read back, nothing stays patched and one log line says which site.
-// It needs TABugFix's interceptor search (0x49D120) and TargetCandidates' scan calls in place,
-// and it stays out as well where another DLL has patched code its C stands in for or calls (the
-// aim loop, the lob solver, the interceptor search's call, the slot setup's calls): the
-// recorder's source has plugins that would, the recorder DLLs TADR ships do not.
+// It needs TABugFix's interceptor search (0x49D120) and TargetCandidates' scan calls in place.
+//
+// ANOTHER DLL'S PATCHES. The recorder patches after every DllMain, so after Install(). Each time a
+// game loads its unit types the sites are compared again, and with them the code this module's C
+// stands in for or calls (the aim loop, the lob solver, the interceptor search's call, the slot
+// setup's calls). If any has changed, no type of that game gets a fourth weapon or the checksum of
+// one, and one log line says why. The recorder's source has plugins that would change them, the
+// recorder DLLs TADR ships do not.
 //
 // The tables are pages allocated as types and units come. A page that cannot be had is this
 // machine's alone: the type then keeps three weapons here (logged), or the unit's extra slots
@@ -104,6 +108,10 @@ namespace ExtraWeapons
 	// ("all", or unit indices separated by spaces; none without either), as one line of JSON.
 	// Game thread only.
 	std::string Describe(const std::string& which);
+
+	// For the pipe's `fake_patch` command: changes the aim loop as another DLL's patch would, to the
+	// same instruction in its other encoding.
+	bool PatchAsAnotherDll();
 #endif
 }
 

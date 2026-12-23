@@ -3,7 +3,7 @@
 tadr-cli (.agents/skills/tadr-drive). README.md beside this file says what each game checks.
 
     python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>    the first time: makes the instance
-    python3 src/DDraw/test/extra_weapons/ingame.py                                the four skirmish games, every check
+    python3 src/DDraw/test/extra_weapons/ingame.py                                the five skirmish games, every check
     python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the four network games
     python3 src/DDraw/test/extra_weapons/ingame.py --only extended --keep         one of them; the game left running
 
@@ -23,8 +23,10 @@ extended  Three unit types are made on the fly from stock ones (their .fbi with 
           target has left. At its end the game is saved, ended, and the save loaded in a game
           started afresh.
 
+patched   Another DLL patches the aim loop after the module installed: the units keep three weapons.
+
 scenes    The scenario files of scenarios/, one over the other in one game: towers, peewees, bad-target,
-          return-fire, mixed, guard, paralysis, hold-fire. README.md has a line for each.
+          return-fire, mixed, guard, hold-fire, paralysis. README.md has a line for each.
 
 battle    A skirmish as it is played, with the computer's player: scenarios/battle.json.
 
@@ -80,7 +82,7 @@ OWN_C_PATHS = ("start", "aim", "names", "retaliate", "scan", "helpers", "splice"
 
 
 NETWORK_GAMES = ("network", "versus", "forged", "mismatch")
-GAMES = ("stock", "extended", "scenes", "battle", *NETWORK_GAMES)
+GAMES = ("stock", "extended", "patched", "scenes", "battle", *NETWORK_GAMES)
 SAVE = "xw8"            # the saved game's name
 
 
@@ -693,6 +695,31 @@ def no_crash(report, where, *names):
     report.check(f"{where}: no crash", all("no crash" in text for text in said.values()), " / ".join(t.splitlines()[0] for t in said.values() if t))
 
 
+def patched_game(a, dll, out, report):
+    """Another DLL patches the aim loop after this one was loaded, as a recorder would: the units keep
+    three weapons, and the game is played. The patch is the engine's own `add edx,eax` in its other
+    encoding, so nothing but the module's check can tell."""
+    cli("launch", a.instance, "--headless", "--res", "1024x768", "--map", SCENE_MAP, "--speed", "10", "--dll", dll,
+        "--player", "0:1:0:0", "--player", "1:2:1:1")
+    try:
+        said = cli("pipe", a.instance, "fake_patch").strip()
+        if "patched" not in said or "ERR" in said:
+            die(f"fake_patch answered {said!r}")
+        cli("skirmish", a.instance, "--mapping", "mapped", "--los", "permanent")
+        at = scenario(a.instance, "hold-fire")
+        seen = watch(a.instance, 3)
+        log = [line for line in log_lines(core.Inst(a.instance)) if "another DLL" in line]
+        no_crash(report, "patched", a.instance)
+    finally:
+        if not a.keep:
+            cli("quit", a.instance, check=False, timeout=120)
+    (out / "weapons.json").write_text(json.dumps(seen[-1], indent=1))
+    report.check("patched: the log names the place", len(log) == 1 and "0x0049E4EC" in log[0], "; ".join(log))
+    tower = seen[-1]["by_index"][at["tower"]]
+    report.check("patched: a tower of eight lasers has three, and no type more", len(tower["slots"]) == 3 and seen[-1]["extended"] is False, f"{len(tower['slots'])} weapons")
+    report.check("patched: it fires them", shot_slots(seen, at["tower"]) == {1, 2, 3}, f"fired: {sorted(shot_slots(seen, at['tower']))}")
+
+
 def scenes_game(a, dll, out, report):
     """The small scenario files one after the other in one game, each over the units of the one
     before: so an array slot that had a unit with sixteen weapons gets one with four.
@@ -771,13 +798,6 @@ def scenes_game(a, dll, out, report):
             aims = {n: {s["target"] for x in seen if at[guard] in x["by_index"] for s in x["by_index"][at[guard]]["slots"] if s["i"] + 1 == n} - {0} for n in (1, 4)}
             report.check(f"guard: {what} that takes no attack order turns both guns on who shoots what it guards", all(a == {at[raider]} for a in aims.values()), f"by weapon: {aims}, the raider is {at[raider]}")
 
-        at, seen = scene("paralysis", a.seconds)
-        held = [on_target(x, at["tower"]) for x in seen if at["tower"] in x["by_index"]]
-        first = next((n for n, h in enumerate(held) if h), len(held))
-        let_go = [h for h in held[first:] if 1 not in h]
-        report.check("paralysis: a paralysed tower lets the ground it was ordered to shoot go, with every weapon", held[first:first + 1] == [[1, 2, *range(4, 9)]] and let_go and not any(let_go),
-                     f"on it before: {held[first:first + 1]}; after: {max(let_go, key=len, default=None)}, in {len(let_go)} samples")
-
         at, seen = scene("hold-fire", 3)
         busy = on_target(seen[-1], at["tower"])
         cli("keys", a.instance, "ctrl+a")
@@ -785,7 +805,15 @@ def scenes_game(a, dll, out, report):
         after = watch(a.instance, 3)
         idle = [on_target(x, at["tower"]) for x in after[1:]]
         report.check("hold-fire: told to hold its fire, all eight weapons let their target go", busy == list(range(1, 9)) and not any(idle), f"on a target before: {busy}; after: {max(idle, key=len)}")
-        seen = kept["hold-fire"] = seen + after
+        kept["hold-fire"] = seen + after
+
+        # The last one: a paralysing shot still in flight would hit the next scene's unit in its place.
+        at, seen = scene("paralysis", a.seconds)
+        held = [on_target(x, at["tower"]) for x in seen if at["tower"] in x["by_index"]]
+        first = next((n for n, h in enumerate(held) if h), len(held))
+        let_go = [h for h in held[first:] if 1 not in h]
+        report.check("paralysis: a paralysed tower lets the ground it was ordered to shoot go, with every weapon", held[first:first + 1] == [[1, 2, *range(4, 9)]] and let_go and not any(let_go),
+                     f"on it before: {held[first:first + 1]}; after: {max(let_go, key=len, default=None)}, in {len(let_go)} samples")
         counters_clean(report, seen[-1], "scenes")
         no_crash(report, "scenes", a.instance)
     finally:
@@ -837,14 +865,14 @@ def forged_game(a, dll, out, report):
         report.check("forged: the joiner's game refused every shot sent to the battle room, and came into play", before["messages"]["refused"] == len(bad_room), f"sent {len(bad_room)}, refused {before['messages']['refused']}")
         tower = at["host_tower"]                # eight weapons: 0 to 7
         stock = next(u["index"] for u in before["units"] if u["type"] == "ARMPW")
-        bad_play = [(0, 0, 3, 80), (65535, 0, 3, 80), (18800, 0, 7, 80), (tower, 65535, 3, 80), (tower, 0, 2, 80), (tower, 0, 8, 80), (tower, 0, 255, 80), (stock, 0, 3, 80)]
+        bad_play = [(0, 0, 3, 80), (65535, 0, 3, 80), (18800, 0, 7, 80), (tower, 65535, 3, 80), (tower, 0, 2, 80), (tower, 0, 8, 80), (tower, 0, 255, 80), (stock, 0, 3, 80), (tower, 0, 7, 81)]
         for numbers in bad_play:
             forge(a.instance, *numbers)
         forge(a.instance, tower, 0, 7, 80)      # and a right one
         time.sleep(1)
         after = weapons(a.join)
         refused, played = (after["messages"][k] - before["messages"][k] for k in ("refused", "received"))
-        report.check("forged: in play it refused each with a wrong unit, target or slot", refused == len(bad_play), f"sent {len(bad_play)}, refused {refused}")
+        report.check("forged: in play it refused each with a wrong unit, target, slot or weapon", refused == len(bad_play), f"sent {len(bad_play)}, refused {refused}")
         report.check("forged: and played those with right numbers", played >= 1, f"played {played}")
         time.sleep(2)
         agree = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "check", a.instance], capture_output=True, text=True, timeout=300)
@@ -989,9 +1017,11 @@ def main():
             stock_game(a, dll, ground, out / "stock", report)
         if a.only in ("", "extended"):
             extended_game(a, dll, ground, types, out / "extended", report)
-        if a.only in ("", "scenes", "battle"):
+        if a.only in ("", "patched", "scenes", "battle"):
             scene_types(types)
         types.vfs.close()
+        if a.only in ("", "patched"):
+            patched_game(a, dll, out / "patched", report)
         if a.only in ("", "scenes"):
             scenes_game(a, dll, out / "scenes", report)
         if a.only in ("", "battle"):

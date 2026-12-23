@@ -77,13 +77,7 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 #endif
     if (!shooter || shooter->IsUnit == 0) return nullptr;
 
-    // UnitStruct embeds three UnitWeapon-shaped sub-records starting at
-    // offset 0x10 (Weapon1 ptr), stride 0x1C. Match Ghidra's layout used by
-    // the engine's ReceiveWeaponFired (UnitWeapons + slot * sizeof(UnitWeapon)).
-    constexpr size_t kUnitWeaponStride = 0x1C;
-    constexpr size_t kFirstWeaponPtrOffset = 0x10;
-    const size_t off = kFirstWeaponPtrOffset + (size_t)weaponSlot * kUnitWeaponStride;
-    return *(WeaponStruct**)((char*)shooter + off);
+    return shooter->WeaponSlots[weaponSlot].Weapon;
 }
 
 // ---- send-side: HAPI_BroadcastMessage entry hook ---------------------------
@@ -207,18 +201,21 @@ void HandleWeaponFiredExt(unsigned /*fromDpid*/, const void* buf)
 #if EXTRA_WEAPONS_ENABLE
 // Whether a shot can be handed to the engine's receiver, which goes by the message's numbers
 // without a test: the shooter's (+0x21) and the target's (+0x1F, 0 for none) into the unit array,
-// and the slot's (+0x23). The engine takes a 0x0D only while a game is in play (state 6: its table
-// at 0x512BC0, tested at 0x45473F), but the chat this one travels in at any time, and there is no
-// unit array before a game or after it.
-bool ShotFits(const uint8_t* packet0D)
+// and the slot's (+0x23). The weapon must be that slot's: the engine picks the kind of shot from
+// the message's weapon and its speed and range from the slot's. The engine takes a 0x0D only while
+// a game is in play (state 6: its table at 0x512BC0, tested at 0x45473F), but the chat this one
+// travels in at any time, and there is no unit array before a game or after it.
+bool ShotFits(const uint8_t* packet0D, unsigned weaponId)
 {
     TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
     if (!ta || ta->State_GUI_CallBack != 6 || !ta->BeginUnitsArray_p || !ta->Projectiles)
         return false;
     const unsigned target = *(const uint16_t*)(packet0D + 0x1F), shooter = *(const uint16_t*)(packet0D + 0x21);
     const int slot = packet0D[0x23];
-    return shooter != 0 && shooter < ta->UnitArraySlots && target < ta->UnitArraySlots
-        && slot >= 3 && ExtraWeapons::Slot(&ta->BeginUnitsArray_p[shooter], slot);
+    if (shooter == 0 || shooter >= ta->UnitArraySlots || target >= ta->UnitArraySlots || slot < 3)
+        return false;
+    const UnitWeaponSlot* const s = ExtraWeapons::Slot(&ta->BeginUnitsArray_p[shooter], slot);
+    return s && s->Weapon && WeaponIdOverflow::GetId(s->Weapon) == static_cast<int>(weaponId);
 }
 
 // The same for a shot of a weapon past the third. Without ExtraWeapons in place the engine's
@@ -228,7 +225,7 @@ void HandleExtraWeaponFired(unsigned /*fromDpid*/, const void* buf)
     const WeaponFiredExtMessage* m = (const WeaponFiredExtMessage*)buf;
     if (!m || !IsWeaponFiredExtMessage(*m, ChatHijackId::ExtraWeaponFired) || !ExtraWeapons::Installed())
         return;
-    if (!ShotFits(m->packet0D))
+    if (!ShotFits(m->packet0D, m->fullWeaponId))
     {
         ++g_extraRefused;
         return;

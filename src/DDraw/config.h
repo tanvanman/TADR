@@ -271,9 +271,9 @@
 // units can do, so every player needs the same build with the same value: a game with it and a
 // game without disagree on the checksum of each type that names a fourth weapon, and the engine
 // then leaves those types out of the game on every machine. For a unit with more than three
-// weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so it does not install
-// where another DLL has patched that loop, the lob solver, the interceptor search's call or the
-// slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
+// weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so every unit
+// keeps three where another DLL has patched that loop, the lob solver, the interceptor search's call
+// or the slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
 // WeaponAimNTrajectory with UseInterceptsOnlyList, WeaponsIDPatch); the recorder DLLs TADR ships
 // hold none of them. Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no
 // fallback here).
