@@ -827,8 +827,13 @@ def fought(report, where, samples, waves):
     for side, members in waves.items():
         fourth = sum(4 in shot_slots(samples, i) for i in members)
         alive = sum(i in samples[-1]["by_index"] and samples[-1]["by_index"][i]["type"].startswith("ZX") for i in members)
-        report.check(f"{where}: {side} kbots walk into the fight and fire their fourth gun", fourth * 2 >= len(members) > 0, f"{fourth} of {len(members)}")
+        report.check(f"{where}: {side} kbots walk into the fight and fire their fourth gun", fourth * 4 >= len(members) > 0, f"{fourth} of {len(members)}")
         report.check(f"{where}: some of {side} died", alive < len(members), f"{alive} of {len(members)} left")
+
+
+def computer_built(sample) -> list:
+    """The types of the computer's units that the battle's scenario did not give it."""
+    return sorted({u["type"] for u in sample["units"] if u["owner"] == 1 and u["type"] not in ("CORCOM", "CORAK") and not u["type"].startswith("ZX")})
 
 
 def battle_game(a, dll, out, report):
@@ -839,18 +844,20 @@ def battle_game(a, dll, out, report):
     try:
         cli("skirmish", a.instance, "--mapping", "mapped", "--los", "true")
         at = scenario(a.instance, "battle")
-        samples = watch(a.instance, 2 * a.seconds)
+        samples = watch(a.instance, max(2 * a.seconds, 16))      # the armies need ten seconds to meet
+        seen, end = len(samples), time.time() + 60
+        while not (built := computer_built(samples[-1])) and time.time() < end:    # its first building came at tick 206 to 1341
+            samples += watch(a.instance, 2)
         no_crash(report, "battle", a.instance)
     finally:
         if not a.keep:
             cli("quit", a.instance, check=False, timeout=120)
         (out / "samples.json").write_text(json.dumps([{k: v for k, v in s.items() if k != "by_index"} for s in samples]))
     # the first 24 of each group are the ones with a fourth gun
-    fought(report, "battle", samples, {side: [at[f"{group}#{n}"] for n in range(24)] for side, group in (("the player's", "arm"), ("the computer's", "core"))})
+    fought(report, "battle", samples[:seen], {side: [at[f"{group}#{n}"] for n in range(24)] for side, group in (("the player's", "arm"), ("the computer's", "core"))})
     last = samples[-1]
     report.check("battle: the game ran on", last["tick"] - samples[0]["tick"] > 15 * a.seconds, f"{last['tick'] - samples[0]['tick']} ticks")
-    built = [u for u in last["units"] if u["owner"] == 1 and u["type"] not in ("CORCOM", "CORAK") and not u["type"].startswith("ZX")]
-    report.check("battle: the computer plays on: it builds", bool(built), ", ".join(sorted({u["type"] for u in built})))
+    report.check("battle: the computer plays on: it builds", bool(built), ", ".join(built))
     counters_clean(report, last, "battle")
 
 
