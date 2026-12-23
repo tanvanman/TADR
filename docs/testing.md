@@ -33,6 +33,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `net-frame` | `NetFrame.h` | g++ | 5 s | Unpacking a network frame: what the engine unpacks, and never out of its buffers |
 | `net-transport` | `NetTransportGuard.*`, `NetFrame.h`, `StockCode.h`, `FunctionPatch.*` | MSVC, TotalA.exe | 15 s | The transport checks against the exe's own receive code |
 | `player-info` | `PlayerInfo*.*` | g++ | 5 s | Names, colours, sides, limits and unit lists other players send |
+| `player-info-exe` | `PlayerInfo*.*`, `StockCode.h` | MSVC, TotalA.exe | 15 s | The unit types of a battle room, against the exe's own receive code |
 | `unit-message` | `UnitMessage*.*` | g++ | 5 s | Which messages about units are refused, and that no honest one is |
 | `unit-state` | `UnitState*.*` | g++ | 15 s | The unit state stream (0x2C) |
 | `peer-message` | `PeerMessageChecks.h`, `whiteboard.*` | g++ | 5 s | tdraw's own messages: whiteboard, votes, .take, file checks |
@@ -90,9 +91,9 @@ They test the DLL you built last, not your sources, and tell you when a source i
 
 Three layers, cheapest first:
 
-1. The **offline tests** (`net-frame`, `net-transport`, `player-info`, `unit-message`, `unit-state`, `peer-message`)
-   give each check good and damaged messages. Most of them compare it with the engine's own handling, written
-   a second time from the disassembly. `net-transport` runs the exe's own code.
+1. The **offline tests** (`net-frame`, `net-transport`, `player-info`, `player-info-exe`, `unit-message`, `unit-state`,
+   `peer-message`) give each check good and damaged messages. Most of them compare it with the engine's own
+   handling, written a second time from the disassembly. `net-transport` and `player-info-exe` run the exe's own code.
 2. **`net-play`** plays ordinary games. The peers must agree on every unit, and no check may act: one that drops an
    honest message fails here. `--only fight,transport` picks from its games.
 3. **`net-fuzz`** alters the messages a running game receives. By default it alters the messages about units;

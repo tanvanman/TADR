@@ -3386,9 +3386,9 @@ address	kind	name
 0x4E38E0	function	
 0x4E3930	function	
 0x4E39A0	function	
-0x4E39B0	function	
+0x4E39B0	function	Lockit_ctor
 0x4E3A40	function	
-0x4E3A70	function	
+0x4E3A70	function	Lockit_dtor
 0x4E3A90	function	
 0x4E3BC0	function	
 0x4E3C00	function	

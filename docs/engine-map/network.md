@@ -1174,7 +1174,7 @@ load*, below, has the steps). That is why Watch compares the defs at the first s
 has refused it (the S5 note, *The lock*).
 
 **The sync.** The object is `[main+0x2A30]`: `+0x58` nonzero on the host, `+0x64` a disable flag, the
-per-peer records of 0x5C bytes at `[+0x14, +0x18)`, a tree of keys at `+4` (`0x46E9B0` finds,
+per-peer records of 0x5C bytes at `[+0x14, +0x18)`, a tree of keys at `+4`, its count at `+0xC` (`0x46E9B0` finds,
 `0x46EF50` inserts), a circular list of keys at `+0x24` with its size at `+0x28`, and the joiner's
 cursor into the def array at `+0x60`. A peer's record holds the keys received from it (a vector,
 `[+8, +0xC)`), their values (`[+0x18, +0x1C)`), the count it announced (`+0x24`), and `+0x28` and
@@ -1193,7 +1193,13 @@ sequence at `+2`, the key at `+6`, a value or count at `+0xA`.
   with the value each peer sent for the key (`0x46DA7A`), and calls `0x46D860`, which sends subtype 3 for the key to every
   peer (`0x46D4C0`) and appends the key to the list unless the list holds it (`0x46D906`, linear).
 - **The joiner's receive** takes subtype 3 only (`0x46D7C0`): the key into its tree, then
-  `0x46D860`.
+  `0x46D860`, which appends it to the list. The sender is not looked at (`[esp+50h]` is read on the host's
+  side only) and neither the tree nor the list has a limit [DISASSEMBLED 2026-12-23]; TADR's
+  PlayerInfoGuard stops at 65,536 keys.
+- **How it starts.** `0x46D040` (thiscall, one argument: nonzero on the host) makes the object: the tree
+  (`0x46F720`; `+8` is 0, so a key is kept once), the empty list, and a tree entry for each loaded type from 1
+  on. `0x46F720` and `0x46EF50` hold the C++ library's lock, `0x4E39B0` to take and `0x4E3A70` to give back:
+  one critical section, `0x529EA8`, made at its first use [DISASSEMBLED 2026-12-23].
 - **The host's tick** (`0x46DAE4..0x46DD4A`) drops the records of players gone, makes records for
   new ones, and when either happened runs `0x46D970` for every key in the tree (`0x46DD1E`).
 - **The room waits** until the peers' records are complete (`0x46E000`): the keys received number

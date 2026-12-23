@@ -399,8 +399,10 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
+		// Keep this after PR #100's DataGuard::Install() once both are here: DataGuard compares all of 0x467C00, whose
+		// first 7 bytes this patches, and leaves out every one of its checks where the code is not the stock one.
 		if (NetFuzz::GuardsOn())
-			PlayerInfoGuard::Install();          // own bytes only, all outside other patches: the calls 0x450B6F, 0x454720, 0x454732 and 0x494C80; 0x467C00, 0x454542, 0x454908 (disjoint from TABugFix 0x454927), 0x454A58 (disjoint from TenPlayerReplay 0x454AA8), 0x4523F4, 0x452679, 0x4973B5, 0x46D71F and 0x45561A
+			PlayerInfoGuard::Install();          // own bytes only, all outside other patches: the calls 0x450B6F, 0x454720, 0x454732 and 0x494C80; 0x467C00, 0x454542, 0x454908 (disjoint from TABugFix 0x454927), 0x454A58 (disjoint from TenPlayerReplay 0x454AA8), 0x4523F4, 0x452679, 0x4973B5, 0x46D71F, 0x46D7CF and 0x45561A
 #if STALE_ATTACKER_GUARD_ENABLE
 		StaleAttackerGuard::Install();       // own bytes only: 0x489DBA in ApplyUnitDamage (disjoint from RepairHealthSync 0x489CE0 and recorder 0x489CF5/0x489D3F/0x489D59), 0x487212 in save-game unit load right after call 0x487080 at 0x48720D (disjoint from unitrotate 0x48718E), 0x486D7A in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and TABugFix 0x486DC1), 0x406381 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618 and TABugFix 0x4066AC), 0x40FD29 in VTOL_Follow
 #endif

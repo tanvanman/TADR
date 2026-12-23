@@ -85,16 +85,24 @@ def cobvm(test, a, work):
     return win32(work, '/std:c++17', '/EHa', '/O2', '/MT', '/utf-8', '/DTDRAW_CONFIG_OTA', str(HERE / 'cobvm_test.cpp'))
 
 
-def transport_exe(test, a, work):
+def against_exe(test, a, work, *modules):
     exe = a.exe or next((f for f in (pathlib.Path(a.game).iterdir() if a.game else ()) if f.name.lower() == 'totala.exe'), None)
     if not exe:
         raise CannotRun("needs the game's exe: --exe FILE or --game DIR")
     ddraw = HERE.parent
-    sources = [HERE / 'net_transport_exe_test.cpp', ddraw / 'NetTransportGuard.cpp', ddraw / 'FunctionPatch.cpp',
+    sources = [HERE / test.files[0], *(ddraw / m for m in modules),
                *(ddraw / 'hook' / n for n in ('etc.cpp', 'Hook.cpp', 'InlineHook.cpp'))]
     return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_OTA', *map(str, sources),
                    '/link', '/BASE:0x10000000', '/STACK:0x10000000,0x10000', '/FIXED', '/DYNAMICBASE:NO',
                    'user32.lib', 'advapi32.lib'), str(pathlib.Path(exe).resolve())]
+
+
+def transport_exe(test, a, work):
+    return against_exe(test, a, work, 'NetTransportGuard.cpp', 'FunctionPatch.cpp')
+
+
+def player_info_exe(test, a, work):
+    return against_exe(test, a, work, 'PlayerInfoGuard.cpp')
 
 
 def in_game(test, a, work):
@@ -117,9 +125,11 @@ TESTS = [
     Test('net-frame', 'g++', 5, 'Unpacking a network frame: what the engine unpacks, and never out of its buffers',
          'net_frame_test.cpp', 'NetFrame.h', cpp),
     Test('net-transport', 'MSVC, TotalA.exe', 15, "The transport checks against the exe's own receive code",
-         'net_transport_exe_test.cpp', 'NetTransportGuard.* NetFrame.h StockCode.h FunctionPatch.*', transport_exe),
+         'net_transport_exe_test.cpp exe_image.h', 'NetTransportGuard.* NetFrame.h StockCode.h FunctionPatch.*', transport_exe),
     Test('player-info', 'g++', 5, 'Names, colours, sides, limits and unit lists other players send',
          'player_info_rules_test.cpp', 'PlayerInfo*.*', cpp),
+    Test('player-info-exe', 'MSVC, TotalA.exe', 15, "The unit types of a battle room, against the exe's own receive code",
+         'player_info_exe_test.cpp exe_image.h', 'PlayerInfo*.* StockCode.h', player_info_exe),
     Test('unit-message', 'g++', 5, 'Which messages about units are refused, and that no honest one is',
          'unit_message_test.cpp', 'UnitMessage*.*', cpp),
     Test('unit-state', 'g++', 15, 'The unit state stream (0x2C)',

@@ -77,7 +77,8 @@ namespace PlayerInfoRules
 		return told < kLeastUnits ? kLeastUnits : told > kMostUnits ? kMostUnits : told;
 	}
 
-	// The unit types one player can report to the host: a type's number is a word on the wire and in a unit.
+	// The unit types a game can have, so the most one player can report: a type's number is a word on the wire
+	// and in a unit.
 	const std::size_t kMostUnitTypes = 0x10000;
 
 	// A sound of the interface by its number. 0xFFFF is the engine's own "none" (0x47F0C7, 0x47F32D).

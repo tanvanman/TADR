@@ -22,11 +22,13 @@
 #include <string>
 #include <vector>
 
+#include "exe_image.h"
 #include "../NetTransportGuard.h"
 #include "../iddrawsurface.h"
 #include "../tamem.h"
 
 typedef std::vector<BYTE> Bytes;
+using ExeImage::Replace;
 
 static int g_failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_failures; std::printf("FAIL line %d: ", __LINE__); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
@@ -46,7 +48,6 @@ void IDDrawSurface::OutptFmtTxt(const char* format, ...)
 
 // ---- what stands in for the engine around the receive path ----
 
-static const DWORD kImageSize = 0x12E000;
 static const DWORD kMain = 0x00511DE8u, kQueue = 0x0051E300u;
 static std::map<void*, void*> g_blocks;     // what the engine was given -> its pages
 
@@ -107,28 +108,10 @@ static DWORD __stdcall Receive(HAPINETStruct* net, BYTE* buffer, DWORD* size)
 	return 0;
 }
 
-static void Replace(DWORD at, const void* with)
-{
-	BYTE* const p = reinterpret_cast<BYTE*>(at);
-	p[0] = 0xE9;
-	*reinterpret_cast<LONG*>(p + 1) = reinterpret_cast<LONG>(with) - static_cast<LONG>(at + 5);
-}
-
 static bool MapExe(const char* path)
 {
-	FILE* const f = std::fopen(path, "rb");
-	if (!f)
+	if (!ExeImage::Map(path))
 		return false;
-	Bytes file(1 << 21);
-	file.resize(std::fread(file.data(), 1, file.size(), f));
-	std::fclose(f);
-	const IMAGE_NT_HEADERS32* const nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(&file[*reinterpret_cast<DWORD*>(&file[0x3C])]);
-	if (!VirtualAlloc(reinterpret_cast<void*>(0x400000), kImageSize, MEM_COMMIT, PAGE_EXECUTE_READWRITE))
-		return false;
-	const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
-	for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++s)
-		std::memcpy(reinterpret_cast<void*>(0x400000 + s->VirtualAddress), &file[s->PointerToRawData], min(s->SizeOfRawData, s->Misc.VirtualSize));
-
 	*reinterpret_cast<const void**>(0x4FC190) = &GetCurrentThreadId;
 	*reinterpret_cast<const void**>(0x4FC0C8) = &WaitForSingleObject;
 	*reinterpret_cast<const void**>(0x4FC174) = GetProcAddress(GetModuleHandleA("kernel32"), "InterlockedExchange");
@@ -342,32 +325,13 @@ static bool LongSystemMessage(int queued)
 	return returned;
 }
 
-// This process again, with the exe's address reserved before Windows can put a heap there.
-static int Child(const char* exe)
-{
-	char self[MAX_PATH];
-	GetModuleFileNameA(nullptr, self, MAX_PATH);
-	std::string line = "\"" + std::string(self) + "\" \"" + exe + "\" child";
-	STARTUPINFOA start = { sizeof(start) };
-	PROCESS_INFORMATION child;
-	if (!CreateProcessA(self, &line[0], nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &start, &child))
-		return 2;
-	if (!VirtualAllocEx(child.hProcess, reinterpret_cast<void*>(0x400000), kImageSize, MEM_RESERVE, PAGE_EXECUTE_READWRITE))
-		std::puts("the exe's address is taken");
-	ResumeThread(child.hThread);
-	WaitForSingleObject(child.hProcess, INFINITE);
-	DWORD code = 2;
-	GetExitCodeProcess(child.hProcess, &code);
-	return code;
-}
-
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, nullptr, _IONBF, 0);
 	if (argc < 2)
 		return std::puts("usage: net_transport_exe_test TotalA.exe"), 2;
 	if (argc == 2)
-		return Child(argv[1]);
+		return ExeImage::Child(argv[1]);
 	if (!MapExe(argv[1]))
 		return std::puts("no exe, or its address is taken"), 2;
 	Reset();

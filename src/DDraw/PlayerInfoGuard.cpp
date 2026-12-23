@@ -216,6 +216,18 @@ namespace
 		return 0;
 	}
 
+	// 0x46D7CF, the same message where this player is not the host: a type the host has, though the engine takes
+	// it from anyone. ecx is the owner, which keeps each new type in a tree, whose count is at +0Ch, and in a
+	// list it searches from the start each time.
+	int __stdcall SharedUnitMessage(PInlineX86StackBuffer x)
+	{
+		static bool said;
+		if (*reinterpret_cast<const DWORD*>(x->Ecx + 0x0C) < PlayerInfoRules::kMostUnitTypes)
+			return 0;
+		Say(said, "more shared unit types were told than there can be: the rest are ignored");
+		return LeaveTo(x, kUnitListDone);
+	}
+
 	// 0x45561A, message 0x13: a sound by its number in the interface's sounds.
 	int __stdcall SoundMessage(PInlineX86StackBuffer x)
 	{
@@ -261,6 +273,7 @@ namespace
 		{ 0x00494C80u, kCall,    5, { 0xE8, 0xAB, 0x32, 0x02, 0x00 },             &ListedLogo,        "the logo in the list of players" },
 		{ 0x004973B5u, kObserve, 7, { 0x66, 0x89, 0x81, 0xE6, 0x7E, 0x03, 0x00 }, &HostUnitLimit,     "the host's unit limit" },
 		{ 0x0046D71Fu, kObserve, 6, { 0x8B, 0x5C, 0x24, 0x4C, 0x33, 0xC0 },       &UnitListMessage,   "a player's unit list" },
+		{ 0x0046D7CFu, kObserve, 5, { 0x66, 0x0F, 0xB6, 0x56, 0x0A },             &SharedUnitMessage, "the host's unit list" },
 		{ 0x0045561Au, kObserve, 6, { 0x8B, 0x54, 0x24, 0x10, 0x6A, 0x00 },       &SoundMessage,      "a sound" },
 	};
 
