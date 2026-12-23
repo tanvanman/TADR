@@ -88,12 +88,9 @@
 // engine's eight records. Developer measurements only; release builds leave it 0.
 //
 // Other code at these addresses: TADR's recorder jumps out of the getter 0x480776 and the setter
-// 0x480B26, which run as the vtable calls them, and calls the entries, which are ours. Its
-// MaxScriptSlots (IncScriptSlotsLimit in its ini) rewrites the object's size at 0x485D74 and sites in
-// the entries, the constructor, the allocator, the runner, the explode, the save and the load; its SaveGame splices
-// the save 0x4B1EC0 and the load 0x4B2040, which this does not check, but it applies only with
-// IncScriptSlotsLimit, whose write at 0x485D74 this does. So either changes code this checks: before
-// Install(), nothing is installed; after it, the first object made finds the change and every entry is the
+// 0x480B26, which run as the vtable calls them, and calls the entries, which are ours. A
+// DLL that changes code this checks (one that resizes the object at 0x485D74, say): before Install(),
+// nothing is installed; after it, the first object made finds the change and every entry is the
 // engine's own, so a script then runs on the engine's interpreter without this one's instruction
 // checks, its deep stack or its divide; the file's validation at its read (Loadable()) still applies.
 

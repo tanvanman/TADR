@@ -8,13 +8,6 @@ uses
 
 // -----------------------------------------------------------------------------
 
-type
-  TScriptSlotsSaveGameRec = packed record
-    lCOBFileNode : Cardinal;
-    SlotsData : array[0..63] of TScriptSlot;
-    lStartRunningNow : Cardinal;
-  end;
-
 const
   State_SaveGame : boolean = true;
 
@@ -27,21 +20,16 @@ Procedure OnUninstallSaveGame;
 
 // -----------------------------------------------------------------------------
 
-procedure SaveGame_SaveUnitScriptSlots;
-procedure SaveGame_LoadUnitScriptSlots_1;
-procedure SaveGame_LoadUnitScriptSlots_2;
 procedure SaveGame_SaveAdditionHook;
 procedure SaveGame_LoadAdditionHook;
 procedure SaveGame_LoadNoScriptsFix;
 
 implementation
 uses
-  IniOptions,
   TA_MemoryConstants,
   TA_MemoryLocations,
   TA_FunctionsU,
   ExtensionsMem,
-  MaxScriptSlots,
   COB_Extensions;
 
 Procedure OnInstallSaveGame;
@@ -53,8 +41,6 @@ begin
 end;
 
 function GetPlugin : TPluginData;
-var
-  lReplacement : Cardinal;
 begin
   if IsTAVersion31 and State_SaveGame then
   begin
@@ -79,133 +65,8 @@ begin
                             @SaveGame_LoadNoScriptsFix,
                             $004875F9, 1 );
                              }
-
-    if IniSettings.ScriptSlotsLimit and
-       (IniSettings.ModId > 1) then
-    begin
-      lReplacement := $00002908;
-      Result.MakeReplacement( State_SaveGame,
-                              'load game struct size fix',
-                              $004B207A, lReplacement, SizeOf(lReplacement));
-
-      Result.MakeRelativeJmp( State_SaveGame,
-                              '',
-                              @SaveGame_SaveUnitScriptSlots,
-                              $004B1EDA, 1 );
-
-      Result.MakeRelativeJmp( State_SaveGame,
-                              '',
-                              @SaveGame_LoadUnitScriptSlots_1,
-                              $004B209A, 4 );
-
-      Result.MakeRelativeJmp( State_SaveGame,
-                              '',
-                              @SaveGame_LoadUnitScriptSlots_2,
-                              $004B20C1, 2 );
-                              
-      Result.MakeReplacement( State_SaveGame,
-                              'load game struct size fix 3',
-                              $004B20AC, lReplacement, SizeOf(lReplacement));
-    end;
   end else
     Result := nil;
-end;
-
-var
-  ScriptSlotsSaveGameRec : TScriptSlotsSaveGameRec;
-procedure SaveUnitScriptSlots(ScriptData: PNewScriptsData); stdcall;
-var
-  lSlotIdx : Integer;
-  MaxSlots : Byte;
-begin
-  FillChar(ScriptSlotsSaveGameRec, SizeOf(ScriptSlotsSaveGameRec), 0);
-  ScriptSlotsSaveGameRec.lCOBFileNode := Cardinal(ScriptData.pCOBFileNode);
-  if IniSettings.ScriptSlotsLimit then
-    MaxSlots := MAX_SCRIPT_SLOTS
-  else
-    MaxSlots := 8;
-
-  for lSlotIdx := 0 to MaxSlots - 1 do
-  begin
-    ScriptSlotsSaveGameRec.SlotsData[lSlotIdx] := ScriptData.ScriptSlots[lSlotIdx];
-  end;
-  ScriptSlotsSaveGameRec.lStartRunningNow := ScriptData.lStartRunningNow;
-end;
-
-procedure SaveGame_SaveUnitScriptSlots;
-asm
-  push    ebx
-  push    edx
-  push    ecx
-
-  push    ebx                  // scriptsdata
-  call    SaveUnitScriptSlots
-
-  pop     ecx
-  pop     edx
-  pop     ebx
-
-  mov     esi, [esp+5B0h]
-  xor     ebp, ebp
-  push    type TScriptSlotsSaveGameRec
-  lea     eax, ScriptSlotsSaveGameRec
-  push    eax
-  mov     ecx, esi
-
-  push $004B1F36
-  Call PatchNJump;
-end;
-
-procedure SaveGame_LoadUnitScriptSlots_1;
-asm
-  lea     edx, ScriptSlotsSaveGameRec
-  push    type TScriptSlotsSaveGameRec
-  push    edx
-  mov     ecx, ebp
-  push $004B20A6
-  Call PatchNJump;
-end;
-
-procedure LoadUnitScriptSlots(ScriptData: PNewScriptsData); stdcall;
-var
-  lSlotIdx : Integer;
-  MaxSlots : Byte;
-begin
-  ScriptData.pCOBFileNode := Pointer(ScriptSlotsSaveGameRec.lCOBFileNode);
-  if IniSettings.ScriptSlotsLimit then
-    MaxSlots := MAX_SCRIPT_SLOTS
-  else
-    MaxSlots := 8;
-
-  for lSlotIdx := 0 to MaxSlots - 1 do
-  begin
-    ScriptData.ScriptSlots[lSlotIdx] := ScriptSlotsSaveGameRec.SlotsData[lSlotIdx];
-  end;
-  ScriptData.lStartRunningNow := ScriptSlotsSaveGameRec.lStartRunningNow;
-  FillChar(ScriptSlotsSaveGameRec, SizeOf(ScriptSlotsSaveGameRec), 0);
-end;
-
-procedure SaveGame_LoadUnitScriptSlots_2;
-label
-  ContinueParse;
-asm
-  mov     eax, [ebx+TNewScriptsData.pCOBFileNode]
-  mov     ecx, ScriptSlotsSaveGameRec.lCOBFileNode
-  cmp     eax, ecx
-  jz      ContinueParse
-  push $004B20CC
-  call PatchNJump;
-ContinueParse :
-pushAD
-  push    ebx
-  call    LoadUnitScriptSlots
-popAD
-  mov     esi, [esp+10h]
-  mov     edx, [ebx+10h]
-  mov     ebp, [esp+54Ch]
-
-  push $004B2122
-  call PatchNJump;
 end;
 
 procedure SaveGame_SaveAddition(HAPIBANK: Pointer); stdcall;

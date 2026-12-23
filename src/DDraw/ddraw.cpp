@@ -377,7 +377,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ExtraWeapons::Install();
 #endif
 #if COB_INTERPRETER_ENABLE
-		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
+		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module changed the code it fingerprints
 #endif
 		BuildWeaponSlotGuard::Install();
 		GroundToAirGuard::Install();

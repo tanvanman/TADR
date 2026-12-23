@@ -52,7 +52,6 @@ type
 
     WeaponsIDPatch         : Boolean;
 
-    ScriptSlotsLimit       : Boolean;
     InterceptsOnlyList     : Boolean;
     StopButton             : Boolean;
   end;
@@ -317,7 +316,6 @@ begin
   IniSettings.ScoreBoard := False;
   IniSettings.ExplosionsGameUIExpand := 0;
   IniSettings.StopButton := False;
-  IniSettings.ScriptSlotsLimit := False;
   IniSettings.InterceptsOnlyList := False;
   IniSettings.WeaponsIDPatch := False;
 
@@ -384,7 +382,6 @@ begin
 //      IniSettings.ExpandMinimap := ReadIniBool(IniFile, 'Preferences', 'ExpandMinimap', False);
 
       IniSettings.StopButton := ReadIniBool(IniFile, 'Preferences', 'StopButtonRemovesQueue', False);
-      IniSettings.ScriptSlotsLimit := ReadIniBool(IniFile, 'Preferences', 'IncScriptSlotsLimit', False);
       IniSettings.InterceptsOnlyList := ReadIniBool(IniFile, 'Preferences', 'UseInterceptsOnlyList', True);
       IniSettings.WeaponsIDPatch := ReadIniBool(IniFile, 'Preferences', 'WeaponsIDPatch', False);
     finally

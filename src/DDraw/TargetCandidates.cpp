@@ -256,9 +256,7 @@ namespace
 	// (0x49AC0F, 0x49AC20, 0x49AC47, 0x49AB18) and NotToAir (0x49AD07) redirect can-engage's
 	// rejections, TABugFix's anti-nuke search mirrors 0x49D120 and reads. So does the recorder's:
 	// WeaponAimNTrajectory.pas redirects 0x49AA50 and 0x49AD07 and, with InterceptsOnlyList,
-	// retargets the call at 0x408B48 to its own anti-nuke search, which reads; MaxScriptSlots.pas
-	// enlarges the script object (0x485D74) and patches 0x4B08C0's slot code (0x4B08E5, 0x4B0923),
-	// which the script start runs inside the scan, and those stores stay in that script object.
+	// retargets the call at 0x408B48 to its own anti-nuke search, which reads.
 	// Four mods rewrite the scan's weapon loop ("Eliminate targetlocking"): Total Mayhem 11.3 and
 	// ProTA 4.8 in the patch lists their dplayx.dll loaders write before tdraw loads, TA Zero and
 	// Escalation in their exes. The rewrite calls the same 0x48A190 and 0x49ABB0, and its one store

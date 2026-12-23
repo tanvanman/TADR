@@ -1086,8 +1086,8 @@ namespace
 			return nullptr;
 
 		// Read the live disp32 from `mov eax, [esi+disp32]` at 0x480EBB..0x480EC0
-		// (0x540 in stock TA, or whatever offset the recorder's MaxScriptSlots
-		// patch wrote into 0x480EBD), avoiding any out-of-bounds probe or stale
+		// (0x540 in stock TA, or whatever offset another DLL that resizes the
+		// object wrote into 0x480EBD), avoiding any out-of-bounds probe or stale
 		// pointer match across script-block layouts.
 		__try
 		{

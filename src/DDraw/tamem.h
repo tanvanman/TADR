@@ -932,7 +932,7 @@ static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
 static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
 
 // A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
-// recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
+// thread records, their count and the model's pointer follow it (CobVm.h). The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
 	char data0[4];

@@ -38,6 +38,7 @@ namespace
 	const size_t kScanPlayer  = 0x00u;          // the weapon scan's object: its PlayerStruct*,
 	const size_t kScanCursor  = 0x39u;          //   and the last unit a scan passed
 	const size_t kThreads     = 0x1Cu;          // a unit's script: its eight threads' records,
+	const size_t kThreadCount = 8u;
 	const size_t kThreadBytes = 0xA4u;          //   each this long, its first dword 0 when it is free
 	const size_t kAiWakeTick  = 0x0Du;          // the AI object at PlayerStruct::AiConfig: the tick it waits for
 	const size_t kTdfBytes    = 0x0Cu;          // a TDF reader,
@@ -710,15 +711,13 @@ namespace
 		return true;
 	}
 
-	// Whether the unit's script has a thread to spare, as 0x4B08C0 looks for one: among eight, or as
-	// many as the recorder's IncScriptSlotsLimit wrote there (MaxScriptSlots.pas: 64). A Query script
+	// Whether the unit's script has a thread to spare, as 0x4B08C0 looks for one. A Query script
 	// needs one too, if only for the call: without it the answer is no piece at all, and the shot
 	// would leave from the unit's first.
 	bool ThreadFree(UnitStruct* unit)
 	{
 		const void* const script = ScriptOf(unit);
-		const size_t threads = *reinterpret_cast<const BYTE*>(0x004B08E5u);
-		for (size_t t = 0; t < threads; ++t)
+		for (size_t t = 0; t < kThreadCount; ++t)
 			if (At<DWORD>(script, kThreads + t * kThreadBytes) == 0)
 				return true;
 		return false;
