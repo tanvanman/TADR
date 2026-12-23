@@ -1947,6 +1947,17 @@ unit's carrier: `0x48B58B` attaches to the carrier the stream names (a 15-bit id
 nobody", and it happens in one step, so there is no state in which a unit is still in the chain but
 positioned away from its carrier (DISASSEMBLED 2026-09-25).
 
+**An attach does not turn the child** [DISASSEMBLED + MEASURED 2026-12-22]: nothing in
+`0x48AB70..0x48AD2D` writes the child's `+0x64..+0x69`. A carried unit gets its carrier's turn plus the
+piece's (`0x43E180`) only from the placement `0x43D6D0` (`0x43D78E..0x43D7A1`), in its own movement pass.
+So a unit a factory has just made keeps the heading its create gave it, def `+0x210` (`BuildAngle`, 0,
+north, for most mobile types; `0x4860ED`, or `0x486301` from the network), until that pass: the next tick
+for a local unit whose slot is below the factory's, and the owner's next `0x2C` (`0x48BA46`) for a
+remote one. A frame drawn in that gap shows it. Measured in ProTA: `ARMPT` on a south-facing `ARMSY`,
+child slot 1 and yard slot 20, was drawn (`Object3do+0x18`) at `0x0` and then at `0x8000`; on a joiner,
+six builds in six on west-facing yards stood at `0x0` for one to three ticks before `0x4000`. TADR's
+`FactoryPadFacing` turns the child at `0x48ACA7`, in the attach.
+
 **Neither id is bounded here.** Both are scaled into the array as they come (`0x48AB8A..0x48AB9F`,
 `0x48ABAF..0x48ABC4`). The two callers that take an id off the wire are bounded before the call,
 by B3's stubs ([the network

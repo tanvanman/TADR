@@ -1071,7 +1071,8 @@ enum UnitSelectState
 	UnitInSight_State        = 0x40,
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
-	UnitAlive_State          = 0x10000000  // FUN_00485a40 (0x485A70): live unit slot
+	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
+	UnitStructure_State      = 0x20000000  // FUN_00485a40 (0x485A9E): def bmcode 0, a structure
 };
 
 // One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
