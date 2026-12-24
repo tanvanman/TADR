@@ -857,17 +857,35 @@ namespace
 		}
 	}
 
-	// Slot i of a unit is given `attacker`, unless it is held, waits for its own order, or has a
-	// target it can and may shoot already.
-	void Turn(UnitStruct* unit, UnitStruct* attacker, int i)
+	// Whether slot i of a unit may be given a target: not when it is held, waits for its own order,
+	// or has a target it can and may shoot already.
+	bool TakesTarget(UnitStruct* unit, int i)
 	{
 		const UnitWeaponSlot* const s = SlotOf(unit, i);
 		if (!(s->Flags & UWS_Present) || !(s->Flags & UWS_MayAcquire) || (FlagsOf(s->Weapon) & WTM_CommandFire))
-			return;
+			return false;
 		UnitStruct* const now = TargetUnit(unit, i);
-		if (now && CanEngage(unit, now, i) && !InMask(TypeBadMask(DefOf(unit), i), static_cast<WORD>(now->UnitID)))
-			return;
-		SetTarget(unit, attacker, i);
+		return !now || !CanEngage(unit, now, i) || InMask(TypeBadMask(DefOf(unit), i), static_cast<WORD>(now->UnitID));
+	}
+
+	void Turn(UnitStruct* unit, UnitStruct* attacker, int i)
+	{
+		if (TakesTarget(unit, i))
+			SetTarget(unit, attacker, i);
+	}
+
+	// Whom slot i turns on when its unit is hit. The engine gives the attacker to each of three.
+	// With many weapons under steady fire that puts them all on one unit, again each time it dies,
+	// and most of their shots are wasted. So a slot past the third looks for a target of its own,
+	// as in the weapon scan (the finder draws by chance), and takes the attacker when there is no
+	// other. Only at fire at will: on return fire the attacker is all it may shoot.
+	UnitStruct* Answer(UnitStruct* unit, UnitStruct* attacker, int i)
+	{
+		if (i < 3 || (unit->UnitSelected & UnitFireMask_State) != UnitFireAtWill_State
+			|| (FlagsOf(SlotOf(unit, i)->Weapon) & (WTM_Interceptor | WTM_Dropped)))
+			return attacker;
+		UnitStruct* const found = FindTarget(unit, i, 1);
+		return found ? found : attacker;
 	}
 
 	void __cdecl OnGuardStruck(UnitStruct* guard, UnitStruct* attacker)
@@ -925,8 +943,8 @@ namespace
 			if (!ordered && (victim->UnitSelected & UnitFireMask_State))
 			{
 				for (int i = 0; i < count; ++i)
-					if (CanEngage(victim, attacker, i))
-						Turn(victim, attacker, i);
+					if (CanEngage(victim, attacker, i) && TakesTarget(victim, i))
+						SetTarget(victim, Answer(victim, attacker, i), i);
 			}
 		}
 		if (!(UnitFlags(victim) & 0x80u)

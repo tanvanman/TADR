@@ -26,7 +26,7 @@ extended  Three unit types are made on the fly from stock ones (their .fbi with 
 patched   Another DLL patches the aim loop after the module installed: the units keep three weapons.
 
 scenes    The scenario files of scenarios/, one over the other in one game: towers, peewees, bad-target,
-          return-fire, mixed, guard, hold-fire, paralysis. README.md has a line for each.
+          return-fire, surrounded, mixed, guard, hold-fire, paralysis. README.md has a line for each.
 
 battle    A skirmish as it is played, with the computer's player: scenarios/battle.json.
 
@@ -826,6 +826,13 @@ def scenes_game(a, dll, out, report):
         idle = [on_target(x, at["struck"]) for x in after[1:]]
         hits = after[0]["by_index"][at["struck"]]["health"] - after[-1]["by_index"][at["struck"]]["health"]
         report.check("return-fire: told to stop, all eight weapons let the target they picked go", set(range(4, 9)) <= set(busy) and not any(idle), f"on it before: {busy}; after: {max(idle, key=len)}; it lost {hits} health meanwhile")
+
+        at, seen = scene("surrounded", a.seconds)
+        crowd = {i for h, i in at.items() if h.startswith(("west#", "east#"))}
+        picks = [{s["target"] for s in x["by_index"][at["tower"]]["slots"][3:]} - {0} for x in seen
+                 if at["tower"] in x["by_index"] and x["by_index"][at["tower"]]["health"] < 30000 and len(crowd & set(x["by_index"])) >= 8]
+        report.check("surrounded: hit from all sides, weapons 4 to 8 do not all turn on the same one",
+                     len(picks) >= 5 and sorted(len(p) for p in picks)[len(picks) // 2] >= 4, f"targets at once, a sample each: {[len(p) for p in picks]}")
 
         at, seen = scene("mixed", a.seconds)
         far, near = ([x["by_index"][at[h]]["slots"] for x in seen if at[h] in x["by_index"]] for h in ("far", "near"))

@@ -65,7 +65,7 @@ thirty-six; sixteen lasers with copied scripts, and sixteen guns that each turn 
 whose script keeps 34 threads asleep (`ZXT16H`) must be put off, each still get its turn, and none
 fire from the unit's foot.
 
-**`scenes`.** Eight small situations, a scenario file each, applied one over the other in one game:
+**`scenes`.** Nine small situations, a scenario file each, applied one over the other in one game:
 an array slot that had a unit with sixteen weapons gets one with four.
 
 | file | what must happen |
@@ -74,6 +74,7 @@ an array slot that had a unit with sixteen weapons gets one with four.
 | `peewees` | six idle Peewees pick an enemy by themselves and fire both guns |
 | `bad-target` | weapon 4 passes the nearer enemy, its bad target, for the one behind it, and turns to it when that one is dead |
 | `return-fire` | on return fire, eight weapons answer the tower that hit theirs, and leave the idle building beside it alone; told to stop, all let go |
+| `surrounded` | a tower hit from two sides by crowds of Fleas: weapons 4 to 8 shoot at different ones, not all at whoever hit it last |
 | `mixed` | a short weapon in slot 5 does not end an attack on ground that weapon 1 reaches; a `commandfire` weapon in slot 4 stays silent; a burst goes on from its own muzzle, with no `Weapon4` in the unit |
 | `guard` | who shoots a guarded building gets both guns of its guard turned on it, a Peewee's and an aircraft's |
 | `hold-fire` | told to hold fire (Ctrl+A, F), all eight weapons let their target go |

@@ -119,6 +119,10 @@ As the second and third always did:
   when it can reach the point, and stays silent when it cannot.
 - A weapon with `wN_badTargetCategory` picks a unit of that category only when nothing else is in
   its reach.
+- A unit that is hit turns its idle weapons on the attacker: the first three as the engine has it. A
+  weapon from 4 on picks its own target when the unit fires at will, and takes the attacker when
+  there is no other; on return fire it takes the attacker. So a unit with many weapons, hit from
+  all sides, does not spend them all on one enemy.
 - Hold fire, stop and paralysis take the target from all of them.
 
 ## Limits

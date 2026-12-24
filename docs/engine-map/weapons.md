@@ -1730,6 +1730,14 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   (`u16 main+0x2CBA`, `0x495780`, gated on `main+0x3923B` bit 1, which also sets `+0x110` bit 14
   and zeroes `+0xF0`); a fresh unit reads 10 there, so its first hit already alerts, attacker or
   not. The call is `0x47F850(victim, 2, 0)` at `0x4071D8`.
+  **Retaliation puts every idle slot on the one attacker** (the loop `0x407110..0x4071AA`,
+  DISASSEMBLED 2026-12-23): slots 0 to 2 in turn, a slot with state bits 1 and 4 (`0x407112`,
+  `0x407116`) that can engage the attacker (`0x407125`), whose weapon lacks flag bit 26
+  (`0x407137`), and which has no target it can engage outside its bad-target mask
+  (`0x407141..0x407186`), is given the attacker (`0x48A060`). MEASURED: a unit with eight lasers in
+  slots 1 and 3 to 9 that did the same, under the fire of 500 Fleas, held one target in all eight
+  at every sample and killed 44; with the slots from 3 on asking the finder `0x40B7B0` first, 7 to 9
+  targets and 142 killed.
 - **`0x47F850(unit, index, text)`**, `ret 0xC`: requires the unit off screen (`0x48BCB0` over the
   on-screen list `main+0x1435F`, count `+0x14367`), owned by `main+0x2A43`, `+0x110` bit 28 set and
   bit 14 clear; then `0x47FAD0` on the queue `[0x51E68C]`. The queue: 8 entries of 17 bytes
