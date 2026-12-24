@@ -9,6 +9,7 @@
     "inc/opengl_utils.h",
     "src/config.c",
     "src/dd.c",
+    "src/ddsurface.c",
     "src/dllmain.c",
     "src/hook.c",
     "src/opengl_utils.c",

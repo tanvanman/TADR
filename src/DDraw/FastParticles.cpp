@@ -5,9 +5,13 @@
 
 #include "FunctionPatch.h"
 #include "HardwareFrameBridge.h"
+#include "hook/hook.h"
+#include "IncreaseSfxLimit.h"
+#include "LimitCrack.h"
 #include "ModelRenderer.h"
 #include "NativeStockDraws.h"
 #include "ParticleWalk.h"
+#include "TAConfig.h"
 #include "TeamColorNanolathe.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -28,12 +32,22 @@ namespace
 	constexpr unsigned kLayers = 10u;
 	constexpr unsigned kWindHistory = 4096u;
 	constexpr unsigned kWindMask = kWindHistory - 1u;
-	constexpr size_t kMaxNanoBurstsPerLayer = 16384u;
-	constexpr size_t kMaxDotsPerLayer = 16384u;
-	constexpr size_t kMaxSpritesPerLayer = 32768u;
-	constexpr size_t kMaxPeriodicPerLayer = 4096u;
-	constexpr size_t kMaxInfiniteSmokePerLayer = 4096u;
-	constexpr size_t kMaxOnscreenSpritesPerLayer = 4096u;
+	constexpr size_t kMaxNanoBurstsCeiling = 16384u;
+	constexpr size_t kMaxDotsCeiling = 16384u;
+	constexpr size_t kMaxSpritesCeiling = 32768u;
+	constexpr size_t kMaxPeriodicCeiling = 4096u;
+	constexpr size_t kMaxInfiniteSmokeCeiling = 4096u;
+	constexpr size_t kMaxOnscreenSpritesCeiling = 4096u;
+
+	// Per-layer storage caps configured from SfxLimit in Install() (clamped to
+	// the ceilings above so lowered SfxLimit values thin out particles as stock
+	// LimitCrack does, while extreme values stay bounded).
+	size_t g_maxNanoBurstsPerLayer = 1600u;
+	size_t g_maxDotsPerLayer = 16000u;
+	size_t g_maxSpritesPerLayer = 16000u;
+	size_t g_maxPeriodicPerLayer = kMaxPeriodicCeiling;
+	size_t g_maxInfiniteSmokePerLayer = kMaxInfiniteSmokeCeiling;
+	size_t g_maxOnscreenSpritesPerLayer = kMaxOnscreenSpritesCeiling;
 
 	constexpr uint8_t kFlagMovedOnSpawnTick = 1u;
 
@@ -339,6 +353,7 @@ namespace
 	void PushSmoke2Puff(LayerStore& store, const Pos3& pos, uint32_t spawnTick,
 		int reset, int maxFrames, BYTE seqKind)
 	{
+		if (g_maxSpritesPerLayer == 0u) return;
 		if (reset <= 0) reset = 7;
 		if (maxFrames < 1) return;
 		int nframes = maxFrames;
@@ -357,7 +372,7 @@ namespace
 			+ (nframes > 1 ? static_cast<uint32_t>((((nframes - 1) * safePeriodQ4) + 15) >> 4) : 0u);
 		const uint32_t endTick = spawnTick + (totalTicks > 0 ? totalTicks - 1u : 0u);
 
-		EnforceCap(store.sprites, kMaxSpritesPerLayer, [spawnTick](const SpriteParticle& p) { return spawnTick <= p.endTick; });
+		EnforceCap(store.sprites, g_maxSpritesPerLayer, [spawnTick](const SpriteParticle& p) { return spawnTick <= p.endTick; });
 		SpriteParticle p = {};
 		p.x0 = pos.x;
 		p.alt0 = pos.alt;
@@ -375,9 +390,9 @@ namespace
 	void PushFireParticle(LayerStore& store, const Pos3& pos, const Pos3& step,
 		uint32_t spawnTick, uint32_t endTick, int frameDelay, int maxFrame, bool movedOnSpawnTick)
 	{
-		if (maxFrame < 1) return;
+		if (g_maxSpritesPerLayer == 0u || maxFrame < 1) return;
 		if (frameDelay < 1) frameDelay = 1;
-		EnforceCap(store.sprites, kMaxSpritesPerLayer, [spawnTick](const SpriteParticle& p) { return spawnTick <= p.endTick; });
+		EnforceCap(store.sprites, g_maxSpritesPerLayer, [spawnTick](const SpriteParticle& p) { return spawnTick <= p.endTick; });
 		SpriteParticle p = {};
 		p.x0 = pos.x;
 		p.alt0 = pos.alt;
@@ -398,9 +413,9 @@ namespace
 	void PushFlareParticle(LayerStore& store, const Pos3& pos, const Pos3& step,
 		uint32_t spawnTick, uint32_t durationTicks, int maxFrame, bool movedOnSpawnTick)
 	{
-		if (maxFrame < 1) return;
+		if (g_maxSpritesPerLayer == 0u || maxFrame < 1) return;
 		const int startFrame = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * maxFrame) >> 15);
-		EnforceCap(store.sprites, kMaxSpritesPerLayer, [spawnTick](const SpriteParticle& p) { return spawnTick <= p.endTick; });
+		EnforceCap(store.sprites, g_maxSpritesPerLayer, [spawnTick](const SpriteParticle& p) { return spawnTick <= p.endTick; });
 		SpriteParticle p = {};
 		p.x0 = pos.x;
 		p.alt0 = pos.alt;
@@ -421,13 +436,14 @@ namespace
 	void PushWakeDot(LayerStore& store, const Pos3& basePos, const Pos3& step,
 		uint32_t spawnTick, int period, uint8_t dirPos, bool movedOnSpawnTick)
 	{
+		if (g_maxDotsPerLayer == 0u) return;
 		const int safePeriod = (period > 0) ? period : 1;
 		// Exact jitter from 0x4749D9: high word += (rand() * 7 / 32768) - 3.
 		const int jx = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * 7) >> 15) - 3;
 		const int ja = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * 7) >> 15) - 3;
 		const int jz = static_cast<int>((static_cast<int64_t>(Rng15(g_rngState)) * 7) >> 15) - 3;
 
-		EnforceCap(store.wakeDots, kMaxDotsPerLayer, [spawnTick](const WakeDot& d) { return spawnTick <= d.endTick; });
+		EnforceCap(store.wakeDots, g_maxDotsPerLayer, [spawnTick](const WakeDot& d) { return spawnTick <= d.endTick; });
 		WakeDot d = {};
 		d.x0 = basePos.x + (jx << 16);
 		d.alt0 = basePos.alt + (ja << 16);
@@ -516,8 +532,9 @@ namespace
 			}
 		}
 
+		if (g_maxNanoBurstsPerLayer == 0u) return 0;
 		LayerStore& store = g_layers[layer];
-		EnforceCap(store.nanoBursts, kMaxNanoBurstsPerLayer, [now](const NanoBurst& item) { return now <= item.maxEndTick; });
+		EnforceCap(store.nanoBursts, g_maxNanoBurstsPerLayer, [now](const NanoBurst& item) { return now <= item.maxEndTick; });
 		store.nanoBursts.push_back(b);
 		return 1;
 	}
@@ -552,9 +569,9 @@ namespace
 
 		LayerStore& store = g_layers[layer];
 		PushFlareParticle(store, *from, step, now, static_cast<uint32_t>(dur), maxFrame, !g_inDrawExplosions);
-		if (life >= 10)
+		if (life >= 10 && g_maxPeriodicPerLayer > 0u)
 		{
-			EnforceCap(store.periodic, kMaxPeriodicPerLayer, [now](const PeriodicEmitter& e) { return e.nextSpawnTick <= e.endTick; });
+			EnforceCap(store.periodic, g_maxPeriodicPerLayer, [now](const PeriodicEmitter& e) { return e.nextSpawnTick <= e.endTick; });
 			PeriodicEmitter e = {};
 			e.from = *from;
 			e.step = step;
@@ -611,9 +628,9 @@ namespace
 		{
 			PushFireParticle(store, *from, step, now + 1u, endTick, safeDelay, maxFrame, false);
 		}
-		else
+		else if (g_maxPeriodicPerLayer > 0u)
 		{
-			EnforceCap(store.periodic, kMaxPeriodicPerLayer, [now](const PeriodicEmitter& e) { return e.nextSpawnTick <= e.endTick; });
+			EnforceCap(store.periodic, g_maxPeriodicPerLayer, [now](const PeriodicEmitter& e) { return e.nextSpawnTick <= e.endTick; });
 			PeriodicEmitter e = {};
 			e.from = *from;
 			e.step = step;
@@ -689,9 +706,9 @@ namespace
 
 		LayerStore& store = g_layers[layer];
 		PushSmoke2Puff(store, *pos, now, safeReset, maxFrames, seqKind);
-		if (life > 0 && static_cast<uint32_t>(safePeriod) <= static_cast<uint32_t>(life))
+		if (life > 0 && static_cast<uint32_t>(safePeriod) <= static_cast<uint32_t>(life) && g_maxPeriodicPerLayer > 0u)
 		{
-			EnforceCap(store.periodic, kMaxPeriodicPerLayer, [now](const PeriodicEmitter& e) { return e.nextSpawnTick <= e.endTick; });
+			EnforceCap(store.periodic, g_maxPeriodicPerLayer, [now](const PeriodicEmitter& e) { return e.nextSpawnTick <= e.endTick; });
 			PeriodicEmitter e = {};
 			e.from = *pos;
 			e.nextSpawnTick = now + static_cast<uint32_t>(safePeriod);
@@ -762,8 +779,9 @@ namespace
 		const int maxFrames = GetSequenceFrameCount(root, kSeqSmokeGray) - 1;
 		if (maxFrames < 1) return 0;
 
+		if (g_maxInfiniteSmokePerLayer == 0u) return 0;
 		LayerStore& store = g_layers[layer];
-		if (store.infiniteSmoke.size() >= kMaxInfiniteSmokePerLayer)
+		if (store.infiniteSmoke.size() >= g_maxInfiniteSmokePerLayer)
 		{
 			memmove(store.infiniteSmoke.data(), store.infiniteSmoke.data() + 1,
 				(store.infiniteSmoke.size() - 1) * sizeof(InfiniteSmokeEmitter));
@@ -1020,10 +1038,28 @@ namespace FastParticles
 			g_emitterPatches.push_back(std::move(patch));
 		}
 
+		size_t sfxLimit = 16000u;
+		if (NowCrackLimit && NowCrackLimit->NowIncreaseSfxLimit)
+		{
+			sfxLimit = static_cast<size_t>(NowCrackLimit->NowIncreaseSfxLimit->CurtSfxVectorNum);
+		}
+		else if (MyConfig)
+		{
+			const int iniLimit = MyConfig->GetIniInt("SfxLimit", 16000);
+			sfxLimit = (iniLimit > 0) ? static_cast<size_t>(iniLimit) : 0u;
+		}
+		g_maxSpritesPerLayer = (std::min<size_t>)(sfxLimit, kMaxSpritesCeiling);
+		g_maxDotsPerLayer = (std::min<size_t>)(sfxLimit, kMaxDotsCeiling);
+		g_maxNanoBurstsPerLayer = (sfxLimit == 0u) ? 0u
+			: (std::min<size_t>)(kMaxNanoBurstsCeiling, (std::max<size_t>)(1u, sfxLimit / 10u));
+		g_maxPeriodicPerLayer = (std::min<size_t>)(sfxLimit, kMaxPeriodicCeiling);
+		g_maxInfiniteSmokePerLayer = (std::min<size_t>)(sfxLimit, kMaxInfiniteSmokeCeiling);
+		g_maxOnscreenSpritesPerLayer = (std::min<size_t>)(g_maxSpritesPerLayer, kMaxOnscreenSpritesCeiling);
+
 		ResetAllState();
 		g_installed = true;
-		IDDrawSurface::OutptFmtTxt("[FastParticles] installed: 13 emitters + teardown offloaded (drawVia=%s)",
-			needDrawFallback ? "direct-0x471F90" : "ModelRenderer");
+		IDDrawSurface::OutptFmtTxt("[FastParticles] installed: 13 emitters + teardown offloaded (drawVia=%s, sfxLimit=%u)",
+			needDrawFallback ? "direct-0x471F90" : "ModelRenderer", static_cast<unsigned>(g_maxSpritesPerLayer));
 	}
 
 	void Shutdown()
@@ -1325,7 +1361,7 @@ namespace FastParticles
 
 		if (hasFog && !store.sprites.empty())
 		{
-			// Collect newest-first up to kMaxOnscreenSpritesPerLayer so massive simultaneous
+			// Collect newest-first up to g_maxOnscreenSpritesPerLayer so massive simultaneous
 			// nukes always keep the freshest effects, then reverse to preserve oldest-to-newest
 			// painter order.
 			const size_t spriteCount = store.sprites.size();
@@ -1378,7 +1414,7 @@ namespace FastParticles
 					seq = seqFire;
 				}
 				emitSprite(seq, frame, sx, sy);
-				if (g_cpuSpriteScratch.size() >= kMaxOnscreenSpritesPerLayer) break;
+				if (g_cpuSpriteScratch.size() >= g_maxOnscreenSpritesPerLayer) break;
 			}
 			std::reverse(g_cpuSpriteScratch.begin(), g_cpuSpriteScratch.end());
 			if (gpuEligible) std::reverse(g_spriteScratch.begin(), g_spriteScratch.end());

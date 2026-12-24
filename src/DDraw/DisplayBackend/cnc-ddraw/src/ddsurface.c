@@ -1039,12 +1039,18 @@ HRESULT dds_Lock(
         {
             lpDDSurfaceDesc->lpSurface = NULL;
 
+            if (g_config.lock_surfaces)
+                LeaveCriticalSection(&This->cs);
+
             return DDERR_INVALIDPARAMS;
         }
 
         lpDDSurfaceDesc->lpSurface =
             (char*)dds_GetBuffer(This) + (lpDestRect->left * This->bytes_pp) + (lpDestRect->top * This->pitch);
     }
+
+    if (FAILED(ret) && g_config.lock_surfaces)
+        LeaveCriticalSection(&This->cs);
 
     return ret;
 }

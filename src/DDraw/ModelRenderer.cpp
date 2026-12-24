@@ -13,7 +13,6 @@
 #include "NativeStockDraws.h"
 #include "NativeDrawGate.h"
 #include "NativeModelDispatch.h"
-#include "NativeNanoDispatch.h"
 #include "NativeGafDispatch.h"
 #include "NativeSolidRectDispatch.h"
 #include "NativeShadowPolicy.h"
@@ -100,8 +99,6 @@ namespace
         {0x459830,{0xB8,0x04,0x5F,0,0},5,Raster},
         {0x459C70,{0xB8,0xD4,0x59,0x01,0},5,Raster},
         {0x4586A0,{0x83,0xEC,0x0C,0x8D,0x44,0x24,0x08},7,BuildPicture},
-        {0x473B1D,{0xE8,0xCE,0xBB,0x04,0},5,NanoBegin},
-        {0x473B22,{0x5F,0x5E,0x5D,0x5B,0x83,0xC4,0x14},7,NanoEnd},
         {0x45A790,{0x83,0xEC,0x0C,0x8D,0x44,0x24,0x08},7,ShadowCache},
         {0x46BAE0,{0x51,0x8B,0x44,0x24,0x10},5,EffectModel}
     };
@@ -113,6 +110,8 @@ namespace
         {0x4581E0,{0x83,0xEC,0x10,0x8B,0x54,0x24,0x24},7,Raster},
         {0x4582FE,{0xC2,0x18,0},3,Raster},
         {0x46BC59,{0xC2,0x10,0},3,EffectModel},
+        {0x473B1D,{0xE8,0xCE,0xBB,0x04,0},5,NanoBegin},
+        {0x473B22,{0x5F,0x5E,0x5D,0x5B,0x83,0xC4,0x14},7,NanoEnd},
         {0x485070,{0x8B,0x4C,0x24,0x04,0x53,0x55,0x56},7,ShadowCache},
         {0x485133,{0xC2,0x04,0},3,ShadowCache},
         {0x48513D,{0xC2,0x04,0},3,ShadowCache},
@@ -171,8 +170,8 @@ namespace
     {
         std::unique_ptr<InlineSingleHook> observer;
         std::unique_ptr<SingleHook> entry;
-        BYTE* gate=nullptr;BYTE* nanoGate=nullptr;BYTE* gafGate=nullptr;BYTE* rectGate=nullptr;BYTE* gafFastGate=nullptr;BYTE* particleGate=nullptr;BYTE jump[5]={0xE9};
-        ~Hook(){entry.reset();observer.reset();if(gate)VirtualFree(gate,0,MEM_RELEASE);if(nanoGate)VirtualFree(nanoGate,0,MEM_RELEASE);if(gafGate)VirtualFree(gafGate,0,MEM_RELEASE);if(rectGate)VirtualFree(rectGate,0,MEM_RELEASE);if(gafFastGate)VirtualFree(gafFastGate,0,MEM_RELEASE);if(particleGate)VirtualFree(particleGate,0,MEM_RELEASE);}
+        BYTE* gate=nullptr;BYTE* gafGate=nullptr;BYTE* rectGate=nullptr;BYTE* gafFastGate=nullptr;BYTE* particleGate=nullptr;BYTE jump[5]={0xE9};
+        ~Hook(){entry.reset();observer.reset();if(gate)VirtualFree(gate,0,MEM_RELEASE);if(gafGate)VirtualFree(gafGate,0,MEM_RELEASE);if(rectGate)VirtualFree(rectGate,0,MEM_RELEASE);if(gafFastGate)VirtualFree(gafFastGate,0,MEM_RELEASE);if(particleGate)VirtualFree(particleGate,0,MEM_RELEASE);}
     };
     std::vector<std::unique_ptr<Hook>> hooks;const Hook* copyGafHook=nullptr;volatile LONG armed=0,game=0;bool enabled=true;volatile LONG viewportCovered=0;
     DWORD gameThread=0;const BYTE* pending=nullptr;
@@ -2517,12 +2516,6 @@ namespace ModelRenderer
         for(const Site& site:sites)if(!ByteMatch(site)){IDDrawSurface::OutptFmtTxt("[Models] refused: existing code differs at %08lX; software preserved",site.address);return;}
         auto installSite=[](const Site& site)
         {
-            // 0x473B1D (NanoBegin) calls 0x4BF6F0 (SolidRect) directly. Letting it
-            // flow into SolidRect's pure-integer NativeSolidRectDispatch gate skips
-            // offscreen dots in 4 ns, non-overlapping dots in 6 ns (without dirtying
-            // g_stockNano or disabling gafFastActive), and still batches overlapping
-            // 2x2 dots into g_stockNano via FastObserveSolidRect.
-            if(site.kind==NanoEnd || site.kind==NanoBegin)return true;
             auto hook=std::make_unique<Hook>();hook->observer=std::make_unique<InlineSingleHook>(site.address,site.size,INLINE_5BYTESLAGGERJMP,Callback);hook->observer->SetParamOfHook(const_cast<Site*>(&site));
             if(!Installed(site,*hook->observer))return false;
             {
@@ -2531,12 +2524,6 @@ namespace ModelRenderer
                      site.kind>=SimulationStart)?&alwaysObserve:
                     (site.kind==Commit || site.kind==CommitDone || site.kind==Keyed || site.kind==Tinted || site.kind==LightGaf || site.kind==EffectModel || site.kind==SelectionLine || site.kind==ShadowCut || site.kind==ShadowCache || site.kind==EarlySubject)?HardwareFrameBridge::WorldComposeGate():HardwareFrameBridge::DrawCommandGate();
                 const void* observer=hook->observer->m_HookRouter_Pproc;
-                if(site.kind==NanoBegin)
-                {
-                    hook->nanoGate=NativeNanoDispatch::Create(HardwareFrameBridge::WriteStockNano,hook->observer->RedirectedOpcodeInStub(),
-                        reinterpret_cast<const void*>(site.address+site.size),HardwareFrameBridge::StockNanoCandidateGate());
-                    if(!hook->nanoGate)return false;observer=hook->nanoGate;
-                }
                 if(site.kind==Keyed || site.kind==Tinted || site.kind==LightGaf)
                 {
                     hook->gafGate=NativeGafDispatch::Create(FastGafPreflight,site.kind,observer,HardwareFrameBridge::WorldComposeGate(),hook->observer->RedirectedOpcodeInStub());
