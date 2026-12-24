@@ -1870,9 +1870,9 @@ namespace ExtraWeapons
 		out += "},\"fired\":[";
 		for (int i = 0; i < kCap; ++i)
 			jp(&out, "%s%u", i ? "," : "", g_fired[i]);
-		unsigned sent = 0, dropped = 0, received = 0, refused = 0;
-		WeaponFiredExt::ExtraShots(&sent, &dropped, &received, &refused);
-		jp(&out, "],\"messages\":{\"sent\":%u,\"dropped\":%u,\"received\":%u,\"refused\":%u},\"units\":[", sent, dropped, received, refused);
+		unsigned sent = 0, dropped = 0, received = 0, refused = 0, stones = 0;
+		WeaponFiredExt::ExtraShots(&sent, &dropped, &received, &refused, &stones);
+		jp(&out, "],\"messages\":{\"sent\":%u,\"dropped\":%u,\"received\":%u,\"refused\":%u,\"stones\":%u},\"units\":[", sent, dropped, received, refused, stones);
 
 		bool all = false;
 		int wanted[64];

@@ -1,5 +1,12 @@
 # More than three weapons a unit
 
+https://github.com/user-attachments/assets/c4df59a4-0c18-489d-a78a-868914774f5f
+
+*A tank with nine weapons, made for the film and part of no mod, in a build with
+`EXTRA_WEAPONS_ENABLE 1` and the Vulkan renderer of pull request #102. The feature is off in every
+mod's build for now. Besides `Weapon4=` a weapon needs its functions in the unit's script:
+[below](#in-the-units-script).*
+
 Total Annihilation gives a unit three weapons. With `EXTRA_WEAPONS_ENABLE` a unit can have sixteen.
 The switch is 0 in every mod's `config_<mod>.h`; a mod that wants it sets it to 1 in its own file.
 It needs `FAST_SIMULATION_ENABLE`, which every mod has on.
@@ -167,6 +174,6 @@ As the second and third always did:
 ## Testing it
 
 `src/DDraw/test/extra_weapons/ingame.py` builds the DLL with the switch on from a copy of the
-sources and plays up to eleven games with `tadr-cli`, six in a skirmish and five between two
+sources and plays up to twelve games with `tadr-cli`, six in a skirmish and six between two
 machines. The situations are scenario files that can be played by hand as well:
 [its README](../src/DDraw/test/extra_weapons/README.md).

@@ -4,11 +4,11 @@ tadr-cli (.agents/skills/tadr-drive). README.md beside this file says what each 
 
     python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>    the first time: makes the instance
     python3 src/DDraw/test/extra_weapons/ingame.py                                the six skirmish games, every check
-    python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the five network games
+    python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the six network games
     python3 src/DDraw/test/extra_weapons/ingame.py --only extended --keep         one of them; the game left running
 
 The games, each played by itself with --only: stock, extended, patched, threads, scenes and battle in a
-skirmish; network, versus, forged, mismatch and late-patch, with --join, between two machines.
+skirmish; network, versus, forged, mismatch, late-patch and meteors, with --join, between two machines.
 
 The DLL is built here from a copy of this checkout's src/, kept beside the instances, in which the
 mod's config has EXTRA_WEAPONS_ENABLE 1 (it is 0 in every mod's config, and a switch is turned on
@@ -53,10 +53,11 @@ HOGS = 34                                # threads a script keeps busy for good,
 STURDY = "CORFUS"                        # a target that outlasts the test and stands still
 SCENARIOS = HERE / "scenarios"
 SCENE_MAP = "Two Continents"             # the scenario files' map
+HAIL_MAP = "Flooded Glaciers"            # two or three players, a shower every 52 seconds
 OWN_C_PATHS = ("start", "aim", "names", "retaliate", "scan", "helpers", "splice", "ground")
 
 
-NETWORK_GAMES = ("network", "versus", "forged", "mismatch", "late-patch")
+NETWORK_GAMES = ("network", "versus", "forged", "mismatch", "late-patch", "meteors")
 GAMES = ("stock", "extended", "patched", "threads", "scenes", "battle", *NETWORK_GAMES)
 SAVE = "xw8"            # the saved game's name
 
@@ -921,6 +922,23 @@ def forged_game(a, dll, out, report):
         counters_clean(report, after, "forged, the joiner")
 
 
+def meteors_game(a, dll, out, report):
+    """A map with hail. The engine's message for a stone leaves its shooter and slot number unset: none may be taken for a unit's shot."""
+    peers = (a.instance, a.join)
+    with two_machines(a, (dll, dll), lambda types: None):
+        cli("mp", "start", *peers, "--map", HAIL_MAP, *HEADLESS, "--speed", "10", timeout=900)
+        end = time.time() + 90                  # the first shower comes within a minute of the game's time
+        while True:
+            sent = {name: weapons(name)["messages"] for name in peers}
+            if time.time() > end or all(m["dropped"] or m.get("stones", 0) > 200 for m in sent.values()):
+                break
+            time.sleep(1)
+        no_crash(report, "meteors", *peers)
+    dump(out / "messages.json", sent)
+    report.check("meteors: each game sends the stones of its shower to the other, and holds none back",
+                 all(m.get("stones", 0) > 200 and not m["dropped"] and not m["sent"] for m in sent.values()), str(sent))
+
+
 def forge(name, *numbers):
     """The shooter, the target, the slot, the weapon, and the weapon in the engine's payload where that differs."""
     said = cli("pipe", name, "fake_shot", *numbers).strip()
@@ -979,7 +997,7 @@ def main():
     ap.add_argument("--instance", default=names(1)[0] + "xw", help="the tadr-cli instance to run in (default: this checkout's own, %(default)s; made when missing)")
     ap.add_argument("--map", default="Moon Quartet", help="a map with much flat, bare land (default Moon Quartet)")
     ap.add_argument("--only", default="", help="one of the games: " + ", ".join(GAMES))
-    ap.add_argument("--join", help="a second instance of the same game: with it five more games are played, over the network, "
+    ap.add_argument("--join", help="a second instance of the same game: with it six more games are played, over the network, "
                                    "this one joining")
     ap.add_argument("--seconds", type=float, default=20, help="how long each game's units are watched (default 20)")
     ap.add_argument("--out", help="where the replies and the report go (default: extra_weapons/ in the instance)")
@@ -1055,6 +1073,8 @@ def main():
             mismatch_game(a, (dll, plain), out / "mismatch", report)
         if a.join and a.only in ("", "late-patch"):
             mismatch_game(a, (dll, dll), out / "late-patch", report, "late-patch", "whose module another DLL patches at the menu", lambda: fake_patch(a.join))
+        if a.join and a.only in ("", "meteors"):
+            meteors_game(a, dll, out / "meteors", report)
     finally:
         if before and not a.keep:
             inst.save_meta(dict(inst.meta(), dll=before))

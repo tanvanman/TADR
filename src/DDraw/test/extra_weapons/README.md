@@ -6,15 +6,15 @@
 ```
 python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>   # the first time: makes this checkout's instance
 python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the six skirmish games
-python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the five network games
+python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the six network games
 python3 src/DDraw/test/extra_weapons/ingame.py --only extended --no-build    # one game, the DLL as last built
 python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instance>
 ```
 
 It exits with 0 when every check passed, 1 when one failed or a game broke off, 2 when it could
 not be run. The replies, the scenarios and the report are left in `extra_weapons/` in the instance's folder
-(`--out` to change it). The six games without `--join` take about four minutes, all eleven about
-nine. `--only` with each game's name splits them, on an instance each, to run two at a time.
+(`--out` to change it). The six games without `--join` take about four minutes, all twelve about
+ten. `--only` with each game's name splits them, on an instance each, to run two at a time.
 
 `EXTRA_WEAPONS_ENABLE` is 0 in every mod's config, and a switch is turned on in its config file
 only. So the DLL is built from a copy of this checkout's `src/` that the run keeps beside the
@@ -109,6 +109,10 @@ machine's game, stock units must be made on both, the two games must agree and n
 **`late-patch`, with `--join NAME`.** Both machines have the switch on, but another DLL patches the
 joiner's aim loop at its menu (`fake_patch`), as in `patched`. The joiner's units have three weapons
 then, so its checksum must say so: the type with eight must be in neither machine's game.
+
+**`meteors`, with `--join NAME`.** A map with hail. The engine's message for a falling stone leaves
+the bytes of the shooter and the slot number unset: each game must know its stones for what they
+are, send them, and hold none back.
 
 ## The scenario files, by hand
 

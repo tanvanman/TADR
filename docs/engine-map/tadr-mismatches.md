@@ -18,6 +18,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [6. The structure flag read as dying](#6-the-structure-flag-read-as-dying)
   - [13. A building read as an empty unit record](#13-a-building-read-as-an-empty-unit-record)
   - [14. The build list copied past its end](#14-the-build-list-copied-past-its-end)
+  - [15. A stone read as a unit's shot](#15-a-stone-read-as-a-units-shot)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
   - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
@@ -45,6 +46,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [6](#6-the-structure-flag-read-as-dying) | `MultiTransportOrders.cpp` | takes the structure flag for the dying flag | **Yes, for players now**, in ProTA and TA Zero: a factory selected together with transports can lose its order |
 | [13](#13-a-building-read-as-an-empty-unit-record) | `WeaponFiredExt.cpp` | takes a building's null mover pointer for an empty unit record | **Probably, for players now**, in Escalation, Total Mayhem and Twilight: a building's weapon with an ID of 256 or more is announced to the other players as another weapon. Not run in a network game |
 | [14](#14-the-build-list-copied-past-its-end) | `TABugFix.cpp` | copies 0x48 bytes from a block of 0x3C | **Yes, for players now, rarely:** a crash while a level loads |
+| [15](#15-a-stone-read-as-a-units-shot) | `WeaponFiredExt.cpp` | reads a shooter in a meteor's message, which has none | **Yes, for players now, now and then**, in Escalation, Total Mayhem and Twilight: a stone of a meteor shower doesn't reach the other players. Not with `EXTRA_WEAPONS_ENABLE`. Not seen in a game |
 | [7](#7-fire_weapon-on-a-turret-weapon) | `TA_FunctionsU.pas` | wrong calling convention for `0x49D580` | **In the source only**\*: corrupt registers when a script fires a turret weapon |
 | [8](#8-the-sine-and-cosine-lookups) | `TA_FunctionsU.pas` | wrong calling convention for `0x4B70EF` and `0x4B7123` | **In the source only**\*, and only with `WeaponsIDPatch` |
 | [9](#9-the-host-flag-read-as-a-sharing-flag) | `WeaponsExpand.pas` | reads the host flag as a sharing flag, reversed | **In the source only**\*, and only with `WeaponsIDPatch`: players can disagree about burnt features |
@@ -127,6 +129,14 @@ The loader reads each builder's `canbuild` keys into one block of 0x3C bytes, 30
 What is read there lies beyond the count and is never used. But where the block ends with its page and the next page isn't mapped, the read faults: the host of a network test crashed at `0x42DAE1`, reading `0x03065000`, while the level loaded [MEASURED 2026-12-23, seen once, OTA under Wine; DISASSEMBLED].
 
 **Verdict: a rare crash while a level loads, in every mod.** Fix: `push 48h` at `0x42D971` as well (the byte at `0x42D972`).
+
+### 15. A stone read as a unit's shot
+
+`WeaponFiredExt.cpp`'s send hook takes the shooter and slot of every `0x0D` from `+0x21` and `+0x23`. A meteor shower's stone has neither: `0x49DF10` leaves those bytes unset, and they hold slot 0 and a random unit from 0 to 255 ([network.md](network.md), at `0x499BA0`).
+
+When that unit is alive and its first weapon has an ID of 256 or more, the hook sends a `WeaponFiredExt` with that weapon in place of the stone. The receiver then has a shot of that unit, at a target made of the angle's low byte: most are refused as no unit, and the stone is lost there; the rest are played as a shot nobody fired.
+
+**Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), some stones of a shower are missing in the other players' games** [DISASSEMBLED + SOURCE 2026-12-24; not reproduced in a game]. With `EXTRA_WEAPONS_ENABLE 1` the hook knows the stones by the address their broadcast returns to, `0x49DFFB`, and lets them go. Fix: do that in every build.
 
 ## In the recorder's source
 

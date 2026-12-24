@@ -28,7 +28,7 @@ thread_local uint16_t t_pendingFullId = 0;
 thread_local bool t_inBroadcastHook = false;
 
 #if EXTRA_WEAPONS_ENABLE
-unsigned g_extraSent, g_extraDropped, g_extraReceived, g_extraRefused;   // WeaponFiredExt::ExtraShots()
+unsigned g_extraSent, g_extraDropped, g_extraReceived, g_extraRefused, g_stones;   // WeaponFiredExt::ExtraShots()
 #endif
 
 // ---- hook objects ----------------------------------------------------------
@@ -99,12 +99,22 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 // Behaviour:
 //   * Re-entrance guard ON              -> pass through (we are emitting an ext packet)
 //   * Not a WEAPON_FIRED_0D packet      -> pass through
+//   * A stone of the map's meteors       -> pass through (EXTRA_WEAPONS_ENABLE)
 //   * Firing weapon resolves to id<256  -> pass through (legacy 0x0D unchanged)
 //   * Firing weapon resolves to id>=256 -> emit WeaponFiredExt instead, suppress original
 //   * Slot number at +0x23 is 3 or more  -> emit ExtraWeaponFired instead, suppress original
 //     (EXTRA_WEAPONS_ENABLE; whatever the weapon's id, which the message carries too)
 constexpr DWORD kBroadcastHookAddr = 0x00451DF0u;
 constexpr DWORD kBroadcastHookLen  = 6u;
+
+#if EXTRA_WEAPONS_ENABLE
+// Where the broadcasts of a map's weapon return to. Their senders, 0x49DF10 (a meteor shower's stones)
+// and 0x499BA0 (which no code calls directly), fill the message up to the weapon's id at +0x19 and leave
+// the rest as their stack was. For a stone that is a slot number of 0 and a random shooter from 0 to 255
+// (bytes of the stone's angle, which 0x4B7123 saved there), so nothing in it may be taken for a shot's.
+constexpr DWORD kStoneSentRet     = 0x0049DFFBu;
+constexpr DWORD kMapWeaponSentRet = 0x00499C00u;
+#endif
 
 // Naked epilogue used to short-circuit HAPI_BroadcastMessage when we have
 // suppressed it. EAX = 0 (success), pops 12 bytes of __stdcall args.
@@ -130,6 +140,13 @@ int __stdcall BroadcastEntryHook(PInlineX86StackBuffer pBuf)
     if (size != 0x24 || !buffer || buffer[0] != 0x0D)
         return 0;
 
+#if EXTRA_WEAPONS_ENABLE
+    if (args[0] == kStoneSentRet || args[0] == kMapWeaponSentRet)
+    {
+        ++g_stones;
+        return 0;
+    }
+#endif
     WeaponStruct* w = WeaponFromPacket0D(buffer);
 #if EXTRA_WEAPONS_ENABLE
     // A slot number past 2 never leaves as a 0x0D: a game without ExtraWeapons would take it
@@ -326,8 +343,9 @@ void Install()
 bool Installed() { return g_broadcastHook != nullptr; }
 
 #if EXTRA_WEAPONS_ENABLE
-void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused)
+void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused, unsigned* stones)
 {
+    *stones = g_stones;
     *refused = g_extraRefused;
     *sent = g_extraSent;
     *dropped = g_extraDropped;

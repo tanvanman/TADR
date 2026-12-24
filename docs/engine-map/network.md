@@ -1356,6 +1356,9 @@ MEASURED 2026-11-18 (`codeduel.py --no-humans`, two peers on one build, Lava Man
   to 11 bytes at `+0x80` from the text at `0x512D28`, and sets bit 0 of `+0x9D`, only when that text is not empty.
 - **`0x499BA0`** and `0x49DF10` send a shot without an attacker as a `0x0D`; they set the start, the target and the
   weapon, `+0x19`, and leave what the message has after them as the stack held it, so a receiver can use none of it.
+  For a stone those bytes come from `0x4B7123`, called just before (`0x437FE7`): `+0x23` is the top byte of the `ebx`
+  it saved, the stone's angle of 16 bits, so always 0; `+0x21` is that angle's high byte, 0 to 255; `+0x20` its low
+  byte [DISASSEMBLED 2026-12-24]. Nothing in the exe calls `0x499BA0` directly.
 - **The piece a carried unit hangs from**, `[unit+0xF9]`, is a signed byte that `0x43E180` uses every tick as an index
   into the carrier's model (`0x43E19E`), without a compare. -1 is what shipped scripts use to carry a unit unseen.
   Both `0x0A` and the `0x2C` round robin write it.

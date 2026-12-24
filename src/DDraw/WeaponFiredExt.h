@@ -72,8 +72,9 @@ namespace WeaponFiredExt {
 #if EXTRA_WEAPONS_ENABLE
     // How many shots of weapons past the third left this game as an ExtraWeaponFired message,
     // how many of them were held back (their weapon was not found), how many messages arrived and
-    // were played, and how many were refused for their numbers. For the debug pipe's `weapons` command.
-    void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused);
+    // were played, how many were refused for their numbers, and how many stones of the map's meteors
+    // left as the engine's own message. For the debug pipe's `weapons` command.
+    void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused, unsigned* stones);
 #ifdef TADR_DEBUG_PIPE
     // Sends the other players an ExtraWeaponFired message with these numbers, right or wrong, from the
     // battle room too: how its receiver is tested (the debug pipe's `fake_shot`).
