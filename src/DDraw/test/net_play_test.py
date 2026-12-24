@@ -191,7 +191,8 @@ def watcher(m):
 
     def said(what):
         return next(filter(None, (re.search(what, t) for t in m.log(host))), None)
-    vote = until(90, lambda: said(r'\[VoteReject\] ProposeReject: dpid=(\d+)'))
+    # the host opens the vote, or hears of it from the watcher's game when that one was first
+    vote = until(90, lambda: said(r'\[VoteReject\] (?:ProposeReject:|ProposeVote from dpid=\d+ to reject) dpid=(\d+)'))
     need(vote, 'no vote opened on the dropped player')
     opened = time.monotonic()
     need(until(120, lambda: said('reject complete for dpid=' + vote[1])), 'the dropped player was never rejected')
