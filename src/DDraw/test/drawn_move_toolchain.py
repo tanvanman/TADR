@@ -63,7 +63,7 @@ def compile(compiler, source, output, includes=(), defines=(), debug=True, optim
     """Build one test program. Returns the executable path."""
     output = exe(output)
     if compiler == 'gcc':
-        cmd = ['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-g']
+        cmd = ['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-g']
         cmd += ['-O2'] if optimize else []
         cmd += ['-fsanitize=address,undefined'] if sanitize else []
         for d in defines:

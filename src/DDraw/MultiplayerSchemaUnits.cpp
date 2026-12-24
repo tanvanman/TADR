@@ -393,6 +393,13 @@ bool MultiplayerSchemaUnits::spawnInitialUnits(PlayerStruct* targetPlayer, int t
 {
 	TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
 
+	// A network game's position is the byte the host sent (0x455162). One that is none of the ten has no mission
+	// units: the engine then places the commander, as it does where it does not know the position (0x4976CA).
+	if (unsigned(targetPlayerPosition) >= _countof(m_playersByStartPosition))
+	{
+		return false;
+	}
+
 	bool anyNeutralUnits = mapHasNeutralSpawnUnits();
 	m_startPositionsByPlayer[targetPlayer->PlayerAryIndex] = targetPlayerPosition;
 	m_playersByStartPosition[targetPlayerPosition] = targetPlayer->PlayerAryIndex;

@@ -357,13 +357,28 @@ typedef struct _Position_Dword
 } Position_Dword ;
 //settimer 4fb368
 
+// A row of the multiplayer browser's list of games, filled at 0x4C9C50 and shown at 0x441460. The
+// block at main+0x2AA7 holds 20 (0x690 bytes, allocated at 0x443CF7).
+struct GameListRow {
+	int data0;
+	unsigned User[4];			// 0x04		DPSESSIONDESC2.dwUser1..4
+	unsigned MaxPlayers;		// 0x14
+	char Name[0x20];			// 0x18		16 characters of name, then the map's
+	GUID Instance;				// 0x38
+	int data48;
+	int PlayerInfoSize;			// 0x4C		0xB9
+	void* PlayerInfo;			// 0x50
+};
+
 struct HAPINETStruct {
 	char data0[1205];			// 0x0000
 	unsigned fromDpid;			// 0x04b5
 	unsigned toDpid;			// 0x04b9
-	char data4bd[8];			// 0x04bd
+	GameListRow* GameList;		// 0x04bd
+	char data4c1[4];			// 0x04c1
 	void* directPlayInterface;	// 0x04c5
-								// 0x04c9
+	char data4c9[0x20];			// 0x04c9
+	int GameCount;				// 0x04e9	rows in GameList
 };
 
 struct SkirmishInfo
@@ -441,8 +456,8 @@ struct TAdynmemStruct{
 	char data1[12];				// 0x0000
 	_TAProgramStruct * TAProgramStruct_Ptr;	// 0x000c
 	DSoundStruct *DSound;		// 0x0010
-	HAPINETStruct hapinet;		// 0x0014	..	0x04dd
-	char data2b[0x3c];			// 0x04dd   ..  0x0519
+	HAPINETStruct hapinet;		// 0x0014	..	0x0501
+	char data2b[0x18];			// 0x0501   ..  0x0519
 	_GUIInfo desktopGUI;		// 0x0519
 	char data3[0x97C];
 	PlayerStruct Players[10];	//0x1B63 , end at 0x2851
@@ -595,7 +610,10 @@ struct TAdynmemStruct{
 	//char data9[0x6270];
 	ExplosionStruct Explosions[300]; //0x1491F
 	LPVOID CalcedExplosion; //0x1AB8F
-	char data29[0x1D28C];					//0x1AB93
+	char data29[0x18E7C];					//0x1AB93
+	unsigned int  GuiSoundCount;			//0x33A0F: the sounds of allsound.tdf in use, 256 at most (0x4294F0)
+	void* GuiSounds[256];					//0x33A13
+	char data29b[0x400C];					//0x33E13
 	unsigned int  ScreenWidth;				//0x37e1f
 	unsigned int  ScreenHeight ;			//0x37e23
 
@@ -890,7 +908,7 @@ struct MapStartPosStruct
 struct PlayerInfoStruct 
 {
 	char MapName[0x20];			// 0x0000
-	char data_20[0x6b];			// 0x0020
+	char data_20[0x6b];			// 0x0020: up to 0x008b the rest of the map name
 	unsigned short screenWidth; // 0x008b
 	unsigned short screenHeight;// 0x008d
 	char data_90[5];			// 0x008f
@@ -900,7 +918,12 @@ struct PlayerInfoStruct
 	char SharedBits;			// 0x0097 enum SharedStates
 	char data2[3];				// 0x0098
 	unsigned short PropertyMask;// 0x009b // & 0x4000:location random(0)/fixed(1)
+	char data_9d[0x08];			// 0x009d
+	unsigned short UnitLimit;	// 0x00a5: the host's is the level's (0x4973AE)
+	char data_a7[0x12];			// 0x00a7
 };
+static_assert(offsetof(PlayerInfoStruct, UnitLimit) == 0xA5, "PlayerInfoStruct::UnitLimit moved");
+static_assert(sizeof(PlayerInfoStruct) == 0xB9, "PlayerInfoStruct is 185 bytes");
 
 // A COB script file's header. In the file each pointer is an offset from the header; the load 0x4B2450
 // adds the file's address to each (0x4B24A7..0x4B2527), and to every entry of the three tables below.
@@ -2351,10 +2374,18 @@ static_assert(offsetof(TAdynmemStruct, MapSizeY)                 == 0x1422F, "TA
 static_assert(offsetof(TAdynmemStruct, UNITINFOCount_SignificantBitsCount) == 0x14393, "TAdynmemStruct.UNITINFOCount_SignificantBitsCount");
 static_assert(offsetof(TAdynmemStruct, PlayerUnitsNumber_Skim)   == 0x37EE6, "TAdynmemStruct.PlayerUnitsNumber_Skim");
 static_assert(offsetof(TAdynmemStruct, RaceCounter)              == 0x37F39, "TAdynmemStruct.RaceCounter");
+static_assert(offsetof(TAdynmemStruct, _32xLogos)                == 0x148DB, "TAdynmemStruct._32xLogos");
+static_assert(offsetof(TAdynmemStruct, GuiSoundCount)            == 0x33A0F, "TAdynmemStruct.GuiSoundCount");
+static_assert(offsetof(TAdynmemStruct, ScreenWidth)              == 0x37E1F, "TAdynmemStruct.ScreenWidth");
 static_assert(offsetof(TAdynmemStruct, RaceSideDataAry)          == 0x37F3D, "TAdynmemStruct.RaceSideDataAry");
 static_assert(sizeof(RaceSideData)                               == 0x232,   "RaceSideData stride");
 static_assert(offsetof(RaceSideData, commanderUnitName)          == 0x22,    "RaceSideData.commanderUnitName");
 static_assert(offsetof(TAdynmemStruct, GameTime)                 == 0x38A47, "TAdynmemStruct.GameTime");
+static_assert(sizeof(GameListRow) == 0x54, "GameListRow's size");
+static_assert(offsetof(GameListRow, Name) == 0x18, "GameListRow::Name moved");
+static_assert(offsetof(GameListRow, Instance) == 0x38, "GameListRow::Instance moved");
+static_assert(offsetof(HAPINETStruct, GameList) == 0x4BD, "HAPINETStruct::GameList moved");
+static_assert(offsetof(HAPINETStruct, GameCount) == 0x4E9, "HAPINETStruct::GameCount moved");
 static_assert(offsetof(TAdynmemStruct, IsGamePaused)             == 0x38A51, "TAdynmemStruct.IsGamePaused");
 static_assert(offsetof(PlayerStruct, WholeUnitsCounters)         == 0x140,   "PlayerStruct.WholeUnitsCounters");
 static_assert(offsetof(PlayerStruct, UnitsNumber)                == 0x144,   "PlayerStruct.UnitsNumber");

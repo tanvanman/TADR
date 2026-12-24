@@ -338,8 +338,10 @@ The pages explain these without naming where the function starts, or the Impure 
 | `0x4BED70`<br>`DrawAlpha` | [[Impure GitHub] shadows-cloak](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/shadows-cloak.md) |
 | `0x4CE910`<br>`TAPauseMusic` | [[Impure GitHub] sim-fixes-evidence](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/tadr-port/sim-fixes-evidence.md) |
 | `0x4D8E60`<br>`CrashReport_Writer` | [survey: The recorder's patch sites — tplayx.dll 3.9.2.416](survey.md#the-recorders-patch-sites--tplayxdll-392416-disassembled-2026-09-25) |
+| `0x4FB92A` | the end of the exe's code section [MEASURED 2026-12-22, the PE header] |
 | `0x4FDB98` | [process: The six sites](process.md#the-six-sites) |
 | `0x4FF9E4` | [[Impure GitHub] deep-plugin-abi-and-corpus](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/deep-plugin-abi-and-corpus.md) |
+| `0x501310` | the text "Unable to create any more units", pushed at `0x4028FF`, `0x403D70`, `0x405119` and `0x4140B0` [DISASSEMBLED 2026-12-22] |
 | `0x5050E8` | [cob: COB on a puppet: getter 75, the writers COB reaches, fresh COB](cob.md#cob-on-a-puppet-getter-75-the-writers-cob-reaches-fresh-cob-disassembled--source-2026-09-29) |
 | `0x51F51A` | [orders: GUI-only writes found by the resource replay fixtures](orders.md#gui-only-writes-found-by-the-resource-replay-fixtures) |
 | `0x51F51E` | [orders: GUI-only writes found by the resource replay fixtures](orders.md#gui-only-writes-found-by-the-resource-replay-fixtures) |
