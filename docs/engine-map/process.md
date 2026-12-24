@@ -762,6 +762,22 @@ directory level's 9-byte entries **last to first** with `_stricmp 0x4F8A70`, whi
 alone while the C locale handle `[0x52A018]` is 0 (no reference sets the locale). So of two
 entries of one name in one directory, the later wins.
 
+**Reading an open file: the handle, `0x4BB710`, `0x4BB7A0`, `0x4BB7C0` and `0x4BBD00`** [DISASSEMBLED 2026-12-21].
+The handle holds `+0` the CRT file of a loose one, `+4` the archive (0 for a loose file), `+8` the
+archive's 9-byte entry (`+0` offset, `+4` size, `+8` the compression byte), `+0xC` the position, `+0x10` the
+chunk sizes and `+0x14` the current 64 KB chunk, unpacked.
+
+- **Seek `0x4BB710(h, pos)`**: −1 means the end. In an archive any other position is stored
+  unchecked (`0x4BB733`) and answered with 0; a loose file goes to the CRT.
+- **Tell `0x4BB7A0(h)`**; **size `0x4BBD00(h)`**: the entry's size, or the CRT's `0x4E79D0`.
+- **Read `0x4BB7C0(h, buf, n)`** answers the bytes read, the smaller of `n` and what is left
+  (`0x4BB7F0..0x4BB7F8`), or −1 when a chunk is cut short on disk (`0x4BBAF8`). A chunk that doesn't
+  unpack ends the process through `0x4B6290` (`0x4BBA2A`).
+- **What is left is signed and not floored at 0.** After a seek past the end of a compressed file but
+  within its last chunk, the copy takes the negative count as unsigned (`0x4BBA53..0x4BBA83`) and runs
+  off the buffer. A read of 0 bytes at a chunk's start, as from an empty compressed file, works out to 65,536
+  chunks (`0x4BB817..0x4BB83F`). So test an offset taken from a file before seeking to it.
+
 **The path builder `0x4290F0(out, dir, name, ext)`** (re-read for the landing at `0x429114`): it
 tries `"<dir>-<language>\<name>"` (`0x503378`) first and keeps it if `0x4BB5B0` opens it, else
 `"<dir>\<name>"`; with an `ext`, the name is cut at its last `.` (`0x4BB0F0`) and `"." + ext`

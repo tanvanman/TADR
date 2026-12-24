@@ -90,12 +90,13 @@ def checkout(arg) -> Path:
 TA_KEY = r"Software\Cavedog Entertainment\Total Annihilation"
 # What each game folder holds and how its exe finds TADR (src/DDraw/config_*.h names the configs):
 # `config` the build the DLL is made with; `regkey` where its game keeps its settings, under
-# HKEY_CURRENT_USER; `ota_ini` whether the game reads totala.ini, so the checkout's goes in beside
-# the DLL built from it; `options` the file whose [Preferences] UnitLimit the game reads; `archive`
-# the archive a mod's Patch Loader mounts ahead of the exe's own patterns; `dll` and `recorder` the
-# names the exe imports TADR's two DLLs by, `recorder_src` the recorder's name in the checkout's
-# src/Recorder/dist/<config>/ where it differs; `packed_maps` a game that lists only the maps in its archives, so a scenario's
-# map goes into an archive of its own; `units_section` the map section its parser (0x436C30) reads
+# HKEY_CURRENT_USER; `ota_ini` whether the checkout's totala.ini goes in beside the DLL built
+# from it, under the name the exe reads (ini_name); `options` the file whose [Preferences]
+# UnitLimit the game reads; `archive` the archive a mod's Patch Loader mounts ahead of the exe's
+# own patterns; `dll` and `recorder` the names the exe imports TADR's two DLLs by, `recorder_src`
+# the recorder's name in the checkout's src/Recorder/dist/<config>/ where it differs;
+# `packed_maps` a game that lists only the maps in its archives, so a scenario's map goes into an
+# archive of its own; `units_section` the map section its parser (0x436C30) reads
 # a map's units from, which is its unit folder's name; `marker` a file whose presence names the mod.
 #   ProTA 4.8 and Total Mayhem: the stock exe, whose Patch Loader dplayx.dll mounts the mod's
 #   archive and moves the registry. Escalation: its exe imports TADR as TAESC.dll and the recorder
@@ -145,6 +146,20 @@ def detect_mod(game: Path) -> str:
     if len(hits) > 1:
         die(f"{game} holds the files of several mods ({', '.join(hits)}); name one with --mod")
     return hits[0] if hits else "ota"
+
+
+def ini_name(folder: Path, mod: dict) -> str:
+    """The options file the game in `folder` reads. A mod's has one name; an OTA or BTA folder's exe
+    has its own, `totala.ini` or `ta.ini` by its release, at 0x5098A3 (TADR's TAIniStr)."""
+    exe = find_entry(folder, "TotalA.exe")
+    if not mod["ota_ini"] or exe is None:
+        return mod["options"]
+    from .archive import VfsError, exe_cstr
+    try:
+        name = exe_cstr(exe.read_bytes(), 0x5098A3, 32)
+    except VfsError:
+        return mod["options"]
+    return name if re.fullmatch(r"[\w-]+\.ini", name) else mod["options"]
 
 
 def build_paths(checkout: Path, config: str, mod: dict) -> dict:

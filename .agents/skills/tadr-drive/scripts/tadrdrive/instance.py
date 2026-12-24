@@ -11,7 +11,7 @@ from pathlib import Path
 from . import plat
 from .core import (CONFIGS, G_STAGE, HERE, IN_GAME, INSTANCES, LOCAL_CONFIG, MAIN_PTR, MODS, WINDOWS,
                    CrashWatch, Inst, Pipe, build_paths, detect_mod, die, error_log, find_entry, find_gadget,
-                   gui, local_config, log_path, out, read_u32, replace_file, replace_with_copy, roster,
+                   gui, ini_name, local_config, log_path, out, read_u32, replace_file, replace_with_copy, roster,
                    send_input, set_ini_keys, write_json)
 from .core import checkout as checkout_at
 
@@ -138,7 +138,7 @@ def cmd_create(a):
     plat.prepare(inst)
     place(inst.gamedir, mod["recorder"], paths["recorder"])
     if mod["ota_ini"] and paths["ini"].is_file():
-        place(inst.gamedir, "totala.ini", paths["ini"])
+        place(inst.gamedir, ini_name(inst.gamedir, mod), paths["ini"])
     res = a.res or (None if WINDOWS else [1024, 768])
     meta = {"name": a.name, "game": str(game), "mod": mod_name, "config": config, "regkey": mod["regkey"],
             "checkout": str(checkout), "dll": str(paths["dll"]),
@@ -190,7 +190,7 @@ def cmd_launch(a):
         regs[key + "\\Skirmish"] = player_values(a.player)
     plat.reg_set(inst, regs)
     if a.unit_limit is not None:
-        set_ini_keys(inst.gamedir / inst.mod["options"], "Preferences", {"UnitLimit": a.unit_limit},
+        set_ini_keys(inst.gamedir / ini_name(inst.gamedir, inst.mod), "Preferences", {"UnitLimit": a.unit_limit},
                      line="{k} = {v};")
     for f in (log_path(inst), error_log(inst), inst.broker_path, inst.broker_id_path):
         f.unlink(missing_ok=True)
@@ -273,6 +273,11 @@ def cmd_skirmish(a):
         set_toggle(p, TOGGLES[k][0], TOGGLES[k][1], v)
     send_input(p, ["s"])
     while p.progress() != IN_GAME:
+        snap = gui(p, soft=True)
+        if snap and snap.get("gui", "").upper() == MSGBOX:      # the engine refuses the seats or the map
+            says = " ".join((g.get("text") or "").strip() for g in snap.get("gadgets") or []
+                            if g["type"] == "label").strip()
+            die(f"{a.name}: the skirmish did not start: {says}")
         if time.monotonic() > deadline:
             die(f"{a.name}: not in a game after {a.timeout}s")
         time.sleep(1)

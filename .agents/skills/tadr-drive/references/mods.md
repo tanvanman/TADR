@@ -7,8 +7,8 @@ and the comment above it gives the evidence for each row.
 
 | `--mod` | config | marker | DLL / recorder name | registry key under HKCU\Software | options file |
 |---|---|---|---|---|---|
-| `ota` | `ota` | none (the default) | `tdraw.dll` / `tplayx.dll` | `Cavedog Entertainment\Total Annihilation` | `totala.ini` (the checkout's) |
-| `bta` | `bta` | none: name it | `tdraw.dll` / `tplayx.dll` (the bta build's `bplayx.dll`) | as `ota` | `totala.ini` (the checkout's) |
+| `ota` | `ota` | none (the default) | `tdraw.dll` / `tplayx.dll` | `Cavedog Entertainment\Total Annihilation` | the checkout's `totala.ini`, as `totala.ini` or `ta.ini`: the name the exe has |
+| `bta` | `bta` | none: name it | `tdraw.dll` / `tplayx.dll` (the bta build's `bplayx.dll`) | as `ota` | the checkout's `totala.ini`, as `totala.ini` or `ta.ini`: the name the exe has |
 | `prota` | `prota` | `ProTA.gp3` | `tdraw.dll` / `tplayx.dll` | `ProTA\Total Annihilation` | `ProTA.ini` |
 | `mayhem` | `mayhem` | `mayhem.gp3` | `tdraw.dll` / `tplayx.dll` | `TotalM\Total Annihilation` | `mayhem.ini` |
 | `escalation` | `escalation` | `TAESC.gp3` | `TAESC.dll` / `eplayx.dll` | `TA Esc\Total Annihilation` | `TAESC.ini` |

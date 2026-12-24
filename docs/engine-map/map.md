@@ -753,9 +753,13 @@ when the ten reads reached the size, `0x4296D9`), **writing the loading byte
 the block. No seek. LoadMap frees the block at `0x483BA6`. The loading byte's other writers are
 LoadMap's 100 (`0x483DB8`) and the in-play entry's bulk zero; its readers are the loading screen
 (`0x498839..0x4988B6`) and the load-progress packet `0x2A` (`0x456DE0`); nothing waits on it.
+Each read's answer is added to the offset untested (`0x4296BE`), so a failed read (−1) puts the next
+one a byte earlier, before the block if it was the first [DISASSEMBLED 2026-12-21].
 
 **What LoadMap reads of the block** (`ebx` = the block, `0x48363A..0x483784`): every section is
-`block + header offset`, and no size is passed with it.
+`block + header offset`, and no size is passed with it. So **nothing checks an offset, a count or a
+size against the file** [DISASSEMBLED 2026-12-21]: a truncated or damaged map is read past the block's end. The
+grid's size, `W·H·13`, is a 32-bit product (`0x483989..0x48399D`).
 
 | header | v2 `0x2000` | v1 `0x1020` | used for |
 |---|---|---|---|
@@ -2808,7 +2812,10 @@ the TNT's table in turn (`0x42201E..0x422037`: the name at `+4` of each `0x84`-b
 count at `+0x1C` of the TNT object), ignoring its result. LoadFeature searches the list of
 feature TDFs at `[0x511FB4]+4..+8` in order and takes the first file whose section lookup
 `0x4C3410` finds the name (`0x4224C9..0x4224F3`); with none it formats a message and calls
-`0x4B6290` (`0x4224FD..0x422522`) [INFERRED: the engine's fatal error]. It never looks for the name
+`0x4B6290` (`0x4224FD..0x422522`), which shows it in a box and ends the process (`0x4B62B3`). The message
+(`Record "%s" missing from feature files`, `0x502E90`) is formatted with no bound into the last `0x100`
+bytes of the frame (`0x422504..0x422512`), and the TNT's name field is `0x80` bytes that need no
+terminator, so a name without one can run past the frame [DISASSEMBLED 2026-12-21]. It never looks for the name
 among the defs already loaded: it grows the table to `(count + 1)·0x100` bytes (`0x422527..0x422558`)
 and fills the new last def, so a name the TNT lists twice is two defs. `0x423160` matches each
 schema feature's name without case against the defs (`0x4231A3..0x4231CF`, `0x4F8A70`) and calls

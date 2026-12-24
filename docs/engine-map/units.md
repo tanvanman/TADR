@@ -728,6 +728,10 @@ index `+0xA6` holds.
   VTOL_Follow `0x40FD29`, the death message `0x48662E` and the destructor's kill credit
   `inc word [[+0xF0]+0xB8]` (`0x48699D..0x4869CA`) — so its slot is state after that unit dies;
   the saver writes 0 for a dead one.
+  **Another unit's death doesn't clear it** [DISASSEMBLED 2026-12-21]: the walk at a death (`0x489740`, called at
+  `0x486D75`) visits the dying unit's `+0xA2` chain, which `+0xF0` is not linked into. Once a create
+  reuses the slot, the survivors' `+0xF0` names the new unit, which never hit them. TADR clears it at
+  `0x486D7A` (`StaleAttackerGuard.cpp`).
 
 **What the values carry** — fields the saver writes raw or skips that the layout keeps as values:
 
@@ -998,7 +1002,7 @@ them runs below UNITINFOCount `main+0x1438F`, the count the engine's own loops o
 | def `+0x1A6`, i32 | `pitchscale` | stored at `0x42C1C5` (`0x503E08`); the bank's twin `0x43D1DB` |
 | def `+0x1FA`, u32 | the hit points at most | the build step loads it as a dword (`0x41BB26`) and widens it with a zero high dword to a qword `fild` (`0x41BB2C`, `0x41BB46`), so unsigned; its cap compares unsigned (`0x41BC79..0x41BC81`); the unit tick divides by it unsigned (`div` at `0x48AE8D`) |
 | `0x505200`, 11 signed bytes | the ground step's slope table, `25 55 70 85 100 100 75 50 25 20 15` in the pristine exe | its only reference in `.text` is `movsx eax, byte [eax+0x505205]` at `0x43CC61`, the index clamped to −5..5 first; RT_TYPES copies the eleven bytes from the running image, so a patched executable's table is the one a recording carries |
-| `main+0x142A3`, u32 | the sort buckets' columns | LoadMap sets it to `((main+0x14223 << 16) + 0x7FFFFF) >> 23` and the rows `main+0x142A7` the same from `main+0x14227` (`0x482C6C..0x482CA6`), the buckets' count rounded up to a multiple of 8 (`0x482CAE..0x482CBA`): the map's size in 128-unit cells, rounded up. Moon Quartet's 610-cell width gives 77, MEASURED by reproduction |
+| `main+0x142A3`, u32 | the sort buckets' columns | LoadMap sets it to `((main+0x14223 << 16) + 0x7FFFFF) >> 23` and the rows `main+0x142A7` the same from `main+0x14227` (`0x482C6C..0x482CA6`), the buckets' count rounded up to a multiple of 8 (`0x482CAE..0x482CBA`): the map's size in 128-unit cells, rounded up. Moon Quartet's 610-cell width gives 77, MEASURED by reproduction. The sum is a signed 32-bit one (`0x482C84..0x482C9D`), so an axis above 32,640 pixels (2,040 cells) comes out negative [DISASSEMBLED 2026-12-21] |
 
 The loader takes each of the five through `0x4C4800` (the key pushed at `0x42C129`, `0x42C14B`,
 `0x42C16F`, `0x42C18C`, `0x42C1A8`; `damagemodifier` follows at `0x42C1CF`), which finds the key by a
@@ -1091,7 +1095,12 @@ to the row after the name sort, `0x42D634`) and indexes the def the unit holds a
   (`0x43D99C..0x43D9E2`) and stores the position without a relink (`0x43D9F1..0x43D9F7`)
   [DISASSEMBLED 2026-11-13]. So a ground unit's step is at most its velocity on every path.
 - **The footprint cell** `+0x76`/`+0x78` = `(x − (w << 19) + 0x80000) >> 20` with the size
-  `+0x7E`/`+0x80` (`0x43D86F..0x43D895`), compared with the stored cell at `0x43D898`.
+  `+0x7E`/`+0x80` (`0x43D86F..0x43D895`), compared with the stored cell at `0x43D898`. The unit
+  init `0x485A40` computes it the same way (`0x485BA0..0x485BCD`, the size from `+0x7E`, which
+  `0x485AA4..0x485AAA` copied from def `+0x14A`; both words stored at `0x485BD3`), and so does the
+  round robin's receiver `0x48B3F0` (`0x48B619..0x48B64A`, compared with the stored cell at
+  `0x48B64B` and `0x48B65B`). All three work in 32 bits (`shl 0x13`, `sar 0x14`), so a product
+  that overflows wraps [DISASSEMBLED 2026-12-21].
 - **The claim stamp `0x440A70(unit)`** (stdcall, `ret 4`): with a mover, it reads the mover's
   `+0x26` (`0x440A83`) and stores GameTime `main+0x38A47` there as a **dword** (`0x440A8B..0x440A91`),
   then re-marks the unit's rectangle in each of the 32 movement classes (`0x512358`, stride `0x20`)
@@ -1286,7 +1295,8 @@ whose remaining load is longer refuses the others' creates at `0x455F50`. In eve
 measured, the joiner. Since B4 the create rides in a `0x4A` companion, which state 5 passes (`0x05`
 has mask 7) and B4's receiver refuses by the same table (`gate=`). **Every unit message is
 refused alike:** `0x451FD0` gives mask 4 (state 6 only) to `0x09`, `0x0A`..`0x10` and `0x2C`
-among others (`0x451FE0..0x452035`), so in state 5 a peer drops the others' kills (`0x0C`), hits
+and `0x11`, `0x12`, `0x14` and `0x16` (`0x451FE0..0x452035`; the same run sets the length of
+`0x11` to 4, `0x45201D`) [DISASSEMBLED 2026-12-21], so in state 5 a peer drops the others' kills (`0x0C`), hits
 (`0x0B`) and full state (`0x2C`) too. A message failing its mask in state 5 leaves by the
 dispatcher's refusal branch `0x45477F..0x454787` (`cmp edx,5; je 0x455F50`), with the message at
 `[esp+0x10]` and the sender as below.
@@ -1315,6 +1325,26 @@ destroys it (`0x4866D0` at `0x486679`) and sends a `0x0C` only when the unit's p
 slot is empty is gone within N of the owner's ticks: 1500 at the raised limit (50 s at 30 ticks a
 second), 500 at stock's (16.7 s).
 
+**What finishes a peer's copy of a level-start commander.** The loader creates each local
+commander finished (`0x485F50` at `0x4977BB`), but every other peer's copy comes through
+`0x4861D0`, which passes finished 0 to the init (`push 0` at `0x486299`, the call at `0x4862B8`):
+`+0x104` = 1.0 and HP 0 ([memory](memory.md), *the unit destructor*). Nothing else in
+`0x4861D0` finishes or switches on a unit: after the sight call (`0x486312`) it counts the unit
+in its player's `+0x144` and `+0x140` (`0x486322..0x486338`), calls `0x490580` and returns
+(`0x486358`), so it has no ActivateWhenBuilt start either ([cob](cob.md), *At completion*)
+[DISASSEMBLED 2026-12-21]. A commander is mobile, so no `0x12` finishes the copy (the same
+page); its fraction and HP change when the owner's round robin reaches its slot, where
+`0x48B3F0` stores a fraction that differs and sets `+0x110` bit 13 (`0x48B4D0..0x48B4EC`, `or
+ah,0x20` at `0x48B4E9`) and sets `+0x10E` from the wire byte through `0x48B090` (`0x48B50E`,
+`0x48B519`) [DISASSEMBLED 2026-12-21]. The commander holds its block's first slot [INFERRED, from
+TADR's `CommanderInitialSync.h`], which the round robin reaches when GameTime is a multiple of N:
+tick N, 1500 at the raised limit (50 s). Until then every other peer draws it as a nanoframe with
+HP 0. A second `0x09` for the slot destroys the live copy (`0x486237..0x486244`, above) and makes
+a new unfinished one. TADR's `CommanderInitialSync` (on in every mod) creates that first copy
+finished and switches it on, drops the duplicate `0x09`, and holds the state-6 messages that
+arrive in state 5 until the first in-play frame (hooks at `0x453D94`, `0x45477F`, `0x49842F`,
+`0x4862B8`, `0x486312`, `0x4553E4`, `0x4553F4`, `0x48B9B6`; `ddraw.cpp` lists them).
+
 **A sender, as the dispatcher sees it.** The pump's frame holds the sender's **record index** in
 the low byte of `[esp+0x14]` and its record `main+0x1B63 + k·0x14B` in `edi`, paired by
 `0x453E84..0x453EA1` (the byte masked, then `edi = edx + k + 2·165k + 0x1B63` = `main + 0x1B63 +
@@ -1338,7 +1368,8 @@ whose player is remote (`+0x96` → `+0x73` 3, `0x43DC48..0x43DC57`) gets a prox
 `0x490940` (`0x27` bytes, vtable `0x4FD9E0`) when `def+0x241` bit 11 is set (`0x43DC5F..0x43DC68`),
 else the **ground proxy** `0x44F570` (`0x1C` bytes, vtable `0x4FD488`). The owner's classes are the
 local ones. These are course-object sizes, not the outer mover's allocation:
-create sites `0x4860C6` and `0x4862DA` allocate the outer `0x2F` bytes. Rechecked
+create sites `0x4860C6` and `0x4862DA` allocate the outer `0x2F` bytes (`push 0x2F` at `0x4860C4`
+and `0x4862D8`, both only when def `+0x22F` is 1). Rechecked
 by disassembly for native file capture, `0x43DC00` initializes that outer record,
 chooses air proxy allocation `0x27` at `0x43DC6D` / constructor `0x490940` at
 `0x43DC82`, or ground proxy allocation `0x1C` at `0x43DC90` / constructor
@@ -1375,6 +1406,24 @@ rebuilding puppets*, above. The local ground mover is dirty (`0x44F480`) while i
 set or its `+0x64` bit 2 differs from the move object's `+0x2E` bit 2; the path writers set bit 3
 (`0x44F0B3`, `0x44F0F1`, `0x44F142`, `0x44F235`, `0x44F441`), and the payload writer `0x44F4A0`
 clears it and copies bit 2 once it has written (`0x44F54A..0x44F55C`).
+
+**The outer mover's fields** [DISASSEMBLED 2026-12-21] (TADR's `UnitMoverStruct` in `tamem.h`).
+The constructor zeroes `+0x08..+0x1F` (six dwords), the speed `+0x20`, the word `+0x24` and the
+claim stamp `+0x26` (`0x43DC04..0x43DC32`), gives `+0x2E` bit 0 and clears its bits 1 and 2
+(`0x43DC25..0x43DC2F`), and stores def `+0x1B6` at `+0x04` (`0x43DC39..0x43DC45`); it leaves
+`+0x2A..+0x2D` as the allocator left them (*The hover wave*, above).
+
+| offset | what | where |
+|---|---|---|
+| `+0x00` | the course object (the table below) | the constructor's four stores, `0x43DC87`, `0x43DCA6`, `0x43DCD8`, `0x43DCF7` |
+| `+0x04` | the movement class, def `+0x1B6` | `0x43DC45` |
+| `+0x08`, `+0x0C`, `+0x10` | the velocity | added to the position by the placement (`0x43D7FF..0x43D81F`) |
+| `+0x14`, `+0x18`, `+0x1C` | the smoothed acceleration | `0x43D0D0` |
+| `+0x20` | the speed, a signed dword | the walk class compares it with def `+0x1AE` and `+0x1B2` (`0x43DA87..0x43DAB1`, [cob](cob.md), *The walk class*); the round robin sends it as its last 32 bits (`0x48B3CF`), and its receiver stores it last (`0x48B6F9`) |
+| `+0x24` | a word the walk class tests with the speed (`0x43DA8E`) | |
+| `+0x26` | the claim stamp, a GameTime | the footprint stamp `0x47CC30` (`0x47CC54`) and the claim stamp `0x440A70` (above) |
+| `+0x2A` | the move stamp, a GameTime | the placement (`0x43D865`) |
+| `+0x2E` | bits 0–1 the layer: the placement copies them to the unit's `+0x110` bits 0–1 (read at `0x43D81C`, stored at `0x43DA3B`), and the constructor's 1 is the ground. Bit 2 a move onto a taken cell (set from `0x47DB70`'s refusal, `0x43D917..0x43D92C`; on a peer's copy from the ground payload, `0x44F5F9..0x44F60A`); with it set the walk class is 0 (`0x43DA79`) | |
 
 **The payloads, and where a position lands.** The bit reader is `0x415DC0` (`{dwords, word, bit}`,
 least significant bit first; a read that ends on a word boundary still loads the next dword, masked
@@ -1946,6 +1995,17 @@ unit's carrier: `0x48B58B` attaches to the carrier the stream names (a 15-bit id
 `[edi+0x86] != 0` when the stream says the owner's unit has no carrier. Detaching is "attach to
 nobody", and it happens in one step, so there is no state in which a unit is still in the chain but
 positioned away from its carrier (DISASSEMBLED 2026-09-25).
+
+**An attach does not turn the child** [DISASSEMBLED + MEASURED 2026-12-22]: nothing in
+`0x48AB70..0x48AD2D` writes the child's `+0x64..+0x69`. A carried unit gets its carrier's turn plus the
+piece's (`0x43E180`) only from the placement `0x43D6D0` (`0x43D78E..0x43D7A1`), in its own movement pass.
+So a unit a factory has just made keeps the heading its create gave it, def `+0x210` (`BuildAngle`, 0,
+north, for most mobile types; `0x4860ED`, or `0x486301` from the network), until that pass: the next tick
+for a local unit whose slot is below the factory's, and the owner's next `0x2C` (`0x48BA46`) for a
+remote one. A frame drawn in that gap shows it. Measured in ProTA: `ARMPT` on a south-facing `ARMSY`,
+child slot 1 and yard slot 20, was drawn (`Object3do+0x18`) at `0x0` and then at `0x8000`; on a joiner,
+six builds in six on west-facing yards stood at `0x0` for one to three ticks before `0x4000`. TADR's
+`FactoryPadFacing` turns the child at `0x48ACA7`, in the attach.
 
 **Neither id is bounded here.** Both are scaled into the array as they come (`0x48AB8A..0x48AB9F`,
 `0x48ABAF..0x48ABC4`). The two callers that take an id off the wire are bounded before the call,

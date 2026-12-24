@@ -135,6 +135,20 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.25
+- New units no longer appear facing the wrong way for a moment when a factory starts building them (thanks Code-Herder)
+
+*2026.12.24.2
+- Broken or malicious network messages from other players no longer crash the game or freeze it for good (thanks
+  Code-Herder)
+
+*2026.12.24
+- Developer tooling only (tadr-cli test tool fixes); nothing changes for players (thanks Code-Herder)
+
+*2026.12.23
+- Units with NanoframeSight=1 in their FBI keep their sight while under construction, so mods can bring back units such as
+  Commander Hack and Maximum Intel (thanks RDKL; see NEW FEATURES IN DETAIL)
+
 *2026.12.22
 - Remote commanders now appear immediately at their true starting positions, with no nanoframe flashing or movement
   glitches during the first sync cycle, in multiplayer games and replays (thanks TAG_Venom)
@@ -603,6 +617,26 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Units that keep their sight while under construction (NanoframeSight)
+
+  Where units under construction give no sight, a unit type can opt out with a
+  key in the [UNITINFO] section of its FBI:
+
+    NanoframeSight=1;
+
+  Any value other than 0 lets that unit type see, map and leave a death eye
+  while it is under construction, as in the original game.  The default is 0,
+  and units without the key are unaffected.  The key does nothing in builds
+  where units under construction already give sight.
+
+  It is meant for units that are never finished on purpose and exist to give
+  sight, such as Escalation's Commander Hack (XHACK) and Maximum Intel (XOMNI).
+  The mod's own FBI files must set the key; until they do, nothing changes.
+
+  Each player's game works out sight for itself, so a player on an older
+  release gets no sight from these units.  For fair play, everyone in a game
+  should use the same release.
 
 - COB script interpreter
   Every unit's COB scripts run on TADR's own interpreter. Results are the

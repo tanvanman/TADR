@@ -13,6 +13,8 @@ The network receivers, unit identity on the wire, the unit sync, match identity 
   - [File authority reconstruction [SOURCE-VERIFIED 2026-10-04]](#file-authority-reconstruction-source-verified-2026-10-04)
   - [Native player metadata and resource-message carriers [DISASSEMBLED 2026-10-04]](#native-player-metadata-and-resource-message-carriers-disassembled-2026-10-04)
   - [The battle room's Start [DISASSEMBLED 2026-11-06]](#the-battle-rooms-start-disassembled-2026-11-06)
+  - [The map checksum — `CalculateOTACRC 0x4373A0` [DISASSEMBLED 2026-12-21]](#the-map-checksum--calculateotacrc-0x4373a0-disassembled-2026-12-21)
+  - [The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]](#the-load-progress-packet--0x456de0-disassembled-2026-12-21)
   - [Native TCP/IP provider address reads [DISASSEMBLED 2026-10-05]](#native-tcpip-provider-address-reads-disassembled-2026-10-05)
   - [Player-row coordinates across multiplayer peers [DISASSEMBLED 2026-10-04]](#player-row-coordinates-across-multiplayer-peers-disassembled-2026-10-04)
   - [A computer seat in a network game: who adds it, who runs it, what crosses the wire [DISASSEMBLED 2026-11-11, 2026-11-12]](#a-computer-seat-in-a-network-game-who-adds-it-who-runs-it-what-crosses-the-wire-disassembled-2026-11-11-2026-11-12)
@@ -22,6 +24,7 @@ The network receivers, unit identity on the wire, the unit sync, match identity 
 - [The network game's end test](#the-network-games-end-test)
   - [The other ends of a network level](#the-other-ends-of-a-network-level)
   - [The duel lever](#the-duel-lever)
+- [Where received frames, the games list and colours are kept](#where-received-frames-the-games-list-and-colours-are-kept)
 
 </details>
 <!-- /contents -->
@@ -163,6 +166,31 @@ row below 10 leads the line with that player's colour square (MEASURED 2026-11-1
 board's `Name: text` line with the sender's row, [[Impure GitHub] board](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/board.md)).
 
 MEASURED 2026-11-06 on Wine, two instances: the print reaches each peer through `GetPlayerData`, a grayed START with both ready, and a click placed at its rectangle by the display server left both players in the room.
+
+### The map checksum — `CalculateOTACRC 0x4373A0` [DISASSEMBLED 2026-12-21]
+
+`thiscall` on the map object `main+0x391E9`, no arguments. It answers `[+0xC1C] ^ [+0xC20]`: the TNT's
+sum, and the sum of the text of the `.ota`'s `[GlobalHeader]` section, which the `.ota` reader stores
+(`0x4361EF`; the TDF parser takes it with `0x4B6BA0` at `0x4C4183`). Two of its six callers store the
+answer in PlayerInfo `+0xA9` (`0x444E2E`, `0x44A531`), four compare it with that (`0x440D4F`,
+`0x4481BE`, `0x448F27`, `0x44A714`).
+
+- `+0xC1C` is kept once it is nonzero, and also in a list by TNT path (`0x5122C0`, begin and end at
+  `+4`/`+8`, `{name, sum}`), so a map is read once per run. A new map zeroes `+0xC1C` (`0x435C06` and
+  others).
+- The sum is `0x4B6BA0` of three parts, XORed: the `0x40`-byte header, the cells (`W·H·4` bytes at
+  header `+0x10`) and the feature names (`count·0x84` at `+0x20`). **The tiles, the tile map and the
+  minimap picture are not in it**: two maps that differ only there pass for the same.
+- A version other than `0x2000` answers 0 (`0x43742F..0x437442`), without the `.ota`'s sum and without
+  closing the file. So any two v1 maps pass for the same, and each call leaks a handle.
+- No offset is checked against the file's size.
+
+### The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]
+
+No arguments; one caller, the loading screen (`0x498C9E`). It averages the six bytes
+`main+0x38D6F..0x38D74`, one per loading bar [INFERRED: there are six of each] (`+0x38D70` is the map load's), stores the result in
+`+0x20` of every active player of type 1 or 2, and sends `{0x2A, average}` (2 bytes) through `0x451DF0`
+from each of them. A part that never reaches 100 therefore holds that player's progress below 100.
 
 ### Native TCP/IP provider address reads [DISASSEMBLED 2026-10-05]
 
@@ -954,7 +982,9 @@ limit, def `+0x15A` (`0x485FE4`). **Its callers and NULL**: the four factory and
 (`0x4028EA`, `0x403D5B`, `0x405104`, `0x41409B`) link the result to the order (`0x489690` takes
 NULL) and test the link: NULL says "Unable to create any more units" (the string `0x501310`, `0x4028FF` → `0x47F780`),
 and the first three sleep the order 300 ticks (`0x439E80`) while `0x41409B` returns 8 at once
-(`0x4140BD`); `0x41794F` ignores it; `0x48718E`, `0x488462` and `0x488700` test it; `0x497002`
+(`0x4140BD`), which drops the order: result 8 unlinks and frees the node (`0x43B8A8`). The text is `0x501310`, passed
+with kind 7 to `0x47F780(unit, kind, text)` (`0x4028FF`, `0x403D70`, `0x405119`, `0x4140B0`), where a text
+replaces the kind's own from the table `0x5086E8` (`0x47F7B6..0x47F7BD`) [DISASSEMBLED 2026-12-21]. `0x41794F` ignores it; `0x48718E`, `0x488462` and `0x488700` test it; `0x497002`
 and `0x4977BB` are the level load's; **`0x4653D9`**, the Deathmatch respawn below, uses it at
 `0x465414` with no test, so stock faults there on every NULL.
 
@@ -1173,7 +1203,7 @@ load*, below, has the steps). That is why Watch compares the defs at the first s
 has refused it (the S5 note, *The lock*).
 
 **The sync.** The object is `[main+0x2A30]`: `+0x58` nonzero on the host, `+0x64` a disable flag, the
-per-peer records of 0x5C bytes at `[+0x14, +0x18)`, a tree of keys at `+4` (`0x46E9B0` finds,
+per-peer records of 0x5C bytes at `[+0x14, +0x18)`, a tree of keys at `+4`, its count at `+0xC` (`0x46E9B0` finds,
 `0x46EF50` inserts), a circular list of keys at `+0x24` with its size at `+0x28`, and the joiner's
 cursor into the def array at `+0x60`. A peer's record holds the keys received from it (a vector,
 `[+8, +0xC)`), their values (`[+0x18, +0x1C)`), the count it announced (`+0x24`), and `+0x28` and
@@ -1192,7 +1222,13 @@ sequence at `+2`, the key at `+6`, a value or count at `+0xA`.
   with the value each peer sent for the key (`0x46DA7A`), and calls `0x46D860`, which sends subtype 3 for the key to every
   peer (`0x46D4C0`) and appends the key to the list unless the list holds it (`0x46D906`, linear).
 - **The joiner's receive** takes subtype 3 only (`0x46D7C0`): the key into its tree, then
-  `0x46D860`.
+  `0x46D860`, which appends it to the list. The sender is not looked at (`[esp+50h]` is read on the host's
+  side only) and neither the tree nor the list has a limit [DISASSEMBLED 2026-12-23]; TADR's
+  PlayerInfoGuard stops at 65,536 keys.
+- **How it starts.** `0x46D040` (thiscall, one argument: nonzero on the host) makes the object: the tree
+  (`0x46F720`; `+8` is 0, so a key is kept once), the empty list, and a tree entry for each loaded type from 1
+  on. `0x46F720` and `0x46EF50` hold the C++ library's lock, `0x4E39B0` to take and `0x4E3A70` to give back:
+  one critical section, `0x529EA8`, made at its first use [DISASSEMBLED 2026-12-23].
 - **The host's tick** (`0x46DAE4..0x46DD4A`) drops the records of players gone, makes records for
   new ones, and when either happened runs `0x46D970` for every key in the tree (`0x46DD1E`).
 - **The room waits** until the peers' records are complete (`0x46E000`): the keys received number
@@ -1286,3 +1322,40 @@ Everything else that sets the stop bit 2 of main `+0x3923B` in a network game, D
 `tagpu_impai_duel.on`, in a test launch, writes `0x4655E0`'s opcode `75` to `EB` at attach ([[Impure GitHub] the duel lever](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/duel-lever.md); `patch_duel_lever`, `tagpu_patches.c`), after matching `0x4655C5..0x4655E1` byte for byte. The `jmp 0x46563B` is then always taken: the count at `0x4655D9` is still called and its answer ignored, and the end's tail `0x4655E2..0x46563A` never runs. Everything in *The other ends of a network level* is as stock, the count's other call `0x4657E8` included.
 
 MEASURED 2026-11-18 (`codeduel.py --no-humans`, two peers on one build, Lava Mania): `tacli peek` read `85 C0 EB 59` at `0x4655DE` on an instance with the lever and `85 C0 75 59` on one without; with both humans battle-room watchers, the game that ended at GameTime 35 above played to its cap of 6 000 on both peers, each running its own computer seat, the two seats on the map's starts 0 and 1. A peer's copy of another peer's record does not hold that seat's start at `+0x147`: the two peers read 0 and 3, and 2 and 1, for the seats whose commanders stood on starts 0 and 1 [it read the record's index there].
+
+## Where received frames, the games list and colours are kept
+
+[DISASSEMBLED 2026-12-22, for TADR's network checks (`NetTransportGuard.cpp`, `PlayerInfoGuard.cpp`, `UnitMessageGuard.cpp`)]
+
+- **`0x44F720`** allocates, once, the block a received frame is unpacked into: `0x6D60` bytes (`0x44F721`), its
+  address kept at `0x5129F8`. It zeroes `0x5129FC`, `0x512A00` and `0x512A04`, and allocates two more blocks of
+  `0xAF0` bytes.
+- **`0x4D1480`** unpacks a compressed frame and takes only the output and the input, no size of either. It returns
+  the bytes written (`0x4D1638`, `0x4D1662`). `0x4FC190` and `0x4FC0C8`, which it calls through, are the imports
+  `GetCurrentThreadId` and `WaitForSingleObject`: one thread unpacks at a time. The flags `0x526FF8` (set to 1 at
+  `0x4D178E`) and `0x526FFC` (`0x4D1800` clears it, `0x4D1810` sets it) are read by it (`0x4D1531`, `0x4D153B`)
+  and by the packer (`0x4D1089`, `0x4D109C`) [INFERRED: a starting dictionary is loaded, and is used].
+  **`0x4D1670`** opens a file with `0x4E8EA0` and keeps its handle at `0x526FF4`; `0x4D1605` closes it.
+  `0x4E8F50` prints a string to the stream `0x510A10`.
+- **`0x462ED0`** `(ecx = the message queue)` makes it ready for a new game: takes the spare block `+0x1C` as the
+  current `+0x18`, or allocates `0x42A` bytes, and empties the list at `+0x14`. Answers 0 when it cannot allocate.
+- **`0x4C9C50`** is the callback DirectPlay gives each game found (registered at `0x4C9F07`), `ret 0x10`; with
+  bit 0 of its third argument set it answers 0, which ends the search. From `0x4C9C69` it fills row `[context+0x4E9]`
+  of the list at `[context+0x4BD]` and adds one to that count. A row is `0x54` bytes: `+0x04..+0x10` the four user
+  dwords, `+0x14` the players in it, `+0x18` the name, `+0x38` the game's ID. It compares neither the name's length
+  nor the count with the room there is.
+- **The browser** allocates its rows at `0x443CF7`: `0x690` bytes, 20 rows, at `main+0x2AA7`. **`0x441460`** shows
+  them (called at `0x4438F9` and `0x443E7B`): it copies 32 bytes of the name (`0x44162A`), shows the first 16 as
+  the game's name and the next 15 as its map (`0x4416B5`).
+- **`0x4523E0`** gives a player a colour: a requested one of ten or more counts as 0 (`0x4523F1`, a signed compare at
+  `0x4523F4`). **`0x452570`** says whether a colour is free, and answers for 0 to 9 only (`0x452581..0x452592`); it
+  marks the other players' colours in ten bytes of its stack by PlayerInfo `+0x96`, skipping only `0xFF`, no colour
+  (`0x452672..0x452681`).
+- **The map's name in PlayerInfo**, `+0x00`: `0x444E05..0x444E21` copies the whole of it, whatever its length. The
+  next field always written is the screen's width at `+0x8B` (`0x4462E2`), so 138 characters fit. `0x451860` puts up
+  to 11 bytes at `+0x80` from the text at `0x512D28`, and sets bit 0 of `+0x9D`, only when that text is not empty.
+- **`0x499BA0`** and `0x49DF10` send a shot without an attacker as a `0x0D`; they set the start, the target and the
+  weapon, `+0x19`, and leave what the message has after them as the stack held it, so a receiver can use none of it.
+- **The piece a carried unit hangs from**, `[unit+0xF9]`, is a signed byte that `0x43E180` uses every tick as an index
+  into the carrier's model (`0x43E19E`), without a compare. -1 is what shipped scripts use to carry a unit unseen.
+  Both `0x0A` and the `0x2C` round robin write it.

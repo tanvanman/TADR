@@ -25,8 +25,12 @@ JOBS="${JOBS:-8}"
 DDRAW="$TADR/src/DDraw"
 if [ "$CONF" = "--relay" ]; then
 	mkdir -p "$DDRAW/Release/tadrpipe"
+	# Builds of several configs may run at once, each ending here: each links in a folder of its own
+	# and renames the result into place, so none finds the file open or half written.
 	cd "$DDRAW/Release/tadrpipe"
-	"$MSVC/cl" /nologo /O2 /EHsc /MT "$TADR/src/DebugPipeClient/tadrpipe.cpp" /Fe:tadrpipe.exe
+	tmp="$(mktemp -d ./build.XXXXXX)"; trap 'rm -rf "$DDRAW/Release/tadrpipe/$tmp"' EXIT
+	(cd "$tmp" && "$MSVC/cl" /nologo /O2 /EHsc /MT "$TADR/src/DebugPipeClient/tadrpipe.cpp" /Fe:tadrpipe.exe)
+	mv -f "$tmp/tadrpipe.exe" tadrpipe.exe
 	echo "OK: $DDRAW/Release/tadrpipe/tadrpipe.exe"
 	exit 0
 fi

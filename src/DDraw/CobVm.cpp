@@ -776,6 +776,11 @@ namespace
 		return true;
 	}
 
+	// How often a script may jump back without once sleeping, waiting or returning. It is a count, so
+	// every machine with this check stops the same script at the same word; a script that comes near it
+	// holds the game up for a good part of a second each time it runs.
+	const uint32_t kMostJumpsBack = 10000000;
+
 	template <bool kExact, bool kDeep> void Execute(const Run& r, unsigned slot);
 
 	// The runner's opcode loop (0x4B0E59..0x4B1BDC): a running record runs until it blocks or ends.
@@ -793,6 +798,7 @@ namespace
 		const Words<kDeep> st = WordsOf<kDeep>(r, rec, slot);
 		const uint32_t* code = r.p->code;
 		const uint32_t words = r.p->words;
+		uint32_t backwards = 0;
 		for (;;)
 		{
 			if (kExact && !Guard(r, rec, slot)) { Stop(r, rec, slot); return; }
@@ -1079,6 +1085,9 @@ namespace
 				Release(r, slot);
 				return;
 			}
+			// Every loop jumps back. One that never sleeps hangs the engine; a script can be started over the
+			// network with values it was not written for, and loop so.
+			if (next <= pc && ++backwards == kMostJumpsBack) { Stop(r, rec, slot); return; }
 			rec.pc = next;
 			continue;
 		pushed:
