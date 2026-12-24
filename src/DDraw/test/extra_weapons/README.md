@@ -4,7 +4,7 @@
 ([tadr-drive](../../../../.agents/skills/tadr-drive/SKILL.md)) and prints one line a check.
 
 ```
-python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>   # the first time: makes the instance xw-ota
+python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>   # the first time: makes this checkout's instance
 python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the six skirmish games
 python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the four network games
 python3 src/DDraw/test/extra_weapons/ingame.py --only extended --no-build    # one game, the DLL as last built
@@ -114,9 +114,9 @@ Continents. Their `ZX` unit types are made by `ingame.py`, so run it once first:
 and the DLL it built in `xw-src/`.
 
 ```
-tadr-cli launch xw-ota --map "Two Continents" --player 0:1:0:0 --player 1:2:1:1 --dll <xw-src/...>/tdraw.dll
-tadr-cli skirmish xw-ota --mapping mapped --los true
-tadr-cli scenario apply xw-ota src/DDraw/test/extra_weapons/scenarios/battle.json
+tadr-cli launch INSTANCE --map "Two Continents" --player 0:1:0:0 --player 1:2:1:1 --dll <xw-src/...>/tdraw.dll
+tadr-cli skirmish INSTANCE --mapping mapped --los true
+tadr-cli scenario apply INSTANCE src/DDraw/test/extra_weapons/scenarios/battle.json
 ```
 
 `peewees`, `towers` and `bad-target` are the

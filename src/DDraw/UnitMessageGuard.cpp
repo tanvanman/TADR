@@ -86,18 +86,13 @@ namespace
 		}
 
 		bool HasProjectiles() const { return ta->Projectiles != nullptr; }
-#if EXTRA_WEAPONS_ENABLE
-		// ExtraWeapons gives the receiver the slots past the third (ExtraWeaponFired messages).
+		// With EXTRA_WEAPONS_ENABLE the receiver has the slots past the third too (ExtraWeaponFired messages).
 		unsigned WeaponCount(unsigned index) const { return ExtraWeapons::Count(&Unit(index)); }
 		const WeaponStruct* SlotWeapon(unsigned index, unsigned slot) const
 		{
 			const UnitWeaponSlot* const s = ExtraWeapons::Slot(&ta->BeginUnitsArray_p[index], slot);
 			return s ? s->Weapon : nullptr;
 		}
-#else
-		unsigned WeaponCount(unsigned) const { return 3; }
-		const WeaponStruct* SlotWeapon(unsigned index, unsigned slot) const { return Unit(index).WeaponSlots[slot].Weapon; }
-#endif
 		bool HasWeapon(unsigned index, unsigned slot) const { return SlotWeapon(index, slot) != nullptr; }
 
 		unsigned MessageWeaponMask(const BYTE* msg) const

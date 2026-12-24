@@ -88,8 +88,6 @@ namespace ExtraWeapons
 	// Puts the engine's bytes back and frees the tables. Safe when nothing was installed.
 	void Shutdown();
 
-	bool Installed();
-
 	// How many weapon slots `unit` has: 3 for a stock type.
 	int Count(const UnitStruct* unit);
 
@@ -114,6 +112,17 @@ namespace ExtraWeapons
 	// same instruction in its other encoding.
 	bool PatchAsAnotherDll();
 #endif
+}
+
+#else
+
+#include "tamem.h"
+
+// Without the module every unit has the engine's three slots.
+namespace ExtraWeapons
+{
+	inline int Count(const UnitStruct*) { return 3; }
+	inline UnitWeaponSlot* Slot(UnitStruct* unit, int index) { return static_cast<unsigned>(index) < 3u ? &unit->WeaponSlots[index] : nullptr; }
 }
 
 #endif

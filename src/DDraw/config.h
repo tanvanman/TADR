@@ -265,6 +265,13 @@
 // has changed the code this replaces, scripts run on the engine's interpreter even where
 // this is 1 (CobInterpreter.h). Every config_*.h must
 // define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+#ifndef COB_INTERPRETER_ENABLE
+#error "config_*.h must define COB_INTERPRETER_ENABLE"
+#endif
+#if COB_INTERPRETER_ENABLE != 0 && COB_INTERPRETER_ENABLE != 1
+#error "COB_INTERPRETER_ENABLE must be 0 or 1"
+#endif
+
 //
 // EXTRA_WEAPONS_ENABLE -- up to sixteen weapons a unit: Weapon4= to Weapon16= and
 // wN_badTargetCategory= in a unit's FBI (ExtraWeapons.h, docs/extra-weapons.md). It changes what
@@ -289,13 +296,6 @@
 // TargetCandidates.cpp stands at the weapon scan's calls and hands the scanned units on.
 #if EXTRA_WEAPONS_ENABLE && !FAST_SIMULATION_ENABLE
 #error "EXTRA_WEAPONS_ENABLE requires FAST_SIMULATION_ENABLE"
-#endif
-
-#ifndef COB_INTERPRETER_ENABLE
-#error "config_*.h must define COB_INTERPRETER_ENABLE"
-#endif
-#if COB_INTERPRETER_ENABLE != 0 && COB_INTERPRETER_ENABLE != 1
-#error "COB_INTERPRETER_ENABLE must be 0 or 1"
 #endif
 // The interpreter gives a unit the script threads its extra weapons need (CobInterpreter.h, MORE THREADS).
 #if EXTRA_WEAPONS_ENABLE && !COB_INTERPRETER_ENABLE

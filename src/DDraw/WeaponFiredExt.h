@@ -59,6 +59,9 @@ namespace WeaponFiredExt {
     // ids >= 256; with EXTRA_WEAPONS_ENABLE the slots past the third.
     void Install();
 
+    // Whether the send-side hook is in place.
+    bool Installed();
+
     // The weapon the message being handled names, while the engine's receiver 0x49D270 runs for it;
     // nullptr for a plain 0x0D and for an id without a definition, when the byte at +0x19 counts.
     WeaponStruct* PendingWeapon();

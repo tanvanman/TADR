@@ -1152,10 +1152,10 @@ void SaveBlob(const char* tag)
 	if (!fopen_s(&f, path, "wb") && f) { fwrite(g_blob.data(), 1, g_blob.size(), f); fclose(f); }
 }
 
-// Prints the first three of each kind and key, with what repro needs.
 // Whether the objects have more records than the engine's eight; MoreThreads() gives how many.
 bool g_more;
 
+// Prints the first three of each kind and key, with what repro needs.
 void Finding(const char* kind, const std::string& key, const char* fmt, ...)
 {
 	char msg[2048];
@@ -1958,7 +1958,7 @@ unsigned CheckPool()
 		Free(p);
 	}
 
-	enum { SLEEPER, MARKED, KILL, WAITER, PARENT, CHILD, STRAY };
+	const unsigned CHILD = 5;           // the number of the script below
 	Cob c;
 	c.pieces = { "base", "gun" };
 	c.Script("Sleeper"); c.Sleep(1000000); c.Return();

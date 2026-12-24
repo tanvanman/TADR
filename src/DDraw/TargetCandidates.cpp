@@ -775,7 +775,7 @@ namespace
 	}
 
 	// Takes the scan's two call sites: the columns live from the scan's entry to its return, over
-	// the code that was read.
+	// the code that was read, and through what ExtraWeapons adds to it.
 	int __fastcall ScanCall(void* scanner, void* /*edx*/, int param)
 	{
 #if TDRAW_TARGET_CANDIDATES_VERIFY
@@ -787,12 +787,13 @@ namespace
 		g_inScan = ScanUnchanged();
 		g_columns[0].record = g_columns[1].record = nullptr;
 		const int result = reinterpret_cast<ScanFn>(kScanAddr)(scanner, param);
-		g_inScan = false;
-		g_columns[0].record = g_columns[1].record = nullptr;
 #if EXTRA_WEAPONS_ENABLE
-		// The scan gave targets to three weapons a unit; the others of the units it passed, here.
+		// The scan gave targets to three weapons a unit; the others of the units it passed, here, with
+		// its columns: this moves no unit either.
 		ExtraWeapons::AfterScan(scanner, cursor, param, g_scanKind);
 #endif
+		g_inScan = false;
+		g_columns[0].record = g_columns[1].record = nullptr;
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		++g_scans;
 		if (ColumnSources() != before && g_scansChanged++ < 8)

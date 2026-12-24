@@ -694,8 +694,8 @@ namespace
 
 	// Starts weapon `i`'s aim script, whose answer will set the slot's `aimed`, and tells the other
 	// players' games to start it. The engine does both and calls the slot "aiming" whatever the
-	// start answered, so a start that was refused (0: every thread of the unit's script is taken,
-	// eight in a COB) leaves the weapon waiting for an answer that never comes, until its target
+	// start answered, so a start that was refused (0: every thread of the unit's script is taken)
+	// leaves the weapon waiting for an answer that never comes, until its target
 	// is lost. A unit with many weapons runs into that where one with three does not: after a
 	// volley each weapon's fire script holds a thread for a moment, and the aim scripts that
 	// follow find none. So for a unit with more than three weapons a refused start is asked
@@ -1116,8 +1116,7 @@ namespace
 
 	WeaponStruct* __cdecl OnSlotWeapon(UnitStruct* unit, DWORD index)
 	{
-		Hit(index >= 3u ? C_SPLICE : C_STOCK_SPLICE);
-		return SlotOf(unit, static_cast<int>(index))->Weapon;
+		return OnSlot(unit, index)->Weapon;
 	}
 
 	DWORD* __cdecl OnBadMask(UnitDefStruct* def, DWORD index)
@@ -1146,14 +1145,14 @@ namespace
 		}
 	}
 
-	// The FBI loader (0x42BF40) has stored weapon1..3: read weapon4.. and their bad-target masks.
-	// `tdf` is the reader the loader itself asks; `none` the null record it stores for an absent
-	// weapon.
 	bool OthersPatched();
 
 	// Whether this game's units keep three weapons, as every unit does without the module.
 	bool g_threeOnly;
 
+	// The FBI loader (0x42BF40) has stored weapon1..3: read weapon4.. and their bad-target masks.
+	// `tdf` is the reader the loader itself asks; `none` the null record it stores for an absent
+	// weapon.
 	void __cdecl OnLoadType(UnitDefStruct* def, void* tdf, WeaponStruct* none)
 	{
 		if (g_threeOnly)
@@ -1268,14 +1267,7 @@ namespace
 	// engine's own arithmetic would land in the unit's orders; this answers slot 0.
 	UnitWeaponSlot* __cdecl OnPacketSlot(UnitStruct* unit, const BYTE* packet)
 	{
-		const DWORD index = packet[0x23];
-		if (index < 3u)
-		{
-			Hit(C_STOCK_SPLICE);
-			return OwnSlot(unit, static_cast<int>(index));
-		}
-		Hit(C_SPLICE);
-		return SlotOf(unit, static_cast<int>(index));
+		return OnSlot(unit, packet[0x23]);
 	}
 
 	// ---- the sites --------------------------------------------------------------------------
@@ -1551,6 +1543,23 @@ namespace
 		std::memcpy(out + 1, &relative, 4);
 	}
 
+	// Calls f(number, name, address, the stock bytes, their count) for each site this module writes, in
+	// the order of g_bytes and g_written, until one answers false. Whether none did.
+	template <class F> bool EverySite(F f)
+	{
+		size_t k = 0;
+		for (const Hook& h : g_hooks)
+			if (!f(k++, h.name, h.at, h.stock, h.length))
+				return false;
+		for (const Splice& s : g_splices)
+			if (!f(k++, s.name, s.at, s.stock, s.length))
+				return false;
+		for (const Patch& p : g_patches)
+			if (!f(k++, p.name, p.at, p.stock, p.length))
+				return false;
+		return true;
+	}
+
 	bool IsStock(const char* name, DWORD at, const BYTE* stock, BYTE length)
 	{
 		const BYTE* const have = reinterpret_cast<const BYTE*>(at);
@@ -1640,16 +1649,8 @@ namespace
 
 	bool OthersPatched()
 	{
-		size_t k = 0;
-		for (const Hook& h : g_hooks)
-			if (OthersPatchedAt(h.name, h.at, g_bytes[k++], h.length))
-				return true;
-		for (const Splice& s : g_splices)
-			if (OthersPatchedAt(s.name, s.at, g_bytes[k++], s.length))
-				return true;
-		for (const Patch& p : g_patches)
-			if (OthersPatchedAt(p.name, p.at, g_bytes[k++], p.length))
-				return true;
+		if (!EverySite([](size_t k, const char* name, DWORD at, const BYTE*, BYTE length) { return !OthersPatchedAt(name, at, g_bytes[k], length); }))
+			return true;
 		for (const Watched& w : g_watched)
 			if (OthersPatchedAt(w.name, w.at, w.stock, w.length))
 				return true;
@@ -1665,16 +1666,8 @@ namespace ExtraWeapons
 			return;
 
 		// 1. Every site as the stock exe has it, before anything is made or written.
-		for (const Hook& h : g_hooks)
-			if (!IsStock(h.name, h.at, h.stock, h.length))
-				return;
-		for (const Splice& s : g_splices)
-			if (!IsStock(s.name, s.at, s.stock, s.length))
-				return;
-		for (const Patch& p : g_patches)
-			if (!IsStock(p.name, p.at, p.stock, p.length))
-				return;
-
+		if (!EverySite([](size_t, const char* name, DWORD at, const BYTE* stock, BYTE length) { return IsStock(name, at, stock, length); }))
+			return;
 		for (const Watched& w : g_watched)
 			if (!IsStock(w.name, w.at, w.stock, w.length))
 				return;
@@ -1699,6 +1692,13 @@ namespace ExtraWeapons
 		if (TargetCandidates::ScanKind() == 0)
 		{
 			Log("not installed: TADR does not stand at the weapon scan's calls (TargetCandidates)");
+			return;
+		}
+		// And the hook that sends the shots of the weapons past the third in a message of their own:
+		// without it they would leave as the engine's packet, which another game would read past the unit.
+		if (!WeaponFiredExt::Installed())
+		{
+			Log("not installed: TADR does not stand at the sending of a message (WeaponFiredExt)");
 			return;
 		}
 
@@ -1739,24 +1739,7 @@ namespace ExtraWeapons
 		FlushInstructionCache(GetCurrentProcess(), g_pool, kPoolBytes);
 
 		// 3. Every site written, or none left written.
-		k = 0;
-		bool written = true;
-		for (const Hook& h : g_hooks)
-		{
-			written = written && Write(k, h.name, h.at, h.length);
-			++k;
-		}
-		for (const Splice& s : g_splices)
-		{
-			written = written && Write(k, s.name, s.at, s.length);
-			++k;
-		}
-		for (const Patch& p : g_patches)
-		{
-			written = written && Write(k, p.name, p.at, p.length);
-			++k;
-		}
-		if (!written)
+		if (!EverySite([](size_t i, const char* name, DWORD at, const BYTE*, BYTE length) { return Write(i, name, at, length); }))
 		{
 			Unwrite();
 			VirtualFree(g_pool, 0, MEM_RELEASE);
@@ -1780,8 +1763,6 @@ namespace ExtraWeapons
 		g_pool = nullptr;
 		FreeTables();
 	}
-
-	bool Installed() { return g_installed; }
 
 	void* ScanCursor(void* scanner)
 	{

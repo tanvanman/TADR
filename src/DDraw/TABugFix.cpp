@@ -367,13 +367,7 @@ namespace
 		}
 
 		const BYTE* unitBytes = reinterpret_cast<const BYTE*>(unit);
-#if EXTRA_WEAPONS_ENABLE
-		// A type with more than three weapons keeps the others' slots beside the unit; null past
-		// the unit's count.
-		const UnitWeaponSlot* slot = ExtraWeapons::Slot(unit, static_cast<int>(weaponIndex));
-#else
-		const UnitWeaponSlot* slot = weaponIndex < 3u ? &unit->WeaponSlots[weaponIndex] : NULL;
-#endif
+		const UnitWeaponSlot* slot = ExtraWeapons::Slot(unit, static_cast<int>(weaponIndex));	// null past the unit's count
 		if (!slot || slot->Stockpile == 0)   // no such slot, or an empty stockpile
 		{
 			return NULL;
