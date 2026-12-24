@@ -802,12 +802,18 @@ def scenes_game(a, dll, out, report):
         hits = after[0]["by_index"][at["struck"]]["health"] - after[-1]["by_index"][at["struck"]]["health"]
         report.check("return-fire: told to stop, all eight weapons let the target they picked go", set(range(4, 9)) <= set(busy) and not any(idle), f"on it before: {busy}; after: {max(idle, key=len)}; it lost {hits} health meanwhile")
 
-        at, seen = scene("surrounded", a.seconds)
-        crowd = {i for h, i in at.items() if h.startswith(("west#", "east#"))}
-        picks = [{s["target"] for s in x["by_index"][at["tower"]]["slots"][3:]} - {0} for x in seen
-                 if at["tower"] in x["by_index"] and x["by_index"][at["tower"]]["health"] < 30000 and len(crowd & set(x["by_index"])) >= 8]
+        # One fight goes by chance. Eight averaged 3.4 to 4.1 targets at once; twelve in which every weapon
+        # turned on whoever hit the tower, 1.2 to 3.9, 2.5 in all (2026-12-24). Four together tell the two apart.
+        picks = []
+        for _ in range(4):
+            at, seen = scene("surrounded", 14)
+            crowd = {i for h, i in at.items() if h.startswith(("west#", "east#"))}
+            picks.append([len({s["target"] for s in x["by_index"][at["tower"]]["slots"][3:]} - {0}) for x in seen
+                          if at["tower"] in x["by_index"] and x["by_index"][at["tower"]]["health"] < 30000 and len(crowd & set(x["by_index"])) >= 8])
+        counts = sum(picks, [])
+        mean = sum(counts) / max(1, len(counts))
         report.check("surrounded: hit from all sides, weapons 4 to 8 do not all turn on the same one",
-                     len(picks) >= 5 and sorted(len(p) for p in picks)[len(picks) // 2] >= 4, f"targets at once, a sample each: {[len(p) for p in picks]}")
+                     min(map(len, picks)) >= 5 and mean > 3.2, f"{mean:.2f} targets at once over four fights, a sample each: {picks}")
 
         at, seen = scene("mixed", a.seconds)
         far, near = ([x["by_index"][at[h]]["slots"] for x in seen if at[h] in x["by_index"]] for h in ("far", "near"))
