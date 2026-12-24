@@ -206,8 +206,7 @@ def source():
     prefix = prefix.replace('struct UnitStruct {', 'struct UnitStruct {\n    int XPos=0,YPos=0,ZPos=0;', 1)
     prefix = prefix.replace('struct TAdynmemStruct {', '''struct TAdynmemStruct {
     int NumHotUnits=0;
-    short* HotUnits=nullptr;
-    unsigned ShowRangeUnitIndex=0;''', 1)
+    short* HotUnits=nullptr;''', 1)
     spans = '\n'.join(
         f'    {{0x{address:08x}u,{{' + ','.join(f'0x{byte:02x}' for byte in bytes.fromhex(encoded)) + '}},'
         for address, encoded in SPANS)

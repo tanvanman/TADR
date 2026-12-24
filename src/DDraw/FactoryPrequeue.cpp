@@ -150,11 +150,17 @@ namespace
     // deselection alike. The first half is wanted: an unfinished factory is
     // selected only by clicking it. The second would leave a clicked factory
     // mixed into the new group, where the next order would change its rally
-    // point or destroy it. Deselect it, then take the native branch.
+    // point or destroy it. Deselect it, then take the native branch. Select all
+    // resets the shown unit only when it selects one, so reset it here too, or
+    // the factory's menu stays open if nothing else is left to select.
     int LeaveGroup(std::uintptr_t unitAddress)
     {
         UnitStruct* unit = reinterpret_cast<UnitStruct*>(unitAddress);
-        if (FactoryPrequeue::CanSelect(unit)) unit->UnitSelected &= ~UnitSelected_State;
+        if (FactoryPrequeue::CanSelect(unit) && (unit->UnitSelected & UnitSelected_State))
+        {
+            unit->UnitSelected &= ~UnitSelected_State;
+            (*TAmainStruct_PtrPtr)->ShowRangeUnitIndex = 0;
+        }
         return 0;
     }
 
@@ -173,12 +179,16 @@ namespace
         return buffer ? LeaveGroup(buffer->Edx) : 0;
     }
 
-    // Unit cycling clears the old selection only when its walk meets a finished
-    // selected unit. With just a clicked factory selected it would add the next
-    // unit to it.
+    // The camera-track mode selects the next finished unit every 90 ticks. It
+    // clears the old selection and its menu only when its walk meets a selected
+    // unit that passes this test, so let a clicked factory pass. Dropping the
+    // factory here instead would leave its menu over the next unit.
     int __stdcall CycleProc(PInlineX86StackBuffer buffer)
     {
-        return buffer ? LeaveGroup(buffer->Esi) : 0;
+        if (!buffer) return 0;
+        UnitStruct* unit = reinterpret_cast<UnitStruct*>(buffer->Esi);
+        if (!FactoryPrequeue::CanSelect(unit) || !(unit->UnitSelected & UnitSelected_State)) return 0;
+        return OverrideGate(buffer, buffer->Esi, 0x0048d7edu);
     }
 
     int __stdcall SquadSelectProc(PInlineX86StackBuffer buffer)

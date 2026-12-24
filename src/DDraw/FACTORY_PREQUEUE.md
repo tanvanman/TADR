@@ -8,17 +8,19 @@ existing menus and artwork; there is no overlay or new shortcut.
 ## Selection rules
 
 - **An unfinished factory is selected only by clicking it**, in the main view or
-  on the megamap. The click selects it only while nothing else is selected;
-  otherwise it gives an order, as clicking any unfinished unit does.
+  on the megamap. With other units selected, the click does what it does on any
+  unfinished unit: it orders them to help where the left button gives orders, and
+  deselects them where the right button does, so that a second click selects the
+  factory. A double-click counts as two clicks.
 - **A selection box, hotkey, squad, category, same-type selection or TDraw filter
   never adds one.** These act on groups. An unfinished factory in the group would
   replace the build menu of the constructor or finished factory beside it, take a
   rally point from the group's move order, and be destroyed by its self-destruct.
 - **A hotkey, squad or category selection also drops one that was clicked before**,
   with or without Shift, so that it is never mixed into the new group. A plain box
-  drops it too, and so does a double-click on it, which selects the finished units of
-  its type on screen. A Shift box follows the normal Shift rules: it is toggled off inside
-  the box and kept outside.
+  drops it too. A Shift box follows the normal Shift rules: it is toggled off inside
+  the box and kept outside. A squad number given to a clicked factory is kept, and
+  works once the factory is finished.
 - **A mobile unit being built inside a factory is never selectable.** Boxing or
   clicking around a producing factory selects the factory and shows its build menu,
   as in the original game. The unit takes the factory's rally orders and settings
@@ -57,13 +59,14 @@ places that clear the selected flag, `0x48C9D2` and the per-unit tick `0x48AE31`
 Native ownership, transfer-cooldown and transport guards stay in place.
 
 The box gate `0x48C4C7` passes only a factory that is already selected. Without
-Shift the native code has cleared the old selection before this point.
+Shift the native code has cleared the old selection before this point. The gate
+`0x48D7E8`, in the camera-track mode's walk to the next unit, passes one too: the
+native code then clears the old selection with its menu and moves on.
 
-Five group gates deselect the factory and then take the native branch: select all
-`0x48BDA2`, same type `0x48BEA2`, category `0x48BF8E`, unit cycling `0x48D7E8` and
-squad `0x48DB48`. They are needed because the native branch skips an unfinished unit
-for deselection as well as for selection, which would leave the clicked factory in
-the new group. The on-screen list `0x48C030` and the selection by name `0x48D630`
+Four group gates deselect the factory and then take the native branch: select all
+`0x48BDA2`, same type `0x48BEA2`, category `0x48BF8E` and squad `0x48DB48`. They are
+needed because the native branch skips an unfinished unit for deselection as well as
+for selection, which would leave the clicked factory in the new group. The on-screen list `0x48C030` and the selection by name `0x48D630`
 clear every selected flag first, so they need no hook. The squad queries are not
 hooked either.
 
@@ -73,7 +76,8 @@ seven-byte entry hook at `0x4933E0`; it does not overlap that hook or change
 capture, ownership packets or selection.
 
 The feature does not write health, remaining construction, unit definitions,
-orders, production queues or script fields; it writes only the selected flag. The
+orders, production queues or script fields; it writes only the selected flag and,
+with it, the index of the unit whose menu is shown. The
 native menu handler at `0x41AA00` uses `AdjustBuildCount` at `0x43B0B0`, which
 appends ordinary production orders behind the factory's protected **GetBuilt**
 order. Its handler at `0x402DA0` waits for construction to finish, and the native

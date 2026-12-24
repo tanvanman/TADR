@@ -187,6 +187,7 @@ struct TAdynmemStruct {
     int GameTime=100;
     char LocalHumanPlayer_PlayerID=1;
     PlayerStruct Players[10];
+    unsigned short ShowRangeUnitIndex=0;
     void* FeatureMap=nullptr;
 };
 struct Shared { int TAProgress=TAInGame;bool PlayingDemo=false;int ehaOff=0; } shared;
@@ -459,24 +460,32 @@ void ProductsAreNeverSelectable(){
 void GroupsLeaveOutUnfinishedFactories(){
     struct RouterCase {InlineX86HookRouter router;std::uintptr_t InlineX86StackBuffer::* unitRegister;};
     const RouterCase groups[]={{AllSelectProc,&InlineX86StackBuffer::Ecx},{SameTypeProc,&InlineX86StackBuffer::Edx},
-        {CategoryProc,&InlineX86StackBuffer::Edx},{CycleProc,&InlineX86StackBuffer::Esi},
+        {CategoryProc,&InlineX86StackBuffer::Edx},
         {SquadSelectProc,&InlineX86StackBuffer::Esi}};
     for(const auto& item:groups)for(unsigned prior:{0u,0x10u})for(bool finished:{false,true}){
         Fixture f;f.Install();if(finished)f.Lab()->Nanoframe=0;f.Lab()->UnitSelected|=prior;
         InlineX86StackBuffer context;context.*(item.unitRegister)=reinterpret_cast<std::uintptr_t>(f.Lab());
         const auto before=BytesOf(context);const auto state=f.Lab()->UnitSelected;
+        f.ta.ShowRangeUnitIndex=1;
         assert(item.router(nullptr)==0&&item.router(&context)==0&&BytesOf(context)==before);
         // Finished factories are left entirely to the native code.
         assert(f.Lab()->UnitSelected==(finished?state:state&~0x10u));
+        // Dropping a clicked factory closes its menu.
+        assert(f.ta.ShowRangeUnitIndex==(prior&&!finished?0:1));
     }
-    // A box: native refusal unless the factory was clicked before (Shift box).
-    Fixture f;f.Install();InlineX86StackBuffer context;
-    context.Ecx=reinterpret_cast<std::uintptr_t>(f.Lab());
-    const auto before=BytesOf(context),world=f.Snapshot();
-    assert(RectangleProc(nullptr)==0&&RectangleProc(&context)==0&&BytesOf(context)==before&&f.Snapshot()==world);
-    f.Lab()->UnitSelected|=0x10u;const auto selected=f.Snapshot();
-    assert(RectangleProc(&context)==X86STRACKBUFFERCHANGE&&f.Snapshot()==selected);
-    assert(context.rtnAddr_Pvoid==reinterpret_cast<void*>(std::uintptr_t(0x0048c4cdu)));
+    // A box and the unit cycle: native refusal unless the factory was clicked before.
+    struct SelectedCase {InlineX86HookRouter router;std::uintptr_t InlineX86StackBuffer::* unitRegister;unsigned continuation;};
+    const SelectedCase clicked[]={{RectangleProc,&InlineX86StackBuffer::Ecx,0x0048c4cdu},
+        {CycleProc,&InlineX86StackBuffer::Esi,0x0048d7edu}};
+    for(const auto& item:clicked){
+        Fixture f;f.Install();InlineX86StackBuffer context;
+        context.*(item.unitRegister)=reinterpret_cast<std::uintptr_t>(f.Lab());
+        const auto before=BytesOf(context),world=f.Snapshot();
+        assert(item.router(nullptr)==0&&item.router(&context)==0&&BytesOf(context)==before&&f.Snapshot()==world);
+        f.Lab()->UnitSelected|=0x10u;const auto selected=f.Snapshot();
+        assert(item.router(&context)==X86STRACKBUFFERCHANGE&&f.Snapshot()==selected);
+        assert(context.rtnAddr_Pvoid==reinterpret_cast<void*>(std::uintptr_t(item.continuation)));
+    }
 }
 
 void ShareSafetyRouting(){

@@ -677,7 +677,8 @@ list the unit's GetBuilt node (`0x402DA0`) holds back what is queued behind it. 
 and these do not test `+0x104` either:
 
 - **BuildWeapon** `0x402B70..0x402CFE`, on the secondary list: it asks for the missile's energy and metal
-  (`0x402C6B`) and counts the missile (`0x402BB9`) while the silo itself is still being built.
+  (`0x402C6B`) and counts the missile (`0x402BB9`) while the silo itself is still being built. MEASURED 2026-12-24 on
+  v2026.12.24: a half-built ARMAMD that nobody was building finished one after 115 seconds of game time.
 - **SelfDestruct** `0x402010`, on the secondary list too. The death that follows makes no explosion
   (`0x486D2F..0x486D40`) and leaves no corpse (`0x4865D2..0x4865E5`) if the unit is still unfinished then.
 - **Cloak_On** `0x403070`, **Cloak_Off** `0x4030A0`, **Activate** `0x403010`, **Deactivate** `0x403040`,
@@ -685,7 +686,7 @@ and these do not test `+0x104` either:
   front of GetBuilt (descriptor flags `0x10060`). The first four only test the type's flag in `def+0x245`. The
   economy pass then pays for the cloak and sets it (`0x4017D9..0x401872`) without a test of `+0x104`.
   Activation starts some income early too: a negative EnergyUse (`0x4013D8..0x401478`), `extractsmetal` (`0x401486`),
-  `makesmetal` (`0x4014C9`), wind (`0x401550`) and tides (`0x4015BC`) are credited before the test at
+  `makesmetal` (`0x4014CA`), wind (`0x401550`) and tides (`0x4015BC`) are credited before the test at
   `0x4016C5..0x4016D6`, which covers only EnergyMake, MetalMake and the two storages.
 
 A stock player can't give these orders, because an unfinished unit can't be selected. TADR's `FactoryPrequeue.cpp` lets a

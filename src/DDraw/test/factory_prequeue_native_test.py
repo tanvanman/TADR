@@ -112,7 +112,7 @@ RECTANGLE = bytes.fromhex('''
 ''')
 RECTANGLE_WORLD = 0x0048C55C - RECTANGLE_ADDRESS
 
-# The complete unit cycling routine. Its one call, 0x491D70, is a stub.
+# The complete unit cycling routine. Its one call, the menu refresh 0x491D70, is a stub that counts.
 CYCLE_ADDRESS = 0x0048D790
 CYCLE = bytes.fromhex('''
     53 55 56 57 8b 3d e8 1d 51 00 33 c9 8b d7 33 db 8a 8f 43 2a
@@ -248,6 +248,7 @@ struct TAdynmemStruct {
     UnitStruct* BeginUnitsArray_p=nullptr;UnitStruct* EndOfUnitsArray_p=nullptr;
     UnitDefStruct* UnitDef=nullptr;unsigned UNITINFOCount=0;
     int GameTime=100;char LocalHumanPlayer_PlayerID=1;
+    unsigned short ShowRangeUnitIndex=0;
     void* FeatureMap=nullptr;
     PlayerStruct Players[10];
 };
@@ -291,6 +292,7 @@ static const BYTE cycleBytes[]={// CYCLE_BYTES
 static const unsigned cycleWorlds[]={// CYCLE_WORLDS
 };
 static void* cycleEntry=reinterpret_cast<void*>(0x0048d790u);
+static unsigned menuRefreshes;
 static void* shareEntry=reinterpret_cast<void*>(0x0049343fu);
 static UnitStruct** shareBegin=nullptr;
 static UnitStruct** shareEnd=nullptr;
@@ -704,7 +706,7 @@ void NativeCycle(){
         std::memcpy(rectangleWorldBytes+0x1435b,&last,sizeof(last));
         std::memcpy(rectangleWorldBytes+0x1bca,&first,sizeof(first));
         std::memcpy(rectangleWorldBytes+0x1bce,&last,sizeof(last));
-        RunCycle();assert(beforeEsp==afterEsp);
+        menuRefreshes=0;RunCycle();assert(beforeEsp==afterEsp);
         unsigned selected=0;
         for(unsigned i=1;i<4;++i)if(f.units[i].UnitSelected&0x10u)selected|=1u<<i;
         return selected;
@@ -715,17 +717,18 @@ void NativeCycle(){
             if(i>1&&finished)f.units[i].Nanoframe=0;}
     };
     FactoryPrequeue::Install();assert(g_installed);Flush();
-    {Fixture f;setup(f,1u<<1);assert(cycle(f)==1u<<2);}          // Only the clicked factory.
-    {Fixture f;setup(f,1u<<1|1u<<2);assert(cycle(f)==1u<<3);}    // With a finished unit.
+    // Only the clicked factory: its menu goes too.
+    {Fixture f;setup(f,1u<<1);assert(cycle(f)==1u<<2&&menuRefreshes==1);}
+    {Fixture f;setup(f,1u<<1|1u<<2);assert(cycle(f)==1u<<2&&menuRefreshes==1);} // With a finished unit.
     {Fixture f;setup(f,1u<<2);assert(cycle(f)==1u<<3);}          // Native stepping.
     {Fixture f;setup(f,1u<<3);assert(cycle(f)==1u<<2);}          // Native wrap-around.
-    {Fixture f;setup(f,0);assert(cycle(f)==1u<<2);}
-    {Fixture f;setup(f,1u<<1,false);assert(cycle(f)==0);}        // Nothing finished to select.
+    {Fixture f;setup(f,0);assert(cycle(f)==1u<<2&&menuRefreshes==0);} // Never the factory itself.
+    {Fixture f;setup(f,1u<<1,false);assert(cycle(f)==1u<<1);}    // No other unit: it stays.
     unsigned index=kHookCount;
     for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048d7e8u)index=i;
     assert(index<kHookCount&&g_hooks[index]);g_hooks[index].reset();Flush();
     // Without the hook the clicked factory stays beside the newly selected unit.
-    {Fixture f;setup(f,1u<<1);assert(cycle(f)==(1u<<1|1u<<2));}
+    {Fixture f;setup(f,1u<<1);assert(cycle(f)==(1u<<1|1u<<2)&&menuRefreshes==0);}
     FactoryPrequeue::Shutdown();Flush();
     std::puts("Native unit cycling: a clicked factory is dropped; regression reproduced without the hook");
 }
@@ -868,7 +871,9 @@ int __cdecl main(){
         std::memcpy(reinterpret_cast<BYTE*>(rectangleEntry)+RECTANGLE_WORLD,&world,sizeof(world));
         std::memcpy(cycleEntry,cycleBytes,sizeof(cycleBytes));
         for(unsigned offset:cycleWorlds)std::memcpy(reinterpret_cast<BYTE*>(cycleEntry)+offset,&world,sizeof(world));}
-    {const BYTE stub[]={0xc2,0x04,0x00};std::memcpy(reinterpret_cast<void*>(0x00491d70u),stub,sizeof(stub));}
+    {BYTE stub[]={0xff,0x05,0,0,0,0,0xc2,0x04,0x00}; // inc [menuRefreshes]; ret 4
+        const unsigned* counter=&menuRefreshes;std::memcpy(stub+2,&counter,sizeof(counter));
+        std::memcpy(reinterpret_cast<void*>(0x00491d70u),stub,sizeof(stub));}
     const BYTE accepted[]={0xb8,0x01,0,0,0,0xc3};
     const BYTE rejected[]={0x31,0xc0,0xc3};
     std::memcpy(reinterpret_cast<void*>(0x0041abebu),accepted,sizeof(accepted));
