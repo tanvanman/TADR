@@ -189,8 +189,8 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 					{
 						if (TAMainStruct_Ptr->Players[TAMainStruct_Ptr->LocalHumanPlayer_PlayerID].PlayerAryIndex==(TAMainStruct_Ptr->BeginUnitsArray_p [TAMainStruct_Ptr->MouseOverUnit].Owner_PlayerPtr0->PlayerAryIndex))
 						{
-							// On an unfinished factory it is a second click. The group selection
-							// would drop the factory and close its build menu.
+							// TA ignores this press, so the first click on an unfinished factory
+							// stands. The group selection would drop it and close its build menu.
 							if (FactoryPrequeue::CanSelect(&TAMainStruct_Ptr->BeginUnitsArray_p [TAMainStruct_Ptr->MouseOverUnit]))
 							{
 								break;

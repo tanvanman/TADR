@@ -11,7 +11,10 @@ existing menus and artwork; there is no overlay or new shortcut.
   on the megamap. With other units selected, the click does what it does on any
   unfinished unit: it orders them to help where the left button gives orders, and
   deselects them where the right button does, so that a second click selects the
-  factory. A double-click counts as two clicks.
+  factory.
+- **A double-click on an unfinished factory never selects the others of its type.**
+  In the main view TA ignores the second press, so it is one click. On the megamap
+  it selects that factory alone, whatever was selected before.
 - **A selection box, hotkey, squad, category, same-type selection or TDraw filter
   never adds one.** These act on groups. An unfinished factory in the group would
   replace the build menu of the constructor or finished factory beside it, take a
@@ -24,7 +27,8 @@ existing menus and artwork; there is no overlay or new shortcut.
 - **A mobile unit being built inside a factory is never selectable.** Boxing or
   clicking around a producing factory selects the factory and shows its build menu,
   as in the original game. The unit takes the factory's rally orders and settings
-  when it is finished.
+  when it is finished. A megamap double-click on the unit still selects the finished
+  units of its type, but not the unit itself.
 
 An unfinished factory cannot be gifted through the Share dialog. A mixed selection
 still shares its completed units normally and leaves unfinished entries selected
@@ -70,6 +74,13 @@ for selection, which would leave the clicked factory in the new group. The on-sc
 clear every selected flag first, so they need no hook. The squad queries are not
 hooked either.
 
+The megamap's double-click selects the unit under the mouse and calls same type,
+`0x48BE00`, whose first walk (`0x48BE41`) takes the type of an unfinished unit too.
+The gate would then drop the factory for the finished ones, so
+`MegaMapControl::DoubleClick` does not make that call for an eligible factory. For any
+other unfinished unit it clears the flag again after the call: the engine clears it
+only on the unit's next tick, and a paused game runs none.
+
 A per-unit filter in GiveSelectUnits at `0x493441` skips unfinished entries
 through the native loop continuation at `0x49348B`. This is after ShareGuard's
 seven-byte entry hook at `0x4933E0`; it does not overlap that hook or change
@@ -102,7 +113,9 @@ factories and of units on the pad, original-byte preflight, install rollback and
 compiled-out behavior. Its optional `--engine` check compares the independent
 signature snapshots with a PE file without launching or attaching to the game.
 `test/factory_prequeue_selection_test.py` runs the actual TDraw megamap box,
-filters, counts and deselection with the feature enabled and compiled out.
+filters, counts and deselection with the feature enabled and compiled out. It also
+runs the megamap's click and double-click, against a model of `0x48BE00` that calls
+the real gate.
 
 `test/factory_prequeue_native_test.py` executes the reviewed native box, squad,
 category, same-type, tick, build-card and sharing instructions through the real

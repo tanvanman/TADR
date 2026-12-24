@@ -842,6 +842,14 @@ accepts, or keeps the old menu if the flag was cleared for it. The stock game ne
 clicked unfinished lab selects a constructor, a lab, the commander and a kbot in turn. The next-unit key is another
 routine, `0x48D4D0`.
 
+**Same type, `0x48BE00` (Ctrl+Z), takes the type of an unfinished unit too** [DISASSEMBLED 2026-12-24]. Its first walk
+(`0x48BE41..0x48BE7E`) notes the type of every selected unit and tests nothing else. The second (`0x48BE89..0x48BEF8`) selects
+the units of those types that are selectable, finished (`0x48BE94..0x48BEA5`), out of their transfer cooldown and not
+passengers, and clears no flag. So an unfinished unit that has the flag brings in the finished ones of its type and keeps
+its own until its next tick (`0x48AE13..0x48AE59`), which a paused game doesn't run. TADR's megamap double-click sets the
+flag on the unit under the mouse and then calls this (`MegamapControl.cpp`). MEASURED 2026-12-24 (Escalation 10.3): that
+double-click on an unfinished kbot left it selected while the game was paused, and not while it ran.
+
 **The create keeps bits 6, 7, 12, 13 and 15.** Every one of its twelve stores to `+0x110`
 (`0x485A7B..0x486171`) masks them through, so a unit created into a slot a death freed starts
 with its predecessor's; the level fill zeroed them (`0x485557`). Of the five only bit 12 has a

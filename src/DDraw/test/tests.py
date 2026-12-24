@@ -161,7 +161,7 @@ TESTS = [
     Test('prequeue', 'g++', 5, 'Selecting an unfinished factory: eligibility, the gates, rollback',
          'factory_prequeue_test.py', PREQUEUE, script),
     Test('prequeue-selection', 'g++', 5, 'Which selections take a factory',
-         'factory_prequeue_selection_test.py', PREQUEUE + ' ExternQuickKey.* HardCodeFunctions.cpp',
+         'factory_prequeue_selection_test.py', PREQUEUE + ' ExternQuickKey.* HardCodeFunctions.cpp MegamapControl.cpp',
          script),
     Test('prequeue-native', 'Windows', 0, "Selection and card code: the exe's bytes through the real hooks",
          'factory_prequeue_native_test.py', PREQUEUE + ' hook/*', windows),
