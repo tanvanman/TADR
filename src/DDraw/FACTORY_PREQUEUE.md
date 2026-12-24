@@ -40,6 +40,14 @@ player, is eligible. Mobile units, other unfinished structures, foreign units,
 dead slots, watchers and replay playback retain their native restrictions. Newly
 placed zero-health frames become eligible after construction has actually begun.
 
+A type that stockpiles a weapon or can cloak is not eligible, even if it is a
+stationary builder with a menu. Stockpiling (`BuildWeapon`, `0x402B70`) runs from
+the secondary order queue and cloaking (`Cloak_On`, `0x403070`) from the head of
+the main one; neither waits for construction. An unfinished silo could fill its
+stockpile while it was being built, and an unfinished reactor could hide its
+frame. In Escalation this leaves out the Retaliator, the Protector and the two
+heavy fusion reactors.
+
 ## Native integration
 
 Five checked gates let an eligible factory past TA's completion test on the click

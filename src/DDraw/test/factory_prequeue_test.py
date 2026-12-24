@@ -373,6 +373,14 @@ void RejectUnits(){
     definition.bmcode=1;f.Check(f.Lab(),false);definition=goodDefinition;
     definition.UnitTypeMask_0&=~builder;f.Check(f.Lab(),false);definition=goodDefinition;
     definition.GUINum=0;f.Check(f.Lab(),false);definition=goodDefinition;
+    // Stockpiling and cloaking would both run before construction finishes.
+    WeaponStruct missile,gun;missile.WeaponTypeMask=WTM_Stockpile;gun.WeaponTypeMask=~WTM_Stockpile;
+    for(auto slot:{&UnitDefStruct::weapon1,&UnitDefStruct::weapon2,&UnitDefStruct::weapon3}){
+        definition.*slot=&missile;f.Check(f.Lab(),false);
+        definition.*slot=&gun;f.Check(f.Lab(),true);definition=goodDefinition;
+    }
+    definition.UnitTypeMask_1=0x2000u;f.Check(f.Lab(),false);
+    definition.UnitTypeMask_1=~0x2000u;f.Check(f.Lab(),true);definition=goodDefinition;
     f.Check(f.Lab(),true);
 }
 

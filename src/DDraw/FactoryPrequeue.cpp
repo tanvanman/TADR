@@ -46,6 +46,18 @@ namespace
         return bits;
     }
 
+    // Two orders do not wait for construction, and neither tests the remaining
+    // work: BuildWeapon (0x402B70) runs from the secondary queue, so a silo
+    // would stockpile missiles while it is still being built, and Cloak_On
+    // (0x403070) would hide the frame. Types with either stay unselectable.
+    bool ActsBeforeCompletion(const UnitDefStruct& definition)
+    {
+        if (definition.UnitTypeMask_1 & cancloak) return true;
+        for (const WeaponStruct* weapon : {definition.weapon1, definition.weapon2, definition.weapon3})
+            if (weapon && (weapon->WeaponTypeMask & WTM_Stockpile)) return true;
+        return false;
+    }
+
     // Only stationary factories. A mobile unit being built inside a factory is
     // never selectable: next to its factory it would hide the build menu.
     bool CanSelectImpl(UnitStruct* unit)
@@ -85,7 +97,7 @@ namespace
         if (!remaining || remaining > 0x3f800000u) return false;
         const UnitDefStruct& definition = *unit->UnitType;
         return definition.bmcode == 0 && (definition.UnitTypeMask_0 & builder)
-            && definition.GUINum > 0;
+            && definition.GUINum > 0 && !ActsBeforeCompletion(definition);
     }
 
     int OverrideGate(PInlineX86StackBuffer buffer, std::uintptr_t unitAddress, unsigned continuation)
