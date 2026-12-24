@@ -108,7 +108,8 @@ namespace UnitMessage
 		case 0x0B:             // damage: +1 the victim, +3 the attacker, 0 for none
 			return IsUnitOrNone(first, slots) && IsUnitOrNone(Word(msg, 3), slots) ? Safe : UnitIndex;
 
-		case 0x0C:             // death: +1 the unit, +7 its killer, 0 for none
+		case 0x0C:             // death: +1 the unit, +7 its killer, 0 for none. The stock handler faults on
+		                       // unit 0 (0x4866EA, 0x486706); TABugFix's NullUnitDeathVictim makes it return
 			return IsUnitOrNone(first, slots) && IsUnitOrNone(Word(msg, 7), slots) ? Safe : UnitIndex;
 
 		case 0x10:             // a script started: +1 the unit, +5 how many of the four arguments count
