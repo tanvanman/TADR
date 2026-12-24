@@ -8,6 +8,7 @@
 #include "GameTickHook.h"
 #include "PacketChatRouter.h"
 #include "ChatHijackIds.h"
+#include "ExtraWeapons.h"
 #include "iddrawsurface.h"
 
 #include <cstring>
@@ -281,6 +282,16 @@ int __stdcall WeaponDispatchProc(PInlineX86StackBuffer pBuf)
 			for (int i = 0; i < 3; ++i)
 			{
 				if (delta == kWeaponSlotBase[i])
+				{
+					unitIdx = (unsigned short)shooter->UnitInGameIndex;
+					weaponSlot = (unsigned)i;
+					break;
+				}
+			}
+			// A slot past the third is ExtraWeapons'. The engine has read the unit by now (0x49D35E).
+			for (int i = 3; i < ExtraWeapons::Count(shooter); ++i)
+			{
+				if (slot == (const char*)ExtraWeapons::Slot(shooter, i))
 				{
 					unitIdx = (unsigned short)shooter->UnitInGameIndex;
 					weaponSlot = (unsigned)i;

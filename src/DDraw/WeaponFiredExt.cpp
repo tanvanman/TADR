@@ -108,12 +108,11 @@ constexpr DWORD kBroadcastHookAddr = 0x00451DF0u;
 constexpr DWORD kBroadcastHookLen  = 6u;
 
 #if EXTRA_WEAPONS_ENABLE
-// Where the broadcasts of a map's weapon return to. Their senders, 0x49DF10 (a meteor shower's stones)
-// and 0x499BA0 (which no code calls directly), fill the message up to the weapon's id at +0x19 and leave
-// the rest as their stack was. For a stone that is a slot number of 0 and a random shooter from 0 to 255
-// (bytes of the stone's angle, which 0x4B7123 saved there), so nothing in it may be taken for a shot's.
-constexpr DWORD kStoneSentRet     = 0x0049DFFBu;
-constexpr DWORD kMapWeaponSentRet = 0x00499C00u;
+// Where the broadcast of a meteor shower's stone returns to. Its sender 0x49DF10 fills the message up to
+// the weapon's id at +0x19 and leaves the rest as its stack was: a slot number of 0 and a random shooter
+// from 0 to 255 (bytes of the stone's angle, which 0x4B7123 saved there), nobody's shot. The other
+// sender without a shooter, 0x499BA0, is never called.
+constexpr DWORD kStoneSentRet = 0x0049DFFBu;
 #endif
 
 // Naked epilogue used to short-circuit HAPI_BroadcastMessage when we have
@@ -141,7 +140,7 @@ int __stdcall BroadcastEntryHook(PInlineX86StackBuffer pBuf)
         return 0;
 
 #if EXTRA_WEAPONS_ENABLE
-    if (args[0] == kStoneSentRet || args[0] == kMapWeaponSentRet)
+    if (args[0] == kStoneSentRet)
     {
         ++g_stones;
         return 0;

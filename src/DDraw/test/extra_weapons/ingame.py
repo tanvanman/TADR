@@ -651,14 +651,14 @@ def network_game(a, dll, out, report):
     counters_clean(report, there, "network, the joiner")
 
 
-def mismatch_game(a, dlls, out, report, where="mismatch", joiner="without", at_menu=lambda: None):
+def mismatch_game(a, dlls, out, report, where="mismatch", joiner="without", at_menu=lambda step: None):
     """Two machines, both with the eight-laser type in their folders, of which only the host's has the
     module: the joiner runs the same sources without it, or another DLL patches it `at_menu`."""
     ground = ground_of(a)
     answers, rosters, crashes = {}, {}, {}
     with two_machines(a, dlls, lambda types: types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))):
         try:
-            start_with((a.instance, a.join), ("--map", a.map, "--speed", "10"), lambda step: at_menu(), at="MULTI")
+            start_with((a.instance, a.join), ("--map", a.map, "--speed", "10"), at_menu, at="MULTI")
             failed = ""
         except RuntimeError as e:
             failed = str(e)[-300:]
@@ -930,13 +930,13 @@ def meteors_game(a, dll, out, report):
         end = time.time() + 90                  # the first shower comes within a minute of the game's time
         while True:
             sent = {name: weapons(name)["messages"] for name in peers}
-            if time.time() > end or all(m["dropped"] or m.get("stones", 0) > 200 for m in sent.values()):
+            if time.time() > end or all(m["stones"] > 200 for m in sent.values()):
                 break
             time.sleep(1)
         no_crash(report, "meteors", *peers)
     dump(out / "messages.json", sent)
     report.check("meteors: each game sends the stones of its shower to the other, and holds none back",
-                 all(m.get("stones", 0) > 200 and not m["dropped"] and not m["sent"] for m in sent.values()), str(sent))
+                 all(m["stones"] > 200 and not m["dropped"] and not m["sent"] for m in sent.values()), str(sent))
 
 
 def forge(name, *numbers):
@@ -1072,7 +1072,7 @@ def main():
         if mismatch:
             mismatch_game(a, (dll, plain), out / "mismatch", report)
         if a.join and a.only in ("", "late-patch"):
-            mismatch_game(a, (dll, dll), out / "late-patch", report, "late-patch", "whose module another DLL patches at the menu", lambda: fake_patch(a.join))
+            mismatch_game(a, (dll, dll), out / "late-patch", report, "late-patch", "whose module another DLL patches at the menu", lambda step: fake_patch(a.join))
         if a.join and a.only in ("", "meteors"):
             meteors_game(a, dll, out / "meteors", report)
     finally:
