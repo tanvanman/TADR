@@ -85,20 +85,41 @@ def cobvm(test, a, work):
     return win32(work, '/std:c++17', '/EHa', '/O2', '/MT', '/utf-8', '/DTDRAW_CONFIG_OTA', str(HERE / 'cobvm_test.cpp'))
 
 
-def against_exe(test, a, work, *modules):
+def stock_exe(a):
     exe = a.exe or next((f for f in (pathlib.Path(a.game).iterdir() if a.game else ()) if f.name.lower() == 'totala.exe'), None)
     if not exe:
         raise CannotRun("needs the game's exe: --exe FILE or --game DIR")
+    return pathlib.Path(exe).resolve()
+
+
+def against_exe(test, a, work, *modules):
+    exe = stock_exe(a)
     ddraw = HERE.parent
     sources = [HERE / test.files[0], *(ddraw / m for m in modules),
                *(ddraw / 'hook' / n for n in ('etc.cpp', 'Hook.cpp', 'InlineHook.cpp'))]
     return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_OTA', *map(str, sources),
                    '/link', '/BASE:0x10000000', '/STACK:0x10000000,0x10000', '/FIXED', '/DYNAMICBASE:NO',
-                   'user32.lib', 'advapi32.lib'), str(pathlib.Path(exe).resolve())]
+                   'user32.lib', 'advapi32.lib'), str(exe)]
 
 
 def transport_exe(test, a, work):
     return against_exe(test, a, work, 'NetTransportGuard.cpp', 'FunctionPatch.cpp')
+
+
+def tdf_parse(test, a, work):
+    """With the flags its header names: the engine's records are packed, and it frees them its own way."""
+    source = str(HERE / test.files[0])
+    if toolchain.pick('auto') != 'gcc':
+        return win32(work, '/std:c++17', '/EHsc', '/O2', source)
+    subprocess.run(['g++', '-std=c++17', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize=alignment', source,
+                    '-o', str(work / 'test')], check=True)
+    return ['env', 'ASAN_OPTIONS=detect_leaks=0', str(work / 'test')]
+
+
+def tdf_parse_exe(test, a, work):
+    exe = stock_exe(a)
+    return [*win32(work, '/std:c++17', '/EHsc', '/O2', str(HERE / test.files[0]), '/link', '/BASE:0x3C0000', '/FIXED'),
+            '--engine', str(exe)]
 
 
 def player_info_exe(test, a, work):
@@ -149,6 +170,12 @@ TESTS = [
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',
          'tnt_file_test.cpp', 'TntFile.h', cpp),
+    Test('tdf-parse', 'g++', 10, 'The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access',
+         'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse),
+    Test('tdf-parse-exe', 'MSVC, TotalA.exe', 15, "The same texts through the exe's own parser: the same trees, or both refuse",
+         'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse_exe),
+    Test('word-wrap', 'g++', 5, "The word wrap of briefings and message boxes, against the engine's own steps",
+         'word_wrap_test.cpp', 'WordWrap.h', cpp),
     Test('drawn-move', 'g++', 50, 'Drawn move formations: the geometry and the input, against a fake engine',
          'run_drawn_move_tests.py drawn_move_geometry_test.cpp drawn_move_input_test.py drawn_move_input_cases.h '
          'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',
