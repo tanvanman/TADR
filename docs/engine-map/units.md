@@ -832,6 +832,24 @@ index `+0xA6` holds.
 | 30 | 0 | def `+0x241` bit 9 | create `0x485B03` | as the carrier's bit in the usable gates (`0x43EB4A..`) |
 | 31 | 94.4 % | def `+0x241` bit 16 | create `0x485AC5` | |
 
+**The camera-track mode's unit cycle `0x48D790` can keep a selected unit** [DISASSEMBLED 2026-12-24]. Its only caller is
+the 90-tick countdown on `main+0x14371` (`0x48B04E..0x48B06D`), which runs while `main+0x14373` bit 1 is set (the console's
+`+bigbrother`, `0x4174E0`) and Shift is up (`0x48B034..0x48B047`). It walks the player's units and runs its clearing sweep,
+with the menu refresh `0x491D70(0)`, only when it meets one that is selected, selectable, finished and not a passenger
+(`0x48D7CF..0x48D85E`). With only an unfinished unit selected it clears nothing and still selects the first unit it
+accepts, or keeps the old menu if the flag was cleared for it. The stock game never selects an unfinished unit; TADR's
+`FactoryPrequeue.cpp` does, and hooks `0x48D7E8` for this. MEASURED 2026-12-24 (Escalation 10.3): `+bigbrother` with a
+clicked unfinished lab selects a constructor, a lab, the commander and a kbot in turn. The next-unit key is another
+routine, `0x48D4D0`.
+
+**Same type, `0x48BE00` (Ctrl+Z), takes the type of an unfinished unit too** [DISASSEMBLED 2026-12-24]. Its first walk
+(`0x48BE41..0x48BE7E`) notes the type of every selected unit and tests nothing else. The second (`0x48BE89..0x48BEF8`) selects
+the units of those types that are selectable, finished (`0x48BE94..0x48BEA5`), out of their transfer cooldown and not
+passengers, and clears no flag. So an unfinished unit that has the flag brings in the finished ones of its type and keeps
+its own until its next tick (`0x48AE13..0x48AE59`), which a paused game doesn't run. TADR's megamap double-click sets the
+flag on the unit under the mouse and then calls this (`MegamapControl.cpp`). MEASURED 2026-12-24 (Escalation 10.3): that
+double-click on an unfinished kbot left it selected while the game was paused, and not while it ran.
+
 **The create keeps bits 6, 7, 12, 13 and 15.** Every one of its twelve stores to `+0x110`
 (`0x485A7B..0x486171`) masks them through, so a unit created into a slot a death freed starts
 with its predecessor's; the level fill zeroed them (`0x485557`). Of the five only bit 12 has a
@@ -1815,6 +1833,9 @@ the map's edge an aircraft can fly was not derived [not established].
   `0x48CA20` at `0x493401`, takes the player record `main+0x1B63 + k·0x14B` and the `"Commander"`
   category (`0x49342D`), and for each unit not in state 2 (`+0x110 & 3`), not carried (`+0x8A`), not
   carrying (`+0x86`) and not a commander calls GiveUnit `0x488570(unit, player, NULL)` at `0x493486`.
+  Neither it nor GiveUnit tests the build work left (`+0x104`) before giving [DISASSEMBLED 2026-12-24]; TADR's
+  `FactoryPrequeue.cpp` skips unfinished units at `0x493441`. MEASURED 2026-12-24 in a two-peer game: with that hook an
+  unfinished ARMLAB stayed with its owner and a finished one changed hands.
   It frees the list with `0x4B4F20` (cdecl, `ret`) at `0x49349C` on every path, the empty list's
   included (`0x49343C` jumps to `0x49349B`), just before its epilogue.
 - **GiveUnit** (stdcall, `ret 0xC`, returns nothing the callers read) does nothing when the target is
