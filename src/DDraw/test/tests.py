@@ -35,7 +35,7 @@ WINE_PREFIX = os.environ.get('MSVC_WINEPREFIX', str(pathlib.Path.home() / '.loca
 
 
 class Test:
-    """`files` are the test's own, under src/DDraw/test, the one that is started first; `watch` the sources it is for, under src/DDraw."""
+    """`files` are the test's own, under src/DDraw/test (a * matches), the one that is started first; `watch` the sources it is for, under src/DDraw."""
     def __init__(self, name, needs, seconds, what, files, watch, command):
         self.name, self.needs, self.seconds, self.what = name, needs, seconds, what
         self.files, self.watch, self.command = files.split(), watch.split(), command
@@ -141,6 +141,10 @@ TESTS = [
          GUARDS + ' TakeClaim.* VoteReject.* ChallengeResponse.*', in_game),
     Test('net-fuzz', '2 games', 90, 'A running game is given altered messages: no crash, no freeze, no damaged heap', NET,
          GUARDS + ' CobVm.* CobInterpreter.cpp WeaponFiredExt.*', in_game),
+    Test('extra-weapons', '1 game', 240, 'Units of up to sixteen weapons: aiming, targets, script threads, saved games. '
+         'With `-- --join INSTANCE` four network games too',
+         'extra_weapons/ingame.py extra_weapons/cobclone.py extra_weapons/README.md extra_weapons/scenarios/*.json',
+         'ExtraWeapons.* WeaponFiredExt.* TargetCandidates.* TerrainFireGate.* VeterancyHack.* CobInterpreter.*', in_game),
     Test('vote', '1 game', 60, 'Who counts in a vote to reject a player, and when it carries',
          'vote_quorum_test.py', 'VoteReject.*', in_game),
     Test('vote-self', 'a game by hand', 0, 'A timeout vote never rejects the local player (Windows, a two-player game you started)',
@@ -273,9 +277,10 @@ def with_table(text):
 def check():
     problems = []
     listed = {f for t in TESTS for f in t.files} | OTHER
-    there = {f.name for f in HERE.iterdir() if f.is_file()}
-    problems += [f'src/DDraw/test/{f} is not listed in tests.py' for f in sorted(there - listed)]
-    problems += [f'tests.py lists {f}, which is not in src/DDraw/test' for f in sorted(listed - there)]
+    there = {f.relative_to(HERE).as_posix() for f in HERE.rglob('*') if f.is_file() and f.parent.name != '__pycache__'}
+    problems += [f'src/DDraw/test/{f} is not listed in tests.py' for f in sorted(there)
+                 if not any(fnmatch.fnmatchcase(f, g) for g in listed)]
+    problems += [f'tests.py lists {f}, which is not in src/DDraw/test' for f in sorted(listed) if not fnmatch.filter(there, f)]
     sources = [str(f.relative_to(HERE.parent)).replace(os.sep, '/') for f in HERE.parent.rglob('*') if f.is_file()]
     problems += [f'{t.name}: no file of src/DDraw matches {w}' for t in TESTS for w in t.watch if not fnmatch.filter(sources, w)]
     # a test elsewhere in the repository belongs on the map too, by the path of its folder

@@ -11,8 +11,8 @@ python3 src/DDraw/test/extra_weapons/ingame.py --only extended --no-build    # o
 python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instance>
 ```
 
-It exits with 0 when every check passed, 1 when one failed, 2 when the run itself broke. The
-replies, the scenarios and the report are left in `extra_weapons/` in the instance's folder
+It exits with 0 when every check passed, 1 when one failed or a game broke off, 2 when it could
+not be run. The replies, the scenarios and the report are left in `extra_weapons/` in the instance's folder
 (`--out` to change it). The six games without `--join` take about four minutes, all ten about
 seven. `--only` with each game's name splits them, on an instance each, to run two at a time.
 

@@ -3,7 +3,7 @@
 tadr-cli (.agents/skills/tadr-drive). README.md beside this file says what each game checks.
 
     python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>    the first time: makes the instance
-    python3 src/DDraw/test/extra_weapons/ingame.py                                the five skirmish games, every check
+    python3 src/DDraw/test/extra_weapons/ingame.py                                the six skirmish games, every check
     python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the four network games
     python3 src/DDraw/test/extra_weapons/ingame.py --only extended --keep         one of them; the game left running
 
@@ -12,18 +12,22 @@ The games, one after the other:
 stock     No unit type with a fourth weapon is loaded. Stock units fight, and the module's counters
           must show that none of its own code ran for them: the engine's did.
 
-extended  Three unit types are made on the fly from stock ones (their .fbi with more weapons, their
+extended  Four unit types are made on the fly from stock ones (their .fbi with more weapons, their
           .cob with the first weapon's scripts copied for each: cobclone.py) and written loose
           into the instance's game folder:
             ZXT8    a light laser tower with eight lasers, Weapon1 to Weapon8
             ZXK4    a Peewee whose second gun is Weapon4, the gun on the arm of a unit that walks
             ZXK4B   that Peewee with a w4_badTargetCategory
+            ZXT8H   the tower whose script starts sixteen threads that sleep
           and placed beside stock ones with the same targets. What each does is read from the debug
           pipe's `weapons` command (every slot of every unit, the counters) and from what its
           target has left. At its end the game is saved, ended, and the save loaded in a game
           started afresh.
 
 patched   Another DLL patches the aim loop after the module installed: the units keep three weapons.
+
+threads   Units of sixteen weapons fire at their full rate, and a script that keeps its threads busy
+          starves none of its weapons.
 
 scenes    The scenario files of scenarios/, one over the other in one game: towers, peewees, bad-target,
           return-fire, surrounded, mixed, guard, hold-fire, paralysis. README.md has a line for each.
@@ -45,7 +49,7 @@ The DLL is built here from a copy of this checkout's src/, kept beside the insta
 mod's config has EXTRA_WEAPONS_ENABLE 1 (it is 0 in every mod's config, and a switch is turned on
 in its config file only), with the debug pipe. Nothing the run makes is kept in the repository.
 
-Exit status: 0 when every check passed, 1 when one failed, 2 when the run itself broke.
+Exit status: 0 when every check passed, 1 when one failed or a game broke off, 2 when it could not be run.
 """
 import argparse
 import contextlib
@@ -61,9 +65,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TADR = HERE.parents[3]
-DRIVE = TADR / ".agents" / "skills" / "tadr-drive" / "scripts"
-sys.path.insert(0, str(DRIVE))
+sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+from game_instances import add_arguments # noqa: E402
+
+SHARED = argparse.ArgumentParser(add_help=False)      # --game and --cli, as the other tests in a game have them
+add_arguments(SHARED)
+DRIVE = Path(SHARED.parse_known_args()[0].cli).resolve().parent      # the tool's folder: its modules are used here too
+sys.path.insert(0, str(DRIVE))
 
 from tadrdrive import archive, core      # noqa: E402
 import cobclone                          # noqa: E402
@@ -87,9 +96,12 @@ GAMES = ("stock", "extended", "patched", "threads", "scenes", "battle", *NETWORK
 SAVE = "xw8"            # the saved game's name
 
 
+playing = False         # once the first game is about to start, what ends the run is a failure
+
+
 def die(text):
     print(f"ingame: {text}", file=sys.stderr)
-    sys.exit(2)
+    sys.exit(1 if playing else 2)
 
 
 def cli(*args, timeout=600, check=True):
@@ -1020,9 +1032,9 @@ def two_machines(a, dlls, make):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    global playing
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, parents=[SHARED])
     ap.add_argument("--instance", default="xw-ota", help="the tadr-cli instance to run in (default xw-ota; made when missing)")
-    ap.add_argument("--game", help="an OTA game folder, to make the instance from")
     ap.add_argument("--map", default="Moon Quartet", help="a map with much flat, bare land (default Moon Quartet)")
     ap.add_argument("--only", default="", help="one of the games: " + ", ".join(GAMES))
     ap.add_argument("--join", help="a second instance of the same game: with it four more games are played, over the network, "
@@ -1074,6 +1086,7 @@ def main():
     types = Types(inst.gamedir, inst.mod)       # and takes an earlier run's unit types away
     ground = Ground(types.vfs, a.map)
     report, started = Report(), time.time()
+    playing = True
     before = inst.meta().get("dll")             # a launch with --dll keeps it: the instance gets its own back
     try:
         if a.only in ("", "stock"):
