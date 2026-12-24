@@ -12,9 +12,9 @@
 | [`0x410000`](index/41.md) | [input](input.md), [ui](ui.md), [orders](orders.md) |
 | [`0x420000`](index/42.md) | [map](map.md), [weapons](weapons.md), [process](process.md) |
 | [`0x430000`](index/43.md) | [orders](orders.md), [recorder](recorder.md), [units](units.md) |
-| [`0x440000`](index/44.md) | [units](units.md), [network](network.md), [ui](ui.md) |
+| [`0x440000`](index/44.md) | [network](network.md), [units](units.md), [ui](ui.md) |
 | [`0x450000`](index/45.md) | [render](render.md), [network](network.md), [ui](ui.md) |
-| [`0x460000`](index/46.md) | [recorder](recorder.md), [render](render.md), [ui](ui.md) |
+| [`0x460000`](index/46.md) | [recorder](recorder.md), [ui](ui.md), [render](render.md) |
 | [`0x470000`](index/47.md) | [weapons](weapons.md), [map](map.md), [orders](orders.md) |
 | [`0x480000`](index/48.md) | [map](map.md), [recorder](recorder.md), [units](units.md) |
 | [`0x490000`](index/49.md) | [weapons](weapons.md), [recorder](recorder.md), [input](input.md) |
@@ -69,6 +69,7 @@ The best explained ones: these are named in a heading.
 | `0x435DA0` | [Map OTA keys — `0x435DA0`](keys.md#map-ota-keys--0x435da0) |
 | `0x437300` | [The start positions — `0x437300` and `0x437320` [DISASSEMBLED 2026-11-12]](sim.md#the-start-positions--0x437300-and-0x437320-disassembled-2026-11-12) |
 | `0x437320` | [The start positions — `0x437300` and `0x437320` [DISASSEMBLED 2026-11-12]](sim.md#the-start-positions--0x437300-and-0x437320-disassembled-2026-11-12) |
+| `0x4373A0` | [The map checksum — `CalculateOTACRC 0x4373A0` [DISASSEMBLED 2026-12-21]](network.md#the-map-checksum--calculateotacrc-0x4373a0-disassembled-2026-12-21) |
 | `0x437C90` | [`0x437C90` — unregister a slot from the composite registry `[INFERRED role]`](memory.md#0x437c90--unregister-a-slot-from-the-composite-registry-inferred-role) |
 | `0x438B60` | [`0x438B60` — drop an order's movement goal](tadr-sites.md#0x438b60--drop-an-orders-movement-goal) |
 | `0x438C00` | [`0x438C00` — the build-site footprint rect](render.md#0x438c00--the-build-site-footprint-rect) |
@@ -93,6 +94,7 @@ The best explained ones: these are named in a heading.
 | `0x4469C0` | [`0x4469C0` — next player on the same team](tadr-sites.md#0x4469c0--next-player-on-the-same-team) |
 | `0x44E6C0` | [`0x44E6C0` — set an aircraft's cruise altitude](tadr-sites.md#0x44e6c0--set-an-aircrafts-cruise-altitude) |
 | `0x45544D` | [A weapon's ID, and the messages that carry it — `0x42E440`, `0x49D270`, `0x45544D`, `0x42454B` [DISASSEMBLED + MEASURED 2026-09-24]](weapons.md#a-weapons-id-and-the-messages-that-carry-it--0x42e440-0x49d270-0x45544d-0x42454b-disassembled--measured-2026-09-24) |
+| `0x456DE0` | [The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]](network.md#the-load-progress-packet--0x456de0-disassembled-2026-12-21) |
 | `0x458DD0` | [`0x458DD0` — the blit-time build-state effect — mapped by us](render.md#0x458dd0--the-blit-time-build-state-effect--mapped-by-us) |
 | `0x459646` | [`0x459646..0x4596DD` — the cargo loop, and `0x4B90A0` the z-merge — mapped by us](render.md#0x4596460x4596dd--the-cargo-loop-and-0x4b90a0-the-z-merge--mapped-by-us) |
 | `0x4596DD` | [`0x459646..0x4596DD` — the cargo loop, and `0x4B90A0` the z-merge — mapped by us](render.md#0x4596460x4596dd--the-cargo-loop-and-0x4b90a0-the-z-merge--mapped-by-us) |

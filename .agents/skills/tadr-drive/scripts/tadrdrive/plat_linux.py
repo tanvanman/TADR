@@ -24,6 +24,7 @@ HIVES = ("user.reg", "system.reg", "userdef.reg")
 DLL_OVERRIDES = "ddraw=n,b;dplayx,dpmodemx,dpnet,dpwsockx,dplaysvr.exe,dpnsvr.exe=n,b;dpnhpast,dpnhupnp=d"
 GAME_DRIVE = "t:"   # no device behind it (no "t::"), so Wine reads its label and serial from the folder
 WINESERVER_HANG_S = 120
+GAME_START_S = 120
 
 
 def need(tool: str, package: str):
@@ -34,9 +35,15 @@ def need(tool: str, package: str):
 # ------------------------------------------------------------------------------------------ prefix
 
 def wine_env(prefix: Path, display=None) -> dict:
+    """Without a display Wine gets none, not the caller's: in an instance's prefix any Wine program,
+    regedit too, opens the virtual desktop (before_launch), which would cover the user's screen and
+    take the keyboard from what they type in."""
     e = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG="-all")
+    e.pop("DISPLAY", None)
     if display:
         e["DISPLAY"] = display
+    else:
+        e.pop("WAYLAND_DISPLAY", None)
     return e
 
 
@@ -68,7 +75,7 @@ def ensure_template():
         tmp = HOME / f".wine-template.{os.getpid()}"
         shutil.rmtree(tmp, ignore_errors=True)
         print("making the Wine prefix every instance is cloned from (once, about a minute)", file=sys.stderr)
-        xvfb, display = start_xvfb()
+        xvfb, display = start_xvfb(1280, 1024)
         try:
             e = wine_env(tmp, display)
             # no Mono or Gecko install prompt: TA needs neither
@@ -98,26 +105,27 @@ def clone_prefix(inst: Inst):
             shutil.copy2(TEMPLATE / hive, inst.prefix / hive)
 
 
+def wineserver(inst: Inst, flag: str) -> bool:
+    """`wineserver -k` ends the prefix's server, `-w` waits for its end. False: it hangs."""
+    try:
+        subprocess.run(["wineserver", flag], env=wine_env(inst.prefix), timeout=WINESERVER_HANG_S,
+                       capture_output=True)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def end_server(inst: Inst) -> bool:
     """End the prefix's wineserver and everything attached to it. Once `wineserver -w` returns no
     server of the prefix lives, so the next Wine call starts one whose mount manager sees the
     prefix's drives as they are now, and whose desktop opens on the display that call names. The
     timeouts bound a hang: a server that does not end is killed by its pid with the game. False
     when even that leaves it running."""
-    e = wine_env(inst.prefix)
-
-    def server(flag: str) -> bool:
-        try:
-            subprocess.run(["wineserver", flag], env=e, timeout=WINESERVER_HANG_S, capture_output=True)
-            return True
-        except subprocess.TimeoutExpired:
-            return False
-
-    if server("-k") and server("-w"):
+    if wineserver(inst, "-k") and wineserver(inst, "-w"):
         return True
     for pid in prefix_pids(inst, b"wineserver") + game_pids(inst):    # a server that ignores -k
         stop_pid(pid, signal.SIGKILL)
-    return server("-w")
+    return wineserver(inst, "-w")
 
 
 def map_game_drive(inst: Inst):
@@ -183,8 +191,8 @@ def prepare(inst: Inst):
 
 # ------------------------------------------------------------------------------------- the game
 
-def start_xvfb():
-    """A private display, owned only once Xvfb's readiness pipe confirms the number it bound:
+def start_xvfb(w: int, h: int):
+    """A private display of w x h, owned only once Xvfb's readiness pipe confirms the number it bound:
     an existing socket is not an acknowledgement, it may belong to another server. -noreset: a
     server that regenerates when its last client leaves drops the clients connecting meanwhile,
     and a game whose Wine loses its display ends before it has a window."""
@@ -192,7 +200,7 @@ def start_xvfb():
     read_fd, write_fd = os.pipe()
     errors = tempfile.TemporaryFile()
     try:
-        p = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0", "1280x1024x24",
+        p = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0", f"{w}x{h}x24",
                               "-nolisten", "tcp", "-noreset"], pass_fds=(write_fd,),
                              stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
         os.close(write_fd)
@@ -220,7 +228,9 @@ def start_xvfb():
 
 def display_for(inst: Inst, headless: bool) -> "tuple[dict, str]":
     if headless:
-        pid, display = start_xvfb()
+        # Wine offers no mode larger than the screen: a game asked for one without a wrapper like
+        # cnc-ddraw gets no surface and crashes as it enters a level
+        pid, display = start_xvfb(*desktop_size(*(inst.meta().get("res") or (1024, 768))))
         return {"xvfb": pid, "xvfb_started": started(pid)}, display
     display = os.environ.get("DISPLAY")
     if not display:
@@ -257,11 +267,29 @@ def host_path(inst: Inst, path: str) -> Path:
 
 
 def start_game(inst: Inst, args, display: str, sound: bool) -> dict:
+    """The game, started: returns once TotalA.exe itself runs. Until then there are moments with no
+    process that names it (Wine's launcher has handed over, the game is not created yet), longer
+    the busier the machine, and a caller that polls for the game would take one for its end. The
+    launcher lives as long as the game, so its end before the game was seen is a failed start.
+
+    The server of the registry writes before it has no display, and neither has its desktop, so it
+    ends first: the game must not join it."""
+    if not wineserver(inst, "-w"):
+        die(f"{inst.name}: the wineserver of the launch's registry writes has not ended")
     drive = GAME_DRIVE.upper() + "\\"
     game = subprocess.Popen(["wine", "start", "/d", drive, "/b", "/wait", drive + "TotalA.exe", *args],
                             cwd=inst.gamedir, env=env(inst, display, sound),
                             stdin=subprocess.DEVNULL, stdout=open(inst.dir / "wine.log", "w"),
                             stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.monotonic() + GAME_START_S
+    while not game_started(inst):
+        if game.poll() is not None:
+            if game_started(inst):
+                break
+            die(f"{inst.name}: Wine ended (exit {game.returncode}) before TotalA.exe ran")
+        if time.monotonic() > deadline:
+            die(f"{inst.name}: TotalA.exe did not start in {GAME_START_S} s")
+        time.sleep(0.05)
     return {"wine": game.pid, "display": display}
 
 
@@ -349,6 +377,18 @@ def prefix_pids(inst: Inst, program: bytes) -> list:
 def game_pids(inst: Inst) -> list:
     """TotalA.exe processes of this instance's prefix."""
     return prefix_pids(inst, b"TotalA.exe")
+
+
+def game_started(inst: Inst) -> bool:
+    """TotalA.exe itself runs in this instance's prefix, not just a launcher that names it."""
+    for pid in game_pids(inst):
+        try:
+            program = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0].strip()
+        except OSError:
+            continue
+        if program.lower().endswith(b"totala.exe"):
+            return True
+    return False
 
 
 def stop_pid(pid, sig=signal.SIGTERM):

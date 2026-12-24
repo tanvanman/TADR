@@ -13,6 +13,8 @@ The network receivers, unit identity on the wire, the unit sync, match identity 
   - [File authority reconstruction [SOURCE-VERIFIED 2026-10-04]](#file-authority-reconstruction-source-verified-2026-10-04)
   - [Native player metadata and resource-message carriers [DISASSEMBLED 2026-10-04]](#native-player-metadata-and-resource-message-carriers-disassembled-2026-10-04)
   - [The battle room's Start [DISASSEMBLED 2026-11-06]](#the-battle-rooms-start-disassembled-2026-11-06)
+  - [The map checksum — `CalculateOTACRC 0x4373A0` [DISASSEMBLED 2026-12-21]](#the-map-checksum--calculateotacrc-0x4373a0-disassembled-2026-12-21)
+  - [The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]](#the-load-progress-packet--0x456de0-disassembled-2026-12-21)
   - [Native TCP/IP provider address reads [DISASSEMBLED 2026-10-05]](#native-tcpip-provider-address-reads-disassembled-2026-10-05)
   - [Player-row coordinates across multiplayer peers [DISASSEMBLED 2026-10-04]](#player-row-coordinates-across-multiplayer-peers-disassembled-2026-10-04)
   - [A computer seat in a network game: who adds it, who runs it, what crosses the wire [DISASSEMBLED 2026-11-11, 2026-11-12]](#a-computer-seat-in-a-network-game-who-adds-it-who-runs-it-what-crosses-the-wire-disassembled-2026-11-11-2026-11-12)
@@ -164,6 +166,31 @@ row below 10 leads the line with that player's colour square (MEASURED 2026-11-1
 board's `Name: text` line with the sender's row, [[Impure GitHub] board](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/board.md)).
 
 MEASURED 2026-11-06 on Wine, two instances: the print reaches each peer through `GetPlayerData`, a grayed START with both ready, and a click placed at its rectangle by the display server left both players in the room.
+
+### The map checksum — `CalculateOTACRC 0x4373A0` [DISASSEMBLED 2026-12-21]
+
+`thiscall` on the map object `main+0x391E9`, no arguments. It answers `[+0xC1C] ^ [+0xC20]`: the TNT's
+sum, and the sum of the text of the `.ota`'s `[GlobalHeader]` section, which the `.ota` reader stores
+(`0x4361EF`; the TDF parser takes it with `0x4B6BA0` at `0x4C4183`). Two of its six callers store the
+answer in PlayerInfo `+0xA9` (`0x444E2E`, `0x44A531`), four compare it with that (`0x440D4F`,
+`0x4481BE`, `0x448F27`, `0x44A714`).
+
+- `+0xC1C` is kept once it is nonzero, and also in a list by TNT path (`0x5122C0`, begin and end at
+  `+4`/`+8`, `{name, sum}`), so a map is read once per run. A new map zeroes `+0xC1C` (`0x435C06` and
+  others).
+- The sum is `0x4B6BA0` of three parts, XORed: the `0x40`-byte header, the cells (`W·H·4` bytes at
+  header `+0x10`) and the feature names (`count·0x84` at `+0x20`). **The tiles, the tile map and the
+  minimap picture are not in it**: two maps that differ only there pass for the same.
+- A version other than `0x2000` answers 0 (`0x43742F..0x437442`), without the `.ota`'s sum and without
+  closing the file. So any two v1 maps pass for the same, and each call leaks a handle.
+- No offset is checked against the file's size.
+
+### The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]
+
+No arguments; one caller, the loading screen (`0x498C9E`). It averages the six bytes
+`main+0x38D6F..0x38D74`, one per loading bar [INFERRED: there are six of each] (`+0x38D70` is the map load's), stores the result in
+`+0x20` of every active player of type 1 or 2, and sends `{0x2A, average}` (2 bytes) through `0x451DF0`
+from each of them. A part that never reaches 100 therefore holds that player's progress below 100.
 
 ### Native TCP/IP provider address reads [DISASSEMBLED 2026-10-05]
 
@@ -955,7 +982,9 @@ limit, def `+0x15A` (`0x485FE4`). **Its callers and NULL**: the four factory and
 (`0x4028EA`, `0x403D5B`, `0x405104`, `0x41409B`) link the result to the order (`0x489690` takes
 NULL) and test the link: NULL says "Unable to create any more units" (`0x4028FF` → `0x47F780`),
 and the first three sleep the order 300 ticks (`0x439E80`) while `0x41409B` returns 8 at once
-(`0x4140BD`); `0x41794F` ignores it; `0x48718E`, `0x488462` and `0x488700` test it; `0x497002`
+(`0x4140BD`), which drops the order: result 8 unlinks and frees the node (`0x43B8A8`). The text is `0x501310`, passed
+with kind 7 to `0x47F780(unit, kind, text)` (`0x4028FF`, `0x403D70`, `0x405119`, `0x4140B0`), where a text
+replaces the kind's own from the table `0x5086E8` (`0x47F7B6..0x47F7BD`) [DISASSEMBLED 2026-12-21]. `0x41794F` ignores it; `0x48718E`, `0x488462` and `0x488700` test it; `0x497002`
 and `0x4977BB` are the level load's; **`0x4653D9`**, the Deathmatch respawn below, uses it at
 `0x465414` with no test, so stock faults there on every NULL.
 

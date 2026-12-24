@@ -427,7 +427,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		if (NetFuzz::GuardsOn())
 			UnitMessageGuard::Install();         // own bytes only: 5 bytes at 0x45485F before the dispatcher's switch, 7 at 0x49D270 and 8 at 0x49D3FA in the receiver of shots (disjoint from WeaponFiredExt 0x49D27E, EngineLimits 0x49D2BE/0x49D4B5, UnitIdentity 0x49D42A), 11 at 0x486CCF in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and StaleAttackerGuard 0x486D7A), the rel32 of the calls at 0x48BA00 and 0x48B497 (the target's entry 0x4861D0 stays UnitIdentity's and unitrotate's)
 #ifdef TADR_DEBUG_PIPE
-		DebugPipeServer::Start();
+		DebugPipeServer::Start();            // input hooks: the exe's and tdraw's imports, and 0x4C2610 (call ds:[0x4FC2E4])
 #endif
 
 	}

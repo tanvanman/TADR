@@ -1543,6 +1543,16 @@ What that rests on:
   the guarder itself (`0x406597`), which keeps two units guarding each other out of it. Otherwise it moves to the target position plus the offset (`0x438930` at
   `0x4066E0`), waits 30 ticks (`0x439E80`), and returns 2. **No stock state-1 path writes
   `+0x22..+0x2D` or `+0x36`.**
+- **The attack reaction, `0x406381..0x4064C2`** [DISASSEMBLED 2026-12-21]. The attacker is the target's
+  `+0xF0`; NULL goes on to the repair branch at `0x4064C2`. So does a nonzero byte `+0x108 + index` of
+  the attacker's owner record, for the guarder's owner (`0x406393..0x4063AF`) [INFERRED: allied]; a call
+  without the event `0x10` (`0x4063B5`); and an attacker whose type is in the guarder def's `+0x23D`
+  bitmap (`0x4063C0..0x4063EB`). Then `0x43B1F0(guarder, attacker, 1)` at `0x4063F5`; when it refuses
+  and the guarder's `+0x110` has a bit of `0x300000`, a loop over the three weapon slots aims at the
+  attacker through `0x48A060` (`0x406424..0x4064BC`). **Nothing tests that the attacker lives.**
+  VTOL_Follow has the same tests at `0x40FD29..0x40FDA0`. A `0x10` posted while the node doesn't wait
+  for it stays latched ([the controller](#the-ground-guards-node-and-what-the-order-dispatch-does-with-a-handlers-result-disassembled-2026-10-09)
+  clears only the events it took), so the reaction can run long after the hit.
 - **The assist, `0x40654B..0x4066A9`** [DISASSEMBLED 2026-11-18], with ebx the guard node, edi the
   guarder, eax the target and ecx the target's head: six gates, each failing to the home move
   `0x4066AC` -- a head (`0x406553`), a head action byte (`0x40655E`), the guarder's and the

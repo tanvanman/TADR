@@ -224,18 +224,14 @@ def _ui_match(snap: dict, selector: str):
 def _ui_item_selectable(g: dict, idx: int):
     """Why row `idx` cannot hold the selection, or None.
 
-    Two independent refusals, from two different places in the engine: a "&G"
-    prefix makes a row a separator that the selection slides off (0x4A39EA), and
-    the per-item flag array at +0xD6 greys a row out (0x4A21F4). Either one makes
-    a select silently do nothing, which is exactly the failure worth naming.
+    A "&G" prefix makes a row a separator that the selection slides off
+    (0x4A39EA): a select silently does nothing, which is exactly the failure
+    worth naming. The per-item flags at +0xD6 only draw a row grey (0x4A1DFF,
+    0x4A21FD): it can still be selected.
     """
     seps = g.get("separator") or []
     if idx < len(seps) and seps[idx]:
         return "a separator row, not a selectable item"
-
-    flags = g.get("itemflags")
-    if flags is not None and idx < len(flags) and not flags[idx]:
-        return "disabled on this screen"
 
     return None
 
@@ -576,8 +572,13 @@ def _ui_select_row(inst: Inst, before: dict, g: dict, idx: int,
         if sel == seen:
             stalls += 1
             if stalls >= 3:
+                nxt = sel + (1 if idx > sel else -1)
+                seps = hits[0].get("separator") or []
+                why = (f'#{nxt} is a "&G" separator row, which the arrow keys never stop on'
+                       if 0 <= nxt < len(seps) and seps[nxt] else
+                       'the game stopped taking the arrow keys')
                 die(f'{g["name"]} stopped moving at #{sel} on the way to #{idx}, over three '
-                    "rounds — a separator or a disabled row is in the way")
+                    f'rounds — {why}')
         else:
             stalls = 0
         seen = sel

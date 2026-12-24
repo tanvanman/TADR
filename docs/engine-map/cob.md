@@ -294,7 +294,7 @@ no COB entry:
 | `0x4B0BC0` | 14 (`0x4027FB`, `0x4113B1`, `0x41189C`, `0x411A35`, `0x411AA6`, `0x411BF5`, `0x411CF1`, `0x43E227`, `0x43E291`, `0x43E32C`, `0x43E370`, `0x43E3E4`, `0x43E427`, `0x4865C3`) | queries |
 | `0x4B0D60` | 1 (`0x48ADEB`) | DoScriptsNow |
 | `0x4B1EC0` | `0x48773D` | the saved game's save |
-| `0x4B2040` | `0x487600` | the saved game's load |
+| `0x4B2040` | `0x487600` | the saved game's load; it comes after the restore's create (`0x48718E`) has started `Create`, so the saved statics and threads replace what that set [DISASSEMBLED 2026-12-21] |
 | `0x4B2450` | `0x42D294`, `0x42D8EF` | the script file's load, in the unit-def loader |
 | `0x4B2540` | `0x42D275`, `0x42DC3C` | the script file's release, in the unit-def loader |
 
@@ -698,7 +698,10 @@ create (`0x4860B2` in the local create `0x485F50`, `0x4862CA` in `0x4861D0`, `0x
   commander spawn takes the finished branch]. Bit 18 is FBI **`activatewhenbuilt`**: the loader
   reads the key (`0x503B6C`) with `0x4C46C0`, keeps `and 1`, shifts it to bit 18 and merges it into
   def `+0x241` (`0x42C6B9..0x42C6DE`). It is `0x41B8D0`'s only script start: without
-  ActivateWhenBuilt a finished structure is not switched on by the engine.
+  ActivateWhenBuilt a finished structure is not switched on by the engine. `CreateFromNetwork
+  0x4861D0` has no such block (it passes finished 0, `0x486299`), so a peer's copy is not switched
+  on at its create; the owner's `0x11` or round robin sets `+0x10E` later ([units](units.md),
+  *What finishes a peer's copy of a level-start commander*) [DISASSEMBLED 2026-12-21].
   The create's whole finished-only block is `0x48611A..0x486171`, skipped to `0x486177` when
   `finished` (edi) is 0: `0x4560C0(u, u)` when def `+0x22F` is 0 (`0x48611E..0x48612A`), the
   activation above, and for def `+0x241` bit 24 (`0x48614D..0x48615F`) `+0xF5 = 7` and `+0x110 |=
@@ -926,9 +929,9 @@ value; the handler follows each compare):
 | EMIT_SFX `0x1000F000` | `0x4B12B1` | pops type; piece inline; `vt+0x30(piece, type)` → `0x480EB0` (the call at `0x4B12D8`); pc += 2 |
 | WAIT_TURN `0x10011000` / WAIT_MOVE `…12000` | `0x4B12A7` / `0x4B1317` | piece, axis inline into `+0x10`/`+0x14`; status `0x2100000` / `0x2200000`; stop |
 | SLEEP `0x10013000` | `0x4B130D` | pops ms; **`+0x0C = ms × (cob+4) / 1000`** (the `0x10624DD3` magic, truncating: `sleep 150` = 4 ticks); status `0x2400000`; stop |
-| PUSH_* `0x10021xxx` | `0x4B1390` | `op & 7`: 1 constant inline, 2 `stack[inline]` (a local), 4 `statics[inline]` |
+| PUSH_* `0x10021xxx` | `0x4B1390` | `op & 7`: 1 constant inline, 2 `stack[inline]` (a local), 4 `statics[inline]`; any other pushes what the last push left in the runner's frame (`0x4B13CC`) [DISASSEMBLED 2026-12-21] |
 | CREATE_LOCAL_VAR `0x10022000` | `0x4B1386` | **`sp++` and nothing written** — a local the caller did not pass reads whatever the record last held there; nothing zeroes a record between uses |
-| POP_* `0x10023xxx` / POP_STACK | `0x4B1402` / `0x4B13F8` | |
+| POP_* `0x10023xxx` / POP_STACK | `0x4B1402` / `0x4B13F8` | POP's `op & 7`: 2 a local, 4 a static; any other pops nothing and steps over the two words (`0x4B1419`) [DISASSEMBLED 2026-12-21] |
 | ADD SUB MUL DIV/MOD AND OR XOR NOT | `0x4B1483` `0x4B1479` `0x4B14D3` `0x4B14C9` `0x4B1525` `0x4B151B` `0x4B1575` `0x4B156B` | |
 | RAND `0x10041000` | `0x4B15BD` | pops hi, lo; **`call 0x4B6C30(hi − lo + 1)` at `0x4B15E0`** — the sim RNG (stdcall; returns 0 for `n < 2`; state at `0x51FC88`; 129 call sites across the sim), pushes `lo + result` |
 | GET_UNIT_VALUE `…42000` / GET `…43000` / `…44000` / `…45000` | `0x4B15B3` `0x4B1630` `0x4B1622` `0x4B16B8` | `vt+0x44(id, 0, 0, 0, 0)` for the first |
@@ -1816,6 +1819,8 @@ ATTACH forwards `(cargo, carrier, piece, flags)` to `0x48AAC0`. Its seven-byte
 receiver `0x48AB70` treats piece `0xFF` as hidden cargo (`0x48AC99`), not geometry
 piece 255. The guarded opcode checks full-width IDs and admits piece -1 or a
 validated piece below 255. No new unit/network ID format is introduced.
+ATTACH does nothing for cargo id 0, for a unit without `+0x110` bit 28, or for one whose `+0x86` already
+names another carrier (`0x481345..0x48138F`) [DISASSEMBLED 2026-12-21].
 
 **The two piece counts are not interchangeable.** Disassembly of `0x42D6C2..0x42D8FA`
 shows the definition loader publishing its model template in `main+0x14377[type]`

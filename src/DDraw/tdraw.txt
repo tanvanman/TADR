@@ -135,6 +135,9 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.24
+- Developer tooling only (tadr-cli test tool fixes); nothing changes for players (thanks Code-Herder)
+
 *2026.12.23
 - Units with NanoframeSight=1 in their FBI keep their sight while under construction, so mods can bring back units such as
   Commander Hack and Maximum Intel (thanks RDKL; see NEW FEATURES IN DETAIL)
