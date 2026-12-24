@@ -275,8 +275,8 @@ namespace
 		if (!s || s->stopped)
 			return;
 		s->stopped = true;
-		IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: EXACT stopped a thread at word %u, where the engine's interpreter "
-			"would reach memory that is not the unit's or call through a word a script wrote", s->path, pc);
+		IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: stopped a thread at word %u, where the engine's interpreter "
+			"would reach memory that is not the unit's, call through a word a script wrote or never return", s->path, pc);
 	}
 
 	// THE UNIT BOUND. The engine's calls out take a script's unit id as an index into the unit

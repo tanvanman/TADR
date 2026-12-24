@@ -1119,6 +1119,10 @@ indexes the table at **`main+0x148DB`** with **stride 8** and takes the GAF fram
 captures the frame the engine passed follows the colour with no colour logic of its own. Measured
 across five colours at 1024×768, every badge exact against the engine's own frame.
 
+Nothing compares the colour with the table's length, so `0xFF`, a player without a colour, reads past
+it. It has three callers (`0x46420E`, `0x4690AB`, `0x46B109`), no early way out, and one end: `add esp,0x40`
+at `0x467CA9`, `ret 0x10` at `0x467CAC` [DISASSEMBLED 2026-12-22].
+
 #### `GAF_DrawTransformed 0x4C7580` — the vertex roles, and the half-open span [MEASURED 2026-09-21]
 
 It takes **FOUR vertices, not three** — `0x4C763D..0x4C7679` loops `ecx = 0..3` over arg3 with

@@ -23,6 +23,17 @@ Do this before every commit, even when it teaches nothing new. The details are i
 3. Add what they and your change teach about the engine, checked against the exe. Where TADR and the exe disagree, record it in [`tadr-mismatches.md`](docs/engine-map/tadr-mismatches.md) and say whether it can cause a bug.
 4. `python3 docs/engine-map/engine_map.py stamp`, then `git add docs/engine-map` and put it in the same commit.
 
+## Testing
+
+CI only builds; it runs no tests. You run them, by hand. [`docs/testing.md`](docs/testing.md) is the map of all of them, and one script runs them:
+
+- `python3 src/DDraw/test/tests.py changed` names the tests for what your branch changes; add `--run` to run them.
+- `python3 src/DDraw/test/tests.py run offline` runs all that need no game, in about a minute: the network checks, the script interpreter, map files, drawn moves, extractor upgrades, factory orders.
+- `run vote`, `run net-play` and `run net-fuzz` start real games through `tadr-cli`: votes, whole network games whose peers must agree, and a game fed altered network messages. Build the DLL first and run one at a time.
+- No test covers it? Check it in the game with `tadr-cli` (the tadr-drive skill, below), and add a test if it can be automated: the map says how.
+
+Say in the pull request what you ran, what failed and what you could not run.
+
 ## Also read
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) before you change code: one change per pull request, per-mod switches, rules for patching, files not to edit.

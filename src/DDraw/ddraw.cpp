@@ -57,11 +57,16 @@ using namespace std;
 #include "HealthBarColors.h"
 #include "NanoframeNoLos.h"
 #include "BallisticDivZeroGuard.h"
+#include "UnitMessageGuard.h"
+#include "UnitStateGuard.h"
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
 #include "TntGuard.h"
+#include "PlayerInfoGuard.h"
 #include "StaleAttackerGuard.h"
 #include "SavedGameLoad.h"
+#include "NetTransportGuard.h"
+#include "test/NetFuzz.h"
 #if COMMANDER_INITIAL_SYNC_ENABLE
 #include "CommanderInitialSync.h"
 #endif
@@ -381,16 +386,23 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TNT_GUARD_ENABLE
 		TntGuard::Install();                 // LoadTNTFile 0x429660 and the menus' picture 0x4295B0, whole; nothing else patches them (the recorder calls the first, MapExtensions.pas; the megamap's hook 0x483638 is after its return; TABugFix's 0x4666C0 is in what the second's caller does next); and the call at 0x43742A in the map's checksum
 #endif
+		NetTransportGuard::Install();        // own bytes only: 6 at 0x44FB0F in the frame decoder (TABugFix's log hook 0x44FA68 is before it), 5 at 0x463939 (CommanderInitialSync checks the 8 before it) and 8 at 0x463B33 and 6 at 0x46354F in the message queue, call rel32 at 0x453520 and 0x4535B1 (TenPlayerReplay detours the entry of the latter's target, 0x4C9840), 9 at 0x453D99 (disjoint from CommanderInitialSync 0x453D94 and TenPlayerReplay 0x453DA8), 7 at 0x4C9C69 in the games callback; the recorder patches none of them
 		SavedGameLoad::Install();            // own bytes only: the rel32 of the call at 0x497581 (MultiplayerSchemaUnits' 0x49759F is outside it; the recorder source's Colors.pas jmps from the same address, no shipped recorder does)
 #if COMMANDER_INITIAL_SYNC_ENABLE
 		CommanderInitialSync::Install();     // own bytes only: call rel32 at 0x453D94 (disjoint from TenPlayerReplay 0x453DA8), 9 bytes at 0x45477F, call rel32 at 0x49842F (disjoint from recorder KeyboardHook 0x498362), call rel32 at 0x4862B8 / 0x486312 (disjoint from UnitIdentity/unitrotate 0x4861D0, recorder WeaponsExpand 0x4862C4, and NanoframeNoLos 0x482AC0), tail-jmp call rel32 at 0x4553E4 (preserves [esp]==0x4553E9 for UnitIdentity; disjoint from recorder WeaponsExpand 0x455433/0x455443/0x45544D), call rel32 at 0x4553F4 (replaces TABugFix GhostComFix 0x4553F2/0x4954ED; disjoint from TransportAnimations 0x455403), and 7 bytes at 0x48B9B6 (disjoint from UnitIdentity 0x48B9AD)
 #endif
+		if (NetFuzz::GuardsOn())
+			UnitStateGuard::Install();           // own bytes only, in the 0x2C receiver 0x48B920: 0x48B960, 0x48B985, 0x48BA05, 0x48BA5E (disjoint from UnitIdentity 0x48B9AD and CommanderInitialSync 0x48B9B6, which run after the check at 0x48B985); in 0x48B3F0: 0x48B49C (disjoint from UnitIdentity 0x48B426); in 0x44E080: 0x44E0DE. No shipped recorder patches 0x48B3F0..0x48BAD1 or 0x44E080..0x44E17F
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
+		// Keep this after PR #100's DataGuard::Install() once both are here: DataGuard compares all of 0x467C00, whose
+		// first 7 bytes this patches, and leaves out every one of its checks where the code is not the stock one.
+		if (NetFuzz::GuardsOn())
+			PlayerInfoGuard::Install();          // own bytes only, all outside other patches: the calls 0x450B6F, 0x454720, 0x454732 and 0x494C80; 0x467C00, 0x454542, 0x454908 (disjoint from TABugFix 0x454927), 0x454A58 (disjoint from TenPlayerReplay 0x454AA8), 0x4523F4, 0x452679, 0x4973B5, 0x46D71F, 0x46D7CF and 0x45561A
 #if STALE_ATTACKER_GUARD_ENABLE
 		StaleAttackerGuard::Install();       // own bytes only: 0x489DBA in ApplyUnitDamage (disjoint from RepairHealthSync 0x489CE0 and recorder 0x489CF5/0x489D3F/0x489D59), 0x487212 in save-game unit load right after call 0x487080 at 0x48720D (disjoint from unitrotate 0x48718E), 0x486D7A in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and TABugFix 0x486DC1), 0x406381 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618 and TABugFix 0x4066AC), 0x40FD29 in VTOL_Follow
 #endif
@@ -412,6 +424,8 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FACTORY_CONTROL_ENABLE
 		FactoryControl::Install();           // own bytes only: BuildingBuild 0x40278B/0x4027D9/0x4029CA/0x402B34, GetBuilt 0x402F31, Orders UI 0x41A120/0x41A490/0x4A6110
 #endif
+		if (NetFuzz::GuardsOn())
+			UnitMessageGuard::Install();         // own bytes only: 5 bytes at 0x45485F before the dispatcher's switch, 7 at 0x49D270 and 8 at 0x49D3FA in the receiver of shots (disjoint from WeaponFiredExt 0x49D27E, EngineLimits 0x49D2BE/0x49D4B5, UnitIdentity 0x49D42A), 11 at 0x486CCF in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and StaleAttackerGuard 0x486D7A), the rel32 of the calls at 0x48BA00 and 0x48B497 (the target's entry 0x4861D0 stays UnitIdentity's and unitrotate's)
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();            // input hooks: the exe's and tdraw's imports, and 0x4C2610 (call ds:[0x4FC2E4])
 #endif
@@ -435,6 +449,8 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if NANOFRAME_NO_LOS_ENABLE
 		NanoframeNoLos::Shutdown();
 #endif
+		UnitMessageGuard::Shutdown();
+		UnitStateGuard::Shutdown();
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();
 #endif
@@ -442,6 +458,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		CommanderInitialSync::Shutdown();
 #endif
 		SavedGameLoad::Shutdown();
+		NetTransportGuard::Shutdown();
 #if COB_STATICS_ZERO_ENABLE
 		CobStatics::Shutdown();
 #endif
@@ -454,6 +471,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if STALE_ATTACKER_GUARD_ENABLE
 		StaleAttackerGuard::Shutdown();
 #endif
+		PlayerInfoGuard::Shutdown();
 		FactoryPrequeue::Shutdown();
 
 #if VTOL_PICKUP_CONTENTION_FIX_ENABLE

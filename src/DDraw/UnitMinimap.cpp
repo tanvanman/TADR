@@ -1094,7 +1094,7 @@ LPBYTE UnitsMinimap::NukePicture (int PlayerID, LPBYTE * PixelBits_pp,  POINT * 
 	{// Init player color
 		int CurtColor= (*TAmainStruct_PtrPtr)->Players[PlayerID].PlayerInfo->PlayerLogoColor;
 
-		CurtColor= PlayerDotColor[CurtColor];
+		CurtColor= (0<=CurtColor&&CurtColor<PLAYERNUM) ? PlayerDotColor[CurtColor] : 0;// a player can have no colour (0xFF)
 
 		/*switch(CurtColor)
 		{
@@ -1153,7 +1153,7 @@ LPBYTE UnitsMinimap::UnitPicture(UnitStruct * unitPtr,int PlayerID, LPBYTE * Pix
 	//
 	if (0<MaskNum)
 	{
-		CurtColor= PlayerDotColor[CurtColor];
+		CurtColor= (0<=CurtColor&&CurtColor<PLAYERNUM) ? PlayerDotColor[CurtColor] : 0;// a player can have no colour (0xFF)
 		/*switch(CurtColor)
 		{
 		case 0:
