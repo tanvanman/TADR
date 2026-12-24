@@ -1,0 +1,15 @@
+{
+  "format": "ta-scenario/1",
+  "description": "For net_fuzz.py: one peer's units, with what the network messages act on: transports, bombers, ballistic and guided weapons, builders, a factory, a missile silo and its counter. On Two Continents, clear of the start positions.",
+  "seed": 1,
+  "on_error": "skip",
+  "setup": { "map": "Two Continents", "res": "1024x768", "clear_existing": false },
+  "groups": [
+    { "id": "land", "owner": 0, "at": [6328, 7040], "pattern": { "kind": "grid", "cols": 6, "spacing": 60 },
+      "composition": [ { "type": "ARMPW", "count": 8 }, { "type": "ARMHAM", "count": 6 }, { "type": "ARMBULL", "count": 6 }, { "type": "ARMCK", "count": 4 }, { "type": "ARMMERL", "count": 4 } ] },
+    { "id": "air", "owner": 0, "at": [6700, 6700], "pattern": { "kind": "grid", "cols": 4, "spacing": 80 },
+      "composition": [ { "type": "ARMATLAS", "count": 6 }, { "type": "ARMTHUND", "count": 6 }, { "type": "ARMFIG", "count": 4 } ] },
+    { "id": "base", "owner": 0, "at": [6328, 7600], "pattern": { "kind": "grid", "cols": 3, "spacing": 200 },
+      "composition": [ { "type": "ARMLAB", "count": 1 }, { "type": "ARMSILO", "count": 1 }, { "type": "ARMAMD", "count": 1 }, { "type": "ARMGUARD", "count": 2 }, { "type": "ARMSOLAR", "count": 1 } ] }
+  ]
+}

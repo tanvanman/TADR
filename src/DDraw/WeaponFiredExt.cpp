@@ -62,6 +62,8 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 
     TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
     if (!taPtr || !taPtr->BeginUnitsArray_p) return nullptr;
+    // A map's weapon has no shooter: its senders 0x499BA0 and 0x49DF10 leave the field unset.
+    if (shooterIdx >= taPtr->UnitArraySlots) return nullptr;
 
     UnitStruct* shooter = (UnitStruct*)((char*)taPtr->BeginUnitsArray_p
                                         + (size_t)shooterIdx * sizeof(UnitStruct));
@@ -351,6 +353,11 @@ bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponI
 }
 #endif
 #endif
+
+WeaponStruct* PendingWeapon()
+{
+    return t_pendingFullId != 0 ? WeaponIdOverflow::GetDef(t_pendingFullId) : nullptr;
+}
 
 void Shutdown()
 {

@@ -22,10 +22,11 @@
 // program the proof covers, an effect made at a piece the model lacks, a file Loadable() accepts whose
 // relocation writes outside it or whose names leave it, a file built broken that Loadable() accepts, or
 // a call that never returns from Load(); and, before any case, CobVm's instruction shapes differing from
-// the table here (kOps), either way. A thread that loops without sleeping never returns from its call,
-// as on the engine's interpreter: a watchdog ends that case once it has run kRunHangMs (20 ms) of the
-// worker's CPU time and counts it, not as a finding; a worker blocked for kWallMs (60 s) of wall time
-// is ended too. So the timing decides how long a looping case runs, never whether the run passes; only
+// the table here (kOps), either way. A thread that loops without sleeping ends its case, which is
+// counted, not a finding, whichever comes first: a watchdog, once the call has run kRunHangMs (20 ms) of
+// the worker's CPU time, or CobVm's own limit (kMostJumpsBack), which a fast machine reaches before
+// that. A worker blocked for kWallMs (60 s) of wall time is ended too. So the timing decides how long a
+// looping case runs, never whether the run passes; only
 // a Load() ended that way -- kLoadHangMs of CPU, far past any file's load, or blocked kWallMs -- is a
 // finding.
 //
@@ -666,7 +667,8 @@ volatile bool g_hangBlocked;       // the call was ended by kWallMs, not by its 
 HANDLE g_worker;
 volatile DWORD g_hangMs;
 const DWORD kLoadHangMs = 10000;   // Load() and the relocation: linear in the file; a hang is a finding
-// A call: a thread that never sleeps runs for ever, as the engine's. The slowest call that returns takes
+// A call: a thread that never sleeps runs until CobVm's limit, 10 million jumps back, which takes about
+// as long as this. The slowest call without such a thread takes
 // 0.1 ms (MEASURED over the fixed run under Wine, 2026-12-15), so 20 ms ends only a looping one, with
 // room for the worker to be scheduled out.
 const DWORD kRunHangMs = 20;
@@ -783,6 +785,7 @@ struct MockHost : public Host
 	int unposedPiece;
 	bool unposedModel;
 	volatile bool unposed;
+	bool looped;            // CobVm's limit on jumps back stopped a thread
 	bool benign;
 	void Log(uint32_t k, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0, uint32_t e = 0, uint32_t f = 0)
 	{
@@ -830,7 +833,7 @@ struct MockHost : public Host
 	// It is noted here and reported after the call: inside it the watchdog can end the worker anywhere,
 	// and a finding prints and allocates.
 	void CheckPiece(unsigned slot, int32_t a, int32_t b);
-	void Stopped(uint32_t pc) override { Log(7, pc); ++stopped; lastStop = pc; }
+	void Stopped(uint32_t pc) override;
 };
 
 // ---------------------------------------------------------------- calls
@@ -942,6 +945,18 @@ void MockHost::CheckPiece(unsigned slot, int32_t a, int32_t b)
 	unposedModel = model != nullptr;
 	unposed = true;
 }
+// The limit on jumps back stops a thread at a jump back. In a program the proof covers nothing else
+// stops one there, but for EXACT, which may refuse a JUMP_ZERO its stack. In any other program EXACT
+// refuses jumps too, so there both are counted as stops: they are no finding.
+void MockHost::Stopped(uint32_t pc)
+{
+	Log(7, pc);
+	const Program& p = *obj->p;
+	const uint32_t op = p.fast && pc + 1 < p.words ? p.code[pc] : 0;
+	if ((op == OP_JUMP || (op == OP_JUMP_ZERO && !obj->sched.exact)) && p.code[pc + 1] <= pc) { looped = true; return; }
+	++stopped;
+	lastStop = pc;
+}
 void MockHost::MaybeReenter()
 {
 	if (!reenterPm || obj->depth >= 3 || reentries >= 48 || rng.below(1000) >= reenterPm) return;
@@ -977,7 +992,7 @@ bool MakeObj(Obj& o, const Program* p, const void* blob, const Setup& su, int fl
 	memset(&o.sched, 0, sizeof o.sched);
 	o.depth = 0; o.cover = 1; o.forceExact = 0; o.p = p; o.stopReported = false;
 	o.threads = su.threads > kThreads ? su.threads : kThreads;
-	o.host.rng = Rng(hostSeed); o.host.obj = &o; o.host.hash = 1469598103934665603ull; o.host.n = 0; o.host.stopped = 0; o.host.unposed = false;
+	o.host.rng = Rng(hostSeed); o.host.obj = &o; o.host.hash = 1469598103934665603ull; o.host.n = 0; o.host.stopped = 0; o.host.unposed = false; o.host.looped = false;
 	o.host.benign = su.benign != 0; o.host.reenterPm = su.reenterPm; o.host.reentries = 0; o.host.excuse = (p->deep && su.noDeep) ? 8 : 0;
 	Rng f(su.fill);
 	Block &obj = o.blk[B_OBJECT], &stat = o.blk[B_STATICS], &anim = o.blk[B_ANIM], &model = o.blk[B_MODEL], &deep = o.blk[B_DEEP];
@@ -1661,6 +1676,12 @@ void RunCalls(const Program* p, const unsigned char* file, const std::vector<Cal
 					Finding("CANARY", bk.name, "write beside %s at base%+ld after call#%u %s (%s, exact=%d)", bk.name, off, (unsigned)i, kCkName[c.kind], mode, o->sched.exact);
 					dead = true;
 				}
+			}
+			if (o->host.looped)             // as if the watchdog had ended it
+			{
+				++g_n.hangs;
+				if (g_verbose) printf("    %s was ended: CobVm's limit on jumps back\n", mode);
+				dead = true;
 			}
 		}
 		if (dead) break;
