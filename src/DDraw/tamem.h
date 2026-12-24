@@ -2102,6 +2102,7 @@ enum UNITINFOMASK_0
 enum UNITINFOMASK_1
 {
 	 canload       = 0x100,
+	 cancloak      = 0x2000,  // tested by Cloak_On 0x403070 and Cloak_Off 0x4030A0
 	 showplayername= 0x20000,
 	 // 0x40000 was labelled "commander" in IDA but the engine identifies commanders
 	 // by name comparison (see UnitIsCommander in tafstatusexporter.cpp). The bit
@@ -2290,6 +2291,7 @@ static_assert(offsetof(UnitOrdersStruct, Pos)                 == 0x22,   "UnitOr
 static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
 static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
 static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
+static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDefStruct.weapon1");
 static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
 static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
 static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");

@@ -135,6 +135,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.25.2
+- Unfinished labs are now selected only by clicking them, and a unit being built inside a lab can no longer be selected.
+  Dragging a box over a producing lab shows its build menu again (thanks RDKL; see NEW FEATURES IN DETAIL)
+
 *2026.12.25
 - New units no longer appear facing the wrong way for a moment when a factory starts building them (thanks Code-Herder)
 
@@ -617,6 +621,20 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Unfinished labs are selected only by clicking
+
+  Click an unfinished lab, with nothing else selected, to queue production
+  before it completes. This works in the main view and on the megamap. Boxes,
+  hotkeys, squads and filters no longer pick up an unfinished lab, and a hotkey
+  or squad selection drops one that was clicked before.
+
+  A unit being built inside a lab can no longer be selected or given orders. It
+  takes the lab's rally orders and settings when it is finished. A box over a
+  producing lab selects the lab alone and shows its build menu.
+
+  Buildings that stockpile missiles or can cloak, such as nuclear silos,
+  anti-nukes and cloakable reactors, can't be selected until they are finished.
 
 - Units that keep their sight while under construction (NanoframeSight)
 

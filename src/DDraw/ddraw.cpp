@@ -330,7 +330,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		UnitStatusCounters::Install();
 		ReloadBars::Install();
-		FactoryPrequeue::Install();
+		FactoryPrequeue::Install();          // selection gates: 0x41AD02, 0x48AE31, 0x48BDA2, 0x48BEA2, 0x48BF8E, 0x48C4C7, 0x48C85E, 0x48C9D2, 0x48D34E, 0x48D7E8, 0x48DB48; sharing: 0x493441
 #if HEALTH_BAR_COLORS_ENABLE
 		HealthBarColors::Install();          // own bytes only: the 5-byte entry of Unit_DrawHealthBar 0x46A430 (ReloadBars and UnitStatusCounters hook its caller, 0x469CB1 / 0x469CF9)
 #endif
