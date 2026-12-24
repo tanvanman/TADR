@@ -142,7 +142,7 @@ TESTS = [
     Test('net-fuzz', '2 games', 90, 'A running game is given altered messages: no crash, no freeze, no damaged heap', NET,
          GUARDS + ' CobVm.* CobInterpreter.cpp WeaponFiredExt.*', in_game),
     Test('extra-weapons', '1 game', 240, 'Units of up to sixteen weapons: aiming, targets, script threads, saved games. '
-         'With `-- --join INSTANCE` four network games too',
+         'With `-- --join INSTANCE` five network games too',
          'extra_weapons/ingame.py extra_weapons/cobclone.py extra_weapons/README.md extra_weapons/scenarios/*.json',
          'ExtraWeapons.* WeaponFiredExt.* TargetCandidates.* TerrainFireGate.* VeterancyHack.* CobInterpreter.*', in_game),
     Test('vote', '1 game', 60, 'Who counts in a vote to reject a player, and when it carries',

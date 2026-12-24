@@ -39,11 +39,12 @@
 // there), or a write does not read back, nothing stays patched and one log line says which site.
 // It needs TABugFix's interceptor search (0x49D120) and TargetCandidates' scan calls in place.
 //
-// ANOTHER DLL'S PATCHES. The recorder patches after every DllMain, so after Install(). Each time a
-// game loads its unit types the sites are compared again, and with them the code this module's C
-// stands in for or calls (the aim loop, the lob solver, the interceptor search's call, the slot
-// setup's calls). If any has changed, no type of that game gets a fourth weapon or the checksum of
-// one, and one log line says why. The recorder's source has plugins that would change them, the
+// ANOTHER DLL'S PATCHES. The recorder patches after every DllMain, so after Install(). Before the
+// checksum of a type with a fourth weapon is made, and each time a game loads its unit types, the
+// sites are compared again, and with them the code this module's C stands in for or calls (the aim
+// loop, the lob solver, the interceptor search's call, the slot setup's calls). If any has changed,
+// no type gets a fourth weapon or the checksum of one until the game is closed, and one log line
+// says why. The recorder's source has plugins that would change them, the
 // recorder DLLs TADR ships do not.
 //
 // The tables are pages allocated as types and units come. A page that cannot be had is this

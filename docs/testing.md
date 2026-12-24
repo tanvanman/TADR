@@ -39,7 +39,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `peer-message` | `PeerMessageChecks.h`, `whiteboard.*` | g++ | 5 s | tdraw's own messages: whiteboard, votes, .take, file checks |
 | `net-play` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `TakeClaim.*`, `VoteReject.*`, `ChallengeResponse.*` | 2 and 3 games | 7 min | Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and nothing honest is dropped. By name also a TA Forever recording |
 | `net-fuzz` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `CobVm.*`, `CobInterpreter.cpp`, `WeaponFiredExt.*` | 2 games | 90 s | A running game is given altered messages: no crash, no freeze, no damaged heap |
-| `extra-weapons` | `ExtraWeapons.*`, `WeaponFiredExt.*`, `TargetCandidates.*`, `TerrainFireGate.*`, `VeterancyHack.*`, `CobInterpreter.*` | 1 game | 4 min | Units of up to sixteen weapons: aiming, targets, script threads, saved games. With `-- --join INSTANCE` four network games too |
+| `extra-weapons` | `ExtraWeapons.*`, `WeaponFiredExt.*`, `TargetCandidates.*`, `TerrainFireGate.*`, `VeterancyHack.*`, `CobInterpreter.*` | 1 game | 4 min | Units of up to sixteen weapons: aiming, targets, script threads, saved games. With `-- --join INSTANCE` five network games too |
 | `vote` | `VoteReject.*` | 1 game | 60 s | Who counts in a vote to reject a player, and when it carries |
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
@@ -115,7 +115,7 @@ machine in a live vote, and capturing a unit in a network game.
 ## The other suites
 
 - **More than three weapons a unit** (`extra-weapons`): [its README](../src/DDraw/test/extra_weapons/README.md) says what
-  each of its ten games checks and how to play its scenarios by hand.
+  each of its eleven games checks and how to play its scenarios by hand.
 - **Drawn move formations**: [DRAWN_MOVE_TESTING.md](../src/DDraw/test/DRAWN_MOVE_TESTING.md), with a checklist to
   play through.
 - **The chat font**: [CHAT_FONT_TESTING.md](../src/DDraw/test/CHAT_FONT_TESTING.md).

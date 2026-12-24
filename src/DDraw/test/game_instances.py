@@ -36,17 +36,18 @@ def names(count, fuzz=False):
     return [f"{'f' if fuzz else 't'}{digest}-{letter}" for letter in 'abcdef'[:count]]
 
 
-def start_with(peers, options, in_the_room, watchers=0):
-    """tadr-cli mp start with `options`, and `in_the_room(tadr_cli)` called in the battle room once everyone has joined."""
+def start_with(peers, options, ours, at='READY0', watchers=0):
+    """tadr-cli mp start with `options`, and `ours(tadr_cli)` called before its first step that names the gadget `at`:
+    READY0 is in the battle room once everyone has joined, MULTI at the main menu once every game is launched."""
     # mp start has no option for who is allied or watches, so its own steps are called here, with ours added
     from tadrdrive import netgame
     from tadrdrive.cli import run_verb
     step, roster, called = netgame.tadr_cli, netgame.roster, []
 
     def with_ours(*args):
-        if 'READY0' in args and not called:
+        if at in args and not called:
             called.append(1)
-            in_the_room(step)
+            ours(step)
         return step(*args)
 
     def with_watchers(pipe):        # it waits for a unit of every player, and a watcher has none
@@ -62,7 +63,7 @@ def start_with(peers, options, in_the_room, watchers=0):
     finally:
         netgame.tadr_cli, netgame.roster = step, roster
     if not called:
-        raise RuntimeError("mp start: the battle room was not seen; tadr-cli's lobby walk has changed")
+        raise RuntimeError(f"mp start: no step named {at}; tadr-cli's lobby walk has changed")
 
 
 class Games:

@@ -203,7 +203,8 @@ void HandleWeaponFiredExt(unsigned /*fromDpid*/, const void* buf)
 #if EXTRA_WEAPONS_ENABLE
 // Whether a shot can be handed to the engine's receiver. It must be of a slot past the third, and of
 // that slot's own weapon: the engine picks the kind of shot from the message's weapon and its speed
-// and range from the slot's. The engine takes a 0x0D only while a game is in play (state 6: its table
+// and range from the slot's. It reads an id below 256 from the payload's own byte at +0x19, so that has
+// to be the same. The engine takes a 0x0D only while a game is in play (state 6: its table
 // at 0x512BC0, tested at 0x45473F), but the chat this one travels in at any time, and there is no unit
 // array before a game or after it. The receiver goes by the numbers of the shooter and the target (+0x1F,
 // 0 for none) as they are. UnitMessageGuard tests those of every shot at its entry, but stays out
@@ -212,7 +213,8 @@ bool ShotFits(const uint8_t* packet0D, unsigned weaponId)
 {
     TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
     if (!ta || ta->State_GUI_CallBack != 6 || !ta->Projectiles
-        || *(const uint16_t*)(packet0D + 0x1F) >= ta->UnitArraySlots || packet0D[0x23] < 3)
+        || *(const uint16_t*)(packet0D + 0x1F) >= ta->UnitArraySlots || packet0D[0x23] < 3
+        || (weaponId < 256 && packet0D[0x19] != weaponId))
         return false;
     WeaponStruct* const w = WeaponFromPacket0D(packet0D);
     return w && WeaponIdOverflow::GetId(w) == static_cast<int>(weaponId);
@@ -333,7 +335,7 @@ void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned*
 }
 
 #ifdef TADR_DEBUG_PIPE
-bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId)
+bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId, unsigned payloadId)
 {
     TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
     if (!ta || (unsigned)ta->LocalHumanPlayer_PlayerID >= 10)
@@ -345,7 +347,7 @@ bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponI
     ext.size         = sizeof(ext);
     ext.fullWeaponId = (uint16_t)weaponId;
     ext.packet0D[0]    = 0x0D;
-    ext.packet0D[0x19] = (uint8_t)weaponId;
+    ext.packet0D[0x19] = (uint8_t)payloadId;
     *(uint16_t*)(ext.packet0D + 0x1F) = (uint16_t)target;
     *(uint16_t*)(ext.packet0D + 0x21) = (uint16_t)shooter;
     ext.packet0D[0x23] = (uint8_t)slot;

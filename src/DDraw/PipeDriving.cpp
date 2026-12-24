@@ -1177,8 +1177,11 @@ std::string PipeDriving::Execute(const std::string& line, PipePoint at, std::uni
 	{
 		unsigned shooter, target, slot, weapon;
 		if (!(iss >> shooter >> target >> slot >> weapon))
-			return "ERR fake_shot <shooter> <target> <slot> <weapon id>";
-		return WeaponFiredExt::SendShot(shooter, target, slot, weapon) ? "OK sent" : "ERR not sent";
+			return "ERR fake_shot <shooter> <target> <slot> <weapon id> [<the payload's weapon id>]";
+		unsigned payload;
+		if (!(iss >> payload))
+			payload = weapon;
+		return WeaponFiredExt::SendShot(shooter, target, slot, weapon, payload) ? "OK sent" : "ERR not sent";
 	}
 #endif
 	if (cmd == "switches")

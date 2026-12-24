@@ -66,7 +66,7 @@ class Match:
     def start(self, before_ready=None, watchers=0):
         """tadr-cli mp start. `before_ready` is called in the battle room once everyone has joined."""
         if before_ready:
-            start_with(self.peers, ('--map', MAP), before_ready, watchers)
+            start_with(self.peers, ('--map', MAP), before_ready, watchers=watchers)
         else:
             self.cli('mp', 'start', *self.peers, '--map', MAP, *HEADLESS)
         self.started = True

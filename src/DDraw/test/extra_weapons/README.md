@@ -6,15 +6,15 @@
 ```
 python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>   # the first time: makes this checkout's instance
 python3 src/DDraw/test/extra_weapons/ingame.py                               # builds the DLL, plays the six skirmish games
-python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the four network games
+python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>    # and the five network games
 python3 src/DDraw/test/extra_weapons/ingame.py --only extended --no-build    # one game, the DLL as last built
 python3 src/DDraw/test/extra_weapons/ingame.py --instance <an Escalation instance>
 ```
 
 It exits with 0 when every check passed, 1 when one failed or a game broke off, 2 when it could
 not be run. The replies, the scenarios and the report are left in `extra_weapons/` in the instance's folder
-(`--out` to change it). The six games without `--join` take about four minutes, all ten about
-seven. `--only` with each game's name splits them, on an instance each, to run two at a time.
+(`--out` to change it). The six games without `--join` take about four minutes, all eleven about
+nine. `--only` with each game's name splits them, on an instance each, to run two at a time.
 
 `EXTRA_WEAPONS_ENABLE` is 0 in every mod's config, and a switch is turned on in its config file
 only. So the DLL is built from a copy of this checkout's `src/` that the run keeps beside the
@@ -90,7 +90,7 @@ computer builds, nothing crashes.
 both ways, both sides lose units, and the two games agree on what is left.
 
 **`forged`, with `--join NAME`.** The host's game sends shots with wrong numbers, through the pipe's
-`fake_shot`: four in the battle room, where there are no units yet, and nine in play with a wrong
+`fake_shot`: four in the battle room, where there are no units yet, and ten in play with a wrong
 unit, target, slot or weapon. The joiner must refuse each, play the right one that follows, and not crash:
 without the check the first of them crashes it.
 
@@ -105,6 +105,10 @@ must agree on every unit (`tadr-cli mp check`).
 **`mismatch`, with `--join NAME`.** The host has the switch on and the joiner the same sources
 with it off, both with `ZXT8` in their folders. The game must start, the type must be in neither
 machine's game, stock units must be made on both, the two games must agree and neither may crash.
+
+**`late-patch`, with `--join NAME`.** Both machines have the switch on, but another DLL patches the
+joiner's aim loop at its menu (`fake_patch`), as in `patched`. The joiner's units have three weapons
+then, so its checksum must say so: the type with eight must be in neither machine's game.
 
 ## The scenario files, by hand
 

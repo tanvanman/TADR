@@ -145,10 +145,11 @@ As the second and third always did:
   `UnitStatusCounters`, `UnitMinimap`, `ChallengeResponse`, and `GuardStandingOrders` (ProTA,
   TA Zero), which aims the first three.
 - **Another DLL's patches of the engine's aim code.** For a unit with more than three weapons the
-  module runs the aim loop itself. Each time a game loads its units it checks whether another
-  DLL has patched that loop, the lob solver or the slot setup's calls. If one has, it says so in
-  the log and every unit of that game has three weapons. The recorder DLLs TADR ships patch none of these; some plugins in the recorder's
-  source would.
+  module runs the aim loop itself. At the menu, and each time a game loads its units, it checks
+  whether another DLL has patched that loop, the lob solver or the slot setup's calls. If one has,
+  it says so in the log and every unit has three weapons until the game is closed; in a network
+  game the types with more are then left out for everyone. The recorder DLLs TADR ships patch none
+  of these; some plugins in the recorder's source would.
 
 ## In a network game
 
@@ -166,6 +167,6 @@ As the second and third always did:
 ## Testing it
 
 `src/DDraw/test/extra_weapons/ingame.py` builds the DLL with the switch on from a copy of the
-sources and plays up to ten games with `tadr-cli`, six in a skirmish and four between two
+sources and plays up to eleven games with `tadr-cli`, six in a skirmish and five between two
 machines. The situations are scenario files that can be played by hand as well:
 [its README](../src/DDraw/test/extra_weapons/README.md).

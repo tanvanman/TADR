@@ -77,7 +77,8 @@ namespace WeaponFiredExt {
 #ifdef TADR_DEBUG_PIPE
     // Sends the other players an ExtraWeaponFired message with these numbers, right or wrong, from the
     // battle room too: how its receiver is tested (the debug pipe's `fake_shot`).
-    bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId);
+    // `payloadId` is the weapon's id in the engine's payload, a byte.
+    bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId, unsigned payloadId);
 #endif
 #endif
 }

@@ -4,11 +4,11 @@ tadr-cli (.agents/skills/tadr-drive). README.md beside this file says what each 
 
     python3 src/DDraw/test/extra_weapons/ingame.py --game <an OTA game folder>    the first time: makes the instance
     python3 src/DDraw/test/extra_weapons/ingame.py                                the six skirmish games, every check
-    python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the four network games
+    python3 src/DDraw/test/extra_weapons/ingame.py --join <a second instance>     and the five network games
     python3 src/DDraw/test/extra_weapons/ingame.py --only extended --keep         one of them; the game left running
 
 The games, each played by itself with --only: stock, extended, patched, threads, scenes and battle in a
-skirmish; network, versus, forged and mismatch, with --join, between two machines.
+skirmish; network, versus, forged, mismatch and late-patch, with --join, between two machines.
 
 The DLL is built here from a copy of this checkout's src/, kept beside the instances, in which the
 mod's config has EXTRA_WEAPONS_ENABLE 1 (it is 0 in every mod's config, and a switch is turned on
@@ -56,7 +56,7 @@ SCENE_MAP = "Two Continents"             # the scenario files' map
 OWN_C_PATHS = ("start", "aim", "names", "retaliate", "scan", "helpers", "splice", "ground")
 
 
-NETWORK_GAMES = ("network", "versus", "forged", "mismatch")
+NETWORK_GAMES = ("network", "versus", "forged", "mismatch", "late-patch")
 GAMES = ("stock", "extended", "patched", "threads", "scenes", "battle", *NETWORK_GAMES)
 SAVE = "xw8"            # the saved game's name
 
@@ -650,17 +650,19 @@ def network_game(a, dll, out, report):
     counters_clean(report, there, "network, the joiner")
 
 
-def mismatch_game(a, dll, plain, out, report):
-    """Two machines, the host with the module and the joiner on the same sources without it, both
-    with the eight-laser type in their folders."""
+def mismatch_game(a, dlls, out, report, where="mismatch", joiner="without", at_menu=lambda: None):
+    """Two machines, both with the eight-laser type in their folders, of which only the host's has the
+    module: the joiner runs the same sources without it, or another DLL patches it `at_menu`."""
     ground = ground_of(a)
     answers, rosters, crashes = {}, {}, {}
-    with two_machines(a, (dll, plain), lambda types: types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))):
-        started = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "start", a.instance, a.join, "--map", a.map,
-                                  *HEADLESS, "--speed", "10"], capture_output=True, text=True, timeout=900)
-        report.check("mismatch: a game starts between a host with the module and a joiner without", started.returncode == 0,
-                     (started.stderr or started.stdout).strip()[-300:] if started.returncode else "")
-        if started.returncode:
+    with two_machines(a, dlls, lambda types: types.make("ZXT8", "ARMLLT", "Eight Lasers", range(2, 9))):
+        try:
+            start_with((a.instance, a.join), ("--map", a.map, "--speed", "10"), lambda step: at_menu(), at="MULTI")
+            failed = ""
+        except RuntimeError as e:
+            failed = str(e)[-300:]
+        report.check(f"{where}: a game starts between a host with the module and a joiner {joiner}", not failed, failed)
+        if failed:
             return
         commanders = [tuple(u["world"]) for u in json.loads(cli("roster", a.instance, "--json"))["units"]]
         (x, y), = ground.spots(1, commanders)
@@ -680,12 +682,12 @@ def mismatch_game(a, dll, plain, out, report):
     (out / "answers.json").write_text(json.dumps({"apply": answers, "rosters": rosters, "crash": crashes}, indent=1))
     # The two games' checksums of the type differ, and the engine leaves such a type out of the game on both machines.
     gone = all("no unit type named 'ZXT8'" in answers[name] and "ZXT8" not in rosters[name] for name in answers)
-    report.check("mismatch: the type with eight weapons is in neither machine's game", gone,
+    report.check(f"{where}: the type with eight weapons is in neither machine's game", gone,
                  "" if gone else " / ".join(text.replace("\n", " | ")[:200] for text in answers.values()))
-    report.check("mismatch: stock units are made on both, and the two games agree on every unit",
+    report.check(f"{where}: stock units are made on both, and the two games agree on every unit",
                  all(rosters[name].count("ARMLLT") == 2 for name in rosters) and agreed,
                  f"{rosters}; {said}")
-    report.check("mismatch: neither game crashed", all("no crash" in text for text in crashes.values()), " / ".join(t.splitlines()[0] for t in crashes.values() if t))
+    report.check(f"{where}: neither game crashed", all("no crash" in text for text in crashes.values()), " / ".join(t.splitlines()[0] for t in crashes.values() if t))
 
 
 def scene_types(types):
@@ -715,15 +717,19 @@ def no_crash(report, where, *names):
     report.check(f"{where}: no crash", all("no crash" in text for text in said.values()), " / ".join(t.splitlines()[0] for t in said.values() if t))
 
 
+def fake_patch(name):
+    said = cli("pipe", name, "fake_patch").strip()
+    if "patched" not in said or "ERR" in said:
+        die(f"fake_patch answered {said!r}")
+
+
 def patched_game(a, dll, out, report):
     """Another DLL patches the aim loop after this one was loaded, as a recorder would: the units keep
     three weapons, and the game is played. The patch is the engine's own `add edx,eax` in its other
     encoding, so nothing but the module's check can tell."""
     launch(a, dll)
     try:
-        said = cli("pipe", a.instance, "fake_patch").strip()
-        if "patched" not in said or "ERR" in said:
-            die(f"fake_patch answered {said!r}")
+        fake_patch(a.instance)
         cli("skirmish", a.instance, "--mapping", "mapped", "--los", "permanent")
         at = scenario(a.instance, "hold-fire")
         seen = watch(a.instance, 3)
@@ -899,7 +905,7 @@ def forged_game(a, dll, out, report):
         report.check("forged: the joiner's game refused every shot sent to the battle room, and came into play", before["messages"]["refused"] == len(bad_room), f"sent {len(bad_room)}, refused {before['messages']['refused']}")
         tower = at["host_tower"]                # eight weapons: 0 to 7
         stock = next(u["index"] for u in before["units"] if u["type"] == "ARMPW")
-        bad_play = [(0, 0, 3, 80), (65535, 0, 3, 80), (18800, 0, 7, 80), (tower, 65535, 3, 80), (tower, 0, 2, 80), (tower, 0, 8, 80), (tower, 0, 255, 80), (stock, 0, 3, 80), (tower, 0, 7, 81)]
+        bad_play = [(0, 0, 3, 80), (65535, 0, 3, 80), (18800, 0, 7, 80), (tower, 65535, 3, 80), (tower, 0, 2, 80), (tower, 0, 8, 80), (tower, 0, 255, 80), (stock, 0, 3, 80), (tower, 0, 7, 81), (tower, 0, 7, 80, 81)]
         for numbers in bad_play:
             forge(a.instance, *numbers)
         forge(a.instance, tower, 0, 7, 80)      # and a right one
@@ -915,8 +921,9 @@ def forged_game(a, dll, out, report):
         counters_clean(report, after, "forged, the joiner")
 
 
-def forge(name, shooter, target, slot, weapon):
-    said = cli("pipe", name, "fake_shot", shooter, target, slot, weapon).strip()
+def forge(name, *numbers):
+    """The shooter, the target, the slot, the weapon, and the weapon in the engine's payload where that differs."""
+    said = cli("pipe", name, "fake_shot", *numbers).strip()
     if "sent" not in said or "ERR" in said:
         die(f"fake_shot answered {said!r}")
 
@@ -972,8 +979,8 @@ def main():
     ap.add_argument("--instance", default=names(1)[0] + "xw", help="the tadr-cli instance to run in (default: this checkout's own, %(default)s; made when missing)")
     ap.add_argument("--map", default="Moon Quartet", help="a map with much flat, bare land (default Moon Quartet)")
     ap.add_argument("--only", default="", help="one of the games: " + ", ".join(GAMES))
-    ap.add_argument("--join", help="a second instance of the same game: with it four more games are played, over the network, "
-                                   "this one joining: both machines with the module, then this one without")
+    ap.add_argument("--join", help="a second instance of the same game: with it five more games are played, over the network, "
+                                   "this one joining")
     ap.add_argument("--seconds", type=float, default=20, help="how long each game's units are watched (default 20)")
     ap.add_argument("--out", help="where the replies and the report go (default: extra_weapons/ in the instance)")
     ap.add_argument("--no-build", action="store_true", help="run the DLL as it was last built")
@@ -1045,7 +1052,9 @@ def main():
         if a.join and a.only in ("", "forged"):
             forged_game(a, dll, out / "forged", report)
         if mismatch:
-            mismatch_game(a, dll, plain, out / "mismatch", report)
+            mismatch_game(a, (dll, plain), out / "mismatch", report)
+        if a.join and a.only in ("", "late-patch"):
+            mismatch_game(a, (dll, dll), out / "late-patch", report, "late-patch", "whose module another DLL patches at the menu", lambda: fake_patch(a.join))
     finally:
         if before and not a.keep:
             inst.save_meta(dict(inst.meta(), dll=before))

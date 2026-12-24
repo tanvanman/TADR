@@ -1147,8 +1147,19 @@ namespace
 
 	bool OthersPatched();
 
-	// Whether this game's units keep three weapons, as every unit does without the module.
+	// Whether units keep three weapons, as every unit does without the module: from the first time
+	// another DLL's patch is seen until the game is closed.
+	//
+	// The recorder patches from the exe's entry point, after Install(). Its patches must be seen
+	// before a type's checksum tells the other players that it has a fourth weapon here, and the
+	// checksums are made at the menu, long before a level loads the types.
 	bool g_threeOnly;
+	bool ThreeOnly()
+	{
+		if (!g_threeOnly)
+			g_threeOnly = OthersPatched();
+		return g_threeOnly;
+	}
 
 	// The FBI loader (0x42BF40) has stored weapon1..3: read weapon4.. and their bad-target masks.
 	// `tdf` is the reader the loader itself asks; `none` the null record it stores for an absent
@@ -1229,7 +1240,7 @@ namespace
 	// defines (checksum 0) vanish, while the unit has those slots here.
 	void __cdecl OnChecksum(UnitDefStruct* def, void* tdf)
 	{
-		if (!def || !tdf || g_threeOnly)        // the checksum of a game without the module
+		if (!def || !tdf)
 			return;
 		char key[16];
 		for (int n = 4; n <= kCap; ++n)
@@ -1238,6 +1249,8 @@ namespace
 			const char* const value = TdfValue(tdf, key);
 			if (!value || !*value)
 				continue;
+			if (ThreeOnly())                    // the checksum of a game without the module
+				return;
 			DWORD c = WeaponChecksum(value) ^ (static_cast<DWORD>(n) * 0x9E3779B9u);
 			c = (c << n) | (c >> (32 - n));     // n is 4..16
 			def->CRC_weapons ^= c;
@@ -1248,11 +1261,9 @@ namespace
 	// A new game's unit data is about to load (0x42D2E0's entry, on the loader thread): no type
 	// of the game before it keeps a record. The type array can come back at the same address, so
 	// a record's own pointer would not tell the two games apart.
-	//
-	// The recorder patches from the exe's entry point, after Install(): what it changed shows here.
 	void __cdecl OnUnitDataLoad()
 	{
-		g_threeOnly = OthersPatched();
+		ThreeOnly();                            // for OnLoadType()
 		InterlockedExchange(&g_anyExtended, 0);
 		for (TypeRecord* volatile& slot : g_typePages)
 		{
@@ -1643,7 +1654,7 @@ namespace
 	{
 		if (std::memcmp(reinterpret_cast<const void*>(at), expected, length) == 0)
 			return false;
-		Log("another DLL has patched 0x%08X (%s): every unit keeps three weapons in this game", at, name);
+		Log("another DLL has patched 0x%08X (%s): every unit keeps three weapons", at, name);
 		return true;
 	}
 
