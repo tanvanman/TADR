@@ -3,7 +3,7 @@
 
 The Linux fixture uses host-width unit pointers/register buffers, so only the
 production Win32 layout assertions and SEH syntax are adapted. Eligibility,
-selection, completion/settings routers, byte preflight and rollback run from the actual
+selection routers, byte preflight and rollback run from the actual
 FactoryPrequeue.cpp. ASan/UBSan check both enabled and compiled-out builds.
 
 The native queue audit is separate static evidence: GETBUILT (0x402DA0,
@@ -38,24 +38,7 @@ SPANS = (
     (0x0048BEA2, 'f6 c4 40 74 46'),
     (0x0048BF8E, 'f6 c4 40 74 56'),
     (0x0048C0C4, 'f6 c4 40 74 3f'),
-    (0x0048D69B, 'f6 c4 40 74 58'),
-    (0x0048D7E8, 'f6 c4 40 74 2b'),
-    (0x0048D895, 'f6 c4 40 74 20'),
-    (0x0048DA3A, 'f6 c4 40 74 53'),
-    (0x0048DAC1, 'f6 c4 40 74 3a'),
     (0x0048DB48, '0f 84 83 00 00 00'),
-    (0x0048DC92, 'f6 c4 40 74 48'),
-    (0x0048DD64, 'f6 c4 40 74 2c'),
-    (0x004030D0, '8b 4c 24 08 8b 44 24 04'),
-    (0x00403100, '8b 44 24 08 53'),
-    (0x00480250, '51 8b 54 24 08'),
-    (0x004029A5, 'e8 16 84 03 00'),
-    (0x00402E98, '8b c2 33 c1 25 00 00 0c 00'),
-    (0x00402EAC, '8b 89 10 01 00 00'),
-    (0x00402ED3, '8b 45 16 8b 90 ac 00 00 00'),
-    (0x00402EFF, 'b8 05 00 00 00'),
-    (0x00402DD5, '33 db 8b 45 16'),
-    (0x0043A420, '81 ec 64 01 00 00'),
     (0x00493441, '8b 82 10 01 00 00'),
     (0x0048D340, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048C84D, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
@@ -73,40 +56,8 @@ SPANS = (
     (0x0048BE94, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048BF80, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048C0B6, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048D68D, 'd9 87 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048D7DA, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048D887, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048DA2C, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048DAB3, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048DB37, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048DC84, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048DD56, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048DB45, 'f6 c4 40'),
-    (0x0048D353, '8b 85 fb 00 00 00 85 c0 75 3d 8b 85 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 27'),
-    (0x0048C864, '8b 85 fb 00 00 00 85 c0 0f 85 36 01 00 00 8b 85 86 00 00 00 85 c0 74 10 f7 80 10 01 00 00 00 00 00 40 0f 84 1c 01 00 00'),
-    (0x0048C9D7, '8b 82 fb 00 00 00 85 c0 75 16 8b 82 86 00 00 00 85 c0 74 2f f7 80 10 01 00 00 00 00 00 40 75 23 83 e1 ef 89 8a 10 01 00 00 a1 e8 1d 51 00 66 c7 80 9c 7e 03 00 00 00 a1 e8 1d 51 00 80 88 be 7e 03 00 10'),
-    (0x0048C4CD, '8b 81 fb 00 00 00 85 c0 0f 85 a7 00 00 00 8b 81 86 00 00 00 85 c0 74 10 f7 80 10 01 00 00 00 00 00 40 0f 84 8d 00 00 00'),
-    (0x0048AE36, '8b 86 fb 00 00 00 85 c0 75 16 8b 86 86 00 00 00 85 c0 74 15 f7 80 10 01 00 00 00 00 00 40 75 09 83 e1 ef 89 8e 10 01 00 00'),
-    (0x0048BDA7, '39 b9 fb 00 00 00 75 28 8b 81 86 00 00 00 3b c7 74 08 85 98 10 01 00 00 74 16'),
-    (0x0048BEA7, '8b 82 fb 00 00 00 85 c0 75 3c 8b 82 86 00 00 00 85 c0 74 08 85 b0 10 01 00 00 74 2a'),
-    (0x0048BF93, '8b 82 fb 00 00 00 85 c0 75 4c 8b 82 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 36'),
-    (0x0048C0C9, '8b 81 fb 00 00 00 85 c0 75 35 8b 81 86 00 00 00 85 c0 74 09 f6 80 13 01 00 00 40 74 22'),
-    (0x0048D6A0, '8b 87 fb 00 00 00 85 c0 75 4e 8b 87 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 38'),
-    (0x0048D7ED, '8b 86 fb 00 00 00 85 c0 75 21 8b 86 86 00 00 00 85 c0 74 09 f6 80 13 01 00 00 40 74 0e'),
-    (0x0048D89A, '8b 86 fb 00 00 00 85 c0 75 16 8b 86 86 00 00 00 85 c0 74 18 f7 80 10 01 00 00 00 00 00 40 75 0c 81 c6 18 01 00 00 3b f1 77 30 eb b8'),
-    (0x0048DA3F, '8b 82 fb 00 00 00 85 c0 75 49 8b 82 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 33'),
-    (0x0048DAC6, '8b 81 fb 00 00 00 85 c0 75 30 8b 81 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 1a'),
-    (0x0048DB4E, '8b 86 fb 00 00 00 85 c0 75 79 8b 86 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 63'),
-    (0x0048DC97, '8b 82 fb 00 00 00 85 c0 75 3e 8b 82 86 00 00 00 85 c0 74 0c f7 80 10 01 00 00 00 00 00 40 74 28'),
-    (0x0048DD69, '8b 81 fb 00 00 00 85 c0 75 22 8b 81 86 00 00 00 85 c0 74 08 85 98 10 01 00 00 74 10'),
-    (0x00402992, '8b 46 16 50 6a 01 51 8b cc 68 ec 12 50 00 e8 bb 5d 03 00 e8 16 84 03 00'),
-    (0x004030D0, '8b 4c 24 08 8b 44 24 04 8b 51 36 8b 88 10 01 00 00 83 e2 03 81 e1 ff ff f3 ff c1 e2 12 0b d1 89 90 10 01 00 00'),
-    (0x00403100, '8b 44 24 08 53 55 8b 6c 24 0c 8b 48 36 56 8b 95 10 01 00 00 83 e1 03 c1 e1 14 81 e2 ff ff cf ff 57 0b ca 89 8d 10 01 00 00'),
-    (0x00402E98, '8b c2 33 c1 25 00 00 0c 00 33 c1 89 87 10 01 00 00 8b 4d 16 8b 89 10 01 00 00 33 c8 81 e1 00 00 30 00 33 c8 8b 87 96 00 00 00 89 8f 10 01 00 00 83 38 00 74 15 80 78 73 01 75 0f 8b 45 16 8b 90 ac 00 00 00 89 97 ac 00 00 00'),
-    (0x00402DD1, '8b 6c 24 20 33 db 8b 45 16'),
-    (0x00402E6F, '8b 8f 10 01 00 00'),
-    (0x00487588, '8d 94 24 d0 00 00 00 8b c8 52 57 56 e8 87 2e fb ff'),
-    (0x0043A49E, '56 8b cb e8 fa a6 07 00 6a 00 8b cb e8 61 a7 07 00 8d 54 24 18 6a 3a 52 8b cb e8 c3 a7 07 00 83 f8 3a 0f 85 3b 04 00 00'),
     (0x0049348B, '8b 44 24 18 83 c6 04 3b f0 75 a9'),
 )
 
@@ -118,7 +69,7 @@ def adapted_source():
     source, count = re.subn(
         r'^static_assert\((?:sizeof|offsetof)\(.*?;\s*$', '', source,
         flags=re.MULTILINE)
-    assert count == 26, f'Unexpected native layout assertion count: {count}'
+    assert count == 13, f'Unexpected native layout assertion count: {count}'
     source = source.replace('__try', 'try').replace(
         '__except (EXCEPTION_EXECUTE_HANDLER)', 'catch (...)')
     assert '__except' not in source and '__finally' not in source
@@ -181,16 +132,19 @@ constexpr int TAInGame=6,Player_LocalHuman=1;
 constexpr unsigned WATCH=0x40,builder=0x40;
 constexpr int INLINE_5BYTESLAGGERJMP=0x1002;
 constexpr int X86STRACKBUFFERCHANGE=0x7798FFAA;
-constexpr unsigned expectedHookCount=29;
+constexpr unsigned expectedHookCount=12;
 struct PlayerInfo { unsigned PropertyMask=0; };
 struct PlayerStruct {
     int PlayerActive=1,My_PlayerType=Player_LocalHuman;
     ::PlayerInfo* PlayerInfo=nullptr;
     unsigned char AllyFlagAry[10]={};
 };
+constexpr unsigned WTM_Stockpile=1u<<28,cancloak=0x2000,UnitSelected_State=0x10;
+struct WeaponStruct { unsigned WeaponTypeMask=0; };
 struct UnitDefStruct {
     unsigned char GUINum=1,bmcode=0;
-    unsigned UnitTypeMask_0=builder;
+    unsigned UnitTypeMask_0=builder,UnitTypeMask_1=0;
+    WeaponStruct *weapon1=nullptr,*weapon2=nullptr,*weapon3=nullptr;
 };
 struct UnitOrdersStruct {
     unsigned char COBHandler_index=0;
@@ -379,7 +333,7 @@ struct Fixture {
 void EligibleAndReadOnly(){
     Fixture f;f.Check(f.Lab(),false);f.Install();f.Check(f.Lab(),true);
     assert(g_installed&&kHookCount==expectedHookCount&&liveHooks.size()==expectedHookCount);
-    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v7");
+    assert(logs.back()=="[FactoryPrequeue] build=native-prequeue-v8");
     f.Check(f.units.data()+5,true); // The native pool end is inclusive.
     f.Lab()->UnitSelected|=0x10;f.Check(f.Lab(),true);
     for(std::uint32_t bits:{0x00000001u,0x007fffffu,0x00800000u,0x3f000000u,0x3f7fffffu,0x3f800000u}){
@@ -445,24 +399,11 @@ void RoutersPreserveContext(){
         {SelectProc,0x0048c864u,&InlineX86StackBuffer::Ebp},
         {MenuProc,0x0041ad08u,&InlineX86StackBuffer::Ebp},
         {SanitizeProc,0x0048c9d7u,&InlineX86StackBuffer::Edx},
-        {RectangleProc,0x0048c4cdu,&InlineX86StackBuffer::Ecx},
-        {TickSelectProc,0x0048ae36u,&InlineX86StackBuffer::Esi},
-        {AllSelectProc,0x0048bda7u,&InlineX86StackBuffer::Ecx},
-        {SameTypeProc,0x0048bea7u,&InlineX86StackBuffer::Edx},
-        {CategoryProc,0x0048bf93u,&InlineX86StackBuffer::Edx},
-        {ListSelectProc,0x0048c0c9u,&InlineX86StackBuffer::Ecx},
-        {NamedUnitProc,0x0048d6a0u,&InlineX86StackBuffer::Edi},
-        {CycleFindProc,0x0048d7edu,&InlineX86StackBuffer::Esi},
-        {CycleNextProc,0x0048d89au,&InlineX86StackBuffer::Esi},
-        {SquadFindProc,0x0048da3fu,&InlineX86StackBuffer::Edx},
-        {SquadFilterProc,0x0048dac6u,&InlineX86StackBuffer::Ecx},
-        {SquadSelectProc,0x0048db4eu,&InlineX86StackBuffer::Esi},
-        {SquadQueryProc,0x0048dc97u,&InlineX86StackBuffer::Edx},
-        {SquadFilterQueryProc,0x0048dd69u,&InlineX86StackBuffer::Ecx}
+        {TickSelectProc,0x0048ae36u,&InlineX86StackBuffer::Esi}
     };
     for(unsigned i=0;i<std::size(cases);++i){
         const auto& item=cases[i];
-        assert(kSites[i].address==nativeSpans[i].address&&kSites[i].router==item.router);
+        assert(std::any_of(std::begin(kSites),std::end(kSites),[&](const HookSite& site){return site.router==item.router;}));
         assert(item.router(nullptr)==0);
         InlineX86StackBuffer context;
         // Distinct sentinels cover saved registers, EFlags, stack and router bookkeeping.
@@ -489,333 +430,45 @@ void RoutersPreserveContext(){
     const auto tickBefore=BytesOf(context);assert(TickSelectProc(&context)==0&&BytesOf(context)==tickBefore);
 }
 
-void CheckProduct(Fixture& f,UnitStruct* child,bool selectable,
-        UnitOrdersStruct* pending,UnitOrdersStruct* completed){
-    const auto before=f.Snapshot();const auto reads=readCalls;
-    assert(FactoryPrequeue::CanSelect(child)==selectable);
-    assert(FactoryPrequeue::GetFactoryProductOrder(child,false)==pending);
-    assert(FactoryPrequeue::GetFactoryProductOrder(child,true)==completed);
-    assert(FactoryPrequeue::IsFactoryProduct(child,false)==bool(pending));
-    assert(FactoryPrequeue::IsFactoryProduct(child,true)==bool(completed));
-    assert(f.Snapshot()==before&&readCalls==reads);
-}
-
-void FactoryProductEligibility(){
-    // A combat unit with no build pages and a mobile constructor both use the
-    // same native product relationship. Neither needs the factory-only bit29.
-    for(bool constructor:{false,true}){
+void ProductsAreNeverSelectable(){
+    // A mobile unit on the pad stays unavailable to every selection route,
+    // attached or not, constructor or not, even with a stale selected bit.
+    const InlineX86HookRouter routers[]={CursorProc,SelectProc,MenuProc,SanitizeProc,
+        RectangleProc,TickSelectProc,AllSelectProc,SameTypeProc,CategoryProc,ListSelectProc,SquadSelectProc};
+    for(bool constructor:{false,true})for(bool attached:{false,true})for(unsigned prior:{0u,0x10u}){
         Fixture f;f.Install();auto* child=f.Product(constructor);
-        assert(!(child->UnitSelected&0x20000000u)&&child->IsUnit);
-        assert((child->UnitType->GUINum>0)==constructor);
-        CheckProduct(f,child,true,&f.orders[1],&f.orders[1]);
-        f.Check(f.Lab(),false); // Its completed parent is not an unfinished selection.
-        // The registered technical names are case-insensitive, as in native lookup.
-        f.actions[1].technicalName="gEtBuIlT";f.actions[2].technicalName="BUILDINGBUILD";
-        CheckProduct(f,child,true,&f.orders[1],&f.orders[1]);
-        // A detached incomplete product remains identifiable from the reciprocal
-        // native order links; no extra transport privilege is needed then.
-        child->TransporterUnit_p=nullptr;
-        CheckProduct(f,child,true,&f.orders[1],&f.orders[1]);
-        // FinishConstruction detaches the unit and clears the producer's target
-        // before GetBuilt completes. Only the completion helper accepts this phase.
-        child->Nanoframe=0;f.orders[0].AttackTargat=nullptr;f.Lab()->UnitOrders=nullptr;
-        CheckProduct(f,child,false,nullptr,&f.orders[1]);
-        f.actions[1].technicalName="Standby";
-        CheckProduct(f,child,false,nullptr,nullptr);
-    }
-    const auto rejected=[](auto mutate){
-        Fixture f;f.Install();auto* child=f.Product();mutate(f,*child);
-        CheckProduct(f,child,false,nullptr,nullptr);
-    };
-    rejected([](Fixture&,UnitStruct& c){c.Health=0;});
-    rejected([](Fixture&,UnitStruct& c){c.IsUnit=0;});
-    rejected([](Fixture&,UnitStruct& c){c.UnitSelected|=0x20000000u;});
-    rejected([](Fixture&,UnitStruct& c){c.UnitSelected&=~0x10000000u;});
-    rejected([](Fixture&,UnitStruct& c){c.TransferCooldown=1;});
-    rejected([](Fixture&,UnitStruct& c){c.UnitInGameIndex=3;});
-    rejected([](Fixture&,UnitStruct& c){c.UnitOrders=nullptr;});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].Unit_ptr=f.Lab();});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].Order_State&=~4u;});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].Order_State|=0x40000u;});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].NextOrder=&f.orders[1];});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].AttackTargat=nullptr;});
-    rejected([](Fixture& f,UnitStruct& c){f.orders[1].AttackTargat=&c;});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].AttackTargat=f.units.data();});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].AttackTargat=reinterpret_cast<UnitStruct*>(std::uintptr_t(1));});
-    rejected([](Fixture& f,UnitStruct& c){c.TransporterUnit_p=&f.units[3];});
-    rejected([](Fixture& f,UnitStruct& c){c.Owner_PlayerPtr0=&f.ta.Players[2];c.cOwnerID=2;});
-    rejected([](Fixture& f,UnitStruct& c){c.Owner_PlayerPtr0=&f.ta.Players[3];c.cOwnerID=3;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->Owner_PlayerPtr0=&f.ta.Players[2];f.Lab()->cOwnerID=2;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->cOwnerID=2;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->UnitID=0;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->UnitInGameIndex=3;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->UnitType=&f.definitions[3];});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->Health=0;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->IsUnit=1;});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->Nanoframe=0.01f;});
-    rejected([](Fixture& f,UnitStruct&){f.definitions[1].GUINum=0;});
-    rejected([](Fixture& f,UnitStruct&){f.definitions[1].UnitTypeMask_0=0;});
-    rejected([](Fixture& f,UnitStruct&){f.orders[0].AttackTargat=&f.units[3];});
-    rejected([](Fixture& f,UnitStruct&){f.orders[0].Unit_ptr=&f.units[3];});
-    rejected([](Fixture& f,UnitStruct&){f.Lab()->UnitOrders=nullptr;});
-    rejected([](Fixture& f,UnitStruct&){f.actions[1].technicalName="GetBuiltOther";});
-    rejected([](Fixture& f,UnitStruct&){f.actions[2].technicalName="Build";});
-    rejected([](Fixture& f,UnitStruct&){f.actions[1].technicalName=nullptr;});
-    rejected([](Fixture& f,UnitStruct&){f.orders[1].COBHandler_index=255;});
-    rejected([](Fixture&,UnitStruct&){COBSciptHandler_Begin=nullptr;});
-    rejected([](Fixture&,UnitStruct&){COBSciptHandler_End=nullptr;});
-    rejected([](Fixture&,UnitStruct&){actionBegin=nullptr;});
-    rejected([](Fixture&,UnitStruct&){actionEnd=actionBegin;});
-    rejected([](Fixture&,UnitStruct&){actionEnd=reinterpret_cast<COBHandle*>(reinterpret_cast<std::uintptr_t>(actionBegin)+1);});
-    rejected([](Fixture&,UnitStruct&){actionEnd=reinterpret_cast<COBHandle*>(reinterpret_cast<std::uintptr_t>(actionBegin)+257*sizeof(COBHandle));});
-    for(std::uint32_t bits:{0x80000000u,0xbf000000u,0x3f800001u,0x7f800000u,0x7fc00001u,0xffffffffu}){
-        Fixture f;f.Install();auto* child=f.Product();std::memcpy(&child->Nanoframe,&bits,sizeof(bits));
-        CheckProduct(f,child,false,nullptr,nullptr);
-    }
-    // Product inspection, even of signalling NaNs, leaves FP status intact.
-    {Fixture f;f.Install();auto* child=f.Product();std::uint32_t bits=0x7f800001u;
-        std::memcpy(&child->Nanoframe,&bits,sizeof(bits));
-        std::feclearexcept(FE_ALL_EXCEPT);std::feraiseexcept(FE_DIVBYZERO|FE_INVALID);
-        const int fp=std::fetestexcept(FE_ALL_EXCEPT);
-        CheckProduct(f,child,false,nullptr,nullptr);
-        assert(std::fetestexcept(FE_ALL_EXCEPT)==fp);std::feclearexcept(FE_ALL_EXCEPT);}
-    // Factory-only eligibility does not depend on the action table.
-    {Fixture f;f.Install();COBSciptHandler_Begin=nullptr;f.Check(f.Lab(),true);}
-}
-
-void NativeImmediatePrefixes(){
-    // Independently decoded technical names, not the user-visible labels.
-    for(unsigned action:{4u,5u,6u,7u,8u,9u,10u}){
-        Fixture f;f.Install();auto* child=f.Product();auto& prefix=f.orders[2];
-        prefix.COBHandler_index=static_cast<unsigned char>(action);prefix.Unit_ptr=child;
-        prefix.Order_State=action==10?0x24u:0x10060u;prefix.NextOrder=&f.orders[1];
-        child->UnitOrders=&prefix;
-        CheckProduct(f,child,true,&f.orders[1],&f.orders[1]);
-        prefix.Unit_ptr=f.Lab();CheckProduct(f,child,false,nullptr,nullptr);prefix.Unit_ptr=child;
-        prefix.Order_State=0;CheckProduct(f,child,false,nullptr,nullptr);
-        prefix.Order_State=0x40020u;CheckProduct(f,child,false,nullptr,nullptr);
-        prefix.Order_State=0x10060u;prefix.COBHandler_index=3; // Move is not an immediate setting.
-        CheckProduct(f,child,false,nullptr,nullptr);
-    }
-    for(unsigned length:{31u,32u}){
-        Fixture f;f.Install();auto* child=f.Product();std::array<UnitOrdersStruct,32> prefix={};
-        for(unsigned i=0;i<length;++i){prefix[i].COBHandler_index=4;prefix[i].Unit_ptr=child;
-            prefix[i].Order_State=0x10060u;prefix[i].NextOrder=i+1<length?&prefix[i+1]:&f.orders[1];}
-        child->UnitOrders=prefix.data();const auto before=BytesOf(prefix);
-        const auto* expected=length==31?&f.orders[1]:nullptr;
-        CheckProduct(f,child,length==31,const_cast<UnitOrdersStruct*>(expected),const_cast<UnitOrdersStruct*>(expected));
-        assert(BytesOf(prefix)==before);
-        prefix[length-1].NextOrder=prefix.data(); // A cyclic prefix is bounded and rejected.
-        CheckProduct(f,child,false,nullptr,nullptr);assert(prefix[length-1].NextOrder==prefix.data());
-    }
-    {Fixture f;f.Install();auto* child=f.Product();auto& prefix=f.orders[2];
-        prefix.COBHandler_index=5;prefix.Unit_ptr=f.Lab();prefix.Order_State=0x10060u;
-        prefix.NextOrder=&f.orders[0];f.Lab()->UnitOrders=&prefix;
-        CheckProduct(f,child,true,&f.orders[1],&f.orders[1]);}
-}
-
-void ProductRoutersPreserveContext(){
-    struct RouterCase {InlineX86HookRouter router;unsigned ordinary,product;
-        std::uintptr_t InlineX86StackBuffer::* unitRegister;};
-    const RouterCase cases[]={
-        {CursorProc,0x0048d353u,0x0048d373u,&InlineX86StackBuffer::Ebp},
-        {SelectProc,0x0048c864u,0x0048c88cu,&InlineX86StackBuffer::Ebp},
-        {MenuProc,0x0041ad08u,0x0041ad08u,&InlineX86StackBuffer::Ebp},
-        {SanitizeProc,0x0048c9d7u,0x0048ca1au,&InlineX86StackBuffer::Edx},
-        {RectangleProc,0x0048c4cdu,0x0048c4f5u,&InlineX86StackBuffer::Ecx},
-        {TickSelectProc,0x0048ae36u,0x0048ae5fu,&InlineX86StackBuffer::Esi},
-        {AllSelectProc,0x0048bda7u,0x0048bdc1u,&InlineX86StackBuffer::Ecx},
-        {SameTypeProc,0x0048bea7u,0x0048bec3u,&InlineX86StackBuffer::Edx},
-        {CategoryProc,0x0048bf93u,0x0048bfb3u,&InlineX86StackBuffer::Edx},
-        {ListSelectProc,0x0048c0c9u,0x0048c0e6u,&InlineX86StackBuffer::Ecx},
-        {NamedUnitProc,0x0048d6a0u,0x0048d6c0u,&InlineX86StackBuffer::Edi},
-        {CycleFindProc,0x0048d7edu,0x0048d80au,&InlineX86StackBuffer::Esi},
-        {CycleNextProc,0x0048d89au,0x0048d8c6u,&InlineX86StackBuffer::Esi},
-        {SquadFindProc,0x0048da3fu,0x0048da5fu,&InlineX86StackBuffer::Edx},
-        {SquadFilterProc,0x0048dac6u,0x0048dae6u,&InlineX86StackBuffer::Ecx},
-        {SquadSelectProc,0x0048db4eu,0x0048db6eu,&InlineX86StackBuffer::Esi},
-        {SquadQueryProc,0x0048dc97u,0x0048dcb7u,&InlineX86StackBuffer::Edx},
-        {SquadFilterQueryProc,0x0048dd69u,0x0048dd85u,&InlineX86StackBuffer::Ecx}
-    };
-    for(const auto& item:cases){
-        Fixture f;f.Install();auto* child=f.Product();
-        for(bool attached:{true,false}){
-            child->TransporterUnit_p=attached?f.Lab():nullptr;
-            InlineX86StackBuffer context;
-            std::fill_n(reinterpret_cast<unsigned char*>(&context),sizeof(context),0x5a);
-            context.*(item.unitRegister)=reinterpret_cast<std::uintptr_t>(child);
-            const auto world=f.Snapshot();auto expected=context;
-            expected.rtnAddr_Pvoid=reinterpret_cast<void*>(std::uintptr_t(attached?item.product:item.ordinary));
-            if(attached&&item.product!=item.ordinary)expected.Eax=reinterpret_cast<std::uintptr_t>(f.Lab());
-            assert(item.router(&context)==X86STRACKBUFFERCHANGE);
-            assert(BytesOf(context)==BytesOf(expected)&&f.Snapshot()==world);
+        child->UnitSelected|=prior;if(!attached)child->TransporterUnit_p=nullptr;
+        f.Check(child,false);
+        for(auto router:routers){
+            InlineX86StackBuffer context;const auto value=reinterpret_cast<std::uintptr_t>(child);
+            context.Ebp=context.Edx=context.Ecx=context.Esi=context.Edi=value;
+            const auto before=BytesOf(context),world=f.Snapshot();
+            assert(router(&context)==0&&BytesOf(context)==before&&f.Snapshot()==world);
         }
-        child->TransferCooldown=1;
-        InlineX86StackBuffer context;context.*(item.unitRegister)=reinterpret_cast<std::uintptr_t>(child);
-        const auto before=BytesOf(context),world=f.Snapshot();
-        assert(item.router(&context)==0&&BytesOf(context)==before&&f.Snapshot()==world);
     }
 }
 
-void ProductSettingIntent(){
-    const struct {InlineX86HookRouter router;unsigned mask;} inputs[]={
-        {ProductMoveSettingProc,ExplicitMove},
-        {ProductFireSettingProc,ExplicitFire},
-        {ProductSquadSettingProc,ExplicitSquad}
-    };
-    for(const auto& input:inputs){
-        Fixture f;f.Install();auto* child=f.Product();auto* barrier=&f.orders[1];
-        std::uintptr_t stack[]={0,reinterpret_cast<std::uintptr_t>(child)};
-        InlineX86StackBuffer context;context.Esp=reinterpret_cast<std::uintptr_t>(stack);
-        const auto saved=BytesOf(context),world=f.Snapshot();
-        assert(input.router(&context)==0&&BytesOf(context)==saved&&f.Snapshot()==world);
-        assert(ExplicitSettingsFor(child,barrier)==input.mask);
-        // These routers record intent; the native handlers perform the edits.
-        child->Nanoframe=0;child->TransporterUnit_p=nullptr;f.orders[0].AttackTargat=nullptr;
-        context.Edi=reinterpret_cast<std::uintptr_t>(child);
-        context.Ebp=reinterpret_cast<std::uintptr_t>(barrier);
-        context.Eax=0x1357;context.Ecx=child->UnitSelected;
-        const auto snapshot=f.Snapshot();
-        const struct {InlineX86HookRouter router;unsigned mask,continuation;} copies[]={
-            {ProductInheritMoveProc,ExplicitMove,0x00402ea9u},
-            {ProductInheritFireProc,ExplicitFire,0x00402ec8u},
-            {ProductInheritSquadProc,ExplicitSquad,0x00402ee2u}
-        };
-        for(const auto& copy:copies){
-            auto actual=context,expected=context;
-            if(input.mask==copy.mask){
-                expected.rtnAddr_Pvoid=reinterpret_cast<void*>(std::uintptr_t(copy.continuation));
-                if(copy.mask==ExplicitMove)expected.Eax=expected.Ecx;
-                if(copy.mask==ExplicitFire){
-                    expected.Eax=reinterpret_cast<std::uintptr_t>(child->Owner_PlayerPtr0);
-                    expected.Ecx=child->UnitSelected;
-                }
-                assert(copy.router(&actual)==X86STRACKBUFFERCHANGE);
-            }else assert(copy.router(&actual)==0);
-            assert(BytesOf(actual)==BytesOf(expected)&&f.Snapshot()==snapshot);
-        }
-        assert(ProductSettingsEndProc(&context)==0);
-        assert(ExplicitSettingsFor(child,barrier)==0&&g_explicitSettings.empty());
-        assert(f.Snapshot()==snapshot);
+void GroupsLeaveOutUnfinishedFactories(){
+    struct RouterCase {InlineX86HookRouter router;std::uintptr_t InlineX86StackBuffer::* unitRegister;};
+    const RouterCase groups[]={{AllSelectProc,&InlineX86StackBuffer::Ecx},{SameTypeProc,&InlineX86StackBuffer::Edx},
+        {CategoryProc,&InlineX86StackBuffer::Edx},{ListSelectProc,&InlineX86StackBuffer::Ecx},
+        {SquadSelectProc,&InlineX86StackBuffer::Esi}};
+    for(const auto& item:groups)for(unsigned prior:{0u,0x10u})for(bool finished:{false,true}){
+        Fixture f;f.Install();if(finished)f.Lab()->Nanoframe=0;f.Lab()->UnitSelected|=prior;
+        InlineX86StackBuffer context;context.*(item.unitRegister)=reinterpret_cast<std::uintptr_t>(f.Lab());
+        const auto before=BytesOf(context);const auto state=f.Lab()->UnitSelected;
+        assert(item.router(nullptr)==0&&item.router(&context)==0&&BytesOf(context)==before);
+        // Finished factories are left entirely to the native code.
+        assert(f.Lab()->UnitSelected==(finished?state:state&~0x10u));
     }
-    {Fixture f;f.Install();auto* child=f.Product();auto* barrier=&f.orders[1];
-        // No individual choice: every copy remains native.
-        InlineX86StackBuffer c;c.Edi=reinterpret_cast<std::uintptr_t>(child);
-        c.Ebp=reinterpret_cast<std::uintptr_t>(barrier);const auto before=BytesOf(c);
-        child->Nanoframe=0;child->TransporterUnit_p=nullptr;
-        assert(ProductInheritMoveProc(&c)==0&&ProductInheritFireProc(&c)==0
-            &&ProductInheritSquadProc(&c)==0&&BytesOf(c)==before);
-    }
-    for(unsigned change=0;change<7;++change){
-        Fixture f;f.Install();auto* child=f.Product();auto* barrier=&f.orders[1];
-        RememberExplicitSetting(child,ExplicitMove|ExplicitFire|ExplicitSquad);
-        assert(ExplicitSettingsFor(child,barrier)==7u);
-        if(change==0)child->UnkPTR2=reinterpret_cast<void*>(1);
-        if(change==1)child->Object3do=reinterpret_cast<void*>(2);
-        if(change==2)++barrier->StartTime;
-        if(change==3)f.ta.FeatureMap=reinterpret_cast<void*>(3);
-        if(change==4){
-            std::uintptr_t stack[]={0,0,reinterpret_cast<std::uintptr_t>(child)};
-            InlineX86StackBuffer c;c.Esp=reinterpret_cast<std::uintptr_t>(stack);
-            assert(ProductBirthProc(&c)==0);
-        }
-        if(change==5){InlineX86StackBuffer load;assert(ProductSettingsLoadProc(&load)==0);}
-        if(change==6)ResetExplicitSettings();
-        assert(ExplicitSettingsFor(child,barrier)==0);
-    }
-    {Fixture f;f.Install();auto* child=f.Product();auto* barrier=&f.orders[1];
-        RememberExplicitSetting(child,ExplicitMove);
-        // A snapshot from an earlier tick must not erase another UI thread's
-        // explicit choice. Save/load has its own ordered reset hook.
-        --f.ta.GameTime;RememberExplicitSetting(child,ExplicitFire);
-        assert(ExplicitSettingsFor(child,barrier)==(ExplicitMove|ExplicitFire));
-        auto& prefix=f.orders[2];prefix.COBHandler_index=5;prefix.Unit_ptr=child;
-        prefix.Order_State=0x10060;prefix.NextOrder=barrier;child->UnitOrders=&prefix;
-        RememberExplicitSetting(child,ExplicitSquad);
-        assert(ExplicitSettingsFor(child,barrier)==7u);
-    }
-}
-
-void ProductCompletionRouting(){
-    Fixture f;f.Install();auto* child=f.Product();auto* barrier=&f.orders[1];
-    auto& pending=f.orders[2];pending.COBHandler_index=3;pending.Unit_ptr=child;
-    pending.Order_State=1;barrier->NextOrder=&pending;
-    InlineX86StackBuffer c;c.Edi=reinterpret_cast<std::uintptr_t>(child);
-    c.Ebp=reinterpret_cast<std::uintptr_t>(barrier);c.Eax=0x4567;c.Ebx=0;
-    const auto incomplete=BytesOf(c);assert(ProductRallyProc(&c)==0&&BytesOf(c)==incomplete);
-    child->Nanoframe=0;child->TransporterUnit_p=nullptr;f.orders[0].AttackTargat=nullptr;
-    const auto snapshot=f.Snapshot();auto expected=c;expected.Ebx=1;
-    expected.rtnAddr_Pvoid=reinterpret_cast<void*>(std::uintptr_t(0x00402e6fu));
-    assert(ProductRallyProc(&c)==X86STRACKBUFFERCHANGE);
-    assert(BytesOf(c)==BytesOf(expected)&&f.Snapshot()==snapshot);
-    for(unsigned refusal=0;refusal<4;++refusal){
-        c={};c.Edi=reinterpret_cast<std::uintptr_t>(child);
-        c.Ebp=reinterpret_cast<std::uintptr_t>(barrier);
-        if(refusal==0)barrier->NextOrder=nullptr;
-        if(refusal==1)barrier->NextOrder=barrier;
-        if(refusal==2){barrier->NextOrder=&pending;pending.Unit_ptr=f.Lab();}
-        if(refusal==3){pending.Unit_ptr=child;pending.Order_State=0x40000;}
-        const auto saved=BytesOf(c),world=f.Snapshot();
-        assert(ProductRallyProc(&c)==0&&BytesOf(c)==saved&&f.Snapshot()==world);
-    }
-    assert(ProductRallyProc(nullptr)==0);
-
-    // Ground-factory attachment installs BeCarried first, then front-inserts
-    // GetBuilt. That protected tail is native construction bookkeeping. It
-    // must not suppress the factory rally or the default Park after release.
-    for(bool explicitSetting:{false,true}){
-        Fixture ground;ground.Install();auto* product=ground.Product();
-        auto* construction=&ground.orders[1];auto& move=ground.orders[2];
-        UnitOrdersStruct carrier;carrier.COBHandler_index=11;carrier.Unit_ptr=product;
-        // BeCarried's template lacks 0x200, so the native constructor clears
-        // its supplied target; GetBuilt separately retains the parent ref.
-        carrier.AttackTargat=nullptr;carrier.Order_State=0x24;
-        construction->NextOrder=&carrier;
-        if(explicitSetting)RememberExplicitSetting(product,ExplicitMove);
-        product->Nanoframe=0;product->TransporterUnit_p=nullptr;
-        ground.orders[0].AttackTargat=nullptr;
-        const auto check=[&](bool individual){
-            InlineX86StackBuffer actual;actual.Edi=reinterpret_cast<std::uintptr_t>(product);
-            actual.Ebp=reinterpret_cast<std::uintptr_t>(construction);
-            actual.Eax=0x4567;actual.Ebx=0;auto expected=actual;
-            const auto world=ground.Snapshot(),transport=BytesOf(carrier);
-            if(individual){expected.Ebx=1;
-                expected.rtnAddr_Pvoid=reinterpret_cast<void*>(std::uintptr_t(0x00402e6fu));}
-            assert(ProductRallyProc(&actual)==(individual?X86STRACKBUFFERCHANGE:0));
-            assert(BytesOf(actual)==BytesOf(expected)&&ground.Snapshot()==world
-                &&BytesOf(carrier)==transport);
-        };
-        check(false); // Internal-only tail, including a settings-only choice.
-        move.COBHandler_index=3;move.Unit_ptr=product;move.Order_State=0x403;
-        carrier.NextOrder=&move;check(true); // Shift order after BeCarried.
-        carrier.AttackTargat=ground.Lab();check(true); // A retained valid link is safe too.
-        carrier.AttackTargat=nullptr;
-        ground.actions[11].technicalName="bEcArRiEd";check(true);
-        const auto goodCarrier=carrier,goodMove=move;
-        for(unsigned malformed=0;malformed<11;++malformed){
-            carrier=goodCarrier;move=goodMove;
-            if(malformed==0)carrier.NextOrder=&carrier;
-            if(malformed==1)carrier.NextOrder=construction;
-            if(malformed==2)carrier.Unit_ptr=ground.Lab();
-            if(malformed==3)carrier.AttackTargat=product;
-            if(malformed==4)carrier.Order_State=0x20;
-            if(malformed==5)carrier.Order_State|=0x40000;
-            if(malformed==6)move.Order_State|=4;
-            if(malformed==7){move.COBHandler_index=4;move.Order_State=0x10060;}
-            if(malformed==8)move.COBHandler_index=16;
-            if(malformed==9)move.NextOrder=&move;
-            if(malformed==10)ground.actions[3].technicalName=nullptr;
-            check(false);ground.actions[3].technicalName="Move";
-        }
-        carrier=goodCarrier;move=goodMove;
-        for(unsigned length:{31u,32u}){
-            std::vector<UnitOrdersStruct> prefix(length,carrier);
-            for(unsigned i=0;i<length;++i)
-                prefix[i].NextOrder=i+1<length?&prefix[i+1]:&move;
-            construction->NextOrder=prefix.data();check(length==31);
-            prefix.back().NextOrder=prefix.data();check(false);
-        }
-    }
+    // A box: native refusal unless the factory was clicked before (Shift box).
+    Fixture f;f.Install();InlineX86StackBuffer context;
+    context.Ecx=reinterpret_cast<std::uintptr_t>(f.Lab());
+    const auto before=BytesOf(context),world=f.Snapshot();
+    assert(RectangleProc(nullptr)==0&&RectangleProc(&context)==0&&BytesOf(context)==before&&f.Snapshot()==world);
+    f.Lab()->UnitSelected|=0x10u;const auto selected=f.Snapshot();
+    assert(RectangleProc(&context)==X86STRACKBUFFERCHANGE&&f.Snapshot()==selected);
+    assert(context.rtnAddr_Pvoid==reinterpret_cast<void*>(std::uintptr_t(0x0048c4cdu)));
 }
 
 void ShareSafetyRouting(){
@@ -900,20 +553,15 @@ void InstallationGuards(){
 }
 int main(){
     EligibleAndReadOnly();RejectUnits();RejectWorlds();RoutersPreserveContext();
-    FactoryProductEligibility();NativeImmediatePrefixes();ProductRoutersPreserveContext();
-    ProductSettingIntent();ProductCompletionRouting();ShareSafetyRouting();InstallationGuards();
+    for(unsigned i=0;i<kHookCount;++i)assert(kSites[i].address==nativeSpans[i].address);
+    ProductsAreNeverSelectable();GroupsLeaveOutUnfinishedFactories();ShareSafetyRouting();InstallationGuards();
     assert(liveHooks.empty()&&hookCreates==hookDeletes);
-    std::cout<<"Factory prequeue v7: factory/product eligibility, carrier routing, unfinished-share safety, 29 hooks, 80 preflight spans and rollback passed\n";
+    std::cout<<"Factory prequeue v8: click-only factories, unselectable products, group exclusion, unfinished-share safety, 12 hooks, 31 preflight spans and rollback passed\n";
 }
 #else
 int main(){
     Fixture f;const auto before=f.Snapshot();const auto reads=readCalls,creates=hookCreates,deletes=hookDeletes;
     f.Install();f.Check(f.Lab(),false);f.Check(reinterpret_cast<UnitStruct*>(std::uintptr_t(1)),false);
-    for(bool completed:{false,true}){
-        assert(!FactoryPrequeue::IsFactoryProduct(f.Lab(),completed));
-        assert(!FactoryPrequeue::GetFactoryProductOrder(f.Lab(),completed));
-        assert(!FactoryPrequeue::GetFactoryProductOrder(reinterpret_cast<UnitStruct*>(std::uintptr_t(1)),completed));
-    }
     FactoryPrequeue::Shutdown();
     assert(f.Snapshot()==before&&readCalls==reads&&hookCreates==creates&&hookDeletes==deletes&&liveHooks.empty());
     std::cout<<"Compiled-out factory prequeue leaves native state untouched\n";

@@ -31,7 +31,7 @@ ADAPTER_FIXTURE = r'''
 using BOOL=int;
 using WORD=std::uint16_t;
 using LPDWORD=DWORD*;
-constexpr unsigned UnitSelected_State=0x10,UnitValid2_State=0x20;
+constexpr unsigned UnitValid2_State=0x20;
 constexpr int INFINITE=-1;
 unsigned waits=0,releases=0,refreshes=0,menus=0;
 void WaitForSingleObject(int,int){++waits;}
@@ -100,183 +100,91 @@ struct SelectionFixture:Fixture {
     }
 };
 
+constexpr bool enabled=FACTORY_PREQUEUE_ENABLE;
+
+void ClickedFactoryCountsAndDeselects(){
+    SelectionFixture f;f.Select(1);
+    assert(CountSelectedUnits()==(enabled?1:0));
+    f.Run([&](){DeselectUnits();return 0;});
+    assert(f.Selected(1)==!enabled&&CountSelectedUnits()==0);
+}
+
 void SameTypeExpansion(){
+    // Slot 1 is a clicked unfinished factory, slot 2 an unfinished twin.
     for(int first:{0,1}){
         SelectionFixture f;f.Select(1);
-        const auto count=f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(first);});
-        assert(count==(FACTORY_PREQUEUE_ENABLE?2:0));
-        assert(f.Selected(1)&&f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE));
-        assert(!f.Selected(3)&&!f.Selected(4)&&!f.Selected(5));
-        assert(CountSelectedUnits()==(FACTORY_PREQUEUE_ENABLE?2:0));
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(first);})==0);
+        assert(f.Selected(1)==!enabled&&!f.Selected(2)&&CountSelectedUnits()==0);
     }
-    // Finished factories and units retain their original screen/type behavior.
-    {
-        SelectionFixture f;f.units[1].Nanoframe=0;f.Select(1);
-        const auto count=f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);});
-        assert(count==(FACTORY_PREQUEUE_ENABLE?2:1));
-        assert(f.Selected(1)&&f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE));
-        assert(!f.Selected(5));
-    }
-    // Only the displayed/hot units are added, even when more types match.
-    {
-        SelectionFixture f;f.Select(1);f.ta.NumHotUnits=1;
-        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-        assert(!f.Selected(2));
-    }
-    {
-        SelectionFixture f;f.Select(4);f.units[2].UnitID=3;
-        f.units[2].UnitType=&f.definitions[3];f.units[2].IsUnit=1;
+    // A finished factory never brings in an unfinished twin.
+    {SelectionFixture f;f.units[1].Nanoframe=0;f.Select(1);
         assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==1);
-        assert(!f.Selected(2)&&f.Selected(4)); // Unfinished non-factory excluded.
-    }
-    {
-        SelectionFixture f;f.Select(1);f.units[2].Owner_PlayerPtr1=nullptr;
-        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-        assert(!f.Selected(2)); // Retain the original owner-pointer guard.
-    }
+        assert(f.Selected(1)&&!f.Selected(2)&&CountSelectedUnits()==1);}
+    {SelectionFixture f;f.units[1].Nanoframe=f.units[2].Nanoframe=0;f.Select(1);
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==2);}
 }
 
 void CategoryFiltering(){
-    // Reproduce the review: selecting the army must immediately drop the lab.
-    // No tick, order dispatch or second cleanup call intervenes in this check.
-    {
+    for(auto type:{WEAPONUNITS,FACTORYS,static_cast<TAUnitType>(FACTORYS|WEAPONUNITS)}){
         SelectionFixture f;f.Select(1);f.Select(4);
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(WEAPONUNITS);})==1);
-        assert(f.Selected(4)&&f.Selected(1)==!bool(FACTORY_PREQUEUE_ENABLE));
-        assert(CountSelectedUnits()==1);
+        const int expected=(type&WEAPONUNITS)?1:0;
+        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(type);})==expected);
+        assert(f.Selected(1)==!enabled&&f.Selected(4)==bool(expected)&&CountSelectedUnits()==expected);
     }
-    {
-        SelectionFixture f;f.Select(1);f.Select(2);f.Select(4);
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(FACTORYS);})==(FACTORY_PREQUEUE_ENABLE?2:0));
-        assert(f.Selected(1)&&f.Selected(2)&&!f.Selected(4));
-        assert(CountSelectedUnits()==(FACTORY_PREQUEUE_ENABLE?2:0));
-    }
-    {
-        SelectionFixture f;f.Select(1);f.Select(4);
-        const auto combined=static_cast<TAUnitType>(FACTORYS|WEAPONUNITS);
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(combined);})==(FACTORY_PREQUEUE_ENABLE?2:1));
-        assert(f.Selected(1)&&f.Selected(4));
-    }
-    {
-        SelectionFixture f;f.Select(1);f.Select(4);
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(ALL);})==0);
-        assert(f.Selected(1)==!bool(FACTORY_PREQUEUE_ENABLE)&&!f.Selected(4));
-    }
-    // Non-factories and foreign unfinished units do not gain eligibility.
-    {
-        SelectionFixture f;f.units[3].UnitType=&f.definitions[3];
-        f.units[3].UnitID=3;f.units[3].IsUnit=1;f.Select(3);
-        assert(!FactoryPrequeue::CanSelect(&f.units[3]));
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(FACTORYS);})==0);
-        assert(f.Selected(3)); // Preserve native exclusion, do not invent eligibility.
-    }
-    {
-        SelectionFixture f;f.units[3].Owner_PlayerPtr0=f.units[3].Owner_PlayerPtr1=&f.ta.Players[2];
-        f.units[3].cOwnerID=2;f.Select(3);
-        assert(!FactoryPrequeue::CanSelect(&f.units[3]));
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(FACTORYS);})==0);
-        assert(f.Selected(3));
-    }
+    {SelectionFixture f;f.units[1].Nanoframe=0;f.Select(1);f.Select(2);
+        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(FACTORYS);})==1);
+        assert(f.Selected(1)&&f.Selected(2)==!enabled);}
+    {SelectionFixture f;f.Select(1); // Ctrl+S screen army.
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==1);
+        assert(f.Selected(1)==!enabled&&f.Selected(4)&&CountSelectedUnits()==1);}
 }
 
 void RectangleAndShift(){
-    SelectionFixture f;f.Select(4);RECT first={90,90,110,110};
-    assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&first,true);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-    assert(f.Selected(1)==bool(FACTORY_PREQUEUE_ENABLE)&&f.Selected(4));
-    assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&first,true);})==0);
-    assert(!f.Selected(1)&&f.Selected(4)); // Shift toggles, leaving outside units.
-    RECT second={190,90,210,110};
-    assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&second,false);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-    assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&!f.Selected(4));
-    assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,nullptr,false);})==0);
+    RECT lab={90,90,110,110},labAndArmy={90,90,410,110};
+    // Never added, with or without Shift, alone or beside a finished unit.
+    for(bool shift:{false,true}){
+        SelectionFixture f;assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&lab,shift);})==0&&!f.Selected(1));
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&labAndArmy,shift);})==1);
+        assert(!f.Selected(1)&&!f.Selected(2)&&f.Selected(4)&&CountSelectedUnits()==1);
+    }
+    // Clicked before: dropped by a new box, toggled inside a Shift box, kept outside it.
+    {SelectionFixture f;f.Select(1);RECT army={390,90,410,110};
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&army,false);})==1);
+        assert(f.Selected(1)==!enabled&&f.Selected(4));}
+    {SelectionFixture f;f.Select(1);assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&lab,false);})==0);
+        assert(f.Selected(1)==!enabled);}
+    {SelectionFixture f;f.Select(1);assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&lab,true);})==0);
+        assert(f.Selected(1)==!enabled);}
+    {SelectionFixture f;f.Select(1);RECT army={390,90,410,110};
+        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&army,true);})==1);
+        assert(f.Selected(1)&&f.Selected(4));}
+    {SelectionFixture f;assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,nullptr,false);})==0);}
 }
 
-struct ProductSelectionFixture:SelectionFixture {
-    bool constructor;
-    explicit ProductSelectionFixture(bool builds):constructor(builds){
-        Product(constructor);
-        factory.fill(0);SetIDMaskInTypeAry(1,factory.data());
-        if(constructor)SetIDMaskInTypeAry(2,SelectionFixture::constructor.data());
-        else SetIDMaskInTypeAry(2,weapon.data());
-        units[2].Owner_PlayerPtr1=&ta.Players[1];
-        units[2].XPos=200;units[2].YPos=100;units[2].ZPos=0;
-    }
-    UnitStruct* Child(){return &units[2];}
-};
-
-void ProductSameTypeAndCounts(){
-    for(bool constructor:{false,true})for(int first:{0,1}){
-        ProductSelectionFixture f(constructor);
-        assert(FactoryPrequeue::CanSelect(f.Child())==bool(FACTORY_PREQUEUE_ENABLE));
-        assert((f.Child()->UnitType->GUINum>0)==constructor);
-        assert(bool(f.Child()->UnitType->UnitTypeMask_0&builder)==constructor);
-        f.units[4].UnitID=2;f.units[4].UnitType=&f.definitions[2];f.Select(4);
-        const int count=f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(first);});
-        assert(count==(FACTORY_PREQUEUE_ENABLE?2:1));
-        assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&f.Selected(4));
-        assert(!f.Selected(1)&&!f.Selected(3)&&!f.Selected(5));
-        assert(CountSelectedUnits()==count);
-        f.Run([&](){DeselectUnits();return 0;});
-        assert(!f.Selected(2)&&!f.Selected(4)&&CountSelectedUnits()==0);
-    }
-    // Screen-only expansion still omits a matching product outside the hot list.
-    {ProductSelectionFixture f(false);f.units[4].UnitID=2;f.units[4].UnitType=&f.definitions[2];
-        f.hot={{4,1,3,5,2}};f.ta.NumHotUnits=4;f.Select(4);
-        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==1);
-        assert(!f.Selected(2)&&f.Selected(4));}
-}
-
-void ProductCategoryAndScreenArmy(){
+void ProductsNeverSelected(){
     for(bool constructor:{false,true}){
-        ProductSelectionFixture f(constructor);f.Select(1);f.Select(2);f.Select(4);
-        const int expected=constructor?1:(FACTORY_PREQUEUE_ENABLE?2:1);
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(WEAPONUNITS);})==expected);
-        assert(!f.Selected(1)&&f.Selected(4));
-        assert(f.Selected(2)==(constructor?!bool(FACTORY_PREQUEUE_ENABLE):true));
-        assert(CountSelectedUnits()==expected);
+        SelectionFixture f;auto* child=f.Product(constructor);
+        f.factory.fill(0);SetIDMaskInTypeAry(1,f.factory.data());
+        SetIDMaskInTypeAry(2,constructor?f.SelectionFixture::constructor.data():f.weapon.data());
+        child->Owner_PlayerPtr1=&f.ta.Players[1];child->XPos=200;child->YPos=100;child->ZPos=0;
+        child->UnitSelected|=0x20u;f.units[4].UnitID=2;f.units[4].UnitType=&f.definitions[2];
+        assert(!FactoryPrequeue::CanSelect(child));
+        RECT both={90,90,210,110}; // The producing factory and the unit on its pad.
+        for(bool shift:{false,true}){
+            f.Run([&](){DeselectUnits();return 0;});
+            assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&both,shift);})==1);
+            assert(f.Selected(1)&&!f.Selected(2)&&CountSelectedUnits()==1);
+        }
+        f.Run([&](){DeselectUnits();return 0;});f.Select(4);
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenSameTypeUnit(0);})==1&&!f.Selected(2)&&f.Selected(4));
+        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==(constructor?0:1));
+        assert(!f.Selected(2));
     }
-    {ProductSelectionFixture f(true);f.Select(1);f.Select(2);f.Select(4);
-        assert(f.Run([&](){return f.key.FilterSelectedUnitProc(ENGINEER);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-        assert(!f.Selected(1)&&f.Selected(2)&&!f.Selected(4));
-        assert(CountSelectedUnits()==(FACTORY_PREQUEUE_ENABLE?1:0));}
-    // This is the actual Ctrl+S screen-army adapter. It must select a producing
-    // combat unit, and must immediately drop a producing constructor.
-    for(bool constructor:{false,true}){
-        ProductSelectionFixture f(constructor);f.Select(1);f.Select(2);
-        const int expected=constructor?1:(FACTORY_PREQUEUE_ENABLE?2:1);
-        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==expected);
-        assert(!f.Selected(1)&&f.Selected(4));
-        assert(f.Selected(2)==(constructor?!bool(FACTORY_PREQUEUE_ENABLE):true));
-        assert(CountSelectedUnits()==expected);
-    }
-    {ProductSelectionFixture f(false);f.ta.NumHotUnits=1;f.Select(4);
-        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==0);
-        assert(!f.Selected(2)&&!f.Selected(4));}
-    {ProductSelectionFixture f(false);f.Select(4);f.units[2].Owner_PlayerPtr1=nullptr;
-        assert(f.Run([&](){return f.key.SelectOnlyInScreenWeaponUnit(MOVEUNITSELECTABLE);})==1);
-        assert(!f.Selected(2)&&f.Selected(4));}
-}
-
-void ProductRectangleAndShift(){
-    for(bool constructor:{false,true}){
-        ProductSelectionFixture f(constructor);f.Select(4);RECT child={190,90,210,110};
-        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,true);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-        assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&f.Selected(4));
-        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,true);})==0);
-        assert(!f.Selected(2)&&f.Selected(4));
-        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,false);})==(FACTORY_PREQUEUE_ENABLE?1:0));
-        assert(f.Selected(2)==bool(FACTORY_PREQUEUE_ENABLE)&&!f.Selected(4));
-        assert(CountSelectedUnits()==(FACTORY_PREQUEUE_ENABLE?1:0));
-    }
-    {ProductSelectionFixture f(false);f.units[2].Owner_PlayerPtr0=f.units[2].Owner_PlayerPtr1=&f.ta.Players[2];
-        f.units[2].cOwnerID=2;f.Select(4);RECT child={190,90,210,110};
-        assert(f.Run([&](){return f.key.SelectUnitInRect(ALL,&child,true);})==0);
-        assert(!f.Selected(2)&&f.Selected(4));}
 }
 
 int main(){
-    SameTypeExpansion();CategoryFiltering();RectangleAndShift();
-    ProductSameTypeAndCounts();ProductCategoryAndScreenArmy();ProductRectangleAndShift();
+    ClickedFactoryCountsAndDeselects();SameTypeExpansion();CategoryFiltering();RectangleAndShift();
+    ProductsNeverSelected();
     assert(waits==releases&&refreshes==menus&&liveHooks.empty());
     std::cout<<"Production selection adapters passed: enabled="<<FACTORY_PREQUEUE_ENABLE<<"\n";
 }

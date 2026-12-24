@@ -506,7 +506,7 @@ int ExternQuickKey::SelectOnlyInScreenSameTypeUnit (BOOL FirstSelect_Flag)
 
 		if (0!=(0x20& Current->UnitSelected))
 		{
-			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
+			if (0.0F==(Current->Nanoframe))
 			{
 				//ID= ;
 				if (MatchInTypeAry ( Current->UnitID, SelectedUnitTypeIDAry_Dw))
@@ -559,7 +559,7 @@ int ExternQuickKey::SelectOnlyInScreenWeaponUnit (unsigned int SelectWay_Mask)
 
 			if (0!=(UnitValid2_State& Current->UnitSelected))
 			{
-				if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
+				if (0.0F==(Current->Nanoframe))
 				{
 					if ((NULL!=Current->Owner_PlayerPtr1))
 					{
@@ -622,6 +622,13 @@ int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool s
 						&&((Current->YPos- Current->ZPos/ 2)<rect->bottom))
 					{
 						DoSelect_b= true;
+					}
+					// Like the main-view box, never add an unfinished factory. One that
+					// was clicked before a Shift box keeps the normal Shift toggle.
+					if (DoSelect_b && 0.0F!=(Current->Nanoframe)
+						&& !(shift && (Current->UnitSelected& UnitSelected_State)))
+					{
+						DoSelect_b= false;
 					}
 					if (shift)
 					{
@@ -737,6 +744,12 @@ int ExternQuickKey::FilterSelectedUnitProc (TAUnitType NeededType) //只会在�
 						&&MatchInTypeAry ( Current->UnitID, FactoryMask))
 					{
 						DoSelect_b= true;
+					}
+
+					// An unfinished factory never joins a filtered group.
+					if (0.0F!=(Current->Nanoframe))
+					{
+						DoSelect_b= false;
 					}
 
 					if (DoSelect_b)
