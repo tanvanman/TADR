@@ -832,6 +832,12 @@ index `+0xA6` holds.
 | 30 | 0 | def `+0x241` bit 9 | create `0x485B03` | as the carrier's bit in the usable gates (`0x43EB4A..`) |
 | 31 | 94.4 % | def `+0x241` bit 16 | create `0x485AC5` | |
 
+**The unit cycle `0x48D790` can keep a selected unit** [DISASSEMBLED 2026-12-24]. Its only caller is the 90-tick
+countdown on `main+0x14371` (`0x48B04E..0x48B06D`). It walks the player's units and runs its clearing sweep
+only when it meets one that is selected, selectable, finished and not a passenger (`0x48D7CF..0x48D857`). With only an
+unfinished unit selected it clears nothing and still selects the first unit it accepts. The stock game never selects an
+unfinished unit; TADR's `FactoryPrequeue.cpp` does, and hooks `0x48D7E8` for this.
+
 **The create keeps bits 6, 7, 12, 13 and 15.** Every one of its twelve stores to `+0x110`
 (`0x485A7B..0x486171`) masks them through, so a unit created into a slot a death freed starts
 with its predecessor's; the level fill zeroed them (`0x485557`). Of the five only bit 12 has a

@@ -112,6 +112,33 @@ RECTANGLE = bytes.fromhex('''
 ''')
 RECTANGLE_WORLD = 0x0048C55C - RECTANGLE_ADDRESS
 
+# The complete unit cycling routine. Its one call, 0x491D70, is a stub.
+CYCLE_ADDRESS = 0x0048D790
+CYCLE = bytes.fromhex('''
+    53 55 56 57 8b 3d e8 1d 51 00 33 c9 8b d7 33 db 8a 8f 43 2a
+    00 00 8b c1 03 d1 c1 e0 05 03 c1 8d 04 80 8b b4 42 ca 1b 00
+    00 8d ac 42 63 1b 00 00 8b 94 42 ce 1b 00 00 3b f2 0f 87 95
+    00 00 00 8b 8e 10 01 00 00 f6 c1 20 74 3e d9 86 04 01 00 00
+    d8 1d 58 d7 4f 00 df e0 f6 c4 40 74 2b 8b 86 fb 00 00 00 85
+    c0 75 21 8b 86 86 00 00 00 85 c0 74 09 f6 80 13 01 00 00 40
+    74 0e 85 db 75 02 8b de c1 e9 04 f6 c1 01 75 0c 81 c6 18 01
+    00 00 3b f2 76 ad eb 40 8b 87 57 43 01 00 8b 8f 5b 43 01 00
+    3b c1 77 23 b9 2f ff ff ff 8b b8 10 01 00 00 05 18 01 00 00
+    23 f9 89 78 f8 8b 15 e8 1d 51 00 3b 82 5b 43 01 00 76 e2 6a
+    00 e8 12 45 00 00 8b 3d e8 1d 51 00 85 db ba 10 00 00 00 0f
+    84 97 00 00 00 8b 4d 6b 81 c6 18 01 00 00 3b f1 77 76 f6 86
+    10 01 00 00 20 74 33 d9 86 04 01 00 00 d8 1d 58 d7 4f 00 df
+    e0 f6 c4 40 74 20 8b 86 fb 00 00 00 85 c0 75 16 8b 86 86 00
+    00 00 85 c0 74 18 f7 80 10 01 00 00 00 00 00 40 75 0c 81 c6
+    18 01 00 00 3b f1 77 30 eb b8 8b 86 10 01 00 00 0b c2 89 86
+    10 01 00 00 a1 e8 1d 51 00 66 c7 80 9c 7e 03 00 00 00 8b 3d
+    e8 1d 51 00 66 09 97 be 7e 03 00 5f 5e 5d 5b c3 8b 83 10 01
+    00 00 0b c2 89 83 10 01 00 00 8b 3d e8 1d 51 00 66 09 97 be
+    7e 03 00 5f 5e 5d 5b c3
+''')
+CYCLE_ZEROS = (0x0048D7DA, 0x0048D887)
+CYCLE_WORLDS = (0x0048D796, 0x0048D84B, 0x0048D860, 0x0048D8D5, 0x0048D8E4, 0x0048D904)
+
 
 def relocate_x87(data):
     """Change only the absolute zero address in one reviewed FLD/FCOMP span."""
@@ -256,9 +283,14 @@ static const BYTE shareBytes[]={// SHARE_BYTES
 static const BYTE rectangleBytes[]={// RECTANGLE_BYTES
 };
 static void* rectangleEntry=reinterpret_cast<void*>(0x0048c4a7u);
-static BYTE rectangleWorldBytes[0x15000]={}; // Only the map scroll is read.
+static BYTE rectangleWorldBytes[0x38000]={}; // The map scroll, unit array and refresh flag.
 static BYTE* rectangleWorld=rectangleWorldBytes;
 static DWORD rectangleFirst=0,rectangleLeft=0,rectangleStack[16]={};
+static const BYTE cycleBytes[]={// CYCLE_BYTES
+};
+static const unsigned cycleWorlds[]={// CYCLE_WORLDS
+};
+static void* cycleEntry=reinterpret_cast<void*>(0x0048d790u);
 static void* shareEntry=reinterpret_cast<void*>(0x0049343fu);
 static UnitStruct** shareBegin=nullptr;
 static UnitStruct** shareEnd=nullptr;
@@ -350,6 +382,19 @@ __declspec(naked) void __cdecl RunShare(){
 
 // Entry state of the retail loop: ECX unit, ESI world, EDI left edge; the other
 // edges, Shift flag, owner, last selected unit and count are caller locals.
+__declspec(naked) void __cdecl RunCycle(){
+    __asm {
+        pushad
+        pushfd
+        mov beforeEsp,esp
+        call dword ptr [cycleEntry]
+        mov afterEsp,esp
+        popfd
+        popad
+        ret
+    }
+}
+
 __declspec(naked) void __cdecl RunRectangle(){
     __asm {
         pushad
@@ -651,6 +696,40 @@ void NativeRectangle(){
     std::puts("Native rectangle loop: finished units only, unfinished factories and products left out, Shift preserved");
 }
 
+void NativeCycle(){
+    // Slot 1 is an unfinished factory; slots 2 and 3 are finished units.
+    const auto cycle=[](Fixture& f){
+        auto* first=f.units+1;auto* last=f.units+3; // Unit array, then player 0's units.
+        std::memcpy(rectangleWorldBytes+0x14357,&first,sizeof(first));
+        std::memcpy(rectangleWorldBytes+0x1435b,&last,sizeof(last));
+        std::memcpy(rectangleWorldBytes+0x1bca,&first,sizeof(first));
+        std::memcpy(rectangleWorldBytes+0x1bce,&last,sizeof(last));
+        RunCycle();assert(beforeEsp==afterEsp);
+        unsigned selected=0;
+        for(unsigned i=1;i<4;++i)if(f.units[i].UnitSelected&0x10u)selected|=1u<<i;
+        return selected;
+    };
+    const auto setup=[](Fixture& f,unsigned selected,bool finished=true){
+        for(unsigned i=1;i<4;++i){
+            f.units[i].UnitSelected&=~0x10u;if(selected&(1u<<i))f.units[i].UnitSelected|=0x10u;
+            if(i>1&&finished)f.units[i].Nanoframe=0;}
+    };
+    FactoryPrequeue::Install();assert(g_installed);Flush();
+    {Fixture f;setup(f,1u<<1);assert(cycle(f)==1u<<2);}          // Only the clicked factory.
+    {Fixture f;setup(f,1u<<1|1u<<2);assert(cycle(f)==1u<<3);}    // With a finished unit.
+    {Fixture f;setup(f,1u<<2);assert(cycle(f)==1u<<3);}          // Native stepping.
+    {Fixture f;setup(f,1u<<3);assert(cycle(f)==1u<<2);}          // Native wrap-around.
+    {Fixture f;setup(f,0);assert(cycle(f)==1u<<2);}
+    {Fixture f;setup(f,1u<<1,false);assert(cycle(f)==0);}        // Nothing finished to select.
+    unsigned index=kHookCount;
+    for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048d7e8u)index=i;
+    assert(index<kHookCount&&g_hooks[index]);g_hooks[index].reset();Flush();
+    // Without the hook the clicked factory stays beside the newly selected unit.
+    {Fixture f;setup(f,1u<<1);assert(cycle(f)==(1u<<1|1u<<2));}
+    FactoryPrequeue::Shutdown();Flush();
+    std::puts("Native unit cycling: a clicked factory is dropped; regression reproduced without the hook");
+}
+
 void CheckShare(std::vector<UnitStruct*> entries,const std::vector<UnitStruct*>& expected,
     bool allStoppedAtHook=false){
     assert(!entries.empty());
@@ -786,7 +865,10 @@ int __cdecl main(){
     std::memcpy(reinterpret_cast<void*>(0x0049343fu),shareBytes,sizeof(shareBytes));
     std::memcpy(rectangleEntry,rectangleBytes,sizeof(rectangleBytes));
     {BYTE** world=&rectangleWorld;
-        std::memcpy(reinterpret_cast<BYTE*>(rectangleEntry)+RECTANGLE_WORLD,&world,sizeof(world));}
+        std::memcpy(reinterpret_cast<BYTE*>(rectangleEntry)+RECTANGLE_WORLD,&world,sizeof(world));
+        std::memcpy(cycleEntry,cycleBytes,sizeof(cycleBytes));
+        for(unsigned offset:cycleWorlds)std::memcpy(reinterpret_cast<BYTE*>(cycleEntry)+offset,&world,sizeof(world));}
+    {const BYTE stub[]={0xc2,0x04,0x00};std::memcpy(reinterpret_cast<void*>(0x00491d70u),stub,sizeof(stub));}
     const BYTE accepted[]={0xb8,0x01,0,0,0,0xc3};
     const BYTE rejected[]={0x31,0xc0,0xc3};
     std::memcpy(reinterpret_cast<void*>(0x0041abebu),accepted,sizeof(accepted));
@@ -814,7 +896,7 @@ int __cdecl main(){
         for(const auto& span:nativeSpans)
             assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     }
-    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeRectangle();NativeSharingChanges();
+    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeRectangle();NativeCycle();NativeSharingChanges();
     for(const auto& span:nativeSpans)
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     for(auto* memory:regions)assert(VirtualFree(memory,0,MEM_RELEASE));
@@ -875,6 +957,7 @@ def emit(folder):
     ranges.extend(((TICK_ADDRESS, len(TICK)), (CARD_ADDRESS, len(CARD)),
                    (0x0041ABEB, 6), (0x0041AC73, 3), (SHARE_ADDRESS, len(SHARE)+1)))
     ranges.append((RECTANGLE_ADDRESS, len(RECTANGLE)+1))
+    ranges.append((CYCLE_ADDRESS, len(CYCLE)))
     ranges.extend((address, len(data)+1) for _, address, _, _, _, data in SELECTION_BLOCKS)
     regions = sorted({point & ~0xffff for address, size in ranges
                       for point in (address, address + size - 1)})
@@ -889,6 +972,14 @@ def emit(folder):
     rectangle = RECTANGLE[:zero] + relocate_x87(RECTANGLE[zero:zero+14]) + RECTANGLE[zero+14:]
     source = source.replace('// RECTANGLE_BYTES', byte_array(rectangle+b'\xc3'))
     source = source.replace('RECTANGLE_WORLD', str(RECTANGLE_WORLD))
+    cycle = CYCLE
+    for point in CYCLE_ZEROS:
+        start = point - CYCLE_ADDRESS
+        cycle = cycle[:start] + relocate_x87(cycle[start:start+14]) + cycle[start+14:]
+    for point in CYCLE_WORLDS:
+        assert CYCLE[point-CYCLE_ADDRESS:point-CYCLE_ADDRESS+4] == bytes.fromhex('e8 1d 51 00')
+    source = source.replace('// CYCLE_BYTES', byte_array(cycle))
+    source = source.replace('// CYCLE_WORLDS', ','.join(str(point-CYCLE_ADDRESS) for point in CYCLE_WORLDS))
     source = source.replace('// SHARE_BYTES', byte_array(SHARE+b'\xc3'))
     selection_arrays, selection_table = [], []
     for index, (name, address, end, gate, kind, data) in enumerate(SELECTION_BLOCKS):

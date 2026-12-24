@@ -46,10 +46,10 @@ namespace
         return bits;
     }
 
-    // Two orders do not wait for construction, and neither tests the remaining
-    // work: BuildWeapon (0x402B70) runs from the secondary queue, so a silo
-    // would stockpile missiles while it is still being built, and Cloak_On
-    // (0x403070) would hide the frame. Types with either stay unselectable.
+    // Two orders would give an advantage before construction finishes, as neither
+    // tests the remaining work: BuildWeapon (0x402B70) runs from the secondary
+    // queue, so a silo would stockpile missiles while it is still being built, and
+    // Cloak_On (0x403070) would hide the frame. Types with either stay unselectable.
     bool ActsBeforeCompletion(const UnitDefStruct& definition)
     {
         if (definition.UnitTypeMask_1 & cancloak) return true;
@@ -173,9 +173,12 @@ namespace
         return buffer ? LeaveGroup(buffer->Edx) : 0;
     }
 
-    int __stdcall ListSelectProc(PInlineX86StackBuffer buffer)
+    // Unit cycling clears the old selection only when its walk meets a finished
+    // selected unit. With just a clicked factory selected it would add the next
+    // unit to it.
+    int __stdcall CycleProc(PInlineX86StackBuffer buffer)
     {
-        return buffer ? LeaveGroup(buffer->Ecx) : 0;
+        return buffer ? LeaveGroup(buffer->Esi) : 0;
     }
 
     int __stdcall SquadSelectProc(PInlineX86StackBuffer buffer)
@@ -217,7 +220,7 @@ namespace
     constexpr unsigned char kAllSelectBytes[] = {0xf6,0xc4,0x40,0x74,0x30};
     constexpr unsigned char kSameTypeBytes[] = {0xf6,0xc4,0x40,0x74,0x46};
     constexpr unsigned char kCategoryBytes[] = {0xf6,0xc4,0x40,0x74,0x56};
-    constexpr unsigned char kListSelectBytes[] = {0xf6,0xc4,0x40,0x74,0x3f};
+    constexpr unsigned char kCycleBytes[] = {0xf6,0xc4,0x40,0x74,0x2b};
     constexpr unsigned char kSquadSelectBytes[] = {0x0f,0x84,0x83,0x00,0x00,0x00};
     constexpr unsigned char kShareBytes[] = {0x8b,0x82,0x10,0x01,0x00,0x00};
 
@@ -243,7 +246,7 @@ namespace
         {0x0048bda2u, kAllSelectBytes, sizeof(kAllSelectBytes), AllSelectProc},
         {0x0048bea2u, kSameTypeBytes, sizeof(kSameTypeBytes), SameTypeProc},
         {0x0048bf8eu, kCategoryBytes, sizeof(kCategoryBytes), CategoryProc},
-        {0x0048c0c4u, kListSelectBytes, sizeof(kListSelectBytes), ListSelectProc},
+        {0x0048d7e8u, kCycleBytes, sizeof(kCycleBytes), CycleProc},
         {0x0048db48u, kSquadSelectBytes, sizeof(kSquadSelectBytes), SquadSelectProc},
         // After ShareGuard's entry hook, before the native per-unit filters.
         {0x00493441u, kShareBytes, sizeof(kShareBytes), ShareUnitProc}
@@ -289,7 +292,7 @@ namespace
             && Bytes(0x0048bd94u, kCompareEcx, sizeof(kCompareEcx))
             && Bytes(0x0048be94u, kCompareEdx, sizeof(kCompareEdx))
             && Bytes(0x0048bf80u, kCompareEdx, sizeof(kCompareEdx))
-            && Bytes(0x0048c0b6u, kCompareEcx, sizeof(kCompareEcx))
+            && Bytes(0x0048d7dau, kCompareEsi, sizeof(kCompareEsi))
             && Bytes(0x0048db37u, kCompareEsi, sizeof(kCompareEsi))
             && Bytes(0x0048db45u, kStatusTest, sizeof(kStatusTest))
             && Bytes(0x0048c85bu, kStatusTest, sizeof(kStatusTest))

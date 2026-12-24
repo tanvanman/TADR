@@ -37,7 +37,7 @@ SPANS = (
     (0x0048BDA2, 'f6 c4 40 74 30'),
     (0x0048BEA2, 'f6 c4 40 74 46'),
     (0x0048BF8E, 'f6 c4 40 74 56'),
-    (0x0048C0C4, 'f6 c4 40 74 3f'),
+    (0x0048D7E8, 'f6 c4 40 74 2b'),
     (0x0048DB48, '0f 84 83 00 00 00'),
     (0x00493441, '8b 82 10 01 00 00'),
     (0x0048D340, 'd9 85 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
@@ -55,7 +55,7 @@ SPANS = (
     (0x0048BD94, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048BE94, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048BF80, 'd9 82 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
-    (0x0048C0B6, 'd9 81 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
+    (0x0048D7DA, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048DB37, 'd9 86 04 01 00 00 d8 1d 58 d7 4f 00 df e0'),
     (0x0048DB45, 'f6 c4 40'),
     (0x0049348B, '8b 44 24 18 83 c6 04 3b f0 75 a9'),
@@ -442,7 +442,7 @@ void ProductsAreNeverSelectable(){
     // A mobile unit on the pad stays unavailable to every selection route,
     // attached or not, constructor or not, even with a stale selected bit.
     const InlineX86HookRouter routers[]={CursorProc,SelectProc,MenuProc,SanitizeProc,
-        RectangleProc,TickSelectProc,AllSelectProc,SameTypeProc,CategoryProc,ListSelectProc,SquadSelectProc};
+        RectangleProc,TickSelectProc,AllSelectProc,SameTypeProc,CategoryProc,CycleProc,SquadSelectProc};
     for(bool constructor:{false,true})for(bool attached:{false,true})for(unsigned prior:{0u,0x10u}){
         Fixture f;f.Install();auto* child=f.Product(constructor);
         child->UnitSelected|=prior;if(!attached)child->TransporterUnit_p=nullptr;
@@ -459,7 +459,7 @@ void ProductsAreNeverSelectable(){
 void GroupsLeaveOutUnfinishedFactories(){
     struct RouterCase {InlineX86HookRouter router;std::uintptr_t InlineX86StackBuffer::* unitRegister;};
     const RouterCase groups[]={{AllSelectProc,&InlineX86StackBuffer::Ecx},{SameTypeProc,&InlineX86StackBuffer::Edx},
-        {CategoryProc,&InlineX86StackBuffer::Edx},{ListSelectProc,&InlineX86StackBuffer::Ecx},
+        {CategoryProc,&InlineX86StackBuffer::Edx},{CycleProc,&InlineX86StackBuffer::Esi},
         {SquadSelectProc,&InlineX86StackBuffer::Esi}};
     for(const auto& item:groups)for(unsigned prior:{0u,0x10u})for(bool finished:{false,true}){
         Fixture f;f.Install();if(finished)f.Lab()->Nanoframe=0;f.Lab()->UnitSelected|=prior;
