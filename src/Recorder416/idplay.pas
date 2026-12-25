@@ -3433,7 +3433,15 @@ try
         end;
       end
     else if (Result <> DPERR_NOMESSAGES) then
-      TLog.add(2, 'In TDPlay.Receive: '+ErrorString( result ) );
+      begin
+      // DirectPlay writes the size it needs into lpdwDataSize for this error only.
+      if Result = DPERR_BUFFERTOOSMALL then
+        TLog.add(2, 'In TDPlay.Receive: '+ErrorString( result )+
+                 ' TA offered '+IntToStr(bufsize)+
+                 ' bytes, DirectPlay needs '+IntToStr(lpdwDataSize))
+      else
+        TLog.add(2, 'In TDPlay.Receive: '+ErrorString( result ) );
+      end;
 except
   on E: Exception do
     begin
