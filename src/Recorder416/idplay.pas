@@ -1179,7 +1179,11 @@ var
   CommandHandler : TCommandHandler;
 begin
 Sender := Players.Convert(from, ZI_HostPlayer);
-if Sender.IsSelf then
+// s[2] = #0 marks a tdraw chat-hijack packet (ChatHijackIds.h): chat-shaped,
+// but 64 bytes of binary behind an empty text.  The copy below takes length(s)
+// bytes verbatim rather than stopping at the NUL, so without this guard the
+// sender's own chat view is handed raw packet bytes instead of text.
+if Sender.IsSelf and (Length(s) >= 2) and (s[2] <> #0) then
   begin
   if assigned(chatview) and (chatview^.NewData = 0) then
     begin
@@ -2438,7 +2442,13 @@ if assigned(chatview) then
 //                RequireGuarantiedMsgDelivery := True;
                 ChatMsgHandler (tmp, FromPlayerDPID);
                 //skicka riktade msgs till alla som hanterar enemy-chat
-                if ToPlayerDPID <> 0 then
+                // tmp[2] = #0 marks a tdraw chat-hijack packet (ChatHijackIds.h):
+                // chat-shaped, but carrying a binary payload behind an empty text.
+                // Those are not human chat.  AlliedBuildQueueSync is the one module
+                // that sends its hijack DIRECTED (HAPI_SendBuf), so without this
+                // guard its packets were relayed to every other player as EnemyChat:
+                // 68 of them in a measured game, all binary, none real text.
+                if (ToPlayerDPID <> 0) and (Length(tmp) >= 2) and (tmp[2] <> #0) then
                 begin
                   if ( (Pos ('->', tmp) > 0) and
                        ( (Pos ('->Allies', tmp) > 0) or (Pos ('->Enemies', tmp) > 0) ) and
