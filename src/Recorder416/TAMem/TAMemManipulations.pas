@@ -166,6 +166,64 @@ begin
   CheckThread.FreeOnTerminate:= True;
 end;
 
+{ Cheat_Invisible probe - two legitimate variants of the same code.
+
+  TestByte reads LIVE PROCESS MEMORY, so it sees both a hex-edited TotalA.exe on
+  disk AND the runtime patches dplayx.dll applies from the patch script embedded
+  in its RCDATA resource. Mods have used both delivery mechanisms and several
+  have switched from one to the other mid-life, so inspecting the exe on disk
+  does not tell you what this will see.
+
+  The cloak code at $4017DF-$401825 exists in exactly TWO forms across the whole
+  TAF ecosystem:
+    variant 0  stock Cavedog
+    variant 1  the community "prevent 'init_cloaked' units from being cloaked
+               until after being built" fix
+
+  Verified 2026-08-22 byte-identical over all 70 bytes of that region in ProTA
+  4.5 (hex-edited exe) and 4.8 (runtime), BTA 3.2 and TA Resurrected (runtime),
+  Mayhem 10.92 (hex-edited) and 11.3.0 (runtime), and TA Zero 3.1 (hex-edited).
+  Zero mismatches. Tool: tools/check_cheat_probe_collisions.py.
+
+  Accepting only variant 0 - which is what this did until now - flagged every
+  player of every one of those mods as running an invisibility cheat, forever:
+  >=99.3% of ProTA games, ~676 transitions per game, the bit set ~64% of in-game
+  time for every player. That one false positive is also the ONLY cheat bit ever
+  observed to fire across 13,293 archived demos.
+
+  All four bytes must match the SAME variant. Testing them independently would
+  accept mixtures that neither the stock game nor any mod ever produces. }
+const
+  CloakProbeAddr : array [0..3] of longword =
+    ($4017E7, $401805, $401808, $40181E);
+  CloakProbeVariant : array [0..1, 0..3] of byte =
+    (($0F, $67, $76, $D9),   // stock Cavedog
+     ($75, $76, $64, $D9));  // 'init_cloaked' build-completion fix
+
+function CloakCodeIsUnmodified : Boolean;
+var
+  v, i : integer;
+  Matched : Boolean;
+begin
+Result := False;
+for v := Low(CloakProbeVariant) to High(CloakProbeVariant) do
+  begin
+  Matched := True;
+  for i := Low(CloakProbeAddr) to High(CloakProbeAddr) do
+    if not TestByte( CloakProbeAddr[i], CloakProbeVariant[v][i] ) then
+      begin
+      Matched := False;
+      break;
+      end;
+  if Matched then
+    begin
+    Result := True;
+    exit;
+    end;
+  end;
+end;
+
+
 procedure TCheckMemoryCheats.Execute;
 var
   Cheats: TTACheats;
@@ -175,8 +233,7 @@ begin
   if not TestByte($489CF5,4) then
     Cheats:=Cheats or Cheat_Invulnerability;
 
-  if not TestByte($401805,$67) or not TestByte($4017E7,$0f) or
-     not TestByte($401808,$76) or not TestByte($40181E,$d9) then
+  if not CloakCodeIsUnmodified then
     Cheats:=Cheats or Cheat_Invisible;
 
   if not TestByte($402AD9,1) or not TestByte($402AD9,1) or

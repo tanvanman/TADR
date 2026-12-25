@@ -1,42 +1,24 @@
 unit idplay;
 {$DEFINE Release}
 
-{ ModAnnounceCheats - reproduces the fourth per-mod hex edit. The shipped
-  recorders for ProTA / Twilight / Mayhem / OTA have the "has cheats enabled"
-  SendChat patched out (JZ -> JGE: a signed test on an AnsiString pointer, so it
-  always skips), while Escalation's eplayx.dll still carries the original JZ.
+{ The cheat announcement is UNCONDITIONAL as of 2026-08-22.
 
-  That edit is JUSTIFIED and we now have the numbers. Mining 13,293 archived
-  demos for TANM_Rec2Rec_CheatDetection (2026-08-09):
-    - ProTA trips it in >=99.3% of games at EVERY version 4.4-4.8: ~676 non-zero
-      transitions per game, median gap 4.1 s, bit set ~64% of in-game time for
-      every player.
-    - Escalation: 0 events across 9,202 demos.
-    - Exactly ONE of the fifteen bits ever fires corpus-wide: 0x0002 "invisible".
-  A probe firing for 100% of players in one mod and 0% in another is a
-  hardcoded-address collision with that mod's own TotalA.exe patching, not
-  cheating. Turning the chat line on for ProTA would spam it every few seconds.
+  It used to be gated per mod (ModAnnounceCheats), reproducing a hex edit that
+  patched the SendChat guard JZ -> JGE in every shipped binary except Escalation's
+  and TA Zero's. That edit existed to silence ONE false positive: the
+  Cheat_Invisible probe accepted only stock Cavedog cloak code, so it fired
+  permanently for every player of every mod carrying the community 'init_cloaked'
+  fix - >=99.3% of ProTA games, ~676 transitions per game.
 
-  This gates ONLY the chat line. The Rec2Rec broadcast is deliberately left
-  alone, so detection still reaches peers and the .tad exactly as it does today.
+  That is fixed at source now: CloakCodeIsUnmodified in TAMemManipulations.pas
+  accepts both legitimate variants of that code. Gating the chat line was always
+  a blunt instrument anyway - it suppressed all fifteen cheat bits to silence one,
+  so every other detection was dead for six of the seven mods.
 
-  Keyed off the command-line -DMod<Name> selection. Verified per mod by reading
-  the jcc at both guard sites out of each shipped binary:
-    Escalation  eplayx.dll  JZ  -> announces  (original compiler output)
-    TA Zero     zplayx.dll  JZ  -> announces
-    ProTA / Twilight / Mayhem / OTA           JGE -> suppressed (hex-edited)
-  BTA is set to announce because it is modelled on Escalation, not because a BTA
-  binary was inspected - there is none on this machine. }
-{$IFDEF ModEscalation}
-  {$DEFINE ModAnnounceCheats}
-{$ENDIF}
-{$IFDEF ModTAZero}
-  {$DEFINE ModAnnounceCheats}
-{$ENDIF}
-{$IFDEF ModBTA}
-  {$DEFINE ModAnnounceCheats}
-{$ENDIF}
-
+  Before re-introducing any per-mod gate, run
+  tools/check_cheat_probe_collisions.py against that mod's patch script and fix
+  the probe instead. Only the chat line was ever gated; the Rec2Rec broadcast and
+  the .tad record have always been unconditional. }
 {.$DEFINE WarZone}
 {$DEFINE KeyboardHookPlugin}
 {.$DEFINE GameStatsLogging}
@@ -1856,13 +1838,10 @@ if assigned(chatview) then
     s := '$$$$'; //show that we are ready
     PRec2Rec_CheatsDetected_Message(@s[1])^.CheatsDetected := oldMyCheats;
     SendRecorderToRecorderMsg( TANM_Rec2Rec_CheatDetection, s );
-{$IFDEF ModAnnounceCheats}
-    // Gated per mod - see the ModAnnounceCheats note in TADemoConsts.pas.
     // The Rec2Rec broadcast above is NOT gated: detection still reaches peers
     // and the .tad regardless, exactly as the shipped hex-edited builds do.
     if ListCheats(oldMyCheats) <> '' then
       SendChat(Players[1].Name+' has cheats enabled: ' + ListCheats(oldMyCheats));
-{$ENDIF}
     end;
   if (chatview^.NewData = 1) then
     SendClipboard();
@@ -2848,10 +2827,8 @@ if assigned(chatview) then
                  begin
                  assert( Rec2Rec^.MsgSize = SizeOf(TRec2Rec_CheatsDetected_Message) );
                  FromPlayer.otherCheats := PRec2Rec_CheatsDetected_Message(Rec2Rec_Data)^.CheatsDetected;
-{$IFDEF ModAnnounceCheats}
                  if (date>36983) and (ListCheats(FromPlayer.otherCheats) <> '') then
                    SendChat(FromPlayer.Name+' has cheats enabled: ' + ListCheats(FromPlayer.otherCheats));
-{$ENDIF}
                  end;
                TANM_Rec2Rec_Sharelos :
                  begin
