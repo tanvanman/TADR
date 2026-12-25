@@ -29,7 +29,8 @@ namespace
 		{ 0x0045B368u, kAny, true },
 		// The warning of an old DirectX; a map's name.
 		{ 0x004266C2u, kAny, true }, { 0x004364B5u, 127, false },
-		// A gadget's text and help.
+		// A gadget's text and help. 0x4A09C0 (0x4A09F7) sets any gadget's text, a text field's with no bound.
+		{ 0x004A09F7u, 127, false },
 		{ 0x004262E7u, 127, false }, { 0x0042631Au, 127, false }, { 0x004A0120u, 127, false },
 		{ 0x004AA606u, 127, false }, { 0x004ADF5Fu, 127, false }, { 0x004AE1FEu, 127, false },
 		{ 0x004AEC3Cu, 127, false }, { 0x004ADCC4u, 127, false }, { 0x00479EBBu, 127, false },
@@ -44,6 +45,14 @@ namespace
 		{ 0x00441964u, 127, false }, { 0x004419A3u, 127, false },
 	};
 
+	// The list of units with a limit (0x44C7E0): records of 0x62 bytes, a line of 0x52 with numbers after it,
+	// which are written after the line. All lines are then copied end to end into a block of 32 bytes a unit
+	// type (0x44CB95), which long names overrun: it gets the size of the records.
+	const size_t kUnitLine = 0x52;
+	const DWORD kUnitLines = 0x0044C927u;
+	const BYTE kThirtyTwoEach[] = { 0xC1, 0xE1, 0x05, 0x51 };     // shl ecx, 5; push ecx
+	const BYTE kRecordEach[] = { 0x6B, 0xC9, 0x62 };              // imul ecx, ecx, 62h
+
 	// The line of a map (0x444AA8) is MapGuard's.
 	struct Print { DWORD call; size_t size; };
 	const Print kPrints[] = {
@@ -53,8 +62,8 @@ namespace
 		{ 0x00486C56u, 100 }, { 0x00490E7Du, 100 }, { 0x00497F01u, 128 },
 		{ 0x004504B7u, 200 }, { 0x0047BDBDu, 200 }, { 0x00453875u, 200 },
 		{ 0x00468B84u, 256 }, { 0x00468BE7u, 256 }, { 0x00468C67u, 240 }, { 0x0046A259u, 240 },
-		{ 0x00455323u, 240 }, { 0x00454FE4u, 240 }, { 0x0046B724u, 240 }, { 0x0046B87Cu, 240 },
-		{ 0x0044CAC0u, 0x62 },                // one of the records of the list of units
+		{ 0x00455323u, 240 }, { 0x00454FE4u, 200 }, { 0x0046B724u, 240 }, { 0x0046B87Cu, 240 },
+		{ 0x0044CAC0u, kUnitLine },
 		// The nine texts of a unit's weapons, in 0xC0 bytes.
 		{ 0x004893B8u, 21 }, { 0x0048940Eu, 21 }, { 0x00489463u, 21 },
 		{ 0x00489486u, 21 }, { 0x004894AFu, 21 }, { 0x004894D8u, 21 },
@@ -146,10 +155,17 @@ namespace TranslationGuard
 					"translation can still crash the game", print.call);
 				return;
 			}
+		if (std::memcmp(reinterpret_cast<const void*>(kUnitLines), kThirtyTwoEach, sizeof(kThirtyTwoEach)) != 0)
+		{
+			IDDrawSurface::OutptFmtTxt("[TranslationGuard] DISABLED: the size at 0x%X is not the stock one; a long "
+				"translation or unit name can still crash the game", kUnitLines);
+			return;
+		}
 		for (const Use& use : kUses)
 			g_patches.Call(use.call, &Translated);
 		for (const Print& print : kPrints)
 			g_patches.Call(print.call, &PrintCut);
+		g_patches.Write(kUnitLines, kRecordEach, sizeof(kRecordEach));
 		if (!g_patches.Placed("[TranslationGuard]"))
 			return;
 		IDDrawSurface::OutptFmtTxt("[TranslationGuard] installed: a long translation does no harm");
