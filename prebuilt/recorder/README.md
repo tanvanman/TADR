@@ -6,11 +6,27 @@ harder:
 
 - Game traffic between players is encrypted, so that a program watching the network can't read
   enemy positions from it.
-- The recording on the player's own disk can't be read until the game ends.
+- The recording on the player's own disk is encrypted while the game runs, and decrypted when the game
+  closes normally.
 
 That code is private because publishing it would help the people it is meant to stop. Nothing else differs
 between the two builds when `VERSION` here and in `src/Recorder416/dist` is the same, and a release
 isn't built unless it is.
+
+## Recordings after a crash
+
+If the game crashes, its recording stays encrypted on disk. The TAF server holds the only key that can
+unlock it, and gives it out like this:
+
+1. In the TAF client, open the recording on the TADA page, by dropping the file on the address box.
+   This starts a waiting period, and the client says when it ends.
+2. Open it there again after that time. Once the game is over, the client decrypts the file in place
+   and plays it.
+
+The wait is there so that nobody can use this to read a game that is still being played.
+
+This only works for games played on TAF. With this build, a recording of any other game, such as a LAN
+game, can't be recovered after a crash. The build without encryption never encrypts recordings.
 
 ## Which one to distribute
 

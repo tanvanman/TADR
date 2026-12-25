@@ -16,8 +16,11 @@ Each release .zip has two builds of the recorder DLL under the same file name.  
 fixes, and differ only in encryption:
 
   beside tdraw.dll                  With encryption, to make cheating harder.  Other programs can't read
-                                    enemy positions from the network traffic, and a recording can't be
-                                    read until its game ends.  Built from private source.
+                                    enemy positions from the network traffic, and a recording is encrypted
+                                    until the game closes normally.  After a crash it stays encrypted: open
+                                    it on the TAF client's TADA page, then again after the waiting period
+                                    it gives.  The TAF server holds the key, and can only do this for
+                                    games played on TAF.  Built from private source.
   recorder-without-encryption\      Without it.  Built from the public source in src/Recorder416.
 
 The mod's maintainer chooses which one to distribute.  Give every player of a mod the same one: VerCheck
