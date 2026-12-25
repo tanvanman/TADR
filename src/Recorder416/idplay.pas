@@ -3167,6 +3167,9 @@ var
   s :string;
   till:TDPID;
   errorAddress,errorAddress2 : Longword;
+  { lets the handler tell "PacketHandler threw" from "dp3.Send threw", so it never
+    sends the same packet twice }
+  SendAttempted : Boolean;
 begin
 if TADemoRecorderOff then
   begin
@@ -3186,6 +3189,7 @@ if SendReturnAddr = 0 then
 {$ENDIF}
 {$IFDEF ThreadLogging}  ThreadLogger.LogThreadID;{$ENDIF}
 Result := DP_OK;
+SendAttempted := False;
 try
   ChatSent := false;
   ResourcesSent := false;
@@ -3200,6 +3204,7 @@ try
     datachanged:=false;
     if length (s) > 0 then
       begin
+      SendAttempted := True;
       if (ResourcesSent and not ChatSent) or fakewatch then
         Result := dp3.Send (idFrom, till, dwFlags, s[1], length(s))
       else
@@ -3209,9 +3214,15 @@ try
       Result := DP_OK;
     end
   else if (ResourcesSent and not ChatSent) or fakewatch then
-    Result := dp3.Send (idFrom, till, dwFlags, lpData, lpdwDataSize)
+    begin
+    SendAttempted := True;
+    Result := dp3.Send (idFrom, till, dwFlags, lpData, lpdwDataSize);
+    end
   else
+    begin
+    SendAttempted := True;
     Result := dp3.Send (idFrom, lpidTo, dwFlags, lpData, lpdwDataSize);
+    end;
 except
   on E: Exception do
     begin
@@ -3236,7 +3247,20 @@ except
       else
         begin
         ExceptMessage;
-        Result := DP_OK;
+        { If PacketHandler threw, no dp3.Send ran and DP_OK would claim we sent a
+          packet we never did - a silent desync for a DPSEND_GUARANTEED message.
+          Send the original bytes instead: every transform here is additive or
+          optional (chat rewrite, sharemappos), so peers can always parse them.
+          datachanged is a FIELD, not a local, so it leaks into the next packet. }
+        datachanged := False;
+        if SendAttempted then
+          Result := DP_OK
+        else
+          try
+            Result := dp3.Send (idFrom, lpidTo, dwFlags, lpData, lpdwDataSize);
+          except
+            Result := DP_OK;
+          end;
         end;
     finally
       TLog.Flush;
@@ -3448,7 +3472,15 @@ except
       else
         begin
         ExceptMessage;
-        Result := DP_OK;
+        { Drop the packet - do NOT report DP_OK. PacketHandler threw, so the
+          Move() write-back never ran and lpData still holds the raw bytes
+          dp3.Receive delivered.
+          TotalA.exe validates nothing about a subpacket payload, so DP_OK gets
+          that dispatched, which has crashed clients.
+          TA already treats DPERR_NOMESSAGES as "queue empty this tick".
+          datachanged is a FIELD, not a local, so it leaks into the next packet. }
+        datachanged := False;
+        Result := DPERR_NOMESSAGES;
         end;
     finally
       TLog.Flush;

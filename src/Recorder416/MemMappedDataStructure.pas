@@ -31,7 +31,11 @@ type
   MKChatMem = record
     chat             : array [1..100] of char;
     NewData          : longint;
-    deathtimes       : array [1..10] of longint;
+    { longword, NOT longint: fed from LastMsgTimeStamp (timeGetTime), which exceeds
+      MaxInt after 24.9 days uptime - under -$R+ that store raised "Range check
+      error" in PacketHandler. Same 4 bytes, so the layout shared with tdraw is
+      unchanged. }
+    deathtimes       : array [1..10] of longword;
     tastatus         : longint;
     playernames      : array [1..10,1..20] of char;
     incomeM          : array [1..10] of single;
