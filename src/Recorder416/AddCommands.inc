@@ -65,11 +65,11 @@
   Commands.AddCommand( 'units', 'Reports unit count, only allowed while in replayer mode. Will now deliver divine punishment to versions which will report this during gameplay',
               '',0,
               [InGame], False, False, False, OnUnits);
-  Commands.AddCommand( 'take', 'When a reject screen for a player appears, an ally can use .take to claim the dropping player''s units and structures. ',
-              '',0,
+  Commands.AddCommand( 'take', 'When a reject screen for a player appears, an ally can use .take to claim the dropping player''s units and structures.  Name the player when more than one reject is open at a time. ',
+              ' [player]',0,
               [InGame], False, False, False, OnTake);
   Commands.AddCommand( 'takecmd', 'Same as .take, but includes the dropping player''s Commander giving you two of them to worry about and utilize. With Commander Dies: Game Ends settings, loosing any Commander loses you the game. Ctrl-C will also select all Commanders. ',
-              '',0,
+              ' [player]',0,
               [InGame], False, False, False, OnTake);
   Commands.AddCommand( 'baseoff', 'Disables prebuilt bases. The game must be re-hosted to enable reactivation. ',
               '',0,

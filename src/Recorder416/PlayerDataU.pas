@@ -98,7 +98,14 @@ type
       CanTake           : Boolean;
       IsAllied          : boolean;
       SharingLos        : boolean;
+      // Walk cursor for a take in progress on THIS player; 0 = idle.  Per
+      // target, so a claim on one dropped player cannot block another.
       TakeUnit          : Longword;
+      // Hand the commander (unit index 1) over at the END of the walk: in a
+      // commander-ends game TA wipes the owner a frame or two after it changes
+      // hands, destroying anything not transferred yet.
+      TakeCom           : Boolean;
+      TakeComDone       : Boolean;
 
     AlliedTo          : array [1..10] of boolean;
 

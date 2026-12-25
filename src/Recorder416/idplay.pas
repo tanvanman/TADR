@@ -176,12 +176,10 @@ type
 
   protected // command helpers & data
 
-    TakeStatus   : ( NoOneTaking,
-                     OtherPlayerTaking_OldVersion_99b2, OtherPlayerTaking_OldVersion_Pre99b2,
-                     OtherPlayerTaking, SelfTaking );
-    TakePlayer : string;
-    // counts the number of uncompleted takes pending
-    TakeRef : Integer;
+    // Players with a take walk in progress: only a "is there work for Receive
+    // to do" hint, the real state is TPlayerData.TakeUnit on each target.  No
+    // global "someone is taking" flag any more - arbitration is tdraw's job.
+    TakeActive : Integer;
 
     killunits    : string;
 
@@ -2706,38 +2704,10 @@ if assigned(chatview) then
           if AutoPauseAtStart and (player <> nil) and (player.IsServer) then
             AutoPauseAtStart := False;
 
-          // Fixup take status
-          case TakeStatus of
-            NoOneTaking, SelfTaking :
-              begin
-              if (FromPlayer.Name = TakePlayer) then
-                FromPlayer.CanTake := False;
-              end;
-            OtherPlayerTaking_OldVersion_Pre99b2 :
-              begin
-              // reset the take status & ref count
-              TakeRef := 0;
-              TakeStatus := NoOneTaking;
-              TakePlayer := '';
-              SendLocal( killunits, 0, true, true);
-              SendChatLocal( 'Sending killing packets');
-              end;
-            OtherPlayerTaking_OldVersion_99b2, OtherPlayerTaking :
-              begin
-              SendChatLocal(TakePlayer+' take claim released');
-              // make sure the take status is reset
-              TakeRef := 0;
-              TakeStatus := NoOneTaking;
-              TakePlayer := '';
-              end;
-            else
-              begin
-              SendChat( Players[1].Name+' has invalid take status ' +
-                        IntToStr(ord(TakeStatus))+' resetting to '+
-                       IntToStr(ord(NoOneTaking)));
-              TakeStatus := NoOneTaking;
-              end;
-          end;
+          // No take state to fix up here any more.  This was the only place
+          // that could clear the global TakeStatus latch, so a client that saw
+          // a '.take' and then got no 0x1b was locked out for the rest of the
+          // game.  Take state is per target now, cleared by its own walk.
           end;
         #$28 :begin  // player resources status
                a:=FromPlayer.LastTimeStamp-FromPlayer.Economy.LastTimeStamp;
@@ -3302,11 +3272,11 @@ try
 
     if MessageQueue.count <> 0 then
       lpidFrom := Players[GetGoodSource].ID
-    else if TakeStatus = SelfTaking then
+    else if TakeActive > 0 then
       begin
       for i := 1 to Players.Count do
-      if (TakeStatus = SelfTaking) and (Players[i].TakeUnit <> 0) then
-        begin 
+      if Players[i].TakeUnit <> 0 then
+        begin
         TLog.add(2,'inserting give data');
         lpidFrom := Players[i].ID;
 
@@ -3324,27 +3294,45 @@ try
         if UnitStatus[w - 1].DoneStatus = 0 then
           SendLocal( holdstring, 0, true, false); //copy it to here and change below to maxunits-2 from maxunits-1
 
-        if Players[i].TakeUnit >= maxunits-Longword(2) then
+        if Players[i].TakeComDone then
           begin
+          // The unit just handed over was the commander, so the walk is done.
           TLog.add(2,'rejecting');
           holdstring:='1234'+#$06;
           ip:=@holdstring[1];
           ip^ := Players[i].ID;
           holdstring:=#$1b+holdstring;
           sendlocal(holdstring,0,false,true);
-          // stop taking
-          Dec(TakeRef);
           Players[i].TakeUnit := 0;
+          Players[i].TakeCom := False;
+          Players[i].TakeComDone := False;
+          if TakeActive > 0 then
+            Dec(TakeActive);
+          end
+        else if Players[i].TakeUnit >= maxunits-Longword(2) then
+          begin
+          if Players[i].TakeCom then
+            begin
+            // Commander LAST: TA wipes the owner a frame or two after it
+            // changes hands, so the army has to be clear of them first.
+            Players[i].TakeComDone := True;
+            Players[i].TakeUnit := 1;
+            end
+          else
+            begin
+            TLog.add(2,'rejecting');
+            holdstring:='1234'+#$06;
+            ip:=@holdstring[1];
+            ip^ := Players[i].ID;
+            holdstring:=#$1b+holdstring;
+            sendlocal(holdstring,0,false,true);
+            Players[i].TakeUnit := 0;
+            if TakeActive > 0 then
+              Dec(TakeActive);
+            end;
           end
         else
           Inc( Players[i].TakeUnit );
-  //      SendLocal( holdstring, 0, true, false);
-  //      packetwaiting:=true;
-        end;
-      if (TakeRef = 0) and (TakeStatus = SelfTaking) then
-        begin
-        TakeStatus := NoOneTaking;
-        TakePlayer := '';
         end;
       end;
 

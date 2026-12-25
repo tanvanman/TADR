@@ -401,67 +401,68 @@ end;
 
 function TDPlay.OnTake( const Command : string; Sender : TPlayerData; params : TStringList ) : Boolean;
 var
-  i  : integer;
-  TimeStamp : Longword;
-  tmp : string;
+  i, target  : Integer;
+  targetName : string;
+  TimeStamp  : Longword;
 begin
 Result := True;
-if Sender.IsSelf then
+
+// A peer's '.take' is not our business any more: tdraw (TakeClaim.cpp) elects a
+// single winner and only that client's command reaches here.  What used to be
+// in this branch was the bug - every observed '.take', from a teammate or from
+// an enemy, latched a global TakeStatus that gated all future takes and could
+// only be cleared by an 0x1b.  It caused 290 of the 675 failed takes across the
+// whole .tad corpus.
+if not Sender.IsSelf then
+  Exit;
+
+// '.take <player>'.  ParseParams splits on spaces unless the name was quoted.
+targetName := '';
+for i := 0 to params.Count-1 do
   begin
-  TimeStamp := timeGetTime-30000;    
-  for i :=1 to Players.Count do
-    begin
-    if Players[i].CanTake and
-       (Players[i].StartInfo.ID <> High(Longword)) and
-       (Players[i].LastMsgTimeStamp < TimeStamp) and
-       (TakeStatus = NoOneTaking) then
-      begin
-      TakeStatus := SelfTaking;
-      Players[i].CanTake := False;
-      TakePlayer := Players[i].Name;
-      inc( TakeRef );
-      if (Command = 'takecmd') or (Sender.UnitsAliveCount <= 0) then
-        Players[i].TakeUnit := 1
-      else
-        Players[i].TakeUnit := 2;
-      SendChat( Players[1].Name +' taking '+Players[i].Name+'s units');
-      end;
-    end
-  end
-else if not Sender.IsSelf then
-  begin
-  if TakeStatus = SelfTaking then
-    begin
-    TakeStatus := OtherPlayerTaking;
-    SendChat(Players[1].Name +' aborting take claim');
-    end;
-  TakePlayer := Sender.Name;
-  TakeRef := 0;
-  if Sender.InternalVersion >= TADemoVersion_99b3_beta2 then
-    TakeStatus := OtherPlayerTaking
-  else if Sender.InternalVersion >= TADemoVersion_99b2 then
-    TakeStatus := OtherPlayerTaking_OldVersion_99b2
-  else
-    TakeStatus := OtherPlayerTaking_OldVersion_Pre99b2;
-  if not Sender.EnemyChat then
-    begin
-    // new recorders knows not to give away units that isn't ready
-    // related to the .take bug were unfinished units were given and become finished instantly
-    killunits := '';
-    //  assert( maxunits >= 0);
-    for i := 0 to maxunits do
-      begin
-      //#$0B#$F6#$01#$DD#$05#$3C#$00#$92#$01# commander firing
-      if UnitStatus[Longword(i) + Sender.StartInfo.ID].donestatus > 255 then
-        begin
-        tmp := #$0B#$F6#$01#$00#$00#$18#$79#$92#$01;
-        setword (@tmp [2], Longword(i) + 1 + Sender.StartInfo.ID);
-        killunits := killunits + tmp;
-        end;
-      end;
-    //  sendlocal (killunits, 0, true, false);
-    end;
+  if targetName <> '' then
+    targetName := targetName + ' ';
+  targetName := targetName + params[i];
   end;
+
+TimeStamp := timeGetTime-30000;
+target := 0;
+for i := 1 to Players.Count do
+  begin
+  if Players[i].IsSelf then
+    Continue;
+  // $FFFFFFFF until launch: no unit block to walk yet.
+  if Players[i].StartInfo.ID = High(Longword) then
+    Continue;
+  if Players[i].TakeUnit <> 0 then
+    Continue;                      // already being walked
+  if targetName <> '' then
+    begin
+    // Named, so already vetted by tdraw against live engine state.
+    if not SameText( Players[i].Name, targetName ) then
+      Continue;
+    end
+  else
+    begin
+    // Bare '.take', so possibly no tdraw in front of us.  Keep a conservative
+    // gate so dplayx is never wide open on its own.
+    if Players[i].LastMsgTimeStamp >= TimeStamp then
+      Continue;
+    if not (Players[i].CanTake or Players[i].IsAllied) then
+      Continue;
+    end;
+  target := i;
+  Break;
+  end;
+
+if target = 0 then
+  Exit;
+
+Players[target].TakeCom := (Command = 'takecmd') or (Sender.UnitsAliveCount <= 0);
+Players[target].TakeComDone := False;
+Players[target].TakeUnit := 2;     // index 1 is the commander; it goes last
+Inc( TakeActive );
+SendChat( Players[1].Name +' taking '+Players[target].Name+'s units');
 end;
 
 function TDPlay.OnKill( const Command : string; Sender : TPlayerData; params : TStringList ) : Boolean;
