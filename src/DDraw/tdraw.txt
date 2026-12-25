@@ -10,10 +10,26 @@ and later support was provided by Rime.
 The present release includes contributions from Axle, FunkyFresh, tagROCK and TAG_Venom, and owes a debt to TAG_Venom for extensive testing and critical feeback, and to Gamma and Wotan for further testing and feature suggestions.
 
 
+RECORDER BUILDS
+
+Each release .zip has two builds of the recorder DLL under the same file name.  They have the same features and
+fixes, and differ only in encryption:
+
+  beside tdraw.dll                  With encryption, to make cheating harder.  Other programs can't read
+                                    enemy positions from the network traffic, and a recording can't be
+                                    read until its game ends.  Built from private source.
+  recorder-without-encryption\      Without it.  Built from the public source in src/Recorder416.
+
+The mod's maintainer chooses which one to distribute.  Give every player of a mod the same one: VerCheck
+reports a difference between the two, and players without encryption weaken it for others in their game.
+If you are a player, keep the one your mod came with.
+
+
 CONFIGURATIONS
 
 The release .zip files are annotated with a build configuration tag: "tdraw-<config>.zip".  Each zip
-carries tdraw.dll together with that mod's recorder DLL.  The configurations are:
+carries tdraw.dll together with that mod's recorder DLL, in two builds (see RECORDER BUILDS above).
+The configurations are:
 
   tdraw-prota.zip        ProTA.  The mainline build
   tdraw-escalation.zip   TA:Escalation

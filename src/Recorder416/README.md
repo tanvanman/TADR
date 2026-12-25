@@ -3,6 +3,16 @@
 This directory builds the TA Demo Recorder that the TAF mods use: `tplayx.dll`, `eplayx.dll` for
 Escalation, `zplayx.dll` for TA Zero and `bplayx.dll` for BTA.
 
+## Two builds: with and without encryption
+
+The DLLs built here don't encrypt anything. [`prebuilt/recorder`](../../prebuilt/recorder/README.md) has
+builds of the same recorder with encryption that makes cheating harder; that part of the source is private.
+Release zips hold both, and the mod's maintainer chooses one. That page says how they differ and how to
+tell them apart.
+
+Both must have the same version in a release, and the same fixes. A fix made here has to go into the
+private source too, and the other way round.
+
 ## How it relates to `src/Recorder`
 
 The mods never moved past recorder 3.9.2.416, and that build's exact source was never committed.
@@ -23,13 +33,13 @@ You need Delphi 7 on Windows. Double-click `build_recorder.cmd`, or:
 
 ```powershell
 .\build_recorder.ps1                     # all seven, version = today
-.\build_recorder.ps1 2026.12.26.1        # a given version; the fourth part is optional
+.\build_recorder.ps1 2026.12.26          # a given version; a fourth part is optional
 .\build_recorder.ps1 -Only prota         # one configuration
 .\build_recorder.ps1 -Delphi 'E:\Delphi7\Bin'
 ```
 
 - The DLLs go to `dist\<config>\`, with `dist\VERSION` and `dist\manifest.csv`. Commit these: the CI
-  runners have no Delphi 7.
+  runners have no Delphi 7, so releases package the committed files.
 - The symbol maps go to `output\<config>\`, which git ignores. Keep them if you want to turn a crash
   address into a source line.
 - The same source and version always give the same bytes, so anyone can check a committed DLL.

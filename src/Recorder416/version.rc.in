@@ -3,7 +3,7 @@
  * build_recorder.ps1 substitutes the @TOKENS@ and compiles this with brcc32:
  *     @VER_COMMA@  numeric FILEVERSION,  e.g. 2026,8,9,0
  *     @VER_DOT@    base version string,  e.g. 2026.8.9.0   (FOUR components)
- *     @VER_TAG@    per-mod suffix,       e.g. -esc
+ *     @VER_TAG@    per-mod suffix,       e.g. -esc-noenc
  *     @MODNAME@    human mod name,       e.g. Escalation
  *
  * Scheme matches tdraw.dll exactly (src/DDraw/ddraw.rc): BASE_VERSION is four

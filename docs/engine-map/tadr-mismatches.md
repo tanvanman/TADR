@@ -48,7 +48,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [11](#11-places-patched-twice) | `WeaponsExpand.pas`, `GUIEnhancements.pas`, `UnitLimit.pas` | overwrite patches of `tdraw.dll` | **In the source only**\*: a crash when weapons load, or no reload bars. The shipped recorder overwrites only the unit limit, which matters only if the ini doesn't set it |
 | [12](#12-harmless) | several | wrong names, unused declarations | No |
 
-\* **The recorder DLLs in `src/Recorder/dist` don't contain this code.** They are what `compile.yml` packages, and none of the seven holds these addresses [MEASURED 2026-12-18, recorder 2026.11.4]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from the Pascal files in this repository.
+\* **The shipped recorder DLLs don't contain this code.** `compile.yml` packages `prebuilt/recorder`, none of whose seven DLLs held these addresses [MEASURED 2026-12-18, recorder 2026.11.4], and `src/Recorder416/dist`, whose DLLs hold the same addresses as those [MEASURED 2026-12-25]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from `src/Recorder`.
 
 ## In `tdraw.dll`
 
@@ -110,7 +110,7 @@ Fix: hook `0x44606C` with 5 bytes (`test eax,eax`, `jne 0x446076`, `push esi`) a
 
 ## In the recorder's source
 
-Except for the unit limit in 11, none of these is in the recorder DLLs shipped from `src/Recorder/dist`; see the note under the summary.
+Except for the unit limit in 11, none of these is in the recorder DLLs that are shipped; see the note under the summary.
 
 ### 7. `FIRE_WEAPON` on a turret weapon
 

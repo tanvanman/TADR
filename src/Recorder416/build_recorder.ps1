@@ -71,6 +71,7 @@ if ($verDot.Split('.').Count -eq 3) { $verDot += '.0' }
 $verComma = $verDot.Replace('.', ',')
 
 # dll = the name that mod's TotalA.exe loads the recorder by
+# -noenc is added to the tag: prebuilt\recorder has the builds with encryption.
 $configs = @(
   [pscustomobject]@{ name='ota';        mod='OTA';        define='ModOTA';        tag='-ota';    dll='tplayx.dll' }
   [pscustomobject]@{ name='prota';      mod='ProTA';      define='ModProTA';      tag='-prota';  dll='tplayx.dll' }
@@ -129,7 +130,7 @@ try {
     New-Item -ItemType Directory -Force -Path $work, $target | Out-Null
 
     $rc = $template.Replace('@VER_COMMA@', $verComma).Replace('@VER_DOT@', $verDot).
-                    Replace('@VER_TAG@', $c.tag).Replace('@MODNAME@', $c.mod)
+                    Replace('@VER_TAG@', "$($c.tag)-noenc").Replace('@MODNAME@', $c.mod)
     Set-Content -LiteralPath 'version.rc' -Value $rc -Encoding Ascii
     & $brcc32 version.rc | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "brcc32 failed for $($c.name)" }
@@ -147,7 +148,7 @@ try {
     $md5  = (Get-FileHash -LiteralPath $dll -Algorithm MD5).Hash.ToLower()
     $size = (Get-Item -LiteralPath $dll).Length
     $manifest += [pscustomobject]@{
-      config = $c.name; file = $c.dll; version = "$Version$($c.tag)"; bytes = $size; md5 = $md5
+      config = $c.name; file = $c.dll; version = "$Version$($c.tag)-noenc"; bytes = $size; md5 = $md5
     }
     Write-Host ("  {0,-11} {1,-11} {2:N0} bytes  {3}" -f $c.name, $c.dll, $size, $md5)
   }
