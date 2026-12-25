@@ -2720,7 +2720,16 @@ if assigned(chatview) then
           // game.  Take state is per target now, cleared by its own walk.
           end;
         #$28 :begin  // player resources status
-               a:=FromPlayer.LastTimeStamp-FromPlayer.Economy.LastTimeStamp;
+               { LastTimeStamp is the SENDER's game tick from the 0x2C packet, not local time, so
+                 it goes BACKWARDS when an older 0x2C is processed after a newer one -- e.g. a
+                 backlog draining out of order after a network outage. Both fields are longword
+                 and a is integer, so the raw subtraction underflowed and overflow checking killed
+                 the recorder from inside TDPlay.Receive. a:=0 falls through the <180 test below
+                 to the same 120 default. }
+               if FromPlayer.LastTimeStamp > FromPlayer.Economy.LastTimeStamp then
+                 a:=FromPlayer.LastTimeStamp-FromPlayer.Economy.LastTimeStamp
+               else
+                 a:=0;
                if a<180 then
                  a:=120;
                pf:=@tmp[47];
