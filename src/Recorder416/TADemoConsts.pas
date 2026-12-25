@@ -11,9 +11,8 @@ uses
   {$DEFINE ModOTA}
 {$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}
 
-// NB the cheat-announcement gate (ModAnnounceCheats) is declared at the top of
-// idplay.pas, not here - a compiler-directive define is scoped to the unit that
-// declares it, and idplay.pas is where the two SendChat sites live.
+// NB the cheat announcement is no longer per-mod config - it is unconditional.
+// See the note at the top of idplay.pas.
 
 const
 { ---------------------------------------------------------------------------
@@ -27,48 +26,46 @@ const
      -DModTAZero  -DModBTA
   Defaults to ModOTA (the stock 'TA Patch' branding).
 
-  MOD_COMPRESS_DEMO mirrors the third hex edit: ProTA and Core Contingency ship
-  with hfoCompressed masked off, so their demo files are not NTFS-compressed.
+  MOD_COMPRESS_DEMO is False for EVERY mod as of 2026-08-22. It used to mirror the
+  third hex edit - ProTA and Core Contingency shipped with hfoCompressed masked
+  off - but that was a Linux/Wine compatibility fix that never got propagated to
+  the other mods, not a per-mod preference. It is no longer per-mod config.
 
   Values below were read out of each mod's SHIPPED recorder binary, not guessed
   (Delphi length-prefixed literals for the registry root and extension; the
   TEST mask in TGpHugeFile.RewriteEx for compression). The one exception is
   ModBTA - see its block.
   --------------------------------------------------------------------------- }
+  { NTFS per-file compression on the demo file - off everywhere, see above. }
+  MOD_COMPRESS_DEMO = False;
+
 {$IFDEF ModProTA}
   MOD_REG_ROOT      = 'Software\ProTA\TA Demo';
   MOD_DEMO_EXT      = '.pro';
-  MOD_COMPRESS_DEMO = False;
 {$ENDIF}
 {$IFDEF ModEscalation}
   MOD_REG_ROOT      = 'Software\TA Esc\TA Demo';
   MOD_DEMO_EXT      = '.ted';
-  MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 {$IFDEF ModTwilight}
   MOD_REG_ROOT      = 'Software\TATwi\TA Demo';
   MOD_DEMO_EXT      = '.tad';
-  MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 {$IFDEF ModMayhem}
   MOD_REG_ROOT      = 'Software\TotalM\TA Demo';
   MOD_DEMO_EXT      = '.tmd';
-  MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 {$IFDEF ModTAZero}
   MOD_REG_ROOT      = 'Software\TA Zero\TAZ Demo';
   MOD_DEMO_EXT      = '.tzd';
-  MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 {$IFDEF ModBTA}
   MOD_REG_ROOT      = 'Software\BTA\TA Demo';
   MOD_DEMO_EXT      = '.bta';
-  MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 {$IFDEF ModOTA}
   MOD_REG_ROOT      = 'Software\TA Patch\TA Demo';
   MOD_DEMO_EXT      = '.tad';
-  MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 
 //  TADemoVersionStr = '0.99�3.3.%s';

@@ -41,7 +41,13 @@ filehandle := TGpHugeFile.CreateEx( FileName,
                                     FileAttributes,
                                     AccessMode[true],
                                     ShareFlags[IsWin9x]);
-Win32Check(filehandle.RewriteEx(1,1024,0,0,{$IFDEF ModProTA}[hfoBuffered]{$ELSE}[hfoBuffered,hfoCompressed]{$ENDIF},0) <> hfError);
+{ NTFS per-file compression is OFF for every mod (2026-08-22). It used to be on
+  everywhere except ProTA, which had it masked off by hex edit. That edit was a
+  Linux/Wine compatibility fix that simply never got propagated to the other mods -
+  not a ProTA-specific choice - so it is now the universal default. Note this call
+  is NOT adaptive: unlike TextFileU.pas, which asks SupportsCompression() what the
+  volume can do, it requested hfoCompressed unconditionally. }
+Win32Check(filehandle.RewriteEx(1,1024,0,0,FileFlags[MOD_COMPRESS_DEMO],0) <> hfError);
 HasFlushed := true;
 crc := 0;
 docrc := false;
