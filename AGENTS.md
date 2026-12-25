@@ -1,6 +1,6 @@
 # Working on TADR
 
-TADR changes a running `TotalA.exe`: `src/DDraw` builds `tdraw.dll` (C++), `src/Recorder` is the recorder (Delphi).
+TADR changes a running `TotalA.exe`: `src/DDraw` builds `tdraw.dll` (C++), `src/Recorder416` is the recorder the mods use and `src/Recorder` a later line of it that they don't (both Delphi; see [its README](src/Recorder416/README.md)).
 
 ## The engine map
 

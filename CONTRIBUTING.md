@@ -8,7 +8,7 @@ Pull requests are reviewed automatically, and each merged change that alters wha
 2. If changes are needed, push them or reply. The next review follows about 24 hours after your last push or reply. Replying without pushing is fine if you disagree.
 3. Once approved, it is merged and released. Some changes also wait for the maintainer: a first contribution, changes to workflows, build settings, scripts or binaries, new file, process, network or registry access, and changes to what is sent between players or recorded.
 
-Changes under `src/Recorder` are reviewed but never merged automatically.
+Changes under `src/Recorder` and `src/Recorder416` are reviewed but never merged automatically.
 
 ## One change per pull request
 

@@ -355,6 +355,8 @@ The pages explain these without naming where the function starts, or the Impure 
 > - **all or most of** `TAMemManipulations`, `InitCode_CoreExePatching`, `TA_MemoryLocations`, `InputHook`, `LOS_AllyPlayer`, `LOS_GUIText`, `LOS_MiniMapUnits`, `LOS_Radar`, `LOS_UpdateTables`, `MultiAILimit`, `PauseLock`, `SpeedHack`, `UnitLimit`, `Colors` and `ErrorLog_ExtraData`;
 > - **some of** `LOS_PlayerSeeUnit`, `LOS_extensions`, `COB_extensions`, `TAExceptionsLog`, `TA_FunctionsU` and `TA_MemoryConstants`.
 >
+> `src/Recorder416` is the source of the feature set the mods use. DLLs built from it contain the same 146 of the addresses named in the two source trees as the shipped ones do [MEASURED 2026-12-25 in the OTA and Escalation DLLs, shipped 2026.12.26]. Units it leaves out with `FeatureSet416`, such as `Builders` and `HealthBarMod`, are in its source only. In its `TA_MemoryConstants.pas`, `0x525BE8` is a comment: the place in the Boneyards exe of the pointer that is at `0x511DE8` in this one [SOURCE].
+>
 > A site listed for another `.pas` file exists in the source only. To be sure of one, look for its address, as four little-endian bytes, in `src/Recorder/dist`.
 
 ### Bytes the recorder checks for cheats
