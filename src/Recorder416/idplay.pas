@@ -427,7 +427,7 @@ var
 implementation
 
 uses
- mmsystem, registry,
+ mmsystem, registry, RecorderClock,
  shfolder,
  DPLobbyWrapper,
  uDebug, textdata,
@@ -609,10 +609,8 @@ if IsRecording then
     begin
     SetLength( s, 5 );
     a:=integer(timeGetTime);
-    b:=a-integer(prevtime);
-    prevtime:=a;
-    if b<0 then
-      b:=b+1000*60*60*24;                   //kl24 fix
+    b:=RecorderTimeDelta(Longword(a), prevtime);
+    prevtime:=Longword(a); // Preserve high uptime bits with range checks enabled.
     s[3] := char(b and $ff);                //tid sedan senaste
     s[4] := char(b shr 8);
 
@@ -2978,10 +2976,8 @@ assert(ToPlayer <> nil);
         begin
         SetLength( s, 5 );
         a:=integer(timeGetTime);
-        b:=a-integer(prevtime);
+        b:=RecorderTimeDelta(Longword(a), prevtime);
         prevtime:=longword(a);
-        if b<0 then
-          b:=b+1000*60*60*24;                   //kl24 fix
         s[3] := char(b and $ff);                //tid sedan senaste
         s[4] := char(b shr 8);
         s[5] := char(FromPlayer.playerindex);             //spelare som s�nde
