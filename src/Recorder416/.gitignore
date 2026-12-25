@@ -1,0 +1,6 @@
+# Written by build_recorder.ps1. dist/ is committed on purpose: see README.md.
+version.rc
+version.res
+output/
+dcu/
+!dist/
