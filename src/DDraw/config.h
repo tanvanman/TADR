@@ -45,6 +45,12 @@
 #error "FACTORY_PREQUEUE_ENABLE must be 0 or 1"
 #endif
 
+#ifndef LUA_WIDGETS_ENABLE
+#error "Each mod config must define LUA_WIDGETS_ENABLE"
+#elif LUA_WIDGETS_ENABLE != 0 && LUA_WIDGETS_ENABLE != 1
+#error "LUA_WIDGETS_ENABLE must be 0 or 1"
+#endif
+
 // Each mod explicitly opts in or out of automated extractor upgrades.
 #ifndef MEX_UPGRADE_ENABLE
 #error "Each mod config must define MEX_UPGRADE_ENABLE"

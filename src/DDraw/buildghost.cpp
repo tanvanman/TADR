@@ -974,8 +974,12 @@ void CBuildGhost::RenderNanoframeGhost()
         long my = ta->CurtMousePostion.y;
         if (mx < gs.left || mx >= gs.right || my < gs.top || my >= gs.bottom)
             return;
+#if LUA_WIDGETS_ENABLE
+        if (CameraSeesPastMap(ta)
+#else
         if (SmallMapCameraEnabled()
             && SmallMapViewport::Small(ta->MapSizeX,ta->MapSizeY,ta->GameScreenWidth,ta->GameScreenHeight)
+#endif
             && !SmallMapViewport::ContainsScreen({gs.left,gs.top,gs.right+1,gs.bottom+1},
                 ta->EyeBallMapXPos,ta->EyeBallMapYPos,ta->MapSizeX,ta->MapSizeY,mx,my))
             return;

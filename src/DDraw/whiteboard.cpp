@@ -255,8 +255,12 @@ void AlliesWhiteboard::LockBlit(char *VidBuf, int Pitch)
 	max_clip_x = SizeX-1;
 	max_clip_y = SizeY-1;
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+#if LUA_WIDGETS_ENABLE
+	if (ta && CameraSeesPastMap(ta))
+#else
 	if (ta && SmallMapCameraEnabled()
 		&& SmallMapViewport::Small(ta->MapSizeX, ta->MapSizeY, ta->GameScreenWidth, ta->GameScreenHeight))
+#endif
 	{
 		const RECT& r = ta->GameSreen_Rect;
 		const auto clip = SmallMapViewport::MapClip({r.left,r.top,r.right+1,r.bottom+1},
@@ -1579,8 +1583,12 @@ bool AlliesWhiteboard::IsInGameArea(LPARAM lParam)
 bool AlliesWhiteboard::IsInGameArea(LONG x, LONG y)
 {
 	TAdynmemStruct *Ptr = *(TAdynmemStruct**)0x00511de8;
+#if LUA_WIDGETS_ENABLE
+	if (CameraSeesPastMap(Ptr))
+#else
 	if (SmallMapCameraEnabled()
 		&& SmallMapViewport::Small(Ptr->MapSizeX, Ptr->MapSizeY, Ptr->GameScreenWidth, Ptr->GameScreenHeight))
+#endif
 	{
 		const RECT& r = Ptr->GameSreen_Rect;
 		return SmallMapViewport::ContainsScreen({r.left,r.top,r.right+1,r.bottom+1},

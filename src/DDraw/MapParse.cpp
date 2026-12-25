@@ -257,7 +257,7 @@ static void BuildMegamapPaletteSubset(MegamapPaletteSubset* out, const BYTE* pal
 	MegamapBuildPaletteSubsetFromMask(out, pal, used);
 }
 
-static void BuildMegamapPaletteSubsetFromImage(
+void BuildMegamapPaletteSubsetFromImage(
 	MegamapPaletteSubset* out,
 	const BYTE* pal,
 	const BYTE* bits,

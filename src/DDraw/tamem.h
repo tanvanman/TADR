@@ -293,7 +293,7 @@ typedef struct _GUIInfo
 	// at 0x4AA3CE; 0x4AA67B, 0x4AA7A9 and 0x4A9673 release it), and the text field being edited,
 	// which 0x49FC50 sets beside EditCaret.
 	int PressedGadgetIndex;
-	int field_68;
+	int HoveredGadgetIndex;  // the gadget under the pointer, or -1 (the unit information bar's read: 0x46ABA3)
 	int field_6C;
 	int field_70;
 	int EditCaret;   // the edited field's caret, a character offset (0x49FCD5, 0x4A0AB6, 0x4AB6E3)
@@ -306,6 +306,13 @@ typedef struct _GUIInfo
 	char field_AB6[532]; // 0xAB6..0xCCA
 	int GUIUpdated_b;
 }GUIInfo;
+// One GAF file TA has loaded from anims\ for its units: the name without its extension, and the file.
+struct GafBank
+{
+	char name[0x40];
+	void* data;
+};
+
 typedef struct _RaceSideData
 {
 	char name[30];
@@ -452,6 +459,30 @@ struct TopResourceBarCache
 	float fMaxMetalStorage;
 };
 
+// A download\*.tdf entry puts its unit on button `button` of build page `menu - 1` of its builder.
+// 0x42DCF0 reads them into records of five.
+#pragma pack(push, 1)
+struct DownloadEntry
+{
+	unsigned short builder;           // the builder's type
+	unsigned char menu, button;
+	char unit[32];
+	unsigned char rest;
+};
+struct DownloadRecord
+{
+	int count;                        // the entries read; the loader has no cap (0x42DE12), so a file with more than 5 overruns
+	DownloadEntry entries[5];
+};
+#pragma pack(pop)
+static_assert(sizeof(DownloadEntry) == 0x25 && sizeof(DownloadRecord) == 0xBD, "0x42DCF0's download records");
+
+// TAdynmemStruct::DesktopGUIState
+enum DesktopGUIStateMask
+{
+	DesktopGUI_ShowPageAgain = 0x10,  // the panel shows its unit's page again
+};
+
 struct TAdynmemStruct{
 	char data1[12];				// 0x0000
 	_TAProgramStruct * TAProgramStruct_Ptr;	// 0x000c
@@ -555,7 +586,7 @@ struct TAdynmemStruct{
 	// fit inside the map. Not in SortGridBuckets_p, so no area query visits it, and such units
 	// stamp no map tile -- see OFFMAP_AIRCRAFT.md.
 	SortGridBucket* OffMapBucket_p;   // 0x142B7
-	char data20b[0x10];               // 0x142BB
+	tagRECT MinimapClickRect;         // 0x142BB: where a click means a place on the map (0x498DA9)
 	tagRECT MinimapRect;//0x142CB
 	RadarPicStruct *RadarFinal; //0x142DB
 	RadarPicStruct *RadarMapped;  //0x142DF
@@ -589,7 +620,10 @@ struct TAdynmemStruct{
 	unsigned int UNITINFOCount_SignificantBitsCount;
 	unsigned int LoadedUNITINFOs;
 	UnitDefStruct *UnitDef;  //0x1439b 
-	char data26[0x440];
+	char data26[0x40C];
+	int GafBankCount;				//0x147ab: the GAF files TA has loaded for its units (anims\)
+	struct GafBank* GafBanks;		//0x147af
+	char data26b[0x2C];
 	_GAFSequence * radlogo; //0147DF
 	_GAFSequence * radlogohigh;
 	_GAFSequence * nuclogo ;//00147E7
@@ -600,7 +634,7 @@ struct TAdynmemStruct{
 	_GAFSequence * pathicon;		//0x148d3
 
 	//char data27[0x44];				//0x148d7
-	char data27[4];						//0x148d7
+	void* logos_GAF;					//0x148d7: textures\logos.gaf as loaded (0x4318F4)
 	_GAFSequence* _32xLogos;			//0x148db
 	char data27b[0x3c];					//0x148df
 
@@ -655,7 +689,10 @@ struct TAdynmemStruct{
 	//char data31[0x31];					//0x37efe
 	char data37efe[8];						//0x37efe
 	char GameOptionMask;					//0x37f06		DrawScoreBoard:0x80
-	char data37f07[40];						//0x37f07
+	char data37f07[0x14];					//0x37f07
+	unsigned int DesiredWidth;				//0x37f1b: the display mode asked for
+	unsigned int DesiredHeight;				//0x37f1f
+	char data37f23[12];
 
 	unsigned short SoftwareDebugMode;		//0x37f2f
 	unsigned int  NetworkDropoutTimeoutSec;  // dropout timeout seconds; default 30, range [30,300], set via -T cmd-line flag
@@ -699,8 +736,8 @@ struct TAdynmemStruct{
 	char data_33_post_b[0x0C];        // 0x391B3..0x391BF
 	unsigned int  Showranges;
 	unsigned int  bps;
-	unsigned int  field_391C7;
-	unsigned int  field_391CB;
+	unsigned int  DownloadRecordCount;     // 0x391C7
+	DownloadRecord* DownloadRecords;       // 0x391CB
 	char field_391CF[26];
 	GameingState *GameingState_Ptr; //0x391E9
 	void *LevelObjective; //0x391ED: the level's objective (its +0x88 dword arms the end tests)
@@ -1094,6 +1131,7 @@ enum UnitSelectState
 	UnitInSight_State        = 0x40,
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitOnBuildPage_State    = 0x00400000, // its panel shows a build page, not the orders; only TA's menus read it
 	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
 	UnitStructure_State      = 0x20000000  // FUN_00485a40 (0x485A9E): def bmcode 0, a structure
 };
@@ -1225,7 +1263,13 @@ struct UnitStruct {
   // 0xBA..0xBB: 16-bit order-controller pending-event mask (read at 0x43B7FE, cleared at 0x43B831).
   unsigned char data17_0;              // 0xBA: low byte of pending-event mask
   unsigned char BuildWorkFlags;        // 0xBB: high byte of pending-event mask; bit 0x80 set by Unit_BuildWork (0x41BA9D)
-  char data17_2[48];                   // 0xBC..0xEB
+  char data17_2[16];                   // 0xBC..0xCB
+  // What the unit information bar shows of the unit (0x46AC1E..0x46AC3C reads, 0x46B19B.. draws).
+  float EnergyMake;                    // 0xCC
+  float EnergyUse;                     // 0xD0
+  char data17_3[16];                   // 0xD4..0xE3
+  float MetalMake;                     // 0xE4
+  float MetalUse;                      // 0xE8
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -1883,8 +1927,8 @@ typedef struct _TAProgramStruct
 	OFFSCREEN *  SAVEMOUSE_2;
 	OFFSCREEN *  SAVEMOUSE_3;
 	int field_1CA;
-	int field_1CE;
-	int field_1D2;
+	int PointerByFlip;	// 1: the mouse thread runs (0x4C2CA0), and the flip (0x4C67C0) draws the pointer, not 0x4C2870
+	int PointerShown;	// for the first
 	int MouseThreadRunning;
 	int field_1DA;
 	int field_1DE;
@@ -2044,7 +2088,8 @@ enum UNITINFOMASK_0
 	canhover         = 0x1000,
 	hidedamage		 = 0x4000,
 	activatewhenbuilt = 0x40000,
-	antiweapons      = 0x20000000
+	antiweapons      = 0x20000000,
+	ownorderspage    = 0x80000000,  // page 0 of its build menu is its own, not the orders
 };
 enum UNITINFOMASK_1
 {
@@ -2278,6 +2323,7 @@ static_assert(offsetof(GUIInfo, TheActive_GUIMEM)             == 0x18,   "GUIInf
 static_assert(offsetof(GUIInfo, UIChange_f)                   == 0x60,   "GUIInfo.UIChange_f");
 static_assert(offsetof(GUIInfo, PressedGadgetIndex)           == 0x64,   "GUIInfo.PressedGadgetIndex");
 static_assert(offsetof(GUIInfo, EditCaret)                    == 0x74,   "GUIInfo.EditCaret");
+static_assert(offsetof(GUIInfo, HoveredGadgetIndex)           == 0x68,   "GUIInfo.HoveredGadgetIndex");
 static_assert(offsetof(GUIMEMSTRUCT, per_active)              == 0x00,   "GUIMEMSTRUCT.per_active");
 static_assert(offsetof(GUIMEMSTRUCT, ControlsAry)             == 0x04,   "GUIMEMSTRUCT.ControlsAry");
 static_assert(sizeof(GUI0IDControl)                           == 0x15B,  "gadget record stride");
@@ -2321,6 +2367,7 @@ static_assert(offsetof(TAProgramStruct, MouseEvents_Max)      == 0x186,  "TAProg
 static_assert(offsetof(TAProgramStruct, MOUSE_EVENTS)         == 0x18A,  "TAProgramStruct.MOUSE_EVENTS");
 static_assert(offsetof(TAProgramStruct, MouseEvents_Write)    == 0x18E,  "TAProgramStruct.MouseEvents_Write");
 static_assert(offsetof(TAProgramStruct, MouseEvents_Read)     == 0x192,  "TAProgramStruct.MouseEvents_Read");
+static_assert(offsetof(TAProgramStruct, PointerByFlip) == 0x1CE && offsetof(TAProgramStruct, PointerShown) == 0x1D2, "TAProgramStruct.PointerByFlip");
 static_assert(offsetof(WeaponStruct, EdgeEffectivnes)         == 0xD8,   "WeaponTypedef.edgeeffectiveness");
 static_assert(offsetof(TAdynmemStruct, NumProjectiles)        == 0x141F3, "PROJECTILES_ARRAY_Count");
 static_assert(offsetof(TAdynmemStruct, FeatureMapSizeX)       == 0x14233, "TNTMemStruct.TilesWidth");
@@ -2332,6 +2379,24 @@ static_assert(offsetof(TAdynmemStruct, SortGridBuckets_p)     == 0x1429F, "sort 
 static_assert(offsetof(TAdynmemStruct, SortGridCols)          == 0x142A3, "sort grid cols");
 static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-map bucket");
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
+static_assert(offsetof(TAdynmemStruct, MinimapClickRect)      == 0x142BB, "MinimapClickRect (data20b)");
+static_assert(offsetof(TAdynmemStruct, GafBankCount) == 0x147AB && offsetof(TAdynmemStruct, GafBanks) == 0x147AF, "TAdynmemStruct.GafBanks");
+static_assert(offsetof(TAdynmemStruct, radlogo)               == 0x147DF, "TAdynmemStruct.radlogo");
+static_assert(offsetof(TAdynmemStruct, logos_GAF)             == 0x148D7, "TAdynmemStruct.logos_GAF");
+static_assert(offsetof(TAdynmemStruct, DesiredWidth) == 0x37F1B && offsetof(TAdynmemStruct, DesiredHeight) == 0x37F1F, "TAdynmemStruct.DesiredWidth");
+static_assert(offsetof(TAdynmemStruct, SoftwareDebugMode)     == 0x37F2F, "TAdynmemStruct.SoftwareDebugMode");
+static_assert(offsetof(TAdynmemStruct, DownloadRecordCount) == 0x391C7 && offsetof(TAdynmemStruct, DownloadRecords) == 0x391CB, "TAdynmemStruct.DownloadRecords");
+static_assert(offsetof(TAdynmemStruct, ShowRangeUnitIndex)    == 0x37E9C, "TAdynmemStruct.ShowRangeUnitIndex");
+static_assert(offsetof(TAdynmemStruct, DesktopGUIState)       == 0x37EBE, "TAdynmemStruct.DesktopGUIState");
+static_assert(offsetof(TAdynmemStruct, BuildUnitID)           == 0x2CC4, "TAdynmemStruct.BuildUnitID");
+static_assert(offsetof(TAdynmemStruct, GameSreen_Rect)        == 0x37E27, "TAdynmemStruct.GameSreen_Rect");
+static_assert(offsetof(TAdynmemStruct, ScreenWidth) == 0x37E1F && offsetof(TAdynmemStruct, ScreenHeight) == 0x37E23, "TAdynmemStruct.ScreenWidth");
+static_assert(offsetof(GUIInfo, field_AB6)                    == 0xAB6, "GUIInfo.field_AB6");
+static_assert(offsetof(UnitDefStruct, GUINum) == 0x22E && offsetof(UnitDefStruct, bmcode) == 0x22F, "UnitDefStruct.GUINum");
+static_assert(offsetof(TAProgramStruct, Cursor)               == 0x1B2, "TAProgramStruct.Cursor");
+static_assert(offsetof(TAdynmemStruct, RaceSideDataAry)       == 0x37F5B - offsetof(RaceSideData, nameprefix), "TAdynmemStruct.RaceSideDataAry");
+static_assert(offsetof(UnitStruct, EnergyMake) == 0xCC && offsetof(UnitStruct, EnergyUse) == 0xD0
+	&& offsetof(UnitStruct, MetalMake) == 0xE4 && offsetof(UnitStruct, MetalUse) == 0xE8, "UnitStruct economy (data17_2 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
 static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");

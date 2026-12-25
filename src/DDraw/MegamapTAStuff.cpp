@@ -15,6 +15,9 @@
 
 
 #include "MegamapControl.h"
+#if LUA_WIDGETS_ENABLE
+#include "FloatingHud.h"
+#endif
 #include "PCX.H"
 
 #include "hook/etc.h"
@@ -36,14 +39,20 @@ namespace
 #if ALLIED_BUILD_QUEUE_ENABLE
 	const unsigned char kAlliedBuildOuterColor = 221;
 #endif
+#if !LUA_WIDGETS_ENABLE
 	const unsigned int kDrawBpsAddress = 0x00468380;
+#endif
 	typedef void (__stdcall* DrawBpsFn)(OFFSCREEN*);
 
 	void DrawBpsOverlay(OFFSCREEN* offscreen)
 	{
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		TAProgramStruct* program = *TAProgramStruct_PtrPtr;
+#if LUA_WIDGETS_ENABLE
+		DrawBpsFn drawBps = FloatingHud::DrawBps;
+#else
 		DrawBpsFn drawBps = reinterpret_cast<DrawBpsFn>(kDrawBpsAddress);
+#endif
 
 		const int localPlayerId = ta->LocalHumanPlayer_PlayerID;
 		PlayerInfoStruct* playerInfo = localPlayerId >= 0 && localPlayerId < 10
@@ -248,8 +257,12 @@ void MegamapTAStuff::LockBlit_TA (LPVOID lpSurfaceMem, int dwWidth, int dwHeight
 			(gametime % 0x1A5E0) / 1800,
 			(gametime % 0x1A5E0) % 1800 / 30);
 
+		int xOfs = 130;
 		int yOfs = (*TAProgramStruct_PtrPtr)->ScreenHeight - 34 - *((*TAProgramStruct_PtrPtr)->fontHandle);
-		DrawTextInScreen(&OffScreen, Textbuf, 130, yOfs, -1);
+#if LUA_WIDGETS_ENABLE
+		FloatingHud::ClearBottomLeft(&xOfs, &yOfs);
+#endif
+		DrawTextInScreen(&OffScreen, Textbuf, xOfs, yOfs, -1);
 	}
 
 	if ((*TAmainStruct_PtrPtr)->GameStateMask == gameingstate::SKIRMISH || 

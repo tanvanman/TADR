@@ -1106,12 +1106,12 @@ address	kind	name
 0x453010	function	Send_PacketPlayerState_1B
 0x453320	function	
 0x453360	function	
-0x4534E0	function	
+0x4534E0	function	DequeuePacket
 0x453640	function	
 0x4538F0	function	
 0x453A50	function	
 0x453C20	function	
-0x453D40	function	
+0x453D40	function	Packet_Dispatcher
 0x456030	function	
 0x456050	function	
 0x4560C0	function	Send_UnitBuildFinished
@@ -1674,7 +1674,7 @@ address	kind	name
 0x47CB60	function	
 0x47CBD0	function	
 0x47CC30	function	UNITS_RebuildFootPrint
-0x47D0E0	function	
+0x47D0E0	function	ClearMapTileOccupancy
 0x47D2E0	function	TestGridSpot
 0x47D820	function	TestGridSpotAI
 0x47D970	function	CanCloseOrOpenYard
@@ -1769,7 +1769,7 @@ address	kind	name
 0x482130	function	
 0x482270	function	
 0x4825B0	function	
-0x4827B0	function	
+0x4827B0	function	UpdateUnitSight
 0x482830	function	
 0x482910	function	
 0x482AC0	function	UNITS_RebuildLOS
@@ -1874,10 +1874,10 @@ address	kind	name
 0x48AB70	function	
 0x48AD30	function	
 0x48B090	function	UNITS_SetStateMask
-0x48B200	function	
-0x48B3F0	function	
-0x48B710	function	
-0x48B920	function	
+0x48B200	function	UnitMove_Serialize
+0x48B3F0	function	UnitMove_DeserializeAndUpdate
+0x48B710	function	Send_UnitStatAndMove_2C
+0x48B920	function	Receive_UnitStatAndMove_2C
 0x48BAE0	function	
 0x48BCB0	function	
 0x48BD00	function	DeselectAllUnits
@@ -3983,6 +3983,8 @@ address	kind	name
 0x512348	data	COBScriptHandler_End
 0x512358	data	TAMovementClassArray
 0x512990	data	OldMapName
+0x512AD8	data	PacketSizeTable
+0x512BC0	data	PacketStateMaskTable
 0x51E6B0	data	TAunitsCategory
 0x51F2D8	data	ScoreBoardRoll
 0x51FBA4	data	G_DESKTOP_GUI

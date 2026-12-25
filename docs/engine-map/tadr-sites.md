@@ -147,6 +147,7 @@ The same, up by one.
 | Address | What | TADR |
 |---|---|---|
 | `0x4FB368` | the jump to the import `SetTimer` (USER32) | `tamem.h` |
+| `0x4FC354` | import slot of `SetCursorPos`; its one call is `0x4C22FA`. [DISASSEMBLED 2026-12-21] | `FloatingHud.cpp` |
 | `0x4FC3D8` | import slot of `mciSendStringA`, from `WIN32.dll`, which this exe imports in place of WINMM | `HardCodeFunctions.cpp` |
 | `0x4FC4A5` | last pointer of the first order template (`0x4FC490`): its type name `Stop` | `ta info.txt` |
 | `0x4FC5D5` | order template `GetBuilt`, status `Under construction`, handler `0x402DA0` | `factory_prequeue_test.py` |
@@ -213,10 +214,12 @@ An order template is 25 bytes: the status text, the handler, the target marker's
 | Address | What is there | TADR |
 |---|---|---|
 | `0x4195DC` | **inside an instruction:** the last byte of the call at `0x4195D8`, which registers the command table `0x501FD0`. TADR names it as the end of the bytes it checks. The next instruction is `0x4195DD`; it starts the call that sets the fallback handler and its level (`0x4B78E0`) | `PatrolReclaimThreshold.h` |
+| `0x41AB62` | the build pages' handler `0x41AA00`, once the button names a type: `0x41AB62..0x41AB7F` tests the `bmcode` (`+0x22F`) of **the type the button names**, not the shown unit's. 0, a structure: it is placed on the map (order byte 14, `0x41AB89`); otherwise it is queued (`0x41ABBB`) [DISASSEMBLED 2026-12-21]. **Escalation's exe has other bytes here:** `0x41AB62..0x41AB8B` tests the `bmcode` of **the shown unit's type** (`main+0x37E9E`, the command panel's displayed type, [orders](orders.md)); not 0, a mobile builder, places the named type (order byte 14, `0x41AB8D`), and 0, a structure, queues it (`0x41AB83`, `je 0x41ABBB`) [DISASSEMBLED 2026-12-21, Escalation's `TotalA.exe`]. `HudBuildMenu.cpp` tells the two apart by the 11 bytes at `0x41AB62` | `HudBuildMenu.cpp` |
 | `0x41A0FB` | epilogue of the order buttons' handler `0x419BE0`, returning 1 | `UnitActions.pas` |
 | `0x41F31B` | `0x41F0A0`, which opens the end-of-mission screen (`ENDMSN.GUI`): a load of `main` | `PlayersSlotsExpand.pas` (not registered) |
 | `0x426AA5` | an epilogue, after `main+0x37EEE = 2` | `PipeScenario.cpp` |
 | `0x4281B5` | `0x426E80`, after the map's `.ota` is read (`0x435A20`) | `PlayersSlotsExpand.pas` (not registered) |
+| `0x42A010` | frees every sprite bank of the animation list (`main+0x147AB` its count, `main+0x147AF` its 0x44-byte records, the bank at `+0x40`) and the list. One caller, `0x49174C`, as the program ends [DISASSEMBLED 2026-12-21] | `HudWidgets.cpp` |
 | `0x444E4D` | `0x444CB0`, after `0x451180` | `PlayersSlotsExpand.pas` (not registered) |
 | `0x4455D9` | `0x4455B0`, which builds the battle room's player rows | `PlayersSlotsExpand.pas` (not registered) |
 | `0x449D71` | the battle room's set-up `0x449BB0`: the call of `0x45B660` | `sharedialog.cpp` |
@@ -227,8 +230,14 @@ An order template is 25 bytes: the status text, the handler, the target marker's
 | `0x45F1D0` | opens `GAMEOPTIONS.GUI`, the list of the game's settings (called at `0x460C5D`) | `ta info.txt` |
 | `0x464E50` | sets bit 2 and clears bit 4 of `main+0x3923B` | `TenPlayerReplay.cpp` |
 | `0x464E70` | asks `You're out! Continue Watching?` (`YESORNO.GUI`); nothing in the exe calls it | `ta info.txt` |
+| `0x46ABA3` | the bottom bar `0x46A860` reads the hovered build button (`main+0x581`), and from `0x46ABA9` the unit under the pointer (`main+0x2CBA`) [DISASSEMBLED 2026-12-21] | `tamem.h` |
+| `0x46AF56..0x46AF91` | the same bar's title for a unit: in a network game (`0x435100` gives 3), a type with bit 17 or 18 of its flags at `+0x245` shows its owner's name (player `+0x2B`) in place of its own [DISASSEMBLED 2026-12-21] | `HudWidgets.cpp` |
+| `0x46B78C..0x46B7BE` | the same bar for the feature under the pointer (`main+0x2CBC`, `0xFFFF` for none): one whose definition has bit 2 at `+0xFF` is named only while `main+0x3923B` bit 1, the debug mode, is set [DISASSEMBLED 2026-12-21] | `HudWidgets.cpp` |
 | `0x475066` | the 128 in `add edx,0x80` (`0x475064`), the side panel's width | `MinimapExpand.pas` (not registered) |
 | `0x491A75`, `0x491A7F`, `0x491A85` | `0x491A70` sets the screen back to 640×480 (`main+0x37E1F`, `+0x37E23`) | `MenuResolution.cpp` |
+| `0x494A72` | the 32 in `mov [esp+0x1C],0x20` (`0x494A6E`): the top of the Kills/Losses box `0x4948E0` [DISASSEMBLED 2026-12-21] | `FloatingHud.cpp` |
+| `0x494CE6`, `0x494D4A` | the same box's kills and losses: the player's words `+0x104` and `+0x106` while `main+0x37EF6` is 2, else `+0xFC` and `+0xFE` [DISASSEMBLED 2026-12-21] | `HudWidgets.cpp` |
+| `0x498DA9` | the minimap's click handler `0x498DA0` tests the press against the rectangle `main+0x142BB` (`0x4B6720` at `0x498DC0`) [DISASSEMBLED 2026-12-21] | `tamem.h` |
 | `0x4A1DFF`, `0x4A21FD` | the list box's drawing (`0x4A1B40`) reads the per-row flags at gadget `+0xD6` (set at `0x4A33B0`): a text row whose byte is 1, or a picture row whose bit 0 is set, is drawn grey. Its click handler (`0x4A3780`) never reads them, so a grey row can be selected `[DISASSEMBLED 2026-12-21]` | `PipeGui.cpp`, `ui.py` |
 | `0x4A3E83` | a list box scrolling by itself: the redraw (`0x4A1B40`, `0x4A2BE0`) | `GuiMouseWheel.cpp` |
 | `0x4CF3CF` | the DirectSound buffer flags `0x92` in the instruction at `0x4CF3CB` | `ddraw.cpp`, `dddta.cpp` |

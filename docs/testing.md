@@ -116,6 +116,9 @@ machine in a live vote, and capturing a unit in a network game.
 - **The script interpreter**: `run_cobvm_tests.py --help` for fuzzing it (Windows).
 - **A DLL you built**: `verify_drawn_move_build.py` and `verify_mex_upgrade.py` check that it has, or has not, a
   feature compiled in.
+- **The Lua widgets**: [src/widgets/test](../src/widgets/test/README.md) runs the widget host without the game. Its
+  widgets are in `src/widgets/test/widgets`, `src/widgets/test/panel` (pictures in `src/widgets/test/panel/images`),
+  `src/widgets/test/scale` and `src/widgets/test/art`.
 - **`vote-self`**: `vote_self_test.py --help`. It needs a two-player game you started yourself, on Windows.
 - **The tools**: `.agents/skills/tadr-drive/scripts/check.py` checks the tadr-drive skill against the tool, and
   `docs/engine-map/engine_map.py check` the engine map against the source.
