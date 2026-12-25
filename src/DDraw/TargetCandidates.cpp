@@ -17,6 +17,7 @@
 #include <new>
 
 #include "FunctionPatch.h"
+#include "ExtraWeapons.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -255,9 +256,7 @@ namespace
 	// (0x49AC0F, 0x49AC20, 0x49AC47, 0x49AB18) and NotToAir (0x49AD07) redirect can-engage's
 	// rejections, TABugFix's anti-nuke search mirrors 0x49D120 and reads. So does the recorder's:
 	// WeaponAimNTrajectory.pas redirects 0x49AA50 and 0x49AD07 and, with InterceptsOnlyList,
-	// retargets the call at 0x408B48 to its own anti-nuke search, which reads; MaxScriptSlots.pas
-	// enlarges the script object (0x485D74) and patches 0x4B08C0's slot code (0x4B08E5, 0x4B0923),
-	// which the script start runs inside the scan, and those stores stay in that script object.
+	// retargets the call at 0x408B48 to its own anti-nuke search, which reads.
 	// Four mods rewrite the scan's weapon loop ("Eliminate targetlocking"): Total Mayhem 11.3 and
 	// ProTA 4.8 in the patch lists their dplayx.dll loaders write before tdraw loads, TA Zero and
 	// Escalation in their exes. The rewrite calls the same 0x48A190 and 0x49ABB0, and its one store
@@ -719,6 +718,7 @@ namespace
 	// read: a few hundred bytes compared a scan, about ten scans a tick. Once either fails, the scan's
 	// requests walk the records for the rest of the process.
 	bool g_scanRefused;
+	int g_scanKind;   // the image ScanIsKnown() accepted: 1 stock, 2 the targetlocking rewrite
 
 	bool ScanUnchanged()
 	{
@@ -740,10 +740,12 @@ namespace
 	bool ScanIsKnown()
 	{
 		const char* which = "stock";
+		g_scanKind = 1;
 		BuildScanImage(false);
 		if (!ScanMatchesImage())
 		{
 			which = "targetlocking";
+			g_scanKind = 2;
 			BuildScanImage(true);
 		}
 		if (!ScanMatchesImage())
@@ -773,15 +775,23 @@ namespace
 	}
 
 	// Takes the scan's two call sites: the columns live from the scan's entry to its return, over
-	// the code that was read.
+	// the code that was read, and through what ExtraWeapons adds to it.
 	int __fastcall ScanCall(void* scanner, void* /*edx*/, int param)
 	{
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		const unsigned __int64 before = ColumnSources();
 #endif
+#if EXTRA_WEAPONS_ENABLE
+		void* const cursor = ExtraWeapons::ScanCursor(scanner);
+#endif
 		g_inScan = ScanUnchanged();
 		g_columns[0].record = g_columns[1].record = nullptr;
 		const int result = reinterpret_cast<ScanFn>(kScanAddr)(scanner, param);
+#if EXTRA_WEAPONS_ENABLE
+		// The scan gave targets to three weapons a unit; the others of the units it passed, here, with
+		// its columns: this moves no unit either.
+		ExtraWeapons::AfterScan(scanner, cursor, param, g_scanKind);
+#endif
 		g_inScan = false;
 		g_columns[0].record = g_columns[1].record = nullptr;
 #if TDRAW_TARGET_CANDIDATES_VERIFY
@@ -940,6 +950,11 @@ namespace TargetCandidates
 			InstallScan();
 		if (g_anyPatch.Installed())
 			InstallRadar();
+	}
+
+	int ScanKind()
+	{
+		return g_scanHooks[0] && g_scanHooks[1] ? g_scanKind : 0;
 	}
 
 	void Shutdown()

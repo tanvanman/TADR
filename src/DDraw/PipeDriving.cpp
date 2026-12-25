@@ -10,6 +10,8 @@
 #include "tamem.h"
 #include "tafunctions.h"
 #include "CameraBounds.h"
+#include "ExtraWeapons.h"
+#include "WeaponFiredExt.h"
 
 #include <windows.h>
 #include <sstream>
@@ -1010,6 +1012,11 @@ static const Command s_commands[] = {
 	{ "eye", PipeWhere::Any, 5000 },
 	{ "switches", PipeWhere::Any, 5000 },
 	{ "roster", PipeWhere::Play, 10000 },
+#if EXTRA_WEAPONS_ENABLE
+	{ "weapons", PipeWhere::Play, 10000 },
+	{ "fake_shot", PipeWhere::Any, 5000 },  // the battle room too
+	{ "fake_patch", PipeWhere::Any, 5000 }, // the menu, before a game loads its units
+#endif
 	{ "scenario_apply", PipeWhere::Play, 60000 },
 };
 
@@ -1157,6 +1164,26 @@ std::string PipeDriving::Execute(const std::string& line, PipePoint at, std::uni
 	}
 	if (cmd == "roster")
 		return Roster();
+#if EXTRA_WEAPONS_ENABLE
+	if (cmd == "weapons")
+	{
+		std::string which;
+		std::getline(iss, which);
+		return "OK " + ExtraWeapons::Describe(which);
+	}
+	if (cmd == "fake_patch")
+		return ExtraWeapons::PatchAsAnotherDll() ? "OK patched" : "ERR not patched";
+	if (cmd == "fake_shot")
+	{
+		unsigned shooter, target, slot, weapon;
+		if (!(iss >> shooter >> target >> slot >> weapon))
+			return "ERR fake_shot <shooter> <target> <slot> <weapon id> [<the payload's weapon id>]";
+		unsigned payload;
+		if (!(iss >> payload))
+			payload = weapon;
+		return WeaponFiredExt::SendShot(shooter, target, slot, weapon, payload) ? "OK sent" : "ERR not sent";
+	}
+#endif
 	if (cmd == "switches")
 		return Switches(iss);
 	if (cmd == "scenario_apply")

@@ -22,6 +22,7 @@ namespace ChatHijackId {
     constexpr unsigned char TakeClaim             = 0x30;  // TakeClaim.cpp
     constexpr unsigned char UnitIdentityDigest    = 0x31;  // UnitIdentity.cpp
     constexpr unsigned char ReplayEnd             = 0x32;  // TAF ordered replay completion fence
+    constexpr unsigned char ExtraWeaponFired      = 0x33;  // WeaponFiredExt.cpp: a shot of a weapon past a unit's third
 
     // ---- 0x40..0x5F : reserved for gameplay extensions ---------------------
     constexpr unsigned char FactoryControl        = 0x40;  // FactoryControl.cpp

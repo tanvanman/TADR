@@ -218,9 +218,8 @@ static unsigned int reloadTimeBuffProc(PInlineX86StackBuffer X86StrackBuffer)
 {
 	return VeterancyHack::GetInstance()->reloadTimeBuffProc(X86StrackBuffer);
 }
-unsigned VeterancyHack::reloadTimeBuffProc(PInlineX86StackBuffer X86StrackBuffer)
+unsigned VeterancyHack::reloadLevel(const UnitStruct* unit)
 {
-	UnitStruct* unit = (UnitStruct*)X86StrackBuffer->Edi;
 	const std::string& thresholdsStr = UnitDefExtensions::GetInstance()->getString(
 		unit->UnitType->UnitTypeID,
 		m_idxVetThresholds);
@@ -231,7 +230,11 @@ unsigned VeterancyHack::reloadTimeBuffProc(PInlineX86StackBuffer X86StrackBuffer
 	{
 		vetLevel = 16u;
 	}
-	X86StrackBuffer->Ecx = vetLevel;
+	return vetLevel;
+}
+unsigned VeterancyHack::reloadTimeBuffProc(PInlineX86StackBuffer X86StrackBuffer)
+{
+	X86StrackBuffer->Ecx = reloadLevel((const UnitStruct*)X86StrackBuffer->Edi);
 	X86StrackBuffer->rtnAddr_Pvoid = (LPVOID)0x49e48d;
 	return X86STRACKBUFFERCHANGE;
 }

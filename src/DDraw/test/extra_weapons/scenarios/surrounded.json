@@ -1,0 +1,119 @@
+{
+  "format": "ta-scenario/1",
+  "description": "A sturdy tower of eight lasers that fires at will, between two crowds of Fleas ordered to shoot at it. Hit all the time, its weapons 4 to 8 must not all turn on whoever hit it last: each picks its own target. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "west",
+      "owner": 1,
+      "at": [
+        2160,
+        1200
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 4,
+        "spacing": 40
+      },
+      "composition": [
+        {
+          "type": "ARMFLEA",
+          "count": 20
+        }
+      ],
+      "facing": 90,
+      "orders": [
+        {
+          "cmd": "attack",
+          "target": "tower"
+        }
+      ]
+    },
+    {
+      "id": "east",
+      "owner": 1,
+      "at": [
+        2520,
+        1200
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 4,
+        "spacing": 40
+      },
+      "composition": [
+        {
+          "type": "ARMFLEA",
+          "count": 20
+        }
+      ],
+      "facing": 270,
+      "orders": [
+        {
+          "cmd": "attack",
+          "target": "tower"
+        }
+      ]
+    }
+  ],
+  "units": [
+    {
+      "id": "tower",
+      "type": "ZXT8S",
+      "owner": 0,
+      "pos": [
+        2340,
+        1200
+      ],
+      "fire": "at_will"
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "tower"
+  }
+}

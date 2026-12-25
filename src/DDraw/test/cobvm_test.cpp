@@ -1,6 +1,6 @@
 // CobVm's offline test: CobVm.cpp as the DLL builds it, run on the engine's object layout with every
 // block it may touch -- the object, the statics, the animation, the model, a deep program's extension,
-// the script file -- flush against a page that faults, so a read or a write one byte outside a block
+// the records past the engine's eight, the script file -- flush against a page that faults, so a read or a write one byte outside a block
 // is caught where it happens. Every call runs twice from the same state: as the object would run it
 // (FAST while it is covered by the proof) and forced EXACT. The two must leave the same bytes and make
 // the same calls out. Windows only: VirtualAlloc guard pages and structured exceptions.
@@ -11,7 +11,9 @@
 //
 //   cobvm_test                       the fixed run: the same cases every time; exit 1 on a finding
 //   cobvm_test fuzz SECONDS [SEED]   random cases from SEED (else from the clock) for SECONDS
-//   cobvm_test repro MODE SEED       one case, verbose (MODE: gen asis load scribble)
+//   cobvm_test repro MODE SEED [more|eight]   one case, verbose (MODE: gen asis load scribble), on
+//                                    more than the engine's eight records or on them (else by the seed,
+//                                    as fuzz does)
 //     --corpus DIR   also every .cob file under DIR, a mod's scripts you extracted yourself (fuzz and
 //                    repro only: the fixed run uses its own files, the same every time)
 //     --out DIR      write the file of each finding there
@@ -37,6 +39,8 @@
 //   load       a built file with its header, tables or code broken at random
 //   scribble   a built file, its records written between calls as a saved game or the engine's
 //              interpreter would leave them
+//   ... more   (fixed run) the same cases again on objects with 10, 12 or 36 thread records, MORE
+//              THREADS in CobVm.h; the runs before it have the engine's eight
 //   sweep      (fixed run) every script of every pool file started, run and queried, a benign host:
 //              a case a script, on the file's one load
 #include "../CobVm.cpp"
@@ -849,7 +853,7 @@ struct Call
 };
 
 // An object's blocks; the model and the extension are not live when the case has none.
-enum { B_OBJECT, B_STATICS, B_ANIM, B_MODEL, B_DEEP, kBlocks };
+enum { B_OBJECT, B_STATICS, B_ANIM, B_MODEL, B_DEEP, B_MORE, B_WAITS, kBlocks };
 
 struct Obj
 {
@@ -857,11 +861,18 @@ struct Obj
 	Schedule sched;
 	int depth, cover, forceExact;
 	bool stopReported;
+	unsigned threads;
 	const Program* p;
 	MockHost host;
 	unsigned char* Base() const { return blk[B_OBJECT].base; }
 	int32_t* Ext() const { return blk[B_DEEP].live ? (int32_t*)blk[B_DEEP].base : nullptr; }
-	Vm MakeVm() { Vm v = { Base(), p, &sched, &host, Ext() }; return v; }
+	Record* More() const { return blk[B_MORE].live ? (Record*)blk[B_MORE].base : nullptr; }
+	Record& Rec(unsigned k) const { return k < kThreads ? *RecordAt(Base(), k) : More()[k - kThreads]; }
+	Vm MakeVm()
+	{
+		Vm v = { Base(), p, &sched, &host, Ext(), More(), blk[B_WAITS].live ? (uint32_t*)blk[B_WAITS].base : nullptr, threads };
+		return v;
+	}
 };
 
 struct Counts
@@ -879,8 +890,9 @@ Counts g_n;
 void CoverObj(Obj& o)
 {
 	o.cover = 0;
-	const char* why = Uncovered(o.Base(), *o.p, o.sched, o.Ext());
-	if (why && !o.sched.exact) HandOver(o.Base(), &o.sched);
+	const Vm vm = o.MakeVm();
+	const char* why = Uncovered(vm);
+	if (why && !o.sched.exact) HandOver(vm);
 	o.sched.exact = why ? 1 : 0;
 }
 
@@ -971,6 +983,7 @@ struct Setup
 	int32_t rate;
 	uint32_t reenterPm;
 	int benign;
+	unsigned threads;           // the object's records: the engine's eight at 0 and 8, else more
 };
 
 // The object as the engine's constructor 0x4B0610 and attach 0x4B0720 leave it, on guarded blocks.
@@ -978,6 +991,7 @@ bool MakeObj(Obj& o, const Program* p, const void* blob, const Setup& su, int fl
 {
 	memset(&o.sched, 0, sizeof o.sched);
 	o.depth = 0; o.cover = 1; o.forceExact = 0; o.p = p; o.stopReported = false;
+	o.threads = su.threads > kThreads ? su.threads : kThreads;
 	o.host.rng = Rng(hostSeed); o.host.obj = &o; o.host.hash = 1469598103934665603ull; o.host.n = 0; o.host.stopped = 0; o.host.unposed = false; o.host.looped = false;
 	o.host.benign = su.benign != 0; o.host.reenterPm = su.reenterPm; o.host.reentries = 0; o.host.excuse = (p->deep && su.noDeep) ? 8 : 0;
 	Rng f(su.fill);
@@ -1011,8 +1025,20 @@ bool MakeObj(Obj& o, const Program* p, const void* blob, const Setup& su, int fl
 	deep.live = false;
 	if (p->deep && !su.noDeep)
 	{
-		if (!BlockAlloc(deep, "deep", DeepBytes(*p), flushEnd)) return false;
+		if (!BlockAlloc(deep, "deep", DeepBytes(*p, o.threads), flushEnd)) return false;
 		memset(deep.base, 0, deep.size);   // CobInterpreter's calloc
+	}
+	Block &more = o.blk[B_MORE], &waits = o.blk[B_WAITS];
+	more.live = waits.live = false;
+	if (const unsigned past = o.threads - kThreads)
+	{
+		if (!BlockAlloc(more, "more", past * sizeof(Record), flushEnd)) return false;
+		memset(more.base, 0, more.size);
+		if (past > kSpareThreads)           // the tail's two have no room for waits (CobInterpreter's MakeThreads())
+		{
+			if (!BlockAlloc(waits, "waits", past * sizeof(uint32_t), flushEnd)) return false;
+			memset(waits.base, 0, waits.size);
+		}
 	}
 	return true;
 }
@@ -1031,10 +1057,10 @@ void Scribble(Obj& o, uint64_t seed)
 	static const uint32_t kSt[] = { 0, 0x01000000u, 0x02100000u, 0x02200000u, 0x02400000u, 0x02800000u };
 	const int mode = (int)r.below(4);   // 0, 1 plausible (what a save of a proven object holds), 2 mixed, 3 wild
 	const bool plausible = mode < 2;
-	for (unsigned k = 0; k < kThreads; ++k)
+	for (unsigned k = 0; k < o.threads; ++k)
 	{
-		if (r.pct(30)) { if (RecordAt(ob, k)->status) ++busy; continue; }
-		Record& rec = *RecordAt(ob, k);
+		Record& rec = o.Rec(k);
+		if (r.pct(30)) { if (rec.status) ++busy; continue; }
 		const bool wild = mode == 3 || (mode == 2 && r.pct(30));
 		rec.status = wild && r.pct(30) ? (r.pct(50) ? r.u32() : (kSt[r.below(6)] | (r.below(16) << (r.below(2) ? 0 : 20)))) : kSt[r.below(6)];
 		uint32_t pc = r.below(p.words + 1);
@@ -1064,13 +1090,13 @@ void Scribble(Obj& o, uint64_t seed)
 		{
 			rec.piece = (int32_t)r.below(p.pieces ? p.pieces : 1);
 			rec.axis = (int32_t)r.below(3);
-			rec.child = (int32_t)r.below(9) - 1;
+			rec.child = (int32_t)r.below(o.threads + 1) - 1;
 		}
 		else
 		{
 			rec.piece = r.pct(70) ? (int32_t)r.below(p.pieces + 2) - (r.pct(10) ? 1 : 0) : Extreme(r);
 			rec.axis = r.pct(70) ? (int32_t)r.below(4) : Extreme(r);
-			rec.child = r.pct(70) ? (int32_t)r.below(10) - 1 : Extreme(r);
+			rec.child = r.pct(70) ? (int32_t)r.below(o.threads + 2) - 1 : Extreme(r);
 		}
 		rec.mask = r.pct(50) ? r.below(8) : r.u32();
 		rec.callback = r.pct(50) ? 0 : r.u32();
@@ -1088,17 +1114,18 @@ void Apply(Obj& o, const Call& c)
 {
 	switch (c.kind)
 	{
-	case C_SAVE: Settle(o.Base(), &o.sched); break;
+	case C_SAVE: Settle(o.MakeVm()); break;
 	case C_LOADGAME:     // the load 0x487600: records written, schedule reset, covered at the next entry
 		o.host.excuse |= 2;
-		Settle(o.Base(), &o.sched);
+		Settle(o.MakeVm());
 		Scribble(o, c.sub);
 		memset(&o.sched, 0, sizeof o.sched);
+		if (o.threads > kThreads) RejoinCallers(o.MakeVm(), (uint32_t)c.sub);
 		o.cover = 1;
 		break;
 	case C_OTHER_INTERP: // the check build: HandOver, the engine's interpreter writes, covered again
 		o.host.excuse |= 2;
-		HandOver(o.Base(), &o.sched);
+		HandOver(o.MakeVm());
 		Scribble(o, c.sub);
 		o.cover = 1;
 		o.sched.exact = 1;
@@ -1125,6 +1152,9 @@ void SaveBlob(const char* tag)
 	if (!fopen_s(&f, path, "wb") && f) { fwrite(g_blob.data(), 1, g_blob.size(), f); fclose(f); }
 }
 
+// Whether the objects have more records than the engine's eight; MoreThreads() gives how many.
+bool g_more;
+
 // Prints the first three of each kind and key, with what repro needs.
 void Finding(const char* kind, const std::string& key, const char* fmt, ...)
 {
@@ -1138,7 +1168,7 @@ void Finding(const char* kind, const std::string& key, const char* fmt, ...)
 	++g_nFindings;
 	if (n <= 3)
 	{
-		printf("FINDING %s mode=%s seed=%llu file=%s :: %s\n", kind, g_mode, (unsigned long long)g_seed, g_file.c_str(), msg);
+		printf("FINDING %s mode=%s seed=%llu %s file=%s :: %s\n", kind, g_mode, (unsigned long long)g_seed, g_more ? "more" : "eight", g_file.c_str(), msg);
 		SaveBlob(kind);
 	}
 }
@@ -1553,15 +1583,19 @@ bool Compare(Snap& a, Obj& B, int ci, const Call& c, int aWasExact)
 {
 	static std::vector<unsigned char> settled;   // a scratch copy of A's object, kept between calls
 	settled.assign(a.blk[B_OBJECT].begin(), a.blk[B_OBJECT].end());
+	static std::vector<unsigned char> settledMore;
+	settledMore.assign(a.blk[B_MORE].begin(), a.blk[B_MORE].end());
 	Schedule s = a.sched;
-	Settle(settled.data(), &s);
+	const Vm vm = { settled.data(), B.p, &s, nullptr, nullptr, settledMore.empty() ? nullptr : (Record*)settledMore.data(), nullptr, B.threads };
+	Settle(vm);
 	const char* what = nullptr;
 	long off = -1;
 	int block = -1;
 	for (int i = 0; i < kBlocks && !what; ++i)
 	{
 		const Block& b = B.blk[i];
-		const unsigned char* x = i == B_OBJECT ? settled.data() : a.blk[i].data();
+		if (i == B_WAITS) continue;             // the schedule's, which EXACT does not keep
+		const unsigned char* x = i == B_OBJECT ? settled.data() : i == B_MORE ? settledMore.data() : a.blk[i].data();
 		if (!b.live || !b.size || !memcmp(x, b.base, b.size)) continue;
 		for (size_t k = 0; k < b.size; ++k) if (x[k] != b.base[k]) { what = b.name; off = (long)k; block = i; break; }
 	}
@@ -1605,7 +1639,8 @@ void RunCalls(const Program* p, const unsigned char* file, const std::vector<Cal
 				std::copy(A->blk, A->blk + kBlocks, B->blk);
 				B->p = A->p;
 				B->sched = pre.sched;
-				HandOver(B->Base(), &B->sched);
+				B->threads = A->threads;
+				HandOver(B->MakeVm());
 				B->sched.exact = 1;
 				B->forceExact = 1; B->depth = 0; B->cover = 0; B->stopReported = true;
 				B->host = pre.host;
@@ -1712,7 +1747,15 @@ struct CaseFile
 	CaseFile& operator=(const CaseFile&) = delete;
 };
 
-// One case of a mode, from its seed alone (and the pool).
+// The records an object gets in the runs with more than the engine's eight: a unit of up to three weapons,
+// of four, of sixteen.
+unsigned MoreThreads(uint64_t seed)
+{
+	static const unsigned kPools[] = { kThreads + kSpareThreads, kThreads + kSpareThreads + kWeaponThreads, kMostThreads };
+	return g_more ? kPools[Rng(seed).below(3)] : kThreads;
+}
+
+// One case of a mode, from its seed alone (and the pool, and g_more).
 void RunCase(const char* mode, uint64_t seed)
 {
 	g_seed = seed;
@@ -1751,6 +1794,7 @@ void RunCase(const char* mode, uint64_t seed)
 	const uint32_t rr = r.below(100);
 	su.rate = rr < 92 ? 30 : rr < 94 ? 0 : rr < 96 ? 1 : rr < 98 ? -1 : Extreme(r);
 	su.reenterPm = r.pct(50) ? 0 : 5 + r.below(40);
+	su.threads = MoreThreads(seed);
 	RunCalls(p, file.block.base, calls, su, flush, r.next());
 }
 
@@ -1778,6 +1822,7 @@ void RunSweep(const PoolFile& f)
 		su.numParts = (int)p.pieces;
 		su.rate = 30;
 		su.benign = 1;
+		su.threads = MoreThreads(script);
 		RunCalls(&p, file.block.base, calls, su, 1, script);
 	}
 }
@@ -1855,6 +1900,152 @@ template <size_t N> unsigned CheckBreakages(const char* mode, const Breakage (&l
 	return bad;
 }
 
+// MORE THREADS (CobVm.h), each rule by itself: how many a script file gets, which record a start takes
+// and when it is refused, that a signal, a CALL and a turn reach the ones past the eight, and that a
+// thread in one of those reaches no other's memory.
+struct PoolCase
+{
+	Obj o;
+	Block file;
+	Program* p;
+	std::vector<unsigned char> bytes;
+	PoolCase(const Cob& cob, unsigned threads)
+	{
+		g_nreg = 0;
+		bytes = cob.Bytes();
+		p = LoadFile(bytes, 1, file);
+		Setup su = {};
+		su.numParts = 2; su.rate = 30; su.benign = 1; su.threads = threads;
+		if (!p || !MakeObj(o, p, file.base, su, 1, 1)) { printf("the pool's own file does not load\n"); exit(3); }
+		Object3doStruct* const model = (Object3doStruct*)o.blk[B_MODEL].base;
+		memset(model + 1, 0, 2 * sizeof(PrimitiveStruct));      // MakeObj()'s pose is random
+	}
+	~PoolCase() { FreeObj(o); Free(p); BlockFree(file); }
+	PoolCase(const PoolCase&) = delete;
+	PoolCase& operator=(const PoolCase&) = delete;
+	int Run(const char* script)
+	{
+		Call c = {};
+		c.kind = C_BY_INDEX_BARE; c.script = Index(*p, script); c.now = 1;
+		return Entry(o, c);
+	}
+	int Turn(int32_t dt = 1) { Call c = {}; c.kind = C_TICK; c.dt = dt; return Entry(o, c); }
+	uint32_t Count() const { return *(uint32_t*)(o.Base() + kCount); }
+};
+
+unsigned CheckPool()
+{
+	unsigned bad = 0;
+	g_mode = "pool";
+	const auto is = [&bad](const char* what, long long got, long long want) {
+		g_file = what;
+		if (got == want) return;
+		Finding("POOL", what, "%s: %lld, not %lld", what, got, want);
+		++bad;
+	};
+
+	const struct { const char* script; unsigned threads; } kNamed[] = { { "AimPrimary", 10 }, { "AimWeapon3", 10 }, { "AimWeapon4", 12 },
+		{ "FireWeapon4", 12 }, { "QueryWeapon4", 10 }, { "AimWeapon9", 22 }, { "FireWeapon16", 36 }, { "AimWeapon17", 10 }, { "AimWeapon4x", 10 } };
+	for (const auto& n : kNamed)
+	{
+		Cob c;
+		c.pieces = { "base" };
+		c.Script(n.script); c.Return();
+		const std::vector<unsigned char> b = c.Bytes();
+		char why[96];
+		Program* p = Load(b.data(), b.size(), why, sizeof why);
+		is(n.script, p ? p->threads : 0, n.threads);
+		Free(p);
+	}
+
+	const unsigned CHILD = 5;           // the number of the script below
+	Cob c;
+	c.pieces = { "base", "gun" };
+	c.Script("Sleeper"); c.Sleep(1000000); c.Return();
+	c.Script("Marked"); c.Push(4); c.Op(OP_MASK); c.Sleep(1000000); c.Return();
+	c.Script("Kill"); c.Push(4); c.Op(OP_SIGNAL); c.Return();
+	c.Script("Waiter"); c.Turn(1, AX_Y, 0x4000, 0x4000); c.Op(OP_WAIT_TURN, 1, AX_Y); c.Return();
+	c.Script("Parent"); c.Op(OP_CALL, CHILD, 0); c.Return();
+	c.Script("Child"); c.Sleep(1000); c.Return();
+	for (unsigned threads : { 8u, 10u, 12u, 36u })
+	{
+		{
+			PoolCase t(c, threads);
+			unsigned started = 0;
+			while (started < 100 && t.Run("Sleeper")) ++started;
+			is("starts before a full pool refuses one", started, threads);
+			is("the count of a full pool", t.Count(), threads);
+			is("the object runs FAST", t.o.sched.exact, 0);
+			is("a turn with every thread asleep visits none", t.Turn(), 1);
+		}
+		{
+			PoolCase t(c, threads);
+			for (unsigned k = 0; k + 1 < threads; ++k) t.Run(k % 2 ? "Marked" : "Sleeper");
+			t.Run("Kill");
+			is("a signal ends the marked threads wherever they are", t.Count(), threads / 2);
+			t.Run("Sleeper");
+			is("the first free record is taken", t.o.Rec(1).status != 0, 1);
+		}
+		{
+			PoolCase t(c, threads);
+			for (unsigned k = 0; k < threads; ++k) t.Run("Waiter");
+			is("as many threads wait for a turn", t.Count(), threads);
+			is("a turn while they all wait visits none", t.Turn(), threads == 10 ? 0 : 1);
+			int turns = 0;
+			while (t.Count() && turns < 1000) { t.Turn(); ++turns; }
+			is("they all go on when it arrives", t.Count(), 0);
+			is("in the turns the turn takes", turns > 25 && turns < 35, 1);
+		}
+		{
+			PoolCase t(c, threads);
+			for (unsigned k = 0; k + 2 < threads; ++k) t.Run("Sleeper");
+			t.Run("Parent");
+			is("a CALL takes the last record", t.o.Rec(threads - 2).child, threads - 1);
+			for (int k = 0; k < 40; ++k) t.Turn();
+			is("and its caller goes on after it", t.Count(), threads - 2);
+		}
+		if (threads == kThreads) continue;
+		{
+			// a saved game: the caller among the eight waits on a record past them
+			PoolCase t(c, threads);
+			for (unsigned k = 0; k + 1 < kThreads; ++k) t.Run("Sleeper");
+			t.Run("Parent");
+			Record& caller = t.o.Rec(kThreads - 1);
+			is("the callee is past the eight", caller.child, kThreads);
+			is("the busy records past the eight", BusyMore(t.o.MakeVm()), 1);
+			const uint32_t waiting = caller.status;
+			const uint32_t callers = FreeCallers(t.o.MakeVm());
+			is("the save has it running", caller.status, 0x01000000u);
+			is("and marked", callers, 1u << (kThreads - 1));
+			RejoinCallers(t.o.MakeVm(), callers);
+			is("and it waits again after", caller.status, waiting);
+			// loaded where the others did not come back
+			FreeCallers(t.o.MakeVm());
+			memset(t.o.More(), 0, (threads - kThreads) * sizeof(Record));
+			*(uint32_t*)(t.o.Base() + kCount) = kThreads;
+			t.o.sched = Schedule();
+			t.o.cover = 1;
+			RejoinCallers(t.o.MakeVm(), callers);
+			t.Turn();
+			is("it goes on when its callee is lost", t.Count(), kThreads - 1);
+			is("and the object is FAST", t.o.sched.exact, 0);
+		}
+		{
+			// Locals() names words past a record's 32: in the last record they would be the heap's
+			PoolCase t(Locals(), threads);
+			const unsigned last = threads - 1;
+			for (unsigned k = 0; k < last; ++k) { t.o.Rec(k).status = 0x02400000u; t.o.Rec(k).sleep = 1000000; }
+			*(uint32_t*)(t.o.Base() + kCount) = last;
+			const std::vector<unsigned char> before((unsigned char*)t.o.More(), (unsigned char*)&t.o.Rec(last));
+			t.Run("XLocals");
+			is("a thread past the eight that leaves its record stops", t.o.host.stopped, 1);
+			is("and changed no neighbour", memcmp(before.data(), t.o.More(), before.size()), 0);
+			is("and its record is free", t.o.Rec(last).status, 0);
+		}
+	}
+	return bad;
+}
+
 void PrintCounts(const char* what, const Counts& n)
 {
 	printf("%s: %llu cases, %llu loaded (%llu FAST), %llu calls, %llu compared, %llu threads stopped, %llu cases ended looping\n", what,
@@ -1881,22 +2072,32 @@ int FixedRun(const std::vector<Built>& built)
 	bad += CheckBreakages("accepted", kAccepted, true);
 	printf("broken files: %u, each refused; %u odd but whole, each loaded\n", (unsigned)(sizeof kBroken / sizeof *kBroken),
 		(unsigned)(sizeof kAccepted / sizeof *kAccepted));
-	g_n = Counts{};     // the cases below, not the loads above
-	for (const PoolFile& f : g_pool) RunSweep(f);
-	PrintCounts("sweep", g_n);
-	for (const FixedMode& m : kFixed)
+	const unsigned pool = CheckPool();
+	bad += pool;
+	printf("the threads past the engine's eight: %s\n", pool ? "wrong" : "as they must be");
+	for (const bool more : { false, true })
 	{
-		const Counts before = g_n;
-		for (uint64_t s = 1; s <= m.cases; ++s) RunCase(m.mode, s);
-		char what[64];
-		_snprintf_s(what, sizeof what, _TRUNCATE, "%-8s seeds 1..%u", m.mode, m.cases);
-		PrintCounts(what, g_n - before);
+		g_more = more;
+		g_n = Counts{};     // the cases below, not the loads above
+		for (const PoolFile& f : g_pool) RunSweep(f);
+		PrintCounts(more ? "sweep, more" : "sweep", g_n);
+		for (const FixedMode& m : kFixed)
+		{
+			const Counts before = g_n;
+			for (uint64_t s = 1; s <= m.cases; ++s) RunCase(m.mode, s);
+			char what[64];
+			_snprintf_s(what, sizeof what, _TRUNCATE, "%-8s seeds 1..%u%s", m.mode, m.cases, more ? ", more" : "");
+			PrintCounts(what, g_n - before);
+		}
+		PrintCounts(more ? "total, more" : "total", g_n);
 	}
-	PrintCounts("total", g_n);
 	return Verdict(bad);
 }
 
 const char* const kFuzzModes[] = { "gen", "load", "scribble", "asis", "gen", "load" };
+
+// Half the seeds, in fuzz and in repro, run on more than eight records.
+bool MoreOf(uint64_t seed) { return (seed >> 1) & 1u; }
 
 int Fuzz(unsigned seconds, uint64_t seed)
 {
@@ -1904,7 +2105,10 @@ int Fuzz(unsigned seconds, uint64_t seed)
 	const ULONGLONG t0 = GetTickCount64();
 	uint64_t i = 0;
 	for (; GetTickCount64() - t0 < seconds * 1000ull; ++i)
+	{
+		g_more = MoreOf(seed + i);
 		RunCase(kFuzzModes[i % (sizeof kFuzzModes / sizeof *kFuzzModes)], seed + i);
+	}
 	PrintCounts("fuzz", g_n);
 	printf("seeds %llu..%llu; repro: cobvm_test repro MODE SEED (the same --corpus)\n", (unsigned long long)seed, (unsigned long long)(seed + i - 1));
 	return Verdict(0);
@@ -1962,6 +2166,7 @@ int main(int argc, char** argv)
 	if (!strcmp(pos[0], "repro") && pos.size() >= 3)
 	{
 		g_verbose = true;
+		g_more = pos.size() >= 4 ? !strcmp(pos[3], "more") : MoreOf(_strtoui64(pos[2], nullptr, 10));
 		RunCase(pos[1], _strtoui64(pos[2], nullptr, 10));
 		printf("findings %u\n", g_nFindings);
 		return g_nFindings ? 1 : 0;

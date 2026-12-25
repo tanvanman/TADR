@@ -28,6 +28,7 @@
 #endif
 
 #include "ddraw.h"
+#include "ExtraWeapons.h"
 #include "Profiler.h"
 
 #include <chrono>
@@ -360,19 +361,19 @@ namespace
 	ProjectileStruct* __stdcall FindAntiNukeTargetCircular(UnitStruct* unit, unsigned int weaponIndex)
 	{
 		weaponIndex &= 0xFFu;
-		if (!unit || weaponIndex >= 3u)
+		if (!unit)
 		{
 			return NULL;
 		}
 
 		const BYTE* unitBytes = reinterpret_cast<const BYTE*>(unit);
-		const unsigned int weaponOffset = weaponIndex * 0x1Cu;
-		if (unitBytes[weaponOffset + 0x1E] == 0)
+		const UnitWeaponSlot* slot = ExtraWeapons::Slot(unit, static_cast<int>(weaponIndex));	// null past the unit's count
+		if (!slot || slot->Stockpile == 0)   // no such slot, or an empty stockpile
 		{
 			return NULL;
 		}
 
-		WeaponStruct* weapon = *reinterpret_cast<WeaponStruct* const*>(unitBytes + weaponOffset + 0x10);
+		WeaponStruct* weapon = slot->Weapon;
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		if (!weapon || !ta || !ta->Projectiles || ta->NumProjectiles <= 0)
 		{

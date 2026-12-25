@@ -3,7 +3,7 @@
 // The units' COB scripts on our interpreter (CobVm.h), on the engine's own COB objects. The same
 // results as the engine's interpreter, call for call, but where the engine's interpreter reads or
 // writes memory its thread does not own, calls through a word a script wrote, or ends the game
-// (WHAT CHANGES). A unit whose scripts all sleep is not visited until
+// (WHAT CHANGES), and where a script has MORE THREADS than the engine's eight. A unit whose scripts all sleep is not visited until
 // one wakes, which keeps the cost of the checks at the engine's.
 //
 // THE ENGINE'S. Each unit with a script owns a COB object (unit+0x9A, 0x544 bytes, made by 0x485D40):
@@ -20,9 +20,19 @@
 // (CobVm::Uncovered); EXACT otherwise, every access the engine's at the engine's address (CobVm.h).
 // CobVm keeps every word of the object where the engine keeps it, so the engine's own readers (the
 // vtable's piece slots, the saved game) read it as theirs.
-//   * THE TAIL: each object carries, after the engine's 0x544 bytes, 68 bytes of its own: its script, the entries in
-//     progress on it, whether it is to be covered again, its turn schedule and the extension of a
-//     deep program (CobVm.h, THE DEEP STACK), allocated at its first entry. The size is the push at
+//   * MORE THREADS: with EXTRA_WEAPONS_ENABLE each object has ten thread records, and two more for each
+//     weapon past the third its script file has functions for (CobVm::ThreadsOf). The engine's eight
+//     stay where they are; the ninth and tenth are in the tail, and an object with more gets all past
+//     the eighth in one block, at its first entry. Nothing is allocated after that. The count at
+//     +0x53C counts them all. The saved game's own section of the object keeps the engine's layout and
+//     its eight records, with their count, and none of them waiting on one of the others, so that a
+//     build without this loads it and goes on with those eight; the others go in a
+//     section of their own beside it, only while one is busy ("Script%i threads", THE SAVED GAME in
+//     CobInterpreter.cpp).
+//   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
+//     entries in progress on it, whether it is to be covered again, its turn schedule, the extension of
+//     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, and its records past the
+//     eighth. The size is the push at
 //     0x485D73, its operand at 0x485D74. The constructor's call 0x485D88 writes the tail and zeroes
 //     the rest, the destructor body's call 0x485E33 lets go of the script and frees the extension.
 //     An object is covered at its first entry, and again at the first outermost entry after other
@@ -54,7 +64,8 @@
 //     getters and setters past index 20, which may start or query scripts from inside a running one --
 //     and RAND through 0x4B6C30 for every draw.
 //
-// WHAT CHANGES: nothing a script does, but where the engine's interpreter reads or writes memory its
+// WHAT CHANGES: nothing a script does, but that with MORE THREADS a start succeeds where the engine's
+// eight would refuse it, and but where the engine's interpreter reads or writes memory its
 // thread does not own, calls through a word a script wrote, or ends the game. A script whose stack passes 32 words, within the 128 and the waits CobVm.h's THE DEEP STACK
 // bounds (Escalation's armcrawl, armvcar and cordeci, in Detect): the engine's interpreter writes the
 // words past 32 over the unit's next records, and this one keeps them in the unit's own extension, so
@@ -88,12 +99,9 @@
 // engine's eight records. Developer measurements only; release builds leave it 0.
 //
 // Other code at these addresses: TADR's recorder jumps out of the getter 0x480776 and the setter
-// 0x480B26, which run as the vtable calls them, and calls the entries, which are ours. Its
-// MaxScriptSlots (IncScriptSlotsLimit in its ini) rewrites the object's size at 0x485D74 and sites in
-// the entries, the constructor, the allocator, the runner, the explode, the save and the load; its SaveGame splices
-// the save 0x4B1EC0 and the load 0x4B2040, which this does not check, but it applies only with
-// IncScriptSlotsLimit, whose write at 0x485D74 this does. So either changes code this checks: before
-// Install(), nothing is installed; after it, the first object made finds the change and every entry is the
+// 0x480B26, which run as the vtable calls them, and calls the entries, which are ours. A
+// DLL that changes code this checks (one that resizes the object at 0x485D74, say): before Install(),
+// nothing is installed; after it, the first object made finds the change and every entry is the
 // engine's own, so a script then runs on the engine's interpreter without this one's instruction
 // checks, its deep stack or its divide; the file's validation at its read (Loadable()) still applies.
 
@@ -104,4 +112,10 @@ namespace CobInterpreter
 
 	// Restores the engine's bytes.
 	void Shutdown();
+
+	// Whether a start on this COB object (UnitStruct::UnkPTR2) would find a thread free.
+	bool ThreadFree(const void* cob);
+
+	// How many threads it has, and how many of them are busy.
+	unsigned Threads(const void* cob, unsigned* busy);
 }

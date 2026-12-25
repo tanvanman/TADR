@@ -253,6 +253,22 @@ namespace
 		return false;
 	}
 
+	// tdraw's own ExtraWeaponFired (WeaponFiredExt.h): a shot of weapon 4 to 16, in a chat. In --codes and
+	// --lobby it is 533: 0x33 in a 0x05.
+	const unsigned kExtraShot = 0x533;
+	bool FromExtraShot(Bytes& m, unsigned from, bool game)
+	{
+		Bytes shot(0x24, 0);
+		if (game) { if (!FromShape(shot, 0x0D, from)) return false; }
+		else for (BYTE& b : shot) b = static_cast<BYTE>(EdgeByte());
+		if (shot[0x23] < 3 && !Chance(20)) shot[0x23] = static_cast<BYTE>(3 + R(14));
+		m.assign(65, 0);
+		m[0] = 0x05; m[2] = 0x33; Put(m, 3, 65, 2);
+		Put(m, 5, Chance(80) ? shot[0x19] : EdgeDword(), 2);
+		memcpy(&m[7], shot.data(), 0x24);
+		return true;
+	}
+
 	void SetBits(Bytes& m, unsigned bit, unsigned value, unsigned n)
 	{
 		for (unsigned i = 0; i < n && (bit + i) / 8 < m.size(); ++i)
@@ -341,7 +357,8 @@ namespace
 		if (!game && TA()->State_GUI_CallBack == 5) return;                          // loading
 		const unsigned code = codes[R(static_cast<unsigned>(codes.size()))];
 		Queued q = { Bytes(), from, to };
-		if (code >= 0x100) { if (!FromSystem(q.data, code, from)) return; q.from = 0; }
+		if (code == kExtraShot) { if (!FromExtraShot(q.data, from, game)) return; }
+		else if (code >= 0x100) { if (!FromSystem(q.data, code, from)) return; q.from = 0; }
 		else if (!(game && FromShape(q.data, code, from)) && !FromCorpus(q.data, code))
 		{
 			const unsigned length = PacketSizeTable[code] & 0xFFFF;

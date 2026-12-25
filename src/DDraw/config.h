@@ -261,16 +261,45 @@
 // Any other script past 32 words, or one that names a local past its 32, still
 // writes over the next script thread, as the engine does. Where a script reaches
 // one of those cases, a game with a player on a build without this interpreter
-// can desync: every player needs the same build. A mod whose ini sets the recorder's
-// IncScriptSlotsLimit runs its scripts on the engine's interpreter even where this is
-// 1: that rewrites the code this replaces (CobInterpreter.h). Every config_*.h must
+// can desync: every player needs the same build. Where another DLL
+// has changed the code this replaces, scripts run on the engine's interpreter even where
+// this is 1 (CobInterpreter.h). Every config_*.h must
 // define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
-//
 #ifndef COB_INTERPRETER_ENABLE
 #error "config_*.h must define COB_INTERPRETER_ENABLE"
 #endif
 #if COB_INTERPRETER_ENABLE != 0 && COB_INTERPRETER_ENABLE != 1
 #error "COB_INTERPRETER_ENABLE must be 0 or 1"
+#endif
+
+//
+// EXTRA_WEAPONS_ENABLE -- up to sixteen weapons a unit: Weapon4= to Weapon16= and
+// wN_badTargetCategory= in a unit's FBI (ExtraWeapons.h, docs/extra-weapons.md). It changes what
+// units can do, so every player needs the same build with the same value: a game with it and a
+// game without disagree on the checksum of each type that names a fourth weapon, and the engine
+// then leaves those types out of the game on every machine. It also gives every unit's script more
+// threads than the engine's eight: ten, and two for each weapon past the third (CobInterpreter.h, MORE
+// THREADS), so a stock unit whose script runs out of eight does more with it. It needs
+// COB_INTERPRETER_ENABLE and FAST_SIMULATION_ENABLE. For a unit with more than three
+// weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so every unit
+// keeps three where another DLL has patched that loop, the lob solver, the interceptor search's call
+// or the slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
+// WeaponAimNTrajectory with UseInterceptsOnlyList, WeaponsIDPatch); the recorder DLLs TADR ships
+// hold none of them. Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no
+// fallback here).
+#ifndef EXTRA_WEAPONS_ENABLE
+#error "config_*.h must define EXTRA_WEAPONS_ENABLE"
+#endif
+#if EXTRA_WEAPONS_ENABLE != 0 && EXTRA_WEAPONS_ENABLE != 1
+#error "EXTRA_WEAPONS_ENABLE must be 0 or 1"
+#endif
+// TargetCandidates.cpp stands at the weapon scan's calls and hands the scanned units on.
+#if EXTRA_WEAPONS_ENABLE && !FAST_SIMULATION_ENABLE
+#error "EXTRA_WEAPONS_ENABLE requires FAST_SIMULATION_ENABLE"
+#endif
+// The interpreter gives a unit the script threads its extra weapons need (CobInterpreter.h, MORE THREADS).
+#if EXTRA_WEAPONS_ENABLE && !COB_INTERPRETER_ENABLE
+#error "EXTRA_WEAPONS_ENABLE requires COB_INTERPRETER_ENABLE"
 #endif
 
 //

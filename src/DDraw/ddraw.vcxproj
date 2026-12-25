@@ -380,6 +380,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="ArenaCapacityFix.cpp" />
     <ClCompile Include="FunctionPatch.cpp" />
     <ClCompile Include="TargetCandidates.cpp" />
+    <ClCompile Include="ExtraWeapons.cpp" />
     <ClCompile Include="BuildWeaponSlotGuard.cpp" />
     <ClCompile Include="DebugPipeServer.cpp" />
     <ClCompile Include="PipeCatalogue.cpp" />
@@ -478,6 +479,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="ArenaCapacityFix.h" />
     <ClInclude Include="FunctionPatch.h" />
     <ClInclude Include="TargetCandidates.h" />
+    <ClInclude Include="ExtraWeapons.h" />
     <ClInclude Include="BuildWeaponSlotGuard.h" />
     <ClInclude Include="TransportedExplosions.h" />
     <ClInclude Include="TransportAnimations.h" />

@@ -17,7 +17,7 @@ enum PlayerPropertyMask;
 struct PlayerStruct;
 struct PlayerInfoStruct;
 struct UnitStruct;
-struct SavedGameReader;	// the engine's HAPIBANK reader, opaque: 0x4B4560, 0x4B48F0, 0x4B4800
+struct SavedGameReader;	// the engine's HAPIBANK, a saved game being read or written: 0x4B4560, 0x4B48F0, 0x4B4800
 struct UnitOrdersStruct;
 struct WeaponStruct;
 struct GameingState;
@@ -175,7 +175,7 @@ struct PlayerStruct
 struct WeaponStruct {
   char WeaponName[0x20];
   char WeaponDescription[0x40];
-  int Unkn1;                       // 0x60: Fire_CallBack
+  int FireCallback;                // 0x60: the function that fires the weapon, one of four (0x49D580, 0x49D9C0, 0x49DB70, 0x49DD60)
   int pDamageArray;                // 0x64
   // 0x68: the divisor in UNITS_FireProjectile_Ballistic @0049CE6A. It is ZERO
   // for WeaponsTypedefArray[0], the "no weapon" entry that an unarmed unit's
@@ -187,14 +187,19 @@ struct WeaponStruct {
   int ModelDebris;                 // 0x74
   GafAnimStruct *LandExplodeAsGFX;
   GafAnimStruct *WaterExplodeAsGFX;
-  char data4[0x54];
+  char data4[0x40];
+  float energypershot;             // 0xC0: what a shot costs. AutoAim wants the owner to hold as much (0x49E3F9) and pays it through 0x4012A0
+  float metalpershot;              // 0xC4: the same for metal (0x49E40C)
+  float minbarrelangle;            // 0xC8: in radians (stored at 0x42E738); the lob solver 0x49A890's last argument
+  char data4b[8];
   short Damage; //d4
   short AOE;
   float EdgeEffectivnes;
   short Range;
   short data5;
   unsigned int coverage;
-  char data6[0x26];
+  unsigned short reloadtime;       // 0xE4: in ticks
+  char data6[0x24];
   unsigned char ID;
   char data8[1];
   char RenderType;
@@ -851,7 +856,9 @@ struct ProjectileStruct {
 	short YTurn;
 	char data2a[0x16];          // 0x3C
 	UnitStruct *AttackerUnitPtr;// 0x52  set by engine in WEAPONS_ProjectileDamage
-	char data2b[0x10];          // 0x56
+	char data2b[0x0C];          // 0x56
+	unsigned short MuzzlePiece; // 0x62: the piece the shot left from (stored at 0x49C833); a burst's later rounds leave from it (0x49B7D6)
+	char data2c[2];             // 0x64
 	char myLos_PlayerID;        // 0x66
 	short int field_67;
 
@@ -947,8 +954,36 @@ static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::Method
 static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
 static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
 
+// A saved game in memory, being read or written: accounts by name, each with sections by name. The
+// functions that move data work on the open section of the open account.
+struct SavedGameSection {
+	int Type;						// 0x00: 1 a block of bytes (0x4B4B2E)
+	char* Name;						// 0x04: from the heap (0x4B4B27)
+	int Size;						// 0x08: 0x4B4BF0
+	int Position;					// 0x0C: where the next read or write starts (0x4B4C3E)
+	char* Data;						// 0x10
+};
+static_assert(sizeof(SavedGameSection) == 0x14, "a saved game's section is 20 bytes (0x4B4AD4)");
+struct SavedGameAccount {
+	char* Name;						// 0x00: from the heap (0x4B45E8)
+	char data04[4];
+	int SectionCount;				// 0x08: 0x4B4AA8
+	int OpenSection;				// 0x0C: an index, -1 for none (0x4B45F6)
+	char data10[4];
+	SavedGameSection* Sections;		// 0x14: 0x4B4AB2
+};
+static_assert(sizeof(SavedGameAccount) == 0x18, "a saved game's account is 24 bytes (0x4B458C)");
+struct SavedGameBank {
+	int AccountCount;				// 0x00: 0x4B456E
+	SavedGameAccount* Accounts;		// 0x04
+	int OpenAccount;				// 0x08: an index (0x4B460C)
+};
+struct SavedGameReader {
+	SavedGameBank* Bank;			// 0x00: 0x4B456A
+};
+
 // A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
-// recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
+// thread records, their count and the model's pointer follow it (CobVm.h). The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
 	char data0[4];
@@ -1093,7 +1128,10 @@ enum UnitSelectState
 	UnitValid2_State         = 0x20,
 	UnitInSight_State        = 0x40,
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
+	UnitDying_State          = 0x00004000,
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
+	UnitFireMask_State       = 0x00300000,
 	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
 	UnitStructure_State      = 0x20000000  // FUN_00485a40 (0x485A9E): def bmcode 0, a structure
 };
@@ -1102,14 +1140,28 @@ enum UnitSelectState
 // copies the def's weapon to +0x0C (0x49E0B0) and sets bit 4 of +0x1B; Standing_FireOrder
 // clears the targets of the slots with that bit (0x40313F) (engine/weapons.md, units.md).
 struct UnitWeaponSlot {
-  char data0[8];
+  unsigned short Target;       // 0x00: the target unit's index, or a ground point's x in map pixels
+  unsigned short TargetSpot;   // 0x02: 0x8000 when Target is a unit (with Target 0: no target); else the point's z, 0x8001 standing for -0x8000 (0x48A0A0)
+  void *AimAnswer;             // 0x04: the vtable 0x4FD6F0 of the two-dword object an aim script answers through; AimComplete is its second dword
   unsigned int AimComplete;    // 0x08: non-zero once the aim script has finished
   WeaponStruct *Weapon;        // 0x0C: written only by the slot init
-  char data10[6];
+  int ZOffset;                 // 0x10: how far the muzzle lies from the aim-from piece along the map's z, times 1.25 (0x49E0FB..0x49E11B)
+  unsigned short Reload;       // 0x14: ticks until the next shot
   unsigned short AimHeading;   // 0x16
   unsigned short AimPitch;     // 0x18
   unsigned char Stockpile;     // 0x1A: the stockpile count (Weapon1Dotte for slot 0)
-  unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0
+  unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0; UnitWeaponSlotFlags
+};
+
+// UnitWeaponSlot::Flags. The slot init 0x49E070 writes Present, the index and MayAcquire; AutoAim
+// 0x49E1A0 sets Aiming when it starts the aim script (0x49E3AB) and clears it when the target is
+// lost (0x49E1EA); 0x4898B0 and 0x489800 clear and set MayAcquire.
+enum UnitWeaponSlotFlags
+{
+	UWS_Aiming     = 0x01,   // an aim script was started for the present target
+	UWS_Present    = 0x02,   // the slot holds a weapon
+	UWS_IndexMask  = 0x0C,   // the slot's number, 0 to 2
+	UWS_MayAcquire = 0x10    // the slot may pick targets by itself
 };
 
 // Engine mover object pointed to by UnitStruct::Mover (+0x00), allocated as 0x2F bytes at 0x4862D8
@@ -1223,9 +1275,17 @@ struct UnitStruct {
 
   short Kills;
   // 0xBA..0xBB: 16-bit order-controller pending-event mask (read at 0x43B7FE, cleared at 0x43B831).
-  unsigned char data17_0;              // 0xBA: low byte of pending-event mask
-  unsigned char BuildWorkFlags;        // 0xBB: high byte of pending-event mask; bit 0x80 set by Unit_BuildWork (0x41BA9D)
-  char data17_2[48];                   // 0xBC..0xEB
+  union {
+    struct {
+      unsigned char data17_0;          // 0xBA: low byte of pending-event mask
+      unsigned char BuildWorkFlags;    // 0xBB: high byte of pending-event mask; bit 0x80 set by Unit_BuildWork (0x41BA9D)
+    };
+    unsigned short PendingEvents;      // 0xBA: the same two bytes as the word the engine reads and writes
+  };
+  // 0xBC..0xEB: the unit's resource object (0x4010B0 makes it: two 0x18-byte blocks). It is `this`
+  // of 0x4012A0, which pays a cost from the owner's stored energy and metal at once; its +0x30 is
+  // Owner_PlayerPtr1.
+  char ResourceObject[48];
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -2264,6 +2324,40 @@ static_assert(offsetof(UnitStruct, WeaponSlots)               == 0x04,   "UnitSt
 static_assert(offsetof(UnitStruct, Weapon1Dotte)              == 0x1E,   "UnitWeapons[0].Stockpile");
 static_assert(offsetof(UnitStruct, Data5_)                    == 0x58,   "UnitStruct weapon slots end");
 static_assert(offsetof(UnitStruct, UnitOrders)                == 0x5C,   "UnitStruct.UnitOrders");
+// ExtraWeapons.cpp runs the engine's weapon code for slots past the third from these.
+static_assert(offsetof(UnitWeaponSlot, Target)                == 0x00,   "UnitWeaponSlot.Target");
+static_assert(offsetof(UnitWeaponSlot, TargetSpot)            == 0x02,   "UnitWeaponSlot.TargetSpot");
+static_assert(offsetof(UnitWeaponSlot, AimAnswer)             == 0x04,   "UnitWeaponSlot.AimAnswer");
+static_assert(offsetof(UnitWeaponSlot, ZOffset)               == 0x10,   "UnitWeaponSlot.ZOffset");
+static_assert(offsetof(UnitWeaponSlot, Reload)                == 0x14,   "UnitWeaponSlot.Reload");
+static_assert(offsetof(UnitStruct, UnkPTR2)                   == 0x9A,   "UnitStruct script object");
+static_assert(offsetof(UnitStruct, PendingEvents)             == 0xBA,   "UnitStruct.PendingEvents");
+static_assert(offsetof(UnitStruct, ResourceObject)            == 0xBC,   "UnitStruct.ResourceObject");
+static_assert(offsetof(UnitStruct, Owner_PlayerPtr1)          == 0xEC,   "UnitStruct.Owner_PlayerPtr1");
+static_assert(offsetof(UnitStruct, ThisPlayer_ID)             == 0xF4,   "UnitStruct.ThisPlayer_ID");
+static_assert(offsetof(UnitStruct, LastDamageType)            == 0xF5,   "UnitStruct.LastDamageType");
+static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDefStruct.weapon1");
+static_assert(offsetof(UnitDefStruct, weapon3)                == 0x1F6,  "UnitDefStruct.weapon3");
+static_assert(offsetof(UnitDefStruct, wpri_badTargetCategory_MaskAryPtr) == 0x231, "UnitDefStruct bad-target masks");
+static_assert(offsetof(UnitDefStruct, wspe_badTargetCategory_MaskAryPtr) == 0x239, "UnitDefStruct bad-target masks end");
+static_assert(offsetof(UnitDefStruct, noChaseCategory_MaskAryPtr)        == 0x23D, "UnitDefStruct.noChaseCategory");
+static_assert(offsetof(UnitDefStruct, UnitTypeMask_0)         == 0x241,  "UnitDefStruct.UnitTypeMask_0");
+static_assert(offsetof(WeaponStruct, FireCallback)            == 0x60,   "WeaponTypedef fire function");
+static_assert(offsetof(WeaponStruct, energypershot)           == 0xC0,   "WeaponTypedef.energypershot");
+static_assert(offsetof(WeaponStruct, metalpershot)            == 0xC4,   "WeaponTypedef.metalpershot");
+static_assert(offsetof(WeaponStruct, minbarrelangle)          == 0xC8,   "WeaponTypedef.minbarrelangle");
+static_assert(offsetof(WeaponStruct, Range)                   == 0xDC,   "WeaponTypedef.range");
+static_assert(offsetof(WeaponStruct, reloadtime)              == 0xE4,   "WeaponTypedef.reloadtime");
+static_assert(offsetof(WeaponStruct, ID)                      == 0x10A,  "WeaponTypedef.ID");
+static_assert(offsetof(PlayerStruct, Units)                   == 0x67,   "PlayerStruct.Units");
+static_assert(offsetof(PlayerStruct, UnitsAry_End)            == 0x6B,   "PlayerStruct.UnitsAry_End");
+static_assert(offsetof(PlayerStruct, AiConfig)                == 0x74,   "PlayerStruct.AiConfig");
+static_assert(offsetof(PlayerStruct, AllyFlagAry)             == 0x108,  "PlayerStruct.AllyFlagAry");
+static_assert(offsetof(ProjectileStruct, MuzzlePiece)         == 0x62,   "ProjectileStruct.MuzzlePiece");
+static_assert(offsetof(ProjectileStruct, Inactive)            == 0x69,   "ProjectileStruct.Inactive");
+static_assert(offsetof(ProjectileStruct, data0_1)             == 0x04,   "ProjectileStruct position (three 16.16 dwords)");
+static_assert(offsetof(TAdynmemStruct, EndOfUnitsArray_p)     == 0x1435B,"TAdynmemStruct.EndOfUnitsArray_p");
+static_assert(offsetof(TAdynmemStruct, Weapons)               == 0x2CF3, "TAdynmemStruct.Weapons");
 static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
 static_assert(offsetof(TAdynmemStruct, BeginUnitsArray_p)     == 0x14357,"TAdynmemStruct.BeginUnitsArray_p");
 static_assert(offsetof(TAdynmemStruct, LevelObjective)        == 0x391ED,"TAdynmemStruct.LevelObjective");

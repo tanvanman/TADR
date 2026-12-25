@@ -1,0 +1,131 @@
+{
+  "format": "ta-scenario/1",
+  "description": "Towers with a laser in Weapon1, a commandfire weapon in Weapon4 and a shorter burst weapon in Weapon5. One is ordered to shoot at ground that only the laser reaches and has to go on; another at ground that all three reach, where the weapon that waits for its own order stays silent; the third has an enemy in reach. The last has no Weapon4 at all: the rounds of its burst leave from its muzzle all the same. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "far",
+      "type": "ZXT5",
+      "owner": 0,
+      "pos": [
+        2340,
+        1200
+      ],
+      "fire": "hold",
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            2590,
+            1200
+          ]
+        }
+      ]
+    },
+    {
+      "id": "near",
+      "type": "ZXT5",
+      "owner": 0,
+      "pos": [
+        2340,
+        1500
+      ],
+      "fire": "at_will"
+    },
+    {
+      "id": "near_foe",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2440,
+        1500
+      ]
+    },
+    {
+      "id": "close",
+      "type": "ZXT5",
+      "owner": 0,
+      "pos": [
+        2340,
+        900
+      ],
+      "fire": "hold",
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            2460,
+            900
+          ]
+        }
+      ]
+    },
+    {
+      "id": "burst",
+      "type": "ZXT5B",
+      "owner": 0,
+      "pos": [
+        2340,
+        1800
+      ],
+      "fire": "at_will"
+    },
+    {
+      "id": "burst_foe",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2440,
+        1800
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "far"
+  }
+}

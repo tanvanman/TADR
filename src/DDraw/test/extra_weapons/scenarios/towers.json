@@ -1,0 +1,111 @@
+{
+  "format": "ta-scenario/1",
+  "description": "Towers with an enemy in range each: ten lasers with Weapon2 and Weapon3 left out, all sixteen weapons, and one still under construction, which must not fire. From the Impure Patch's wpn-llt10. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        },
+        "ai": "off"
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "ten",
+      "type": "ZXT10",
+      "owner": 0,
+      "pos": [
+        2340,
+        1180
+      ]
+    },
+    {
+      "id": "ten_foe",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2470,
+        1180
+      ]
+    },
+    {
+      "id": "sixteen",
+      "type": "ZXT16",
+      "owner": 0,
+      "pos": [
+        2340,
+        1400
+      ]
+    },
+    {
+      "id": "sixteen_foe",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2470,
+        1400
+      ]
+    },
+    {
+      "id": "frame",
+      "type": "ZXT8",
+      "owner": 0,
+      "pos": [
+        2340,
+        960
+      ],
+      "nanoframe": 95
+    },
+    {
+      "id": "frame_foe",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2470,
+        960
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "ten"
+  }
+}

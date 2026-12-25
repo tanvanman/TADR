@@ -58,6 +58,10 @@ namespace
 	const DWORD VA_SAVE      = 0x004B1EC0u;
 	const DWORD VA_LOAD_CALL = 0x00487600u;     // and its load 0x4B2040
 	const DWORD VA_LOAD      = 0x004B2040u;
+	const DWORD VA_SECTION_FIND  = 0x004B4A80u; // thiscall(saved, name, make): the section's index, -1 for none
+	const DWORD VA_SECTION_SEEK  = 0x004B4C10u; // thiscall(saved, position), in the open section
+	const DWORD VA_SECTION_READ  = 0x004B4C80u; // thiscall(saved, to, bytes): the bytes read
+	const DWORD VA_SECTION_WRITE = 0x004B4CF0u; // thiscall(saved, from, bytes): the bytes written
 	const DWORD VA_CREATE_GATE    = 0x00485FA0u;    // the create 0x485F50's availability test: test [eax+0x241], 0x800000
 	const DWORD VA_CREATE_REFUSED = 0x004861BDu;    // where its je goes: the create returns null
 	const DWORD VA_CREATE        = 0x00485F50u;
@@ -192,6 +196,16 @@ namespace
 		char path[64];
 	};
 
+	// Whether objects get records past the engine's eight. The check build compares every call with the
+	// engine's interpreter, which has eight.
+#if EXTRA_WEAPONS_ENABLE && !TDRAW_COB_VERIFY
+#define COB_MORE_THREADS 1
+	const unsigned kTailRecords = kSpareThreads;
+#else
+#define COB_MORE_THREADS 0
+	const unsigned kTailRecords = 0;
+#endif
+
 	// After the object's engine bytes, 0x544, which VA_SIZE's push makes kObjectBytes + sizeof(Tail).
 	struct Tail
 	{
@@ -201,8 +215,14 @@ namespace
 		uint8_t bound;      // the first entry looked its script up (Bind(), once): BOUND_RUNS or BOUND_IDLE
 		Schedule schedule;
 		int32_t* deep;      // a deep program's extension (CobVm::DeepBytes), from the first entry on
+		Record* more;       // the records past the eighth, from the first entry on: `spare`, or in `block`
+		uint32_t* block;    // an object with more than `spare` holds: their Vm::waits, then the records
+		uint32_t threads;   // all the object's records, the engine's eight with them; 0 before the first entry
+#if COB_MORE_THREADS
+		Record spare[kTailRecords];
+#endif
 	};
-	static_assert(sizeof(Tail) == 68, "CobInterpreter.h gives the tail's size");
+	static_assert(sizeof(Tail) == 88 + kTailRecords * sizeof(Record), "a unit's tail grew: every unit pays for it");
 
 	DWORD s_bytes;                              // the object with its tail: VA_SIZE's push
 	__forceinline Tail* TailOf(unsigned char* cob) { return reinterpret_cast<Tail*>(cob + s_bytes - sizeof(Tail)); }
@@ -237,7 +257,7 @@ namespace
 	typedef void (__thiscall *DtorFn)(void* cob);
 	typedef void* (__stdcall *ReadFn)(const char* path, unsigned* size);
 	typedef void (__cdecl *FreeFn)(void* block);
-	typedef int  (__thiscall *StreamFn)(void* cob, void* stream);
+	typedef int  (__thiscall *StreamFn)(void* cob, SavedGameReader* saved);
 	typedef int32_t (__stdcall *RandFn)(int32_t n);
 
 	// ---- the engine's vtable, as the runner calls it -----------------------------------------------
@@ -651,6 +671,9 @@ namespace
 			}
 			free(t->deep);
 			t->deep = nullptr;
+			free(t->block);
+			t->block = nullptr;
+			t->more = nullptr;
 		}
 		reinterpret_cast<DtorFn>(VA_DTOR)(cob);
 	}
@@ -692,6 +715,34 @@ namespace
 		return t->bound == BOUND_RUNS && !t->script->released ? t->script->program : nullptr;
 	}
 
+	// The object's records past the eighth, made once, zeroed (free). Where the heap has no room for the
+	// block the object keeps the tail's two: like every allocation that fails here, that machine then
+	// runs differently from its peers.
+	void MakeThreads(Tail* t, const Program* p)
+	{
+		t->threads = kThreads;
+#if COB_MORE_THREADS
+		t->more = t->spare;
+		t->threads = kThreads + kTailRecords;
+		const unsigned past = p->threads - kThreads;
+		if (past <= kTailRecords)
+			return;
+		t->block = static_cast<uint32_t*>(calloc(past, sizeof(uint32_t) + sizeof(Record)));
+		if (!t->block)
+			return;
+		t->more = reinterpret_cast<Record*>(t->block + past);
+		t->threads = p->threads;
+#else
+		(void)p;
+#endif
+	}
+
+	__forceinline Vm VmOf(unsigned char* cob, Tail* t, const Program* p, Host* host)
+	{
+		Vm vm = { cob, p, &t->schedule, host, t->deep, t->more, t->block, t->threads };
+		return vm;
+	}
+
 	// FAST when the program runs on the object as it is (CobVm::Uncovered), EXACT otherwise. A deep
 	// program's extension is made here, once, zeroed, so a word read before it is written reads the same
 	// on every machine. Without one the object runs EXACT and stops a thread at its 33rd word: a machine
@@ -703,18 +754,15 @@ namespace
 		if (t->bound == BOUND_NOT)
 			Bind(cob, t);
 		const Program* p = ProgramOf(t);
+		if (p && !t->threads)
+			MakeThreads(t, p);
 		if (p && p->deep && !t->deep)
-			t->deep = static_cast<int32_t*>(calloc(1, DeepBytes(*p)));
-		const char* why = p ? Uncovered(cob, *p, t->schedule, t->deep) : "no program";
+			t->deep = static_cast<int32_t*>(calloc(1, DeepBytes(*p, t->threads)));
+		const Vm vm = VmOf(cob, t, p, nullptr);
+		const char* why = p ? Uncovered(vm) : "no program";
 		if (why && !t->schedule.exact)
-			HandOver(cob, &t->schedule);
+			HandOver(vm);
 		t->schedule.exact = why ? 1 : 0;
-	}
-
-	__forceinline Vm VmOf(unsigned char* cob, Tail* t, const Program* p, Host* host)
-	{
-		Vm vm = { cob, p, &t->schedule, host, t->deep };
-		return vm;
 	}
 
 	// ---- the entries -------------------------------------------------------------------------------
@@ -889,23 +937,127 @@ namespace
 
 	// ---- the saved game ------------------------------------------------------------------------------
 
-	// The saved game reads the records: the sleeps the skipped turns owe, taken off first.
-	int __fastcall SaveScripts(unsigned char* cob, void*, void* stream)
+	//
+	// THE SAVED GAME. The engine writes an object in a section "Script%i" (0x48771F): the file's checksum,
+	// the eight records, the count, the statics and the pieces, in exactly the bytes its load wants
+	// (0x4B207E), or it leaves the unit as its Create made it. So that section stays the engine's, its
+	// count that of the eight and none of them waiting on another record, and the records past them go in one of their own, "Script%i threads",
+	// which a build without them never asks for: SavedThreads, then the records, their completions 0 as
+	// the engine saves its own (0x4B1F05). It is written only while one of them is busy.
+
+	struct SavedThreads
 	{
-		if (s_layout == LAYOUT_OURS)
-			Settle(cob, &TailOf(cob)->schedule);
-		return reinterpret_cast<StreamFn>(VA_SAVE)(cob, stream);
+		uint32_t version;           // 1
+		uint32_t records;           // how many follow
+		uint32_t callers;           // FreeCallers(): the eight's that wait on one of these
+	};
+
+	typedef int (__thiscall *SectionFindFn)(SavedGameReader* saved, const char* name, int make);
+	typedef void (__thiscall *SectionSeekFn)(SavedGameReader* saved, int position);
+	typedef int (__thiscall *SectionMoveFn)(SavedGameReader* saved, void* data, int bytes);
+
+	// Opens the section beside the open one, "<its name> threads", and opens that one again at the end.
+	class ThreadsSection
+	{
+	public:
+		ThreadsSection(SavedGameReader* saved, bool make)
+			: m_account(&saved->Bank->Accounts[saved->Bank->OpenAccount]), m_before(m_account->OpenSection), m_open(false)
+		{
+			char name[64];
+			if (m_before < 0 || _snprintf_s(name, _TRUNCATE, "%s threads", m_account->Sections[m_before].Name) < 0)
+				return;
+			const int at = reinterpret_cast<SectionFindFn>(VA_SECTION_FIND)(saved, name, make ? 1 : 0);
+			if (at < 0)
+				return;
+			m_account->OpenSection = at;
+			m_open = true;
+			reinterpret_cast<SectionSeekFn>(VA_SECTION_SEEK)(saved, 0);
+		}
+		~ThreadsSection() { m_account->OpenSection = m_before; }
+		bool Open() const { return m_open; }
+
+	private:
+		ThreadsSection(const ThreadsSection&) = delete;
+		ThreadsSection& operator=(const ThreadsSection&) = delete;
+		SavedGameAccount* m_account;
+		int m_before;
+		bool m_open;
+	};
+
+	// The saved game reads the records: the sleeps the skipped turns owe, taken off first.
+	int __fastcall SaveScripts(unsigned char* cob, void*, SavedGameReader* saved)
+	{
+		if (s_layout != LAYOUT_OURS)
+			return reinterpret_cast<StreamFn>(VA_SAVE)(cob, saved);
+		Tail* t = TailOf(cob);
+		const Vm vm = VmOf(cob, t, nullptr, nullptr);
+		Settle(vm);
+		const unsigned busy = BusyMore(vm);
+		uint32_t& count = *reinterpret_cast<uint32_t*>(cob + kCount);
+		const uint32_t callers = FreeCallers(vm);
+		count -= busy;
+		const int r = reinterpret_cast<StreamFn>(VA_SAVE)(cob, saved);
+		count += busy;
+		RejoinCallers(vm, callers);
+		if (busy)
+		{
+			ThreadsSection section(saved, true);
+			if (section.Open())
+			{
+				const SectionMoveFn write = reinterpret_cast<SectionMoveFn>(VA_SECTION_WRITE);
+				SavedThreads head = { 1, t->threads - kThreads, callers };
+				write(saved, &head, sizeof head);
+				for (unsigned k = 0; k < head.records; k++)
+				{
+					Record rec = t->more[k];
+					rec.callback = 0;
+					write(saved, &rec, sizeof rec);
+				}
+			}
+		}
+		return r;
 	}
 
-	// A saved game wrote the records: covered again at the next entry.
-	int __fastcall LoadScripts(unsigned char* cob, void*, void* stream)
+	// The records past the eight as the saved game has them: none of them busy without its section, or
+	// with one this does not know. One a file has more of than the object is dropped.
+	// Returns the callers among the eight.
+	uint32_t LoadThreads(Tail* t, SavedGameReader* saved)
 	{
-		const int r = reinterpret_cast<StreamFn>(VA_LOAD)(cob, stream);
+		const unsigned past = t->threads - kThreads;
+		std::memset(t->more, 0, past * sizeof(Record));
+		ThreadsSection section(saved, false);
+		SavedThreads head;
+		const SectionMoveFn read = reinterpret_cast<SectionMoveFn>(VA_SECTION_READ);
+		if (!section.Open() || read(saved, &head, sizeof head) != sizeof head || head.version != 1)
+			return 0;
+		for (unsigned k = 0; k < past && k < head.records; k++)
+		{
+			Record rec;
+			if (read(saved, &rec, sizeof rec) != sizeof rec)
+				break;
+			rec.callback = 0;
+			t->more[k] = rec;
+		}
+		return head.callers;
+	}
+
+	// A saved game wrote the records: covered again at the next entry. Where the engine refuses the
+	// section (0), the unit keeps the scripts its Create started, in every record.
+	int __fastcall LoadScripts(unsigned char* cob, void*, SavedGameReader* saved)
+	{
+		const int r = reinterpret_cast<StreamFn>(VA_LOAD)(cob, saved);
 		if (s_layout == LAYOUT_OURS)
 		{
 			Tail* t = TailOf(cob);
 			t->schedule = Schedule();
 			t->cover = 1;
+			if (r && t->more)
+			{
+				const uint32_t callers = LoadThreads(t, saved);
+				const Vm vm = VmOf(cob, t, nullptr, nullptr);
+				*reinterpret_cast<uint32_t*>(cob + kCount) += BusyMore(vm);
+				RejoinCallers(vm, callers);
+			}
 		}
 		return r;
 	}
@@ -1533,7 +1685,8 @@ namespace
 	int Verified(unsigned char* cob, Tail* t, const Call& k)
 	{
 		Check& s = *s_check;
-		Settle(cob, &t->schedule);          // the engine's records are the settled ones
+		const Vm own = VmOf(cob, t, nullptr, nullptr);
+		Settle(own);                        // the engine's records are the settled ones
 		Ctx* outer = Top();
 		if (outer && outer->cob == cob)
 			return NestedEngine(outer, cob, k);
@@ -1552,7 +1705,7 @@ namespace
 			if (InterlockedCompareExchange(&s.owner, me, 0) != 0)
 			{
 				InterlockedIncrement(reinterpret_cast<volatile LONG*>(&s.foreign));
-				HandOver(cob, &t->schedule);
+				HandOver(own);
 				return Engine(cob, k);
 			}
 			claimed = true;
@@ -1566,7 +1719,7 @@ namespace
 			if (claimed)
 				InterlockedExchange(&s.owner, 0);
 			s.foreign++;
-			HandOver(cob, &t->schedule);
+			HandOver(own);
 			return Engine(cob, k);
 		}
 		std::memcpy(copy, cob, ob);
@@ -1601,6 +1754,7 @@ namespace
 			rh.vm.schedule = &sched;
 			rh.vm.host = &rh;
 			rh.vm.deep = nullptr;           // a deep program is not checked (Checked())
+			rh.vm.more = nullptr;           // the check build has the engine's eight records
 			const int cr = Core(rh.vm, k, in);
 			if (k.kind != TICK && cr != r)
 				rh.Fail("ours answered %d, the engine's %d", cr, r);
@@ -1613,7 +1767,7 @@ namespace
 					}
 			if (c->at != c->n)
 				rh.Fail("the engine logged %u entries ours never asked (the next %c)", c->n - c->at, kKindLetters[c->log[c->at].kind]);
-			Settle(copy, &sched);
+			Settle(rh.vm);
 			if (!rh.Bad())
 				Compare(rh, cob, copy, stat, anim, model);
 			t->schedule = sched;
@@ -1621,7 +1775,7 @@ namespace
 				t->schedule.quiet = 0;
 		}
 		else
-			HandOver(cob, &t->schedule);
+			HandOver(own);
 		Report(cob, k, p, c, rh.Bad());
 		free(copy);
 		if (claimed)
@@ -1664,7 +1818,7 @@ namespace
 			else
 			{
 				if (t)
-					HandOver(cob, &t->schedule);
+					HandOver(VmOf(cob, t, nullptr, nullptr));
 				r = Engine(cob, k);
 			}
 			if (t)
@@ -1811,6 +1965,33 @@ namespace CobInterpreter
 			""
 #endif
 			);
+	}
+
+	bool ThreadFree(const void* cob)
+	{
+		unsigned char* const object = static_cast<unsigned char*>(const_cast<void*>(cob));
+		for (unsigned k = 0; k < kThreads; k++)
+			if (!RecordAt(object, k)->status)
+				return true;
+		if (s_layout != LAYOUT_OURS)
+			return false;
+		const Tail* t = TailOf(object);
+		for (unsigned k = kThreads; k < t->threads; k++)
+			if (!t->more[k - kThreads].status)
+				return true;
+		return false;
+	}
+
+	unsigned Threads(const void* cob, unsigned* busy)
+	{
+		unsigned char* const object = static_cast<unsigned char*>(const_cast<void*>(cob));
+		const Tail* t = s_layout == LAYOUT_OURS ? TailOf(object) : nullptr;
+		const unsigned threads = t && t->more ? t->threads : kThreads;
+		*busy = 0;
+		for (unsigned k = 0; k < threads; k++)
+			if ((k < kThreads ? RecordAt(object, k) : t->more + (k - kThreads))->status)
+				++*busy;
+		return threads;
 	}
 
 	void Shutdown()
