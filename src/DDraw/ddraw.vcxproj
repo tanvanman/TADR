@@ -437,7 +437,6 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="NativeOverlaySurface.h" />
     <ClInclude Include="NativeDrawGate.h" />
     <ClInclude Include="NativeGafDispatch.h" />
-    <ClInclude Include="NativeNanoDispatch.h" />
     <ClInclude Include="NativeShadowCut.h" />
     <ClInclude Include="NativeShadowPolicy.h" />
     <ClInclude Include="NativeSolidPolygon.h" />

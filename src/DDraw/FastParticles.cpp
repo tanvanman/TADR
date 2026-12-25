@@ -33,7 +33,7 @@ namespace
 	constexpr unsigned kWindHistory = 4096u;
 	constexpr unsigned kWindMask = kWindHistory - 1u;
 	constexpr size_t kMaxNanoBurstsCeiling = 16384u;
-	constexpr size_t kMaxDotsCeiling = 16384u;
+	constexpr size_t kMaxDotsCeiling = 32768u;
 	constexpr size_t kMaxSpritesCeiling = 32768u;
 	constexpr size_t kMaxPeriodicCeiling = 4096u;
 	constexpr size_t kMaxInfiniteSmokeCeiling = 4096u;
@@ -42,8 +42,8 @@ namespace
 	// Per-layer storage caps configured from SfxLimit in Install() (clamped to
 	// the ceilings above so lowered SfxLimit values thin out particles as stock
 	// LimitCrack does, while extreme values stay bounded).
-	size_t g_maxNanoBurstsPerLayer = 1600u;
-	size_t g_maxDotsPerLayer = 16000u;
+	size_t g_maxNanoBurstsPerLayer = 16000u;
+	size_t g_maxDotsPerLayer = 32000u;
 	size_t g_maxSpritesPerLayer = 16000u;
 	size_t g_maxPeriodicPerLayer = kMaxPeriodicCeiling;
 	size_t g_maxInfiniteSmokePerLayer = kMaxInfiniteSmokeCeiling;
@@ -1049,9 +1049,10 @@ namespace FastParticles
 			sfxLimit = (iniLimit > 0) ? static_cast<size_t>(iniLimit) : 0u;
 		}
 		g_maxSpritesPerLayer = (std::min<size_t>)(sfxLimit, kMaxSpritesCeiling);
-		g_maxDotsPerLayer = (std::min<size_t>)(sfxLimit, kMaxDotsCeiling);
-		g_maxNanoBurstsPerLayer = (sfxLimit == 0u) ? 0u
-			: (std::min<size_t>)(kMaxNanoBurstsCeiling, (std::max<size_t>)(1u, sfxLimit / 10u));
+		// EmitWakeCommon stores 2 WakeDots per stock wake object; double the dot budget to match SfxLimit.
+		g_maxDotsPerLayer = (sfxLimit > kMaxDotsCeiling / 2u) ? kMaxDotsCeiling : (sfxLimit * 2u);
+		// Stock 0x4720D0/0x472200 allocate one burst object (10 dots) per call against SfxLimit.
+		g_maxNanoBurstsPerLayer = (std::min<size_t>)(sfxLimit, kMaxNanoBurstsCeiling);
 		g_maxPeriodicPerLayer = (std::min<size_t>)(sfxLimit, kMaxPeriodicCeiling);
 		g_maxInfiniteSmokePerLayer = (std::min<size_t>)(sfxLimit, kMaxInfiniteSmokeCeiling);
 		g_maxOnscreenSpritesPerLayer = (std::min<size_t>)(g_maxSpritesPerLayer, kMaxOnscreenSpritesCeiling);
