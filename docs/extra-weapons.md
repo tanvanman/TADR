@@ -9,7 +9,7 @@ mod's build for now. Besides `Weapon4=` a weapon needs its functions in the unit
 
 Total Annihilation gives a unit three weapons. With `EXTRA_WEAPONS_ENABLE` a unit can have sixteen.
 The switch is 0 in every mod's `config_<mod>.h`; a mod that wants it sets it to 1 in its own file.
-It needs `FAST_SIMULATION_ENABLE`, which every mod has on.
+It needs `FAST_SIMULATION_ENABLE` and `COB_INTERPRETER_ENABLE`, which every mod has on.
 
 The code is `src/DDraw/ExtraWeapons.cpp`, a port of the
 [[Impure GitHub] extra-weapons module](https://github.com/Code-Herder/ta-impure-patch). Its header
@@ -122,6 +122,8 @@ As the second and third always did:
   the same one, when the unit fires at will; on hold fire they stay idle.
 - An order to attack the ground gives the point to weapons 1 and 2 and to every weapon from 4.
   Weapon 3 does not get it: that is the engine's rule for the third slot, kept.
+- An aircraft's attack orders give their target, a unit or the ground, to weapon 1 alone. Its others
+  only fire at what they pick themselves.
 - How near the unit goes for that is up to the first two. A shorter weapon from 4 on shoots
   when it can reach the point, and stays silent when it cannot.
 - A weapon with `wN_badTargetCategory` picks a unit of that category only when nothing else is in
@@ -148,6 +150,9 @@ As the second and third always did:
   units fire it at will, as they do in the first three.
 - **A stockpile weapon** (`stockpile=1`) belongs in one of the first three slots. The order that
   builds its ammunition knows three, and this was not tried past them.
+- **A dropped weapon** (`dropped=1`, a bomb) belongs on a unit that moves. The engine crashes when a
+  building drops one, from any slot, the first three included. It never picks a target of its own, so
+  a bomber's bomb belongs in `Weapon1`, the one its orders aim.
 - **TADR's other features that read a unit's weapons read the first three**: `ReloadBars`,
   `UnitStatusCounters`, `UnitMinimap`, `ChallengeResponse`, and `GuardStandingOrders` (ProTA,
   TA Zero), which aims the first three.

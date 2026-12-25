@@ -1,6 +1,6 @@
 {
   "format": "ta-scenario/1",
-  "description": "Towers with a laser in Weapon1, a commandfire weapon in Weapon4 and a shorter burst weapon in Weapon5. One is ordered to shoot at ground that only the laser reaches and has to go on; another at ground that all three reach, where the weapon that waits for its own order stays silent; the third has an enemy in reach. The last has no Weapon4 at all: the rounds of its burst leave from its muzzle all the same. The ZX types are made by ingame.py (README.md).",
+  "description": "Towers with a laser in Weapon1, a commandfire weapon in Weapon4 and a shorter burst weapon in Weapon5. One is ordered to shoot at ground that only the laser reaches and has to go on; another at ground that all three reach, where the weapon that waits for its own order stays silent; the third has an enemy in reach. The fourth has no Weapon4 at all: the rounds of its burst leave from its muzzle all the same, and so do those of a tank whose Weapon5 is dropped. The ZX types are made by ingame.py (README.md).",
   "seed": 20261223,
   "on_error": "abort",
   "setup": {
@@ -113,6 +113,25 @@
       "pos": [
         2440,
         1800
+      ]
+    },
+    {
+      "id": "dropper",
+      "type": "ZXT5D",
+      "owner": 0,
+      "pos": [
+        2340,
+        2100
+      ],
+      "fire": "hold",
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            2460,
+            2100
+          ]
+        }
       ]
     },
     {

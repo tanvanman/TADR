@@ -1606,6 +1606,17 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   (`AimFromPrimary`, `AimFromSecondary`, `AimFromTertiary`). The setup scales how far the
   muzzle lies from the aim-from piece along the map's z (`0x49E0FB..0x49E105`, the third dword of
   each point) by the double at `0x4FDA98`, 1.25, into slot `+0x10`.
+- **A `dropped` weapon has no launcher and starts no fire script.** Its fire function `0x49DD60` and the
+  receiver's branch for it (`0x49D49D..0x49D544`) make the projectile themselves, by calls of
+  `0x49C740` at `0x49DDE0` and `0x49D4FC`; the other kinds go through `0x49C9C0`, `0x49CC20` or
+  `0x49CDE0`. In all of them `0x49C740` finds the slot by the weapon, among slots 0 to 2
+  (`0x49C801..0x49C826`), and when none has it asks for the muzzle piece of index 3. So a fourth
+  slot's own piece has to be put into the projectile (`+0x62`) after the call, and in the dropped
+  kind's two places too [DISASSEMBLED 2026-12-25; the bytes there are the same in the exes of OTA, ProTA,
+  Escalation, Total Mayhem, TA Zero and Twilight]. None of OTA's four dropped weapons is a burst.
+  Both places read the shooter's speed through its mover (`0x49DDF3..0x49DDF5`, `0x49D50F..0x49D512`)
+  without a test, and a building has none: one that drops a weapon crashes the game, from any slot
+  [MEASURED 2026-12-25, a light laser tower with one in `Weapon5`, OTA under Wine].
 - **Reach `0x49AA80` and can-engage `0x49ABB0` use the slot's number once**, to fetch the weapon
   (`0x49AAA8 mov ebx,[edx+ecx*4+0x10]`; `0x49ABC6 shl ecx,3; sub ecx,eax; mov edi,[esi+ecx*4+0x10]`),
   and so does the target finder `0x40B7B0` (`0x40B965..0x40B96E`), which also takes the type's

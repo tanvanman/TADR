@@ -44,7 +44,7 @@ import cobclone                          # noqa: E402
 
 SWITCH = "EXTRA_WEAPONS_ENABLE"
 LOG_TAG = "[ExtraWeapons] "
-MADE = r"zx[tka]\d\w{0,2}\.(fbi|cob)"        # the files this test writes into the game folder
+MADE = r"zx[tka]\d\w{0,2}\.(fbi|cob)|zxdrop\.tdf"        # the files this test writes into the game folder
 ENEMY = (160, -96)                       # a unit's target, from the unit
 APART = 800                              # two groups are this far apart at least: no weapon here reaches 400
 CLEAR = 640                              # and every group this far from a commander
@@ -135,9 +135,9 @@ class Types:
     def __init__(self, game: Path, mod):
         self.vfs = archive.Vfs(game, archive=mod["archive"])   # the mod's own archive first, as the game mounts it
         self.folder = mod.get("units_section", "units")        # Escalation and TA Zero rename the unit folder
-        self.units, self.scripts = self._folder(game, self.folder), self._folder(game, "scripts")
+        self.units, self.scripts, self.weapons = (self._folder(game, name) for name in (self.folder, "scripts", "weapons"))
         self.made = 0
-        for folder in (self.units, self.scripts):           # what an earlier run made
+        for folder in (self.units, self.scripts, self.weapons):         # what an earlier run made
             for old in folder.iterdir():
                 if re.fullmatch(MADE, old.name.lower()):
                     old.unlink()
@@ -160,6 +160,21 @@ class Types:
         """The words of a stock unit's Category line."""
         found = re.findall(r"(?im)^\s*Category\s*=([^;]*);", self.stock(f"{self.folder}/{base}.fbi").decode("latin-1"))
         return set(found[0].upper().split()) if found else set()
+
+    def dropped(self, name):
+        """A weapon that is dropped, in bursts, and that needs no order of its own: the game's bombs have
+        no burst and wait for theirs. Under a number no other weapon of the game has."""
+        used = set()
+        for path in self.vfs.names("weapons"):
+            if path.endswith(".tdf"):
+                used |= set(map(int, re.findall(r"(?im)^\s*ID\s*=\s*(\d+)", self.stock(path).decode("latin-1"))))
+        number = next((n for n in range(1, 256) if n not in used), None)
+        if number is None:
+            die("every weapon number below 256 is taken in this game")
+        keys = dict(ID=number, name="Test Drop", rendertype=6, dropped=1, model="bomb", range=400, reloadtime=1, burst=8,
+                    burstrate=".1", areaofeffect=8, metal=1, energy=1)
+        text = "".join(f"\t{key}={value};\r\n" for key, value in keys.items())
+        (self.weapons / "zxdrop.tdf").write_bytes(f"[{name}]\r\n\t{{\r\n{text}\t[DAMAGE]\r\n\t\t{{\r\n\t\tdefault=1;\r\n\t\t}}\r\n\t}}\r\n".encode())
 
     def make(self, name, base, label, numbers, more="", script=None, **keys) -> str:
         """`base` under a new name, its first weapon also in each slot of `numbers`: the Weapon1
@@ -299,6 +314,22 @@ def on_target(sample, index) -> list:
 def shot_slots(samples, index) -> set:
     """The weapons of a unit seen reloading, by number from 1: each of them has fired."""
     return {s["i"] + 1 for sample in samples if index in sample["by_index"] for s in sample["by_index"][index]["slots"] if s["reload"] > 0}
+
+
+def pieces_of(samples, index) -> dict:
+    """The pieces a unit's shots left from, by weapon."""
+    found = {}
+    for sample in samples:
+        for x in sample["shots"]:
+            if x["unit"] == index:
+                found.setdefault(x["weapon"].upper(), set()).add(x["piece"])
+    return found
+
+
+def one_muzzle(pieces) -> bool:
+    """Whether the dropped weapon in slot 5 and the gun in slot 1, one barrel's scripts both, used that barrel."""
+    drops = pieces.get("ZXDROP", set())
+    return len(pieces) == 2 and len(drops) == 1 and all(p == drops for p in pieces.values()) and drops != {0}
 
 
 class Game:
@@ -701,6 +732,9 @@ def scene_types(types):
                script=lambda cob: cobclone.turrets(types.stock("scripts/ARMANNI.cob"), 16, 90 * 182))
     types.make("ZXT5", "ARMLLT", "Mixed Tower", {4: "ARM_DISINTEGRATOR", 5: "EMG"})
     types.make("ZXT5B", "ARMLLT", "Burst Tower", {5: "EMG"})            # and no script for a weapon 4
+    types.dropped("ZXDROP")
+    # None for a weapon 4 either. A tank: the engine crashes when a building drops one, from any slot (0x49DDF5).
+    types.make("ZXT5D", "ARMSTUMP", "Dropping Tank", {5: "ZXDROP"})
     types.make("ZXK4", "ARMPW", "Peewee Four", [4])
     types.make("ZXK4G", "ARMPW", "Peewee Guard", [4], canattack="0")
     types.make("ZXA5", "ARMBRAWL", "Brawler Guard", [4], canattack="0")
@@ -826,8 +860,10 @@ def scenes_game(a, dll, out, report):
         report.check("mixed: ordered onto ground that all reach, the commandfire weapon in slot 4 stays silent", fired == {1, 5} and all(slots[3]["spot"] == 0x8000 for slots in close), f"fired: {sorted(fired)}")
         fired = shot_slots(seen, at["near"])
         report.check("mixed: at will, weapons 1 and 5 fire and the commandfire weapon does not", fired == {1, 5}, f"fired: {sorted(fired)}")
-        pieces = {x["piece"] for sample in seen for x in sample["shots"] if x["unit"] == at["burst"] and x["weapon"].upper() == "EMG"}
+        pieces = pieces_of(seen, at["burst"]).get("EMG")
         report.check("mixed: a burst in slot 5 goes on from its own muzzle", len(muzzle) == 1 and pieces == muzzle != {0}, f"from piece {pieces}; the tower's muzzle is {muzzle}")
+        pieces = pieces_of(seen, at["dropper"])
+        report.check("mixed: and so does a burst of a dropped weapon", one_muzzle(pieces), f"pieces by weapon: {pieces}")
 
         at, seen = scene("guard", a.seconds)
         # Where a guard stands is the engine's to choose, in reach or not: so what they aim at.
@@ -973,6 +1009,9 @@ def versus_game(a, dll, out, report):
         sent, got = sender["messages"], receiver["messages"]
         report.check(f"versus: {what}", sent["sent"] > 0 and sent["dropped"] == 0 and abs(sent["sent"] - got["received"]) <= max(12, sent["sent"] // 20),
                      f"sent {sent['sent']}, held back {sent['dropped']}, played {got['received']}")
+    own, other = (pieces_of([pair[me] for pair in samples], at[0]["host_dropper"]) for me in (0, 1))
+    report.check("versus: a burst of a dropped weapon in slot 5 leaves from its own muzzle in both games", one_muzzle(own) and own == other,
+                 f"pieces by weapon: {own} in the host's, {other} in the joiner's")
     report.check("versus: the two games agree on every unit", agreed, said)
     counters_clean(report, here, "versus, the host")
     counters_clean(report, there, "versus, the joiner")

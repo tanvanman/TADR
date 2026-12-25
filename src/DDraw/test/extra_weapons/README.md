@@ -75,7 +75,7 @@ an array slot that had a unit with sixteen weapons gets one with four.
 | `bad-target` | weapon 4 passes the nearer enemy, its bad target, for the one behind it, and turns to it when that one is dead |
 | `return-fire` | on return fire, eight weapons answer the tower that hit theirs, and leave the idle building beside it alone; told to stop, all let go |
 | `surrounded` | a tower hit from two sides by crowds of Fleas: weapons 4 to 8 shoot at different ones, not all at whoever hit it last (four fights, for one goes by chance) |
-| `mixed` | a short weapon in slot 5 does not end an attack on ground that weapon 1 reaches; a `commandfire` weapon in slot 4 stays silent; a burst goes on from its own muzzle, with no `Weapon4` in the unit |
+| `mixed` | a short weapon in slot 5 does not end an attack on ground that weapon 1 reaches; a `commandfire` weapon in slot 4 stays silent; a burst goes on from its own muzzle, with no `Weapon4` in the unit, a dropped weapon's too |
 | `guard` | who shoots a guarded building gets both guns of its guard turned on it, a Peewee's and an aircraft's |
 | `hold-fire` | told to hold fire (Ctrl+A, F), all eight weapons let their target go |
 | `paralysis` | a paralysed tower lets the ground it was ordered to shoot go, with every weapon |
@@ -87,7 +87,8 @@ computer builds, nothing crashes.
 
 **`versus`, with `--join NAME`.** Two players who both have such units: each applies its half
 (`mp-host`, `mp-join`) on its own machine and the armies fight. The shots of weapons 4 and up go
-both ways, both sides lose units, and the two games agree on what is left.
+both ways, both sides lose units, and the two games agree on what is left. A burst of a dropped weapon leaves
+from its own muzzle in both.
 
 **`forged`, with `--join NAME`.** The host's game sends shots with wrong numbers, through the pipe's
 `fake_shot`: four in the battle room, where there are no units yet, and ten in play with a wrong

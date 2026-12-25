@@ -1,6 +1,6 @@
 {
   "format": "ta-scenario/1",
-  "description": "The host's half of a network fight in which both players have units with more than three weapons. Apply each half on its own machine, after tadr-cli mp start ... --map 'Two Continents'. The ZX types are made by ingame.py (README.md).",
+  "description": "The host's half of a network fight in which both players have units with more than three weapons, and one tank whose fifth is dropped shoots at the ground. Apply each half on its own machine, after tadr-cli mp start ... --map 'Two Continents'. The ZX types are made by ingame.py (README.md).",
   "seed": 20261223,
   "on_error": "abort",
   "setup": {
@@ -54,6 +54,24 @@
       "pos": [
         6328,
         6800
+      ]
+    },
+    {
+      "id": "host_dropper",
+      "type": "ZXT5D",
+      "owner": 0,
+      "pos": [
+        6328,
+        6600
+      ],
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            6448,
+            6600
+          ]
+        }
       ]
     }
   ],

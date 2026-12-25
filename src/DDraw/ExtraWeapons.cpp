@@ -1095,17 +1095,22 @@ namespace
 		return i;
 	}
 
-	// The projectile launchers: the fire script's name, where they indexed the three-name table.
-	// The projectile is made by then, and the piece a burst's further rounds leave from is in it:
+	// A slot's projectile was made. The piece a burst's further rounds leave from is in it:
 	// 0x49C740 looked for the weapon among slots 0 to 2 and took the fourth's piece when it was in
-	// none (0x49C801..0x49C833). A slot past the third has its own.
-	const char* __cdecl OnFireName(UnitStruct* unit, UnitWeaponSlot* slot, void* projectile)
+	// none (0x49C801..0x49C833). A slot past the third has its own. Returns the slot's number.
+	int __cdecl OnLaunched(UnitStruct* unit, UnitWeaponSlot* slot, ProjectileStruct* projectile)
 	{
 		const int i = SlotNumber(unit, slot);
 		if (i >= 3)
-			static_cast<ProjectileStruct*>(projectile)->MuzzlePiece = static_cast<WORD>(MuzzlePiece(unit, i));
+			projectile->MuzzlePiece = static_cast<WORD>(MuzzlePiece(unit, i));
 		++g_fired[i];
-		return FireName(i);
+		return i;
+	}
+
+	// The projectile launchers: the fire script's name, where they indexed the three-name table.
+	const char* __cdecl OnFireName(UnitStruct* unit, UnitWeaponSlot* slot, ProjectileStruct* projectile)
+	{
+		return FireName(OnLaunched(unit, slot, projectile));
 	}
 
 	UnitWeaponSlot* __cdecl OnSlot(UnitStruct* unit, DWORD index)
@@ -1379,6 +1384,13 @@ namespace
 			&OnFireName, 3, { Reg(R_EBP), Reg(R_EDI), Reg(R_ESI) }, R_ECX, 0, {} },
 		{ "launch 0x49CDE0 name", 0x0049CF65u, 7, { 0x8B,0x14,0x8D,0x78,0x96,0x50,0x00 },
 			&OnFireName, 3, { Reg(R_EBX), Reg(R_ESI), Reg(R_EDI) }, R_EDX, 0, {} },
+		// A dropped weapon has no launcher and no fire script: its fire function and the fired-weapon
+		// packet's reader make the projectile themselves. Right after each call of 0x49C740:
+		// `mov ax,[edi+0x66]; mov [esi+0x3A],ebp` and `mov cx,[ebp+0x66]; mov [esi+0x3A],edi`.
+		{ "drop 0x49DD60", 0x0049DDE5u, 7, { 0x66,0x8B,0x47,0x66,0x89,0x6E,0x3A },
+			&OnLaunched, 3, { Reg(R_EDI), Reg(R_EBX), Reg(R_ESI) }, R_NONE, 7, { 0x66,0x8B,0x47,0x66,0x89,0x6E,0x3A } },
+		{ "drop 0x49D270", 0x0049D501u, 7, { 0x66,0x8B,0x4D,0x66,0x89,0x7E,0x3A },
+			&OnLaunched, 3, { Reg(R_EBP), Stack(0x10), Reg(R_ESI) }, R_NONE, 7, { 0x66,0x8B,0x4D,0x66,0x89,0x7E,0x3A } },
 		// The four fire functions: `shr reg,2; and reg,3` on the slot's state, the slot's number.
 		{ "fire 0x49D580 a", 0x0049D5B9u, 5, { 0xC0,0xE8,0x02,0x24,0x03 },
 			&SlotNumber, 2, { Reg(R_EDI), Reg(R_ESI) }, R_EAX, 0, {} },
