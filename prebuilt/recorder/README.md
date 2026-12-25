@@ -5,7 +5,8 @@ These recorder DLLs are **not built from source in this repository**. They come 
 harder:
 
 - Game traffic between players is encrypted, so that a program watching the network can't read
-  enemy positions from it.
+  enemy positions from it. The TAF server also gets the key, because it needs to read the traffic to
+  make the replay.
 - The recording on the player's own disk is encrypted while the game runs, and decrypted when the game
   closes normally.
 
