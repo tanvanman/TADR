@@ -954,7 +954,9 @@ std::vector<std::string> ChallengeResponse::GetModulePaths()
 		DWORD needed;
 		if (EnumProcessModules(processHandle, modules, sizeof(modules), &needed)) {
 			TCHAR processPath[MAX_PATH];
-			if (GetModuleFileNameEx(processHandle, nullptr, processPath, MAX_PATH)) {
+			// Ask for the exe by its module handle, not nullptr: nullptr yields the resolved path
+			// (subst drives, links), which then matches none of the dll paths below.
+			if (GetModuleFileNameEx(processHandle, GetModuleHandle(NULL), processPath, MAX_PATH)) {
 				std::string currentProcessPath(processPath);
 				std::string currentProcessDirectory = currentProcessPath.substr(0, currentProcessPath.find_last_of("\\"));
 				for (DWORD i = 0; i < (needed / sizeof(HMODULE)); i++) {

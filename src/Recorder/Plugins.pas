@@ -41,6 +41,7 @@ uses
   SkirmishEnhancements,
   ExtensionsMem,
   COB_extensions,
+  MaxScriptSlots,
   //KillDamage,
   //MinimapExpand,
   //PlayersSlotsExpand,
@@ -95,6 +96,7 @@ begin
     RegisterPlugin( SkirmishEnhancements.GetPlugin() );
     RegisterPlugin( ExtensionsMem.GetPlugin() );
     RegisterPlugin( COB_extensions.GetPlugin() );
+    RegisterPlugin( MaxScriptSlots.GetPlugin() );
     if IniSettings.CreateStatsFile then
       RegisterPlugin( StatsLogging.GetPlugin() );
     RegisterPlugin( SaveGame.GetPlugin() );

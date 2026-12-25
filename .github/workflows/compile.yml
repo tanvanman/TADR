@@ -91,15 +91,21 @@ jobs:
         python src/DDraw/tools/check_win7_imports.py src/DDraw/Public/tdraw.dll
 
     # The recorder is Delphi 7, which GitHub runners cannot build, so its DLLs are committed
-    # under dist/ and packaged from there. Same checks the standalone recorder job used.
+    # and packaged from there: prebuilt/recorder has encryption and private source,
+    # src/Recorder416/dist has no encryption and is built from src/Recorder416.
+    # Releases carry both, and the versions must match.
     - name: Verify committed recorder build exists (${{ matrix.config.name }})
       shell: pwsh
       run: |
-        $dll = "src/Recorder/dist/${{ matrix.config.name }}/${{ matrix.config.dll }}"
-        if (-not (Test-Path $dll)) {
-          throw "$dll is missing. Recorder binaries are missing from the repository."
+        foreach ($dir in "prebuilt/recorder", "src/Recorder416/dist") {
+          $dll = "$dir/${{ matrix.config.name }}/${{ matrix.config.dll }}"
+          if (-not (Test-Path $dll)) { throw "$dll is missing." }
         }
-        $v = (Get-Content src/Recorder/dist/VERSION -Raw).Trim()
+        $v = (Get-Content prebuilt/recorder/VERSION -Raw).Trim()
+        $public = (Get-Content src/Recorder416/dist/VERSION -Raw).Trim()
+        if ($v -ne $public) {
+          throw "The recorder in prebuilt/recorder is v$v but the one in src/Recorder416/dist is v$public. Build both from the same fixes."
+        }
         "Committed recorder build: v$v (versioned independently of the tdraw tag)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
     # One zip per mod carrying both DLLs, so a user installs a matched pair instead of
@@ -108,10 +114,15 @@ jobs:
       shell: pwsh
       run: |
         $items = @("src/DDraw/Public/tdraw.dll", "src/DDraw/totala.ini", "src/DDraw/tdraw.txt")
-        $items += "src/Recorder/dist/${{ matrix.config.name }}/${{ matrix.config.dll }}"
-        foreach ($extra in @("src/Recorder/dist/manifest.csv", "LICENSE")) {
+        $items += "prebuilt/recorder/${{ matrix.config.name }}/${{ matrix.config.dll }}"
+        foreach ($extra in @("prebuilt/recorder/manifest.csv", "LICENSE")) {
           if (Test-Path $extra) { $items += $extra }
         }
+        # The same file name, so the build without encryption goes in a folder of its own.
+        $noenc = "src/DDraw/Public/recorder-without-encryption"
+        New-Item -ItemType Directory -Force $noenc | Out-Null
+        Copy-Item "src/Recorder416/dist/${{ matrix.config.name }}/${{ matrix.config.dll }}", "src/Recorder416/dist/manifest.csv" $noenc
+        $items += $noenc
         Compress-Archive -Path $items -DestinationPath "src/DDraw/Public/tdraw-${{ matrix.config.name }}.zip" -Force
 
     - name: Keep archive (${{ matrix.config.name }})

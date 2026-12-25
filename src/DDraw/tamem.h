@@ -1132,7 +1132,8 @@ enum UnitSelectState
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
 	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
 	UnitFireMask_State       = 0x00300000,
-	UnitAlive_State          = 0x10000000  // FUN_00485a40 (0x485A70): live unit slot
+	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
+	UnitStructure_State      = 0x20000000  // FUN_00485a40 (0x485A9E): def bmcode 0, a structure
 };
 
 // One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
@@ -2108,6 +2109,7 @@ enum UNITINFOMASK_0
 enum UNITINFOMASK_1
 {
 	 canload       = 0x100,
+	 cancloak      = 0x2000,  // tested by Cloak_On 0x403070 and Cloak_Off 0x4030A0
 	 showplayername= 0x20000,
 	 // 0x40000 was labelled "commander" in IDA but the engine identifies commanders
 	 // by name comparison (see UnitIsCommander in tafstatusexporter.cpp). The bit
@@ -2274,6 +2276,7 @@ static_assert(offsetof(UnitOrdersStruct, Pos)                 == 0x22,   "UnitOr
 static_assert(offsetof(UnitOrdersStruct, NextOrder)           == 0x4A,   "UnitOrdersStruct.NextOrder");
 static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitStruct.UnitInGameIndex");
 static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
+static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDefStruct.weapon1");
 static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
 static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
 static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");

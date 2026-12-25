@@ -74,6 +74,7 @@ using namespace std;
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
 #include "TransportUnloadOrientationFix.h"
+#include "FactoryPadFacing.h"
 #include "MultiTransportOrders.h"
 #if FACTORY_CONTROL_ENABLE
 #include "FactoryControl.h"
@@ -319,7 +320,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		UnitStatusCounters::Install();
 		ReloadBars::Install();
-		FactoryPrequeue::Install();
+		FactoryPrequeue::Install();          // selection gates: 0x41AD02, 0x48AE31, 0x48BDA2, 0x48BEA2, 0x48BF8E, 0x48C4C7, 0x48C85E, 0x48C9D2, 0x48D34E, 0x48D7E8, 0x48DB48; sharing: 0x493441
 #if HEALTH_BAR_COLORS_ENABLE
 		HealthBarColors::Install();          // own bytes only: the 5-byte entry of Unit_DrawHealthBar 0x46A430 (ReloadBars and UnitStatusCounters hook its caller, 0x469CB1 / 0x469CF9)
 #endif
@@ -428,6 +429,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
 #endif
+		FactoryPadFacing::Install();          // own bytes only: 0x48ACA7 attach-only branch in AttachUnit_Apply (disjoint from VtolPickupContentionFix 0x48AC88, TransportUnloadOrientationFix 0x48ACAF, MultiTransportOrders 0x48AD25; no recorder patch in 0x48AB70); calls 0x43E180, unpatched
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
 #endif
@@ -496,6 +498,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Shutdown();
 #endif
+		FactoryPadFacing::Shutdown();
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Shutdown();
 #endif

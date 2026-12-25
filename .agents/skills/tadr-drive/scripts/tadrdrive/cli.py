@@ -50,7 +50,7 @@ def build_parser():
     c.add_argument("--tadr", help="a TADR checkout (default: the one holding this skill)")
     c.add_argument("--config", help="the config the DLL is built with (default: the mod's)")
     c.add_argument("--dll", help="tdraw.dll to run (default: the checkout's <config>-tadr_debug_pipe build)")
-    c.add_argument("--recorder", help="the recorder DLL (default: the checkout's src/Recorder/dist/<config>/)")
+    c.add_argument("--recorder", help="the recorder DLL (default: the checkout's prebuilt/recorder/<config>/)")
     if not WINDOWS:
         c.add_argument("--relay", help="tadrpipe.exe (default: the checkout's Release/tadrpipe build)")
     c.add_argument("--res", type=ins.res_type, metavar="WxH",

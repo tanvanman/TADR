@@ -74,6 +74,7 @@ uses
   TA_MemUnits in 'TAMem\TA_MemUnits.pas',
   TA_MemPlotData in 'TAMem\TA_MemPlotData.pas',
   SideDataExpand in 'plugins\SideDataExpand.pas',
+  MaxScriptSlots in 'plugins\MaxScriptSlots.pas',
   SkirmishEnhancements in 'plugins\SkirmishEnhancements.pas',
   UnitSearchHandlers in 'plugins\UnitSearchHandlers.pas',
   Transporters in 'plugins\Transporters.pas',

@@ -93,6 +93,53 @@ SELECTION_BLOCKS = (
 )
 
 
+# The complete retail per-unit rectangle loop, 48C4A7..48C594, then a test RET.
+# Its x87 zero and its reload of the world pointer are the only operands moved.
+RECTANGLE_ADDRESS = 0x0048C4A7
+RECTANGLE = bytes.fromhex('''
+    8b 99 10 01 00 00 f6 c3 20 0f 84 cc 00 00 00 d9 81 04 01 00
+    00 d8 1d 58 d7 4f 00 df e0 f6 c4 40 0f 84 b5 00 00 00 8b 81
+    fb 00 00 00 85 c0 0f 85 a7 00 00 00 8b 81 86 00 00 00 85 c0
+    74 10 f7 80 10 01 00 00 00 00 00 40 0f 84 8d 00 00 00 0f bf
+    51 6c 8b ae 1f 43 01 00 0f bf 41 74 2b d5 8b ae 23 43 01 00
+    2b c5 81 c2 80 00 00 00 0f bf 69 70 d1 fd 2b c5 83 c0 20 3b
+    d7 7c 46 3b 54 24 10 7f 40 3b 44 24 14 7c 3a 3b 44 24 18 7f
+    34 8b 44 24 20 85 c0 75 0b 83 cb 10 89 99 10 01 00 00 eb 13
+    8b c3 8b d3 f7 d0 33 d0 83 e2 10 33 d3 89 91 10 01 00 00 8b
+    35 e8 1d 51 00 c7 44 24 1c 01 00 00 00 8b 81 10 01 00 00 c1
+    e8 04 a8 01 74 0d 8b 44 24 30 89 4c 24 28 40 89 44 24 30 8b
+    54 24 24 81 c1 18 01 00 00 3b 4a 6b 0f 86 12 ff ff ff
+''')
+RECTANGLE_WORLD = 0x0048C55C - RECTANGLE_ADDRESS
+
+# The complete unit cycling routine. Its one call, the menu refresh 0x491D70, is a stub that counts.
+CYCLE_ADDRESS = 0x0048D790
+CYCLE = bytes.fromhex('''
+    53 55 56 57 8b 3d e8 1d 51 00 33 c9 8b d7 33 db 8a 8f 43 2a
+    00 00 8b c1 03 d1 c1 e0 05 03 c1 8d 04 80 8b b4 42 ca 1b 00
+    00 8d ac 42 63 1b 00 00 8b 94 42 ce 1b 00 00 3b f2 0f 87 95
+    00 00 00 8b 8e 10 01 00 00 f6 c1 20 74 3e d9 86 04 01 00 00
+    d8 1d 58 d7 4f 00 df e0 f6 c4 40 74 2b 8b 86 fb 00 00 00 85
+    c0 75 21 8b 86 86 00 00 00 85 c0 74 09 f6 80 13 01 00 00 40
+    74 0e 85 db 75 02 8b de c1 e9 04 f6 c1 01 75 0c 81 c6 18 01
+    00 00 3b f2 76 ad eb 40 8b 87 57 43 01 00 8b 8f 5b 43 01 00
+    3b c1 77 23 b9 2f ff ff ff 8b b8 10 01 00 00 05 18 01 00 00
+    23 f9 89 78 f8 8b 15 e8 1d 51 00 3b 82 5b 43 01 00 76 e2 6a
+    00 e8 12 45 00 00 8b 3d e8 1d 51 00 85 db ba 10 00 00 00 0f
+    84 97 00 00 00 8b 4d 6b 81 c6 18 01 00 00 3b f1 77 76 f6 86
+    10 01 00 00 20 74 33 d9 86 04 01 00 00 d8 1d 58 d7 4f 00 df
+    e0 f6 c4 40 74 20 8b 86 fb 00 00 00 85 c0 75 16 8b 86 86 00
+    00 00 85 c0 74 18 f7 80 10 01 00 00 00 00 00 40 75 0c 81 c6
+    18 01 00 00 3b f1 77 30 eb b8 8b 86 10 01 00 00 0b c2 89 86
+    10 01 00 00 a1 e8 1d 51 00 66 c7 80 9c 7e 03 00 00 00 8b 3d
+    e8 1d 51 00 66 09 97 be 7e 03 00 5f 5e 5d 5b c3 8b 83 10 01
+    00 00 0b c2 89 83 10 01 00 00 8b 3d e8 1d 51 00 66 09 97 be
+    7e 03 00 5f 5e 5d 5b c3
+''')
+CYCLE_ZEROS = (0x0048D7DA, 0x0048D887)
+CYCLE_WORLDS = (0x0048D796, 0x0048D84B, 0x0048D860, 0x0048D8D5, 0x0048D8E4, 0x0048D904)
+
+
 def relocate_x87(data):
     """Change only the absolute zero address in one reviewed FLD/FCOMP span."""
     assert len(data) == 14 and data[:2] in (b'\xd9\x85', b'\xd9\x82', b'\xd9\x81', b'\xd9\x86', b'\xd9\x87')
@@ -123,7 +170,7 @@ def adapted_production():
         return match[1] + byte_array(relocate_x87(original)) + match[3]
     source, count = re.subn(r'(constexpr unsigned char kCompare\w+\[\]\s*=\s*\{)([^}]+)(\};)',
                             comparison, source)
-    assert count == 7, f'Unexpected comparison signature count: {count}'
+    assert count == 6, f'Unexpected comparison signature count: {count}'
     return rebase_literals(source)
 
 
@@ -168,10 +215,12 @@ struct UnitOrdersStruct {
     DWORD mask=0,Order_CallBack=0;
 };
 struct COBHandle {BYTE prefix[0x15]={};const char* technicalName=nullptr;};
+constexpr unsigned WTM_Stockpile=1u<<28,cancloak=0x2000,UnitSelected_State=0x10;
+struct WeaponStruct {BYTE toMask[0x111]={};unsigned WeaponTypeMask=0;};
 struct UnitDefStruct {
-    BYTE toGui[0x22e]={};BYTE GUINum=1,bmcode=0;
-    BYTE toFlags[0x241-0x230]={};unsigned UnitTypeMask_0=builder;
-    BYTE tail[4]={};
+    BYTE toWeapons[0x1ee]={};WeaponStruct *weapon1=nullptr,*weapon2=nullptr,*weapon3=nullptr;
+    BYTE toGui[0x22e-0x1fa]={};BYTE GUINum=1,bmcode=0;
+    BYTE toFlags[0x241-0x230]={};unsigned UnitTypeMask_0=builder,UnitTypeMask_1=0;
 };
 struct UnitStruct {
     int IsUnit=0;BYTE toOrders[0x5c-4]={};UnitOrdersStruct* UnitOrders=nullptr;
@@ -199,6 +248,7 @@ struct TAdynmemStruct {
     UnitStruct* BeginUnitsArray_p=nullptr;UnitStruct* EndOfUnitsArray_p=nullptr;
     UnitDefStruct* UnitDef=nullptr;unsigned UNITINFOCount=0;
     int GameTime=100;char LocalHumanPlayer_PlayerID=1;
+    unsigned short ShowRangeUnitIndex=0;
     void* FeatureMap=nullptr;
     PlayerStruct Players[10];
 };
@@ -231,6 +281,18 @@ static void* tickEntry=reinterpret_cast<void*>(0x0048ae13u);
 static void* cardEntry=reinterpret_cast<void*>(0x0041abd9u);
 static const BYTE shareBytes[]={// SHARE_BYTES
 };
+static const BYTE rectangleBytes[]={// RECTANGLE_BYTES
+};
+static void* rectangleEntry=reinterpret_cast<void*>(0x0048c4a7u);
+static BYTE rectangleWorldBytes[0x38000]={}; // The map scroll, unit array and refresh flag.
+static BYTE* rectangleWorld=rectangleWorldBytes;
+static DWORD rectangleFirst=0,rectangleLeft=0,rectangleStack[16]={};
+static const BYTE cycleBytes[]={// CYCLE_BYTES
+};
+static const unsigned cycleWorlds[]={// CYCLE_WORLDS
+};
+static void* cycleEntry=reinterpret_cast<void*>(0x0048d790u);
+static unsigned menuRefreshes;
 static void* shareEntry=reinterpret_cast<void*>(0x0049343fu);
 static UnitStruct** shareBegin=nullptr;
 static UnitStruct** shareEnd=nullptr;
@@ -313,6 +375,47 @@ __declspec(naked) void __cdecl RunShare(){
         mov resultEcx,ecx
         mov resultEdx,edx
         mov resultEax,eax
+        add esp,0x40
+        popfd
+        popad
+        ret
+    }
+}
+
+// Entry state of the retail loop: ECX unit, ESI world, EDI left edge; the other
+// edges, Shift flag, owner, last selected unit and count are caller locals.
+__declspec(naked) void __cdecl RunCycle(){
+    __asm {
+        pushad
+        pushfd
+        mov beforeEsp,esp
+        call dword ptr [cycleEntry]
+        mov afterEsp,esp
+        popfd
+        popad
+        ret
+    }
+}
+
+__declspec(naked) void __cdecl RunRectangle(){
+    __asm {
+        pushad
+        pushfd
+        sub esp,0x40
+        lea esi,rectangleStack
+        mov edi,esp
+        mov ecx,16
+        rep movsd
+        mov ecx,rectangleFirst
+        mov esi,rectangleWorld
+        mov edi,rectangleLeft
+        mov beforeEsp,esp
+        call dword ptr [rectangleEntry]
+        mov afterEsp,esp
+        lea edi,rectangleStack
+        mov esi,esp
+        mov ecx,16
+        rep movsd
         add esp,0x40
         popfd
         popad
@@ -488,109 +591,146 @@ void CheckSelection(Fixture& fixture,const SelectionBlock& block,bool selected,
 
 void MissingSelectionHooksReproduce(){
     for(const auto& block:selectionBlocks){
+        if(block.kind==2)continue; // Same-type never deselects natively.
         Fixture f;FactoryPrequeue::Install();assert(g_installed);
         unsigned index=kHookCount;
         for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==block.gate)index=i;
         assert(index<kHookCount&&g_hooks[index]);
-        g_hooks[index].reset();Flush(); // v2 lacks this native selection gate
-        if(block.kind==2){
-            f.Lab()->UnitSelected&=~0x10u;
-            CheckSelection(f,block,false); // cannot pick matching unfinished type
-        }else{
-            f.Lab()->SquadNumber=1;
-            CheckSelection(f,block,true,0); // nonmatching factory stays selected
-            CheckTick(f,true); // retaining selection on ticks cannot fix this
-        }
+        g_hooks[index].reset();Flush();
+        // Without the hook, recalling another group leaves the clicked lab in it.
+        f.Lab()->SquadNumber=1;CheckSelection(f,block,true,0);CheckTick(f,true);
         FactoryPrequeue::Shutdown();Flush();
-        std::printf("Native v2 selection regression reproduced: %s\n",block.name);
+        std::printf("Native stale-selection regression reproduced: %s\n",block.name);
     }
 }
 
 void NativeSelectionChanges(){
     FactoryPrequeue::Install();assert(g_installed);Flush();
     for(const auto& block:selectionBlocks){
-        for(unsigned finished=0;finished<2;++finished){
-            {Fixture f;if(finished)f.Lab()->Nanoframe=0;
-                f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
-                CheckSelection(f,block,true);}
-            {Fixture f;if(finished)f.Lab()->Nanoframe=0;
-                f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=1;
-                CheckSelection(f,block,false,0);}
-            // Same-type expands selection; squad/category replace unless Shift
-            // is held. Finished and unfinished labs follow identical filters.
-            {Fixture f;if(finished)f.Lab()->Nanoframe=0;f.Lab()->SquadNumber=1;
-                CheckSelection(f,block,block.kind==2,0);}
-            {Fixture f;if(finished)f.Lab()->Nanoframe=0;f.Lab()->SquadNumber=1;
-                CheckSelection(f,block,true,0,7,true);}
-        }
-        // The completion bypass must not bypass native state/transfer guards.
-        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
-            f.Lab()->TransferCooldown=1;CheckSelection(f,block,false);}
-        {Fixture f;f.Lab()->UnitSelected&=~0x30u;f.Lab()->SquadNumber=7;
-            CheckSelection(f,block,false);}
-        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
-            f.Lab()->Transporter=f.units+2;CheckSelection(f,block,false);}
-        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
-            f.Lab()->Transporter=f.units+2;f.units[2].UnitSelected|=0x40000000u;
+        // An unfinished factory leaves every group, whether or not it matches,
+        // was clicked before, or Shift is held.
+        for(bool clicked:{false,true})for(bool matches:{false,true})for(bool additive:{false,true}){
+            Fixture f;if(!clicked)f.Lab()->UnitSelected&=~0x10u;
+            f.Lab()->SquadNumber=matches?7:1;
+            CheckSelection(f,block,false,matches?2u:0u,7,additive);}
+        // Finished factories keep the native rules.
+        {Fixture f;f.Lab()->Nanoframe=0;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
             CheckSelection(f,block,true);}
-        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
-            f.Lab()->Owner_PlayerPtr0=&f.world.Players[2];CheckSelection(f,block,false);}
-        {Fixture f;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=7;
-            f.Lab()->Health=0;CheckSelection(f,block,false);}
+        {Fixture f;f.Lab()->Nanoframe=0;f.Lab()->UnitSelected&=~0x10u;f.Lab()->SquadNumber=1;
+            CheckSelection(f,block,false,0);}
+        {Fixture f;f.Lab()->Nanoframe=0;f.Lab()->SquadNumber=1;
+            CheckSelection(f,block,block.kind==2,0);}
+        {Fixture f;f.Lab()->Nanoframe=0;f.Lab()->SquadNumber=1;
+            CheckSelection(f,block,true,0,7,true);}
+        // A mobile unit on the pad is never selected by a group.
+        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;child->SquadNumber=7;
+            assert(!FactoryPrequeue::CanSelect(child));CheckSelection(f,block,false,4u,7u);}
     }
+    // Recall the army: the clicked lab is gone immediately, so a command's
+    // selected-unit enumeration cannot include it or change its rally point.
     const auto& squad=selectionBlocks[0];
-    // Recall the army: the old lab must be absent immediately, so a command's
-    // selected-unit enumeration cannot include it or create an unwanted rally.
     {Fixture f;f.Lab()->SquadNumber=1;
         f.units[0].UnitSelected&=~0x10u;f.units[3].UnitSelected&=~0x10u;
         auto* army=f.units+2;army->Nanoframe=0;army->IsUnit=1;
         army->SquadNumber=7;army->UnitSelected&=~0x10u;
         CheckSelection(f,squad,false,2,7,false,false,f.Lab());
-        CheckSelection(f,squad,true,2,7,false,false,army);
-        unsigned count=0;for(const auto& unit:f.units)if(unit.UnitSelected&0x10u)++count;
-        assert(!(f.Lab()->UnitSelected&0x10u)&&(army->UnitSelected&0x10u));
-        assert(count==1);}
-    // A matching type excluded by native squad filtering is deselected even
-    // during additive recall, exactly like a finished factory.
-    {Fixture f;f.Lab()->SquadNumber=7;CheckSelection(f,squad,false,2,7,true,true);}
-    {Fixture f;f.Lab()->SquadNumber=7;f.Lab()->UnitSelected&=~0x10u;
-        CheckSelection(f,squad,true,0,7,false,true);}
+        CheckSelection(f,squad,true,2,7,false,false,army);}
+    // The native tick clears a stale selected bit on a mobile unit on the pad.
+    {Fixture f;f.MakeProduct();CheckTick(f,false);}
     FactoryPrequeue::Shutdown();Flush();
 }
 
-void NativeProductSelection(){
+// Runs the retail loop over slots 1..3 and returns its own selection count.
+unsigned RunBox(Fixture& f,bool shift,int left,int right){
+    BYTE owner[0x70]={};auto* last=f.units+3;std::memcpy(owner+0x6b,&last,sizeof(last));
+    // Native stack offset N is slot (N-4)/4 before the CALL.
+    std::memset(rectangleStack,0,sizeof(rectangleStack));
+    rectangleStack[3]=static_cast<DWORD>(right);  // [esp+10h]
+    rectangleStack[4]=0;                          // [esp+14h] top
+    rectangleStack[5]=1000;                       // [esp+18h] bottom
+    rectangleStack[7]=shift?1u:0u;                // [esp+20h]
+    rectangleStack[8]=reinterpret_cast<DWORD>(owner); // [esp+24h]
+    rectangleFirst=reinterpret_cast<DWORD>(f.units+1);
+    rectangleLeft=static_cast<DWORD>(left);
+    WORD fpBefore=0,fpAfter=0;
+    __asm fnstsw fpBefore
+    RunRectangle();
+    __asm fnstsw fpAfter
+    assert(beforeEsp==afterEsp&&(fpBefore&0x3800u)==(fpAfter&0x3800u));
+    return rectangleStack[11];                    // [esp+30h]
+}
+void NativeRectangle(){
     FactoryPrequeue::Install();assert(g_installed);Flush();
-    // Ground labs do not have the carrier-selectable bit. Merely bypassing
-    // the completion gate would still clear/reject their attached products.
-    {Fixture f;auto* child=f.MakeProduct();
-        assert(!(f.units[2].UnitSelected&0x40000000u));
-        assert(FactoryPrequeue::CanSelect(child));
-        assert(FactoryPrequeue::GetFactoryProductOrder(child)==f.orders);
-        CheckTick(f,true,100);}
-    for(const auto& block:selectionBlocks){
-        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;
-            child->SquadNumber=7;CheckSelection(f,block,true,4u,7u);}
-        if(block.kind!=2){
-            {Fixture f;auto* child=f.MakeProduct();child->SquadNumber=1;
-                CheckSelection(f,block,false,2u,7u);}
-            {Fixture f;auto* child=f.MakeProduct();child->SquadNumber=1;
-                CheckSelection(f,block,true,2u,7u,true);}
-        }
-        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;
-            child->TransferCooldown=1;CheckSelection(f,block,false,4u,7u);}
-        {Fixture f;auto* child=f.MakeProduct();child->UnitSelected&=~0x10u;
-            f.units[2].Owner_PlayerPtr0=&f.world.Players[2];
-            CheckSelection(f,block,false,4u,7u);}
-    }
-    {Fixture f;auto* child=f.MakeProduct();
-        f.orders[2].COBHandler_index=3;f.orders[2].Order_State=0x10060u;
-        f.orders[2].Unit_ptr=child;f.orders[2].NextOrder=f.orders;
-        child->UnitOrders=f.orders+2;
-        assert(FactoryPrequeue::CanSelect(child));CheckTick(f,true);}
-    {Fixture f;auto* child=f.MakeProduct();
-        f.definitions[2].UnitTypeMask_0=builder;f.definitions[2].GUINum=2;
-        assert(FactoryPrequeue::CanSelect(child));CheckTick(f,true,100);}
+    const auto place=[](UnitStruct& unit,short x){
+        auto* bytes=reinterpret_cast<BYTE*>(&unit);const short z=100,height=0;
+        std::memcpy(bytes+0x6c,&x,2);std::memcpy(bytes+0x70,&height,2);std::memcpy(bytes+0x74,&z,2);};
+    const auto selected=[](const UnitStruct& unit){return (unit.UnitSelected&0x10u)!=0;};
+    // Slot 1: unit on the pad. Slot 2: its finished factory. Slot 3: an
+    // unfinished factory elsewhere. The caller clears selection without Shift.
+    const auto setup=[&](Fixture& f){f.MakeProduct();
+        for(unsigned i=1;i<4;++i){place(f.units[i],i==3?600:100);f.units[i].UnitSelected&=~0x10u;}};
+    // One selected unit is what makes TA show that unit's build menu.
+    for(bool shift:{false,true}){
+        Fixture f;setup(f);assert(RunBox(f,shift,0,400)==1);
+        assert(!selected(f.units[1])&&selected(f.units[2]));
+        assert(rectangleStack[9]==reinterpret_cast<DWORD>(f.units+2));}
+    // A finished factory beside an unfinished one is selected alone.
+    {Fixture f;setup(f);assert(RunBox(f,false,0,1000)==1);
+        assert(!selected(f.units[1])&&selected(f.units[2])&&!selected(f.units[3]));}
+    // So is a finished constructor beside the factory it is building.
+    {Fixture f;setup(f);auto& con=f.units[2];f.units[1].UnitSelected&=~0x20u;
+        f.definitions[2].bmcode=1;f.definitions[2].GUINum=2;f.definitions[2].UnitTypeMask_0=builder;
+        con.UnitID=2;con.UnitType=f.definitions+2;con.IsUnit=1;con.UnitOrders=nullptr;con.UnitSelected&=~0x20000000u;
+        assert(FactoryPrequeue::CanSelect(f.units+3));
+        assert(RunBox(f,false,0,1000)==1&&selected(con)&&!selected(f.units[3]));}
+    // A box never selects an unfinished factory, even on its own.
+    for(bool shift:{false,true}){
+        Fixture f;setup(f);assert(RunBox(f,shift,500,1000)==0&&!selected(f.units[3]));}
+    // Clicked before a Shift box: toggled off inside it, kept outside it.
+    {Fixture f;setup(f);f.units[3].UnitSelected|=0x10u;
+        assert(RunBox(f,true,500,1000)==0&&!selected(f.units[3]));}
+    {Fixture f;setup(f);f.units[3].UnitSelected|=0x10u;
+        assert(RunBox(f,true,0,400)==2&&selected(f.units[2])&&selected(f.units[3]));}
+    // Finished units are untouched by the exclusion.
+    {Fixture f;setup(f);f.units[1].Nanoframe=0;f.units[1].TransporterUnit_p=nullptr;f.units[3].Nanoframe=0;
+        assert(RunBox(f,false,0,1000)==3);}
     FactoryPrequeue::Shutdown();Flush();
+    std::puts("Native rectangle loop: finished units only, unfinished factories and products left out, Shift preserved");
+}
+
+void NativeCycle(){
+    // Slot 1 is an unfinished factory; slots 2 and 3 are finished units.
+    const auto cycle=[](Fixture& f){
+        auto* first=f.units+1;auto* last=f.units+3; // Unit array, then player 0's units.
+        std::memcpy(rectangleWorldBytes+0x14357,&first,sizeof(first));
+        std::memcpy(rectangleWorldBytes+0x1435b,&last,sizeof(last));
+        std::memcpy(rectangleWorldBytes+0x1bca,&first,sizeof(first));
+        std::memcpy(rectangleWorldBytes+0x1bce,&last,sizeof(last));
+        menuRefreshes=0;RunCycle();assert(beforeEsp==afterEsp);
+        unsigned selected=0;
+        for(unsigned i=1;i<4;++i)if(f.units[i].UnitSelected&0x10u)selected|=1u<<i;
+        return selected;
+    };
+    const auto setup=[](Fixture& f,unsigned selected,bool finished=true){
+        for(unsigned i=1;i<4;++i){
+            f.units[i].UnitSelected&=~0x10u;if(selected&(1u<<i))f.units[i].UnitSelected|=0x10u;
+            if(i>1&&finished)f.units[i].Nanoframe=0;}
+    };
+    FactoryPrequeue::Install();assert(g_installed);Flush();
+    // Only the clicked factory: its menu goes too.
+    {Fixture f;setup(f,1u<<1);assert(cycle(f)==1u<<2&&menuRefreshes==1);}
+    {Fixture f;setup(f,1u<<1|1u<<2);assert(cycle(f)==1u<<2&&menuRefreshes==1);} // With a finished unit.
+    {Fixture f;setup(f,1u<<2);assert(cycle(f)==1u<<3);}          // Native stepping.
+    {Fixture f;setup(f,1u<<3);assert(cycle(f)==1u<<2);}          // Native wrap-around.
+    {Fixture f;setup(f,0);assert(cycle(f)==1u<<2&&menuRefreshes==0);} // Never the factory itself.
+    {Fixture f;setup(f,1u<<1,false);assert(cycle(f)==1u<<1);}    // No other unit: it stays.
+    unsigned index=kHookCount;
+    for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048d7e8u)index=i;
+    assert(index<kHookCount&&g_hooks[index]);g_hooks[index].reset();Flush();
+    // Without the hook the clicked factory stays beside the newly selected unit.
+    {Fixture f;setup(f,1u<<1);assert(cycle(f)==(1u<<1|1u<<2)&&menuRefreshes==0);}
+    FactoryPrequeue::Shutdown();Flush();
+    std::puts("Native unit cycling: a clicked factory is dropped; regression reproduced without the hook");
 }
 
 void CheckShare(std::vector<UnitStruct*> entries,const std::vector<UnitStruct*>& expected,
@@ -726,6 +866,14 @@ int __cdecl main(){
     for(const auto& block:selectionBlocks)
         std::memcpy(reinterpret_cast<void*>(block.address),block.bytes,block.size);
     std::memcpy(reinterpret_cast<void*>(0x0049343fu),shareBytes,sizeof(shareBytes));
+    std::memcpy(rectangleEntry,rectangleBytes,sizeof(rectangleBytes));
+    {BYTE** world=&rectangleWorld;
+        std::memcpy(reinterpret_cast<BYTE*>(rectangleEntry)+RECTANGLE_WORLD,&world,sizeof(world));
+        std::memcpy(cycleEntry,cycleBytes,sizeof(cycleBytes));
+        for(unsigned offset:cycleWorlds)std::memcpy(reinterpret_cast<BYTE*>(cycleEntry)+offset,&world,sizeof(world));}
+    {BYTE stub[]={0xff,0x05,0,0,0,0,0xc2,0x04,0x00}; // inc [menuRefreshes]; ret 4
+        const unsigned* counter=&menuRefreshes;std::memcpy(stub+2,&counter,sizeof(counter));
+        std::memcpy(reinterpret_cast<void*>(0x00491d70u),stub,sizeof(stub));}
     const BYTE accepted[]={0xb8,0x01,0,0,0,0xc3};
     const BYTE rejected[]={0x31,0xc0,0xc3};
     std::memcpy(reinterpret_cast<void*>(0x0041abebu),accepted,sizeof(accepted));
@@ -734,7 +882,7 @@ int __cdecl main(){
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     Flush();
     {
-        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==29);
+        Fixture f;FactoryPrequeue::Install();assert(g_installed&&kHookCount==12);
         unsigned tickIndex=kHookCount;
         for(unsigned i=0;i<kHookCount;++i)if(kSites[i].address==0x0048ae31u)tickIndex=i;
         assert(tickIndex<kHookCount&&g_hooks[tickIndex]);
@@ -753,11 +901,11 @@ int __cdecl main(){
         for(const auto& span:nativeSpans)
             assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     }
-    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeProductSelection();NativeSharingChanges();
+    MissingSelectionHooksReproduce();NativeSelectionChanges();NativeRectangle();NativeCycle();NativeSharingChanges();
     for(const auto& span:nativeSpans)
         assert(std::memcmp(reinterpret_cast<void*>(span.address),span.bytes,span.size)==0);
     for(auto* memory:regions)assert(VirtualFree(memory,0,MEM_RELEASE));
-    std::puts("Rebased native Win32 factory prequeue: real hooks, immediate squad/category changes, same-type recall, additive filters, tick/card acceptance, fallback guards, stack/registers, x87 balance and unchanged Nano passed");
+    std::puts("Rebased native Win32 factory prequeue: real hooks, groups and boxes without unfinished factories, tick/card acceptance, fallback guards, stack/registers, x87 balance and unchanged Nano passed");
 }
 '''
 
@@ -813,15 +961,30 @@ def emit(folder):
     ranges = [(address, len(bytes.fromhex(encoded))) for address, encoded in SPANS]
     ranges.extend(((TICK_ADDRESS, len(TICK)), (CARD_ADDRESS, len(CARD)),
                    (0x0041ABEB, 6), (0x0041AC73, 3), (SHARE_ADDRESS, len(SHARE)+1)))
+    ranges.append((RECTANGLE_ADDRESS, len(RECTANGLE)+1))
+    ranges.append((CYCLE_ADDRESS, len(CYCLE)))
     ranges.extend((address, len(data)+1) for _, address, _, _, _, data in SELECTION_BLOCKS)
     regions = sorted({point & ~0xffff for address, size in ranges
                       for point in (address, address + size - 1)})
-    assert regions == [0x00400000, 0x00410000, 0x00430000, 0x00480000, 0x00490000, 0x004f0000]
+    assert regions == [0x00410000, 0x00480000, 0x00490000, 0x004f0000]
     source = source.replace('// REGION_BASES', ','.join(f'0x{base + REBASE:08x}u' for base in regions))
     relocated_tick = TICK[:16] + relocate_x87(TICK[16:30]) + TICK[30:]
     assert relocated_tick[:24] == TICK[:24] and relocated_tick[28:] == TICK[28:]
     source = source.replace('// TICK_BYTES', byte_array(relocated_tick))
     source = source.replace('// CARD_BYTES', byte_array(CARD))
+    zero = 0x48C4B6 - RECTANGLE_ADDRESS
+    assert RECTANGLE[RECTANGLE_WORLD-2:RECTANGLE_WORLD+4] == bytes.fromhex('8b 35 e8 1d 51 00')
+    rectangle = RECTANGLE[:zero] + relocate_x87(RECTANGLE[zero:zero+14]) + RECTANGLE[zero+14:]
+    source = source.replace('// RECTANGLE_BYTES', byte_array(rectangle+b'\xc3'))
+    source = source.replace('RECTANGLE_WORLD', str(RECTANGLE_WORLD))
+    cycle = CYCLE
+    for point in CYCLE_ZEROS:
+        start = point - CYCLE_ADDRESS
+        cycle = cycle[:start] + relocate_x87(cycle[start:start+14]) + cycle[start+14:]
+    for point in CYCLE_WORLDS:
+        assert CYCLE[point-CYCLE_ADDRESS:point-CYCLE_ADDRESS+4] == bytes.fromhex('e8 1d 51 00')
+    source = source.replace('// CYCLE_BYTES', byte_array(cycle))
+    source = source.replace('// CYCLE_WORLDS', ','.join(str(point-CYCLE_ADDRESS) for point in CYCLE_WORLDS))
     source = source.replace('// SHARE_BYTES', byte_array(SHARE+b'\xc3'))
     selection_arrays, selection_table = [], []
     for index, (name, address, end, gate, kind, data) in enumerate(SELECTION_BLOCKS):

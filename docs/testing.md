@@ -47,11 +47,9 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |
-| `prequeue` | `FactoryPrequeue.*` | g++ | 5 s | Orders for an unfinished factory: eligibility, selection, settings, rollback |
-| `prequeue-selection` | `FactoryPrequeue.*`, `ExternQuickKey.*`, `HardCodeFunctions.cpp` | g++ | 5 s | Which selections take a factory |
+| `prequeue` | `FactoryPrequeue.*` | g++ | 5 s | Selecting an unfinished factory: eligibility, the gates, rollback |
+| `prequeue-selection` | `FactoryPrequeue.*`, `ExternQuickKey.*`, `HardCodeFunctions.cpp`, `MegamapControl.cpp` | g++ | 5 s | Which selections take a factory |
 | `prequeue-native` | `FactoryPrequeue.*`, `hook/*` | Windows |  | Selection and card code: the exe's bytes through the real hooks |
-| `prequeue-orders` | `FactoryPrequeue.*`, `hook/*` | Windows |  | Order insertion and factory completion, the same way |
-| `prequeue-settings` | `FactoryPrequeue.*`, `hook/*` | Windows |  | Move and fire settings a product inherits, the same way |
 | `mex` | `MexUpgrade*.*`, `TABugFix.cpp`, `tahook.cpp`, `ConstructionKickout.cpp`, `Megamap*.cpp` | g++ | 15 s | Extractor upgrades: placement, footprint, clearance, cancelling |
 | `mex-config` | `config*.h` | g++ | 5 s | Which mods have extractor upgrades, and what the switch requires |
 | `mex-menu` | `MexUpgrade*.*` | g++ | 5 s | Finding the build menus |

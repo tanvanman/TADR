@@ -64,6 +64,20 @@ type
     pObject3D         : Pointer;                    // 00000540
   end;
 
+  PNewScriptsData = ^TNewScriptsData;
+  TNewScriptsData = packed record
+    pSciprt_vtbl      : Pointer;
+    field_4           : Pointer;
+    pCOB              : Pointer;
+    pCOBFileNode      : Pointer;
+    pStatic_Variables : Pointer;
+    pObject_States    : Pointer;
+    field_18          : Pointer;
+    ScriptSlots       : array[0..63] of TScriptSlot; // 0000001C  64 * 0xA4 = 0x2900
+    lStartRunningNow  : Cardinal;                    // 0000291C
+    pObject3D         : Pointer;                     // 00002920
+  end;
+
   PActionhandler = ^TActionHandler;
   TActionHandler = packed record
     Flags: Cardinal;
