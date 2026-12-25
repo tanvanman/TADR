@@ -20,6 +20,8 @@ fixes, and differ only in encryption:
                                     recording is encrypted until the game closes normally.  After a crash
                                     it stays encrypted: open it on the TAF client's TADA page, then again
                                     after the waiting period it gives.  The TAF server holds the key.
+                                    The TAF server also gets the key to the network traffic, to make the
+                                    replay.
                                     Built from private source.
   recorder-without-encryption\      Without it.  Built from the public source in src/Recorder416.
 
