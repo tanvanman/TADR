@@ -9,13 +9,16 @@ harder:
 - The recording on the player's own disk is encrypted while the game runs, and decrypted when the game
   closes normally.
 
+Both apply only to games played on TAF. Recordings of other games, such as LAN games, are never
+encrypted.
+
 That code is private because publishing it would help the people it is meant to stop. Nothing else differs
 between the two builds when `VERSION` here and in `src/Recorder416/dist` is the same, and a release
 isn't built unless it is.
 
 ## Recordings after a crash
 
-If the game crashes, its recording stays encrypted on disk. The TAF server holds the only key that can
+If a TAF game crashes, its recording stays encrypted on disk. The TAF server holds the only key that can
 unlock it, and gives it out like this:
 
 1. In the TAF client, open the recording on the TADA page, by dropping the file on the address box.
@@ -25,8 +28,7 @@ unlock it, and gives it out like this:
 
 The wait is there so that nobody can use this to read a game that is still being played.
 
-This only works for games played on TAF. With this build, a recording of any other game, such as a LAN
-game, can't be recovered after a crash. The build without encryption never encrypts recordings.
+The build without encryption never encrypts recordings.
 
 ## Which one to distribute
 
