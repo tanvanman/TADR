@@ -2,6 +2,7 @@
 
 #include "HmacSha256.h"
 #include "nswfl_crc32.h"
+#include "PeerMessageChecks.h"
 #include "tamem.h"
 
 #include <atomic>
@@ -82,6 +83,9 @@ public:
 	void NewNonse(char *nonse, int len);
 	void ComputeChallengeResponse(const char *nonse, char *modulesHash, char *gameDataHash, bool *done=NULL, std::string *completionMessage=NULL,
 		std::shared_ptr<std::vector<UnitDefStruct>> unitDefSnapshot = nullptr);
+	void RequestReply(unsigned dpid, const char *nonce);	// a peer's ChallengeRequest: answered from the next tick
+	void StartRequestedReplies(int gameTime);
+	bool AllowVersionReport(ChallengeResponseCommand command);	// false: everyone has just been sent this report
 	void InitPlayerResponse(unsigned dpid, char *nonse, int len);
 	void SetPlayerModulesResponse(unsigned dpid, const char *hash, int len);
 	void SetPlayerGameDataResponse(unsigned dpid, const char *hash, int len);
@@ -163,6 +167,9 @@ private:
 	std::vector< std::string > m_moduleInitialDiskSnapshotFilenames;
 	std::vector< std::unique_ptr<SingleHook> > m_hooks;
 	std::map<unsigned, ResponseContext> m_responses;	// keyed by dpid
+
+	PeerMessage::ChallengeBook m_requests;
+	PeerMessage::RepeatWindow m_versionReports[int(ChallengeResponseCommand::AllVersionRequest) + 1];
 
 	taflib::CRC32 m_crc;
 	std::mt19937 m_rng;

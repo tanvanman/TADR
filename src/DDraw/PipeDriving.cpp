@@ -75,6 +75,7 @@ static __declspec(thread) bool s_inPlay; // inside a Tick drain
 // field is a byte or one packed LONG, so nothing tears.
 static volatile unsigned char s_down[256], s_toggle[256], s_async[256];
 static volatile LONG s_cursor;          // (y << 16) | x, client pixels
+static volatile LONG s_cursorSet;       // an injected mouse event has placed it
 
 bool PipeInPlay()
 {
@@ -167,16 +168,68 @@ static SHORT WINAPI Hook_GetKeyState(int vk)
 	return s_shield ? s : (SHORT)(Real_GetKeyState(vk) | (s & 0x8000));
 }
 
+// The pointer the pipe has put on the game's window, in its pixels. The screen's centre until the
+// first mouse event: (0,0) is an edge, which the scroll poll (0x41CE90) would follow for ever.
+static POINT InjectedPointer()
+{
+	POINT p;
+	if (!s_cursorSet)
+	{
+		PipeFrame f = Frame();
+		p.x = f.game_width > 0 ? f.game_width / 2 : 0;
+		p.y = f.game_height > 0 ? f.game_height / 2 : 0;
+		return p;
+	}
+	LONG c = s_cursor;
+	p.x = (short)(c & 0xFFFF);
+	p.y = (short)(c >> 16);
+	return p;
+}
+
+// The injected pointer, only while the shield is on.
+static bool ShieldedPointer(POINT* p)
+{
+	if (!s_shield || !p)
+		return false;
+	*p = InjectedPointer();
+	return true;
+}
+
 static BOOL WINAPI Hook_GetCursorPos(LPPOINT p)
 {
 	HWND hwnd = PipeDriving::GameWindow();
-	if (!s_shield || !hwnd || !p)
+	if (!hwnd || !ShieldedPointer(p))
 		return Real_GetCursorPos(p);
-	LONG c = s_cursor;
-	p->x = (short)(c & 0xFFFF);
-	p->y = (short)(c >> 16);
 	ClientToScreen(hwnd, p);
 	return TRUE;
+}
+
+// TA's mouse thread reads the pointer at one call, 0x4C2610. cnc-ddraw (ProTA, Total Mayhem and
+// Twilight ship it) points the exe's GetCursorPos import at itself after tdraw has, so the call is
+// hooked too. With the shield off it goes on to whatever the import holds then: cnc-ddraw's answer
+// is the real pointer in the game's pixels.
+static const DWORD POINTER_CALL = 0x4C2610, POINTER_SLOT = 0x4FC2E4;
+
+static BOOL WINAPI Hook_EnginePointer(LPPOINT p)
+{
+	// the thread stores the answer as game pixels, unconverted
+	return ShieldedPointer(p) ? TRUE : (*(PFN_CURSORPOS*)POINTER_SLOT)(p);
+}
+
+static bool HookPointerCall()
+{
+	BYTE* at = (BYTE*)POINTER_CALL;
+	static const BYTE was[6] = { 0xFF, 0x15, 0xE4, 0xC2, 0x4F, 0x00 };   // call ds:[0x4FC2E4]
+	BYTE now[6] = { 0xE8, 0, 0, 0, 0, 0x90 };
+	*(DWORD*)(now + 1) = (DWORD)(UINT_PTR)Hook_EnginePointer - (POINTER_CALL + 5);
+	DWORD old;
+	if (!Readable(at, sizeof was) || memcmp(at, was, sizeof was)
+		|| !VirtualProtect(at, sizeof now, PAGE_EXECUTE_READWRITE, &old))
+		return false;
+	memcpy(at, now, sizeof now);
+	VirtualProtect(at, sizeof now, old, &old);
+	FlushInstructionCache(GetCurrentProcess(), at, sizeof now);
+	return true;
 }
 
 static HWND WINAPI Hook_GetFocus(void)
@@ -241,6 +294,8 @@ static void InstallInputHooks()
 			+ PatchImport(m, "GetFocus", (void*)Hook_GetFocus);
 		IDDrawSurface::OutptFmtTxt("[DebugPipe] input hooks: %d of 4 in %s", n, m == mods[0] ? "the exe" : "tdraw");
 	}
+	IDDrawSurface::OutptFmtTxt("[DebugPipe] input hooks: the mouse thread's pointer call %s",
+		HookPointerCall() ? "hooked" : "NOT hooked (its bytes differ, or cannot be written)");
 }
 
 // ----------------------------------------------------------------------------- delivery
@@ -328,9 +383,9 @@ static void DeliverKey(HWND hwnd, int vk, bool up)
 
 static void DeliverMouse(HWND hwnd, const InEvent& e)
 {
-	LONG c = s_cursor;
-	int x = e.x == HERE ? (short)(c & 0xFFFF) : e.x;
-	int y = e.y == HERE ? (short)(c >> 16) : e.y;
+	POINT at = InjectedPointer();
+	int x = e.x == HERE ? at.x : e.x;
+	int y = e.y == HERE ? at.y : e.y;
 	PipeFrame f = Frame();
 	if (f.game_width > 0 && f.game_height > 0)
 	{
@@ -338,6 +393,7 @@ static void DeliverMouse(HWND hwnd, const InEvent& e)
 		y = max(0, min(y, f.game_height - 1));
 	}
 	InterlockedExchange(&s_cursor, (LONG)(((unsigned)y << 16) | ((unsigned)x & 0xFFFF)));
+	InterlockedExchange(&s_cursorSet, 1);
 
 	UINT msg = WM_MOUSEMOVE;
 	int vk = 0, wheel = 0;

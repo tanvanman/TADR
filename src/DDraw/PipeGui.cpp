@@ -22,7 +22,6 @@
 #define GLYPH_H     0x02          /* i16                                      */
 
 #define L_ATTR_TEXT 0x10          /* listbox attribs bit: items are the itemtext blob   */
-#define L_ATTR_FLAG 0x800         /* listbox attribs bit: itemflags is a real flag array */
 #define S_ATTR_HORZ 0x01          /* slider attribs bit: knob travels along x           */
 #define S_ATTR_DEAF 0x10          /* slider attribs bit: ignore the mouse entirely      */
 
@@ -303,21 +302,30 @@ static void write_items(JOUT* out, const GUI2IDControl* g)
     jc(out, ']');
 }
 
-/* Per-item enable flags.
+/* Per-item flags, each byte as it is.
 
    GUIGADGET_SetListText takes a fifth argument — a u8 array, one byte per item,
-   stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The listbox draw path
-   tests bit 0 of each byte to grey a row out (0x4A21F4). Only RESTRICT2.GUI
-   uses it, and there it is what says which units are available, so a row's flag
-   is the difference between a selection landing and quietly doing nothing. */
+   stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The restriction screen
+   stores its own block there without that bit (0x44C899, 0x44C8B7), a byte per
+   row, from the row's 0x62-byte record in the table at 0x5129B4. Its drawing
+   path writes the rows it shows (top +0xBC plus the row, 0x44BF4C): bit 0 when
+   the record holds 0 at +0x5E (0x44BF79), then bit 1 when it holds 0 at +0x5A
+   (0x44BFB8). 0x44BFD0 writes rows from the top with bit 0 alone, set as well
+   when 0x457A50 returns 0 (0x44C076). 0x44C220 stores the values it is given
+   at +0x5E and +0x5A of every row whose unit matches, and sets both bits from
+   them (0x44C2D0, 0x44C30A). A row none of them wrote holds what the allocator
+   left there (MEASURED, OTA on Windows). No reader tests 0x800: a list of text
+   reads the pointer when it is non-NULL and draws a row grey when its byte is
+   exactly 1 (0x4A1DFF); a list of pictures reads it without a test and draws a
+   row grey when bit 0 is set (0x4A21F4, 0x4A21FD). A grey row can be selected
+   all the same: the list box reads the flags nowhere but in its drawing. */
 static void write_itemflags(JOUT* out, const GUI2IDControl* g)
 {
     const unsigned char* flags = g->itemflags;
     int count = g->count;
-    int attr  = g->attribs;
     int k;
 
-    if (!(attr & L_ATTR_FLAG) || count <= 0 || !readable(flags, (size_t)count))
+    if (!flags || count <= 0 || !readable(flags, (size_t)count))
     {
         jp(out, ",\"itemflags\":null");
         return;
@@ -329,7 +337,7 @@ static void write_itemflags(JOUT* out, const GUI2IDControl* g)
     jp(out, ",\"itemflags\":[");
 
     for (k = 0; k < count; k++)
-        jp(out, "%s%d", k ? "," : "", flags[k] & 1);
+        jp(out, "%s%d", k ? "," : "", flags[k]);
 
     jc(out, ']');
 }

@@ -671,6 +671,27 @@ calls the destructor at `0x43BBE6` or `0x43BC49` before `0x4B4F20` frees the
 node. The controller is inside the unit tick's owner-type-1/2 block, beside
 the primary controller at `0x48AF98`.
 
+**What runs on an unfinished unit** [DISASSEMBLED 2026-12-24]. Neither controller tests the build work left
+(`unit+0x104`), and the calls at `0x48AF9C` and `0x48AFA2` are reached whether it is 0 or not. In the primary
+list the unit's GetBuilt node (`0x402DA0`) holds back what is queued behind it. The rest is up to each handler,
+and these do not test `+0x104` either:
+
+- **BuildWeapon** `0x402B70..0x402CFE`, on the secondary list: it asks for the missile's energy and metal
+  (`0x402C6B`) and counts the missile (`0x402BB9`) while the silo itself is still being built. MEASURED 2026-12-24 on
+  v2026.12.24: a half-built ARMAMD that nobody was building finished one after 115 seconds of game time.
+- **SelfDestruct** `0x402010`, on the secondary list too. The death that follows makes no explosion
+  (`0x486D2F..0x486D40`) and leaves no corpse (`0x4865D2..0x4865E5`) if the unit is still unfinished then.
+- **Cloak_On** `0x403070`, **Cloak_Off** `0x4030A0`, **Activate** `0x403010`, **Deactivate** `0x403040`,
+  **Standing_MoveOrder** `0x4030D0` and **Standing_FireOrder** `0x403100`, put at the head of the primary list, in
+  front of GetBuilt (descriptor flags `0x10060`). The first four only test the type's flag in `def+0x245`. The
+  economy pass then pays for the cloak and sets it (`0x4017D9..0x401872`) without a test of `+0x104`.
+  Activation starts some income early too: a negative EnergyUse (`0x4013D8..0x401478`), `extractsmetal` (`0x401486`),
+  `makesmetal` (`0x4014CA`), wind (`0x401550`) and tides (`0x4015BC`) are credited before the test at
+  `0x4016C5..0x4016D6`, which covers only EnergyMake, MetalMake and the two storages.
+
+A stock player can't give these orders, because an unfinished unit can't be selected. TADR's `FactoryPrequeue.cpp` lets a
+player select an unfinished factory, so it refuses types that stockpile or cloak.
+
 MEASURED on the reference setup, 2026-10-04, normal coverage build: native
 selection of the isolated ARMSOLAR at screen `(512,384)`, then Ctrl+D, removed
 that unit while the two remote units stayed alive. The coverage bitmap reached
@@ -1543,6 +1564,16 @@ What that rests on:
   the guarder itself (`0x406597`), which keeps two units guarding each other out of it. Otherwise it moves to the target position plus the offset (`0x438930` at
   `0x4066E0`), waits 30 ticks (`0x439E80`), and returns 2. **No stock state-1 path writes
   `+0x22..+0x2D` or `+0x36`.**
+- **The attack reaction, `0x406381..0x4064C2`** [DISASSEMBLED 2026-12-21]. The attacker is the target's
+  `+0xF0`; NULL goes on to the repair branch at `0x4064C2`. So does a nonzero byte `+0x108 + index` of
+  the attacker's owner record, for the guarder's owner (`0x406393..0x4063AF`) [INFERRED: allied]; a call
+  without the event `0x10` (`0x4063B5`); and an attacker whose type is in the guarder def's `+0x23D`
+  bitmap (`0x4063C0..0x4063EB`). Then `0x43B1F0(guarder, attacker, 1)` at `0x4063F5`; when it refuses
+  and the guarder's `+0x110` has a bit of `0x300000`, a loop over the three weapon slots aims at the
+  attacker through `0x48A060` (`0x406424..0x4064BC`). **Nothing tests that the attacker lives.**
+  VTOL_Follow has the same tests at `0x40FD29..0x40FDA0`. A `0x10` posted while the node doesn't wait
+  for it stays latched ([the controller](#the-ground-guards-node-and-what-the-order-dispatch-does-with-a-handlers-result-disassembled-2026-10-09)
+  clears only the events it took), so the reaction can run long after the hit.
 - **The assist, `0x40654B..0x4066A9`** [DISASSEMBLED 2026-11-18], with ebx the guard node, edi the
   guarder, eax the target and ecx the target's head: six gates, each failing to the home move
   `0x4066AC` -- a head (`0x406553`), a head action byte (`0x40655E`), the guarder's and the

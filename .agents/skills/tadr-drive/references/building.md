@@ -33,4 +33,5 @@ tadr-cli log <name> --grep "DebugPipe|input hooks"
 ```
 
 shows `[DebugPipe] server started on \\.\pipe\tadr-<name>`, and `input hooks: 4 of 4 in the exe`
-and `3 of 4 in tdraw` (tdraw.dll imports no `GetFocus`).
+and `3 of 4 in tdraw` (tdraw.dll imports no `GetFocus`), and
+`input hooks: the mouse thread's pointer call hooked`.

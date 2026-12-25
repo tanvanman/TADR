@@ -915,12 +915,28 @@ BOOL MegaMapControl::DoubleClick (int x, int y, bool shift)
 
 			if (TAmainStruct_Ptr->Players[TAmainStruct_Ptr->LocalHumanPlayer_PlayerID].PlayerAryIndex==(TAmainStruct_Ptr->BeginUnitsArray_p [SelectedUnit].Owner_PlayerPtr0->PlayerAryIndex))
 			{
-				Begin[SelectedUnit].UnitSelected|= 0x10;
-				SelectAllSelectedUnits ( );
+				UnitStruct * Unit= &Begin[SelectedUnit];
+				Unit->UnitSelected|= UnitSelected_State;
+				// The same-type selection takes finished units only, and drops an unfinished
+				// factory. A double-click on one selects that factory alone, as a click does.
+				if (! FactoryPrequeue::CanSelect ( Unit))
+				{
+					SelectAllSelectedUnits ( );
+#if FACTORY_PREQUEUE_ENABLE
+					// The flag was there to name the type. An unfinished unit, such as the one
+					// inside a factory, must not keep it: only the unit's next tick would clear
+					// it, and a paused game runs none.
+					if (0.0F!=Unit->Nanoframe)
+					{
+						Unit->UnitSelected&= ~UnitSelected_State;
+					}
+#endif
+				}
 				SelectedCount= CountSelectedUnits ( );
 
 				UpdateSelectUnitEffect ( );
-				ApplySelectUnitMenu_Wapper ( );
+				// Cancel a prepared order here too, as the same-type selection does.
+				ApplySelectUnitMenu_Wapper ( false);
 
 				return TRUE;
 			}

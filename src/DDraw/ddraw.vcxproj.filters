@@ -261,6 +261,12 @@
     <ClCompile Include="BallisticDivZeroGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="UnitMessageGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="test\NetFuzz.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="GuardStandingOrders.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -270,7 +276,13 @@
     <ClCompile Include="TntGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PlayerInfoGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="StaleAttackerGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="NetTransportGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="SavedGameLoad.cpp">
@@ -279,10 +291,16 @@
     <ClCompile Include="CommanderInitialSync.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="UnitStateGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="LoadedVtolStopFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TransportUnloadOrientationFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="FactoryPadFacing.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="MultiTransportOrders.cpp">
@@ -758,6 +776,9 @@
     <ClInclude Include="PacketChatRouter.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PeerMessageChecks.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ShadingFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -776,6 +797,12 @@
     <ClInclude Include="BallisticDivZeroGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="UnitMessage.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="UnitMessageGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="GuardStandingOrders.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -788,7 +815,19 @@
     <ClInclude Include="TntGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PlayerInfoGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PlayerInfoRules.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="StaleAttackerGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="NetFrame.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="NetTransportGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="SavedGameLoad.h">
@@ -798,6 +837,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CommanderInitialSyncLogic.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="UnitStateGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="UnitStateMessage.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="VtolPickupContentionFix.h">
@@ -810,6 +855,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportUnloadOrientationFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FactoryPadFacing.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="MultiTransportOrders.h">

@@ -2542,7 +2542,8 @@ system's debugger. **Patched:** `0x46685F`, `fix_map_picture`, which [[Impure Gi
 `w = [main+0x1422B]` and `h = [main+0x1422F]`, the long axis gets **126** and the short one
 `short × 126 / long`, truncating, and the box is centred in a 126×126 area — `+0x142E7` is
 `(126 − w') / 2` with `+0x142E9 = 0` on a wide map (`0x4667D1`..`0x466801`) and the mirror image on
-a tall one (`0x4667A4`..`0x4667CF`). Measured on Two Continents: **106×126 at offset (10, 0)**.
+a tall one (`0x4667A4`..`0x4667CF`). A map more than 126 times as long as it is wide gets a short side
+of 0 [DISASSEMBLED 2026-12-21]. Measured on Two Continents: **106×126 at offset (10, 0)**.
 Then `0x4C69F0(0x5074F8, w', h')` creates `+0x142E3` at the box size, `0x466845` builds a context
 for it, and — **if `main+0x1426B` is non-NULL** — `0x46685F` hands the picture straight to the
 stretch `0x4B95A0` and returns. So the whole **252×252** picture is squashed into the
@@ -3316,12 +3317,18 @@ On each pick it:
    `+0xC2` (`0x4D85A0` at `0x444AF4`) and zeroes the field;
 3. **allocates the next** through `0x4295B0(path, &w, &h)` (`0x444B24`, `ret 0xC`), which opens
    the map file (`0x4BB5B0`), reads the minimap's header and makes the frame with
-   `0x4B8DA0("RADARPIC", w, h)` (`0x42960D`); the result goes back into `MAPPIC+0xC2`;
+   `0x4B8DA0("RADARPIC", w, h)` (`0x42960D`); the result goes back into `MAPPIC+0xC2`. It answers 0
+   when the file doesn't open or its flag bit 0 is clear (`0x4295DF`). It never looks at the version,
+   so a v1 map is read with v2's flag `+0x2C` and picture offset `+0x28`; nor does it test the frame
+   for NULL (`0x42961D`) [DISASSEMBLED 2026-12-21];
 4. calls **`0x4665D0(frame, gadget w, gadget h, w << 4, h << 4)`** (`0x444B4E`, its one caller,
    `ret 0x14`), which copies the picture into a temporary frame (`0x4666A4`, `0x4666C0`), rewrites
    the frame's own width and height to the gadget's (`0x4666DB`, `0x4666DE`), **fills it with
    index 0** (`0x4C6890` at `0x4666EF`), stamps the temporary back into it scaled and letterboxed
    through `GAF_DrawTransformed 0x4C7580` (`0x46675E`), and frees the temporary (`0x466764`).
+   **The frame keeps the size it was allocated with**, so a picture with fewer pixels than the gadget
+   is overrun by that fill [DISASSEMBLED 2026-12-21]. The shape is divided by the larger of `W − 0x20` and
+   `H − 0x80` pixels (`0x466619`, `0x46665D`), which is 0 for a map of 2 × 8 cells: the pick faults.
    Both are destinations of observed draws — `0x4B7F90` at `0x4666C0` into the temporary,
    `0x4C6890` into the frame, each through a context `0x4B8A80` builds — so both are surfaces
    to the GUI lane, and both die by `MEM_Free` inside the pick
@@ -3770,7 +3777,7 @@ Units, Animation, 3D Data and Explosions (the labels are translation keys, `0x4C
 blits and the second's as `gafb` (the shaded blit `0x4B8310`, which `DrawText 0x4A50E0` takes with
 a non-zero shade), and one bar row drew its picture twice in the frames dumped [which row, and why,
 not identified]. Read and not examined: `0x498C8F..0x498C9E` (with `GetGameingType == 3` the frame
-calls `0x497CE0(&ctx)` and `0x456DE0()` before the context is released), the timing block
+calls `0x497CE0(&ctx)` and [`0x456DE0()`](network.md#the-load-progress-packet--0x456de0-disassembled-2026-12-21) before the context is released), the timing block
 `0x4985CC..0x4985FB` (`0x4B6340`, a byte table at `0x51E6C8` decremented by 2 per tick), the
 caption arm `0x498647..0x49872A`, and the font-colour latch `0x498757..0x4987B4`
 (`SetFontColor 0x4C13A0` with an index from the GUI LUT at `main+0xDCB`).

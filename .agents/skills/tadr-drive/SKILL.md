@@ -62,10 +62,10 @@ tadr-cli skirmish p1 --mapping mapped --los permanent      # menu -> in game, re
 - **`create`** copies the game folder into the instance (`TADR_DRIVE_HOME`, by default
   `%LOCALAPPDATA%\tadr-drive` on Windows and `~/.local/share/tadr-drive` on Linux), puts in the
   checkout's pipe DLL under the name the mod's exe imports, the recorder, and for OTA and BTA the
-  checkout's `totala.ini`. The checkout is the one holding this skill unless `--tadr` names
-  another; `--dll` and `--recorder` name other builds. Nothing is ever written to the folder you
-  play from. Without `--game` the folder is `local.json`'s for the mod
-  (`references/local-config.md`).
+  checkout's `totala.ini`, under the name that folder's exe reads (`ta.ini` in some releases). The
+  checkout is the one holding this skill unless `--tadr` names another; `--dll` and `--recorder` name
+  other builds. Nothing is ever written to the folder you play from. Without `--game` the folder is
+  `local.json`'s for the mod (`references/local-config.md`).
 - **`launch`** writes the registry values asked for and starts the game and its broker; it
   returns once the pipe answers. `--map`, `--player N:ctl[:side[:color[:metal[:energy[:ally]]]]]`
   (controller 0 off, 1 human, 2 AI) and `--speed` are the skirmish's registry values; `--res WxH`
@@ -100,8 +100,8 @@ tadr-cli skirmish p1 --mapping mapped --los permanent      # menu -> in game, re
 - Each instance has a Wine prefix of its own, cloned from one template made at the first
   `create` (`wineboot -i` on a private display). The game runs in a Wine virtual desktop window
   named `<name> - Wine desktop`, and the game's window in it `<name> - Total Annihilation`, on your
-  display or, with `--headless`, on a private Xvfb. Instances never share a kernel object name:
-  each prefix has a wineserver of its own.
+  display or, with `--headless`, on a private Xvfb at least as big as the instance's `--res`.
+  Instances never share a kernel object name: each prefix has a wineserver of its own.
 - Sound goes to a null device unless `launch --sound`.
 - Needs: `wine` and `Xvfb`.
 
@@ -134,12 +134,15 @@ and lets up every key it held.
   `pmove:x,y`, `click:x,y`, `rclick:x,y`, `pclick:x,y`, `prclick:x,y`, `click`, `rclick`, `wheel:n`,
   `wheel:x,y,n`. The device tokens (`dclick:`, `dmove:`, `ddown:`, `dup:`, …) are the plain ones:
   TADR draws the game 1:1.
-- **A click parks the pointer at the screen's centre** afterwards (a pointer left on an edge
-  scrolls the map for ever); `down:`/`up:` at a point do not park, which is how a drag is made:
+- **A click parks the pointer at the screen's centre** afterwards, and the pointer starts there
+  (a pointer left on an edge scrolls the map for ever); `down:`/`up:` at a point do not park, which is how a drag is made:
   `ddown:x,y dmove:x2,y2 dup:x2,y2`.
 - **Polled input works** — a held Shift, the pointer's place, focus: the DLL hooks
-  `GetAsyncKeyState`, `GetKeyState`, `GetCursorPos` and `GetFocus`, and with the shield on they
-  answer from the injected state alone. With it off, injected keys add to the real ones.
+  `GetAsyncKeyState`, `GetKeyState`, `GetCursorPos` and `GetFocus`, and TA's own pointer poll
+  (`0x4C2610`), which cnc-ddraw would otherwise answer with the real pointer. With the shield on
+  they answer from the injected state alone, except the scroll poll's second read (`0x41CEE7`),
+  which still goes through the import: under cnc-ddraw it gets the real pointer. With the shield
+  off, injected keys add to the real ones.
 - **TADR's own `post_key` and `click` pipe commands are not this input**: they post untagged
   messages, which the shield drops like a hand's.
 
@@ -183,8 +186,11 @@ tadr-cli mp check h1                           # pause, compare every unit by sl
   Microsoft's DirectPlay files and name their folder in `local.json` (`"directplay"`): they are
   Microsoft's redistributables, not in this repository, and finding them is yours. On Windows,
   turn on the DirectPlay optional feature. `mp start` refuses, saying which, until it has them.
-- **On Windows, ask the user once, before the first network game,** whether they want a Windows
-  Firewall rule for each instance, and save the answer in `local.json` as `"firewall": true` or
+- **On Windows, two games on one desktop each need a window:** put cnc-ddraw in both instances first
+  when their folder ships none (`references/multiplayer.md`).
+- **Windows Firewall is no reason to skip a network test:** a rule per instance keeps it from
+  asking, and `rm` removes the rule with the instance. Ask the user once, before the first network
+  game, whether they want those rules, and save the answer in `local.json` as `"firewall": true` or
   `false`; `mp start` refuses until it is there. A network game listens for connections, so without
   a rule Windows Firewall asks about each new instance's `TotalA.exe` once ("Windows Security
   Alert"), in a box that stays on the user's screen until they answer it.
@@ -266,6 +272,25 @@ All of it, and what the check has shown at 30 and at 1500 units a side: `referen
   the in-play frame callback.
 - **The game speed is the registry's `gamespeed`** (`launch --speed`); `keys p1 plus`/`minus`
   change it in game and it stays.
+
+## When the tool itself is wrong
+
+`tadr-cli` and the debug pipe can have bugs too. When a command fails in a way the game does not
+explain:
+
+1. **Suspect the tool as well.** Repeat the command with an unmodified pipe build
+   (`launch --dll PATH`) before blaming the game, the machine or your own change. If it fails there
+   too, your change is not the cause.
+2. **Find the cause before changing anything.** Reproduce the failure and observe what the tool
+   sees at that moment. A longer wait or a retry that hides the failure is not a fix.
+3. **Fix the tool, do not work around it.** Keep the fix apart from the work in progress, so that it
+   can be a patch of its own.
+4. **Ask the user first when the fix changes `tdraw.dll` outside `TADR_DEBUG_PIPE` code**: players run
+   that code.
+5. **Verify it.** Repeat the case that failed, several times if it failed only sometimes, with the
+   fix alone. Correct what this skill says about the behaviour and run `scripts/check.py`.
+6. **Tell the user** what was broken, what changed and what was not tested (the other platform, for
+   one). Commit or push only when they ask.
 
 ## Maintaining this skill
 

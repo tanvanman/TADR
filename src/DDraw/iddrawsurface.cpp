@@ -1218,14 +1218,14 @@ void IDDrawSurface::ScreenShot()
 	char ScreenShotName[MAX_PATH*2];
 
 	int i = 0;
-	CreateFileName ( ScreenShotName, i);
+	CreateFileName ( ScreenShotName, sizeof(ScreenShotName), i);
 
 	WIN32_FIND_DATA fs;
 	HANDLE File = FindFirstFile ( ScreenShotName, &fs);
 	while(File!=INVALID_HANDLE_VALUE)
 	{
 		i++;
-		CreateFileName(ScreenShotName, i);
+		CreateFileName(ScreenShotName, sizeof(ScreenShotName), i);
 		FindClose(File);
 		File = FindFirstFile(ScreenShotName, &fs);
 	}
@@ -1264,7 +1264,17 @@ void IDDrawSurface::ScreenShot()
 
 }
 
-void IDDrawSurface::CreateFileName(char *Buff, int Num)
+// Appends a map's or player's name, which other players choose. A name that fills its FieldSize bytes has
+// no terminator. Stops at Limit.
+static void AppendName(char *Buff, size_t Limit, const char *Field, size_t FieldSize)
+{
+	size_t at = strlen(Buff);
+	for(size_t i=0; i<FieldSize && Field[i]!='\0' && at+1<Limit; i++)
+		Buff[at++] = Field[i];
+	Buff[at] = '\0';
+}
+
+void IDDrawSurface::CreateFileName(char *Buff, size_t BuffSize, int Num)
 {
 	int *PTR = (int*)0x00511de8;
 	char *RootDir = (char*)(*PTR + 0x38A53);
@@ -1292,23 +1302,23 @@ void IDDrawSurface::CreateFileName(char *Buff, int Num)
 		return;
 	}
 
-	char TempBuff[100];
-	lstrcpyA ( TempBuff, DataShare->MapName);
-	CorrectName(TempBuff);
-	lstrcatA(Buff, TempBuff);
-	lstrcatA(Buff, " - ");
-	lstrcpyA(TempBuff, DataShare->PlayerNames[0]);
-	CorrectName(TempBuff);
-	lstrcatA(Buff, TempBuff);
-	for(int i=1; i<10; i++)
+	// Leaves room for the number and the extension, and for a separator past the limit.
+	const size_t Limit = BuffSize - sizeof(" 0000000000.pcx") - sizeof(" - ");
+	const size_t Names = strlen(Buff);
+	if(Names < Limit)
 	{
-		if(strlen(DataShare->PlayerNames[i])>0)
+		AppendName(Buff, Limit, DataShare->MapName, sizeof(DataShare->MapName));
+		lstrcatA(Buff, " - ");
+		AppendName(Buff, Limit, DataShare->PlayerNames[0], sizeof(DataShare->PlayerNames[0]));
+		for(int i=1; i<10; i++)
 		{
-			lstrcatA(Buff, ", ");
-			lstrcpyA(TempBuff, DataShare->PlayerNames[i]);
-			CorrectName(TempBuff);
-			lstrcatA(Buff, TempBuff);
+			if(DataShare->PlayerNames[i][0]!='\0' && strlen(Buff)<Limit)
+			{
+				lstrcatA(Buff, ", ");
+				AppendName(Buff, Limit, DataShare->PlayerNames[i], sizeof(DataShare->PlayerNames[i]));
+			}
 		}
+		CorrectName(Buff + Names);
 	}
 	lstrcatA(Buff, " ");
 	lstrcatA(Buff, CNum);
