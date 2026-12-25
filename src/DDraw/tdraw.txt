@@ -156,6 +156,16 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.26
+- Each .zip now has two builds of the recorder, with and without encryption, and the mod's maintainer chooses which one to
+  distribute (see RECORDER BUILDS)
+- Recorder update to 2026.12.28: units handed over by .take keep their real health, instead of many of them blowing up at
+  the first hit
+- Replays are no longer lost when the host waited alone in the battleroom for a long time
+- Recordings of games that aren't played on TAF, such as LAN games, are no longer encrypted
+- The recorder sets up encryption reliably when players leave or rejoin the battleroom
+- Fixed .crcreport showing no recorder, and false "fails dll/exe verification" messages, when TA runs from a subst drive
+
 *2026.12.25.2
 - Unfinished labs are now selected only by clicking them, and a unit being built inside a lab can no longer be selected.
   Dragging a box over a producing lab shows its build menu again (thanks RDKL; see NEW FEATURES IN DETAIL)
