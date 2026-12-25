@@ -236,6 +236,24 @@
 #endif
 
 //
+// PATHFIND_QUIET_200_ENABLE -- Pathfinder.cpp: a tick's paths are searched at the base weight while up to 200
+// units want one, and at 4 times it above. Without it: at the base weight up to 4 units, at 3 times up to 64,
+// at 6 times above. A higher weight makes a search cheaper and its path worse: at 3 times, units of a group of
+// 5 or more on open ground swing left and right on the way. It changes unit paths, so it is a switch; each
+// machine searches only for its own players' units and sends their moves. Every config_*.h must define it
+// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+//
+#ifndef PATHFIND_QUIET_200_ENABLE
+#error "config_*.h must define PATHFIND_QUIET_200_ENABLE"
+#endif
+#if PATHFIND_QUIET_200_ENABLE != 0 && PATHFIND_QUIET_200_ENABLE != 1
+#error "PATHFIND_QUIET_200_ENABLE must be 0 or 1"
+#endif
+#if PATHFIND_QUIET_200_ENABLE && !FAST_SIMULATION_ENABLE
+#error "PATHFIND_QUIET_200_ENABLE requires FAST_SIMULATION_ENABLE 1 -- it is a rule of the pathfinder that switch installs."
+#endif
+
+//
 // CobInterpreter.h -- every unit's COB scripts on TADR's own interpreter, a unit
 // whose scripts all sleep not visited until one wakes. The engine's results, but
 // where the engine's interpreter reads or writes memory its thread does not own,
