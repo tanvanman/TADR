@@ -20,8 +20,20 @@ unit idplay;
   This gates ONLY the chat line. The Rec2Rec broadcast is deliberately left
   alone, so detection still reaches peers and the .tad exactly as it does today.
 
-  Keyed off the command-line -DMod<Name> selection. }
+  Keyed off the command-line -DMod<Name> selection. Verified per mod by reading
+  the jcc at both guard sites out of each shipped binary:
+    Escalation  eplayx.dll  JZ  -> announces  (original compiler output)
+    TA Zero     zplayx.dll  JZ  -> announces
+    ProTA / Twilight / Mayhem / OTA           JGE -> suppressed (hex-edited)
+  BTA is set to announce because it is modelled on Escalation, not because a BTA
+  binary was inspected - there is none on this machine. }
 {$IFDEF ModEscalation}
+  {$DEFINE ModAnnounceCheats}
+{$ENDIF}
+{$IFDEF ModTAZero}
+  {$DEFINE ModAnnounceCheats}
+{$ENDIF}
+{$IFDEF ModBTA}
   {$DEFINE ModAnnounceCheats}
 {$ENDIF}
 

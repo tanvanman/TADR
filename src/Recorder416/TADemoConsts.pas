@@ -7,8 +7,9 @@ uses
 
 // no mod selected on the command line -> fall back to stock 'TA Patch' branding
 {$IFNDEF ModProTA}{$IFNDEF ModEscalation}{$IFNDEF ModTwilight}{$IFNDEF ModMayhem}
+{$IFNDEF ModTAZero}{$IFNDEF ModBTA}
   {$DEFINE ModOTA}
-{$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}
+{$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}{$ENDIF}
 
 // NB the cheat-announcement gate (ModAnnounceCheats) is declared at the top of
 // idplay.pas, not here - a compiler-directive define is scoped to the unit that
@@ -23,10 +24,16 @@ const
 
   Select exactly one on the dcc32 command line:
      -DModOTA  -DModProTA  -DModEscalation  -DModTwilight  -DModMayhem
+     -DModTAZero  -DModBTA
   Defaults to ModOTA (the stock 'TA Patch' branding).
 
   MOD_COMPRESS_DEMO mirrors the third hex edit: ProTA and Core Contingency ship
   with hfoCompressed masked off, so their demo files are not NTFS-compressed.
+
+  Values below were read out of each mod's SHIPPED recorder binary, not guessed
+  (Delphi length-prefixed literals for the registry root and extension; the
+  TEST mask in TGpHugeFile.RewriteEx for compression). The one exception is
+  ModBTA - see its block.
   --------------------------------------------------------------------------- }
 {$IFDEF ModProTA}
   MOD_REG_ROOT      = 'Software\ProTA\TA Demo';
@@ -46,6 +53,16 @@ const
 {$IFDEF ModMayhem}
   MOD_REG_ROOT      = 'Software\TotalM\TA Demo';
   MOD_DEMO_EXT      = '.tmd';
+  MOD_COMPRESS_DEMO = True;
+{$ENDIF}
+{$IFDEF ModTAZero}
+  MOD_REG_ROOT      = 'Software\TA Zero\TAZ Demo';
+  MOD_DEMO_EXT      = '.tzd';
+  MOD_COMPRESS_DEMO = True;
+{$ENDIF}
+{$IFDEF ModBTA}
+  MOD_REG_ROOT      = 'Software\BTA\TA Demo';
+  MOD_DEMO_EXT      = '.bta';
   MOD_COMPRESS_DEMO = True;
 {$ENDIF}
 {$IFDEF ModOTA}
