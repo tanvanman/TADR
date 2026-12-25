@@ -194,7 +194,7 @@ case byte(s[index]) of
   $02       :Result := 13;
   $06       :Result := 1;
   $07       :Result := 1;
-  $20       :Result := 192;
+  $20       :Result := 186; // PLAYER_INFO: 1 + 185 bytes; was 192 (overran into the next subpacket). Ghidra: all five TotalA.exe senders push 0xBA
   $1a       :Result := 14;
   $17       :Result := 2;
   $18       :Result := 2;
@@ -237,6 +237,7 @@ case byte(s[index]) of
 
   $1f       :result := 5;
   $23       :result := 14;
+  $24       :result := 6;   // team selection
   $16       :result := 17;  // resource share packet
   $1b       :result := 6;
   $29       :result := 3;
