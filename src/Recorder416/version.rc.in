@@ -1,0 +1,43 @@
+/* Version resource template for the TA Demo Recorder (tplayx / eplayx).
+ *
+ * build_recorder.ps1 substitutes the @TOKENS@ and compiles this with brcc32:
+ *     @VER_COMMA@  numeric FILEVERSION,  e.g. 2026,8,9,0
+ *     @VER_DOT@    base version string,  e.g. 2026.8.9.0   (FOUR components)
+ *     @VER_TAG@    per-mod suffix,       e.g. -esc
+ *     @MODNAME@    human mod name,       e.g. Escalation
+ *
+ * Scheme matches tdraw.dll exactly (src/DDraw/ddraw.rc): BASE_VERSION is four
+ * components including the trailing .0, the tag is SHORT (-esc, not -Escalation),
+ * and BOTH FileVersion and ProductVersion carry the tag. Explorer's Properties
+ * page reads these strings, so the tag is what lets you tell the five otherwise
+ * identical DLLs apart in a user's screenshot. The numeric FILEVERSION cannot
+ * carry a tag - it is four integers - which is why the string is the tagged one.
+ * CompanyName / FileDescription are kept verbatim from the historical 3.9.2.416
+ * resource so the provenance of this code stays visible.
+ */
+
+1 VERSIONINFO
+FILEVERSION    @VER_COMMA@
+PRODUCTVERSION @VER_COMMA@
+FILEOS         0x4L
+FILETYPE       0x2L
+{
+ BLOCK "StringFileInfo"
+ {
+  BLOCK "040904E4"
+  {
+   VALUE "CompanyName",      "Swedish Yankspankers & TA Universe community\0"
+   VALUE "FileDescription",  "TA Unofficial Patch - Demo Recorder Component (@MODNAME@)\0"
+   VALUE "FileVersion",      "@VER_DOT@@VER_TAG@\0"
+   VALUE "InternalName",     "tplayx\0"
+   VALUE "OriginalFilename", "tplayx.dll\0"
+   VALUE "ProductName",      "TA Demo Recorder\0"
+   VALUE "ProductVersion",   "@VER_DOT@@VER_TAG@\0"
+   VALUE "Comments",         "Feature set of the shipped 3.9.2.416 recorder, rebuilt from source\0"
+  }
+ }
+ BLOCK "VarFileInfo"
+ {
+  VALUE "Translation", 0x409, 1252
+ }
+}
