@@ -74,6 +74,11 @@ Procedure CloseMemMap( var hMemMap : Cardinal; var chatview : PMKChatMem);
 function IsTAHookRunning : Boolean;
 
 function ListCheats( cheats : TTACheats ) : string;
+
+{ Chat line to announce a PEER's reported cheat bits, or '' for nothing to say.
+  Handles the outdated-recorder case - see the implementation. }
+function PeerCheatAnnouncement( const PlayerName : string;
+                                cheats : TTACheats ) : string;
 implementation
 uses windows, SysUtils;
 
@@ -127,6 +132,49 @@ if CheatEnabled(Cheat_DoubleShot) then
   AddCheatDescription('double shot');
 if CheatEnabled(Cheat_ProhibitedTask) then
   AddCheatDescription('running cheat tools');
+end;
+
+{ A peer reporting Cheat_Invisible is reporting an OUTDATED RECORDER, not a cheat.
+
+  Until 2026-08-22 the Cheat_Invisible probe accepted only stock Cavedog cloak code,
+  so it fired permanently for every player of every mod carrying the community
+  'init_cloaked' fix - ProTA, BTA, Mayhem, TA Zero and others. Our own detector no
+  longer does that (see CloakCodeIsUnmodified), but a peer still running a pre-fix
+  tplayx.dll keeps setting the bit and broadcasting it, and we would otherwise relay
+  their false positive as a cheat accusation for the whole rollout window.
+
+  The recorder-to-recorder protocol carries no version field, so an outdated peer
+  cannot be identified directly - this bit IS the signature. That does mean a genuine
+  invisibility cheat on a stock-cloak build is re-labelled as an outdated recorder;
+  accepted deliberately, because the probe cannot tell the two apart (which is what
+  made it a false positive in the first place) and accusing every un-updated player
+  of cheating is the worse error. Nothing is lost forensically: the Rec2Rec broadcast
+  and the .tad record still carry the raw bits, so the corpus is unaffected.
+
+  Any OTHER bit is reported normally - only Cheat_Invisible is re-labelled. This is
+  the peer path only; our own announcement is unchanged, because if our own probe
+  sets this bit our recorder is by definition not outdated. }
+function PeerCheatAnnouncement( const PlayerName : string;
+                                cheats : TTACheats ) : string;
+var
+  OtherCheats : TTACheats;
+  OtherText   : string;
+begin
+OtherCheats := cheats and not Cheat_Invisible;
+OtherText   := ListCheats(OtherCheats);
+
+if (cheats and Cheat_Invisible) = 0 then
+  begin
+  if OtherText <> '' then
+    Result := PlayerName + ' has cheats enabled: ' + OtherText
+  else
+    Result := '';
+  end
+else if OtherText = '' then
+  Result := PlayerName + ' has an outdated tplayx.dll (please update)'
+else
+  Result := PlayerName + ' has cheats enabled: ' + OtherText +
+            ' (and an outdated tplayx.dll)';
 end;
 
 function IsTAHookRunning : boolean;

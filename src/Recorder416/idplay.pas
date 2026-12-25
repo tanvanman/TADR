@@ -1759,6 +1759,8 @@ var
 
   Rec2Rec : PRecorderToRecorderMessage;
   Rec2Rec_Data : Pointer;
+  { chat line for a peer's reported cheat bits; '' = say nothing }
+  CheatAnnouncement : string;
 
   amaxunits : word;
   i,a,b             :integer;
@@ -2827,8 +2829,12 @@ if assigned(chatview) then
                  begin
                  assert( Rec2Rec^.MsgSize = SizeOf(TRec2Rec_CheatsDetected_Message) );
                  FromPlayer.otherCheats := PRec2Rec_CheatsDetected_Message(Rec2Rec_Data)^.CheatsDetected;
-                 if (date>36983) and (ListCheats(FromPlayer.otherCheats) <> '') then
-                   SendChat(FromPlayer.Name+' has cheats enabled: ' + ListCheats(FromPlayer.otherCheats));
+                 { Cheat_Invisible from a peer means an outdated tplayx.dll, not a
+                   cheat - see PeerCheatAnnouncement in MemMappedDataStructure.pas. }
+                 CheatAnnouncement := PeerCheatAnnouncement( FromPlayer.Name,
+                                                             FromPlayer.otherCheats );
+                 if (date>36983) and (CheatAnnouncement <> '') then
+                   SendChat(CheatAnnouncement);
                  end;
                TANM_Rec2Rec_Sharelos :
                  begin
