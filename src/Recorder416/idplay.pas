@@ -73,6 +73,7 @@ type
                  Health : Integer;
                  DoneStatus : word;
                  UnitAlive : Boolean;
+                 DamageTaken : Integer;   // since its $09; see TakeHealth.pas
                  end;
 
     fBattleRoomState : TTADRState;
@@ -211,6 +212,7 @@ type
 
     procedure ProcessCRC(s:string);
     function GetGoodSource :integer;
+    function GetTakeHealth( UnitId : Word ) : Integer;
   public  
 
     procedure SendRecorderToRecorderMsg( MesageType : byte;
@@ -436,6 +438,7 @@ uses
 {$IFDEF ThreadLogging}
  threadlogging,
 {$ENDIF}
+ TakeHealth,
  LOS_extensions,
  SpeedHack,
  TA_MemoryLocations,
@@ -2074,6 +2077,7 @@ if assigned(chatview) then
                 UnitStatus[i].health := 42;
                 UnitStatus[i].DoneStatus := 1000;
                 UnitStatus[i].unitalive := false;
+                UnitStatus[i].DamageTaken := 0;
                 end;
               end;
             end;
@@ -2493,6 +2497,7 @@ if assigned(chatview) then
 // kefft s�tt att s�tta StartInfo.ID.. damnusj
 
                 UnitStatus[w - 1].DoneStatus := 255;
+                UnitStatus[w - 1].DamageTaken := 0;
                 if not UnitStatus[w-1].Unitalive then
                   begin
                   UnitStatus[w-1].Unitalive := true;
@@ -2684,6 +2689,7 @@ if assigned(chatview) then
               statslog.Kill_StatEvent(w,w2,Players[1].LastTimeStamp);
             end;
             UnitStatus[w - 1].DoneStatus := 1000;
+            UnitStatus[w - 1].DamageTaken := 0;
             if UnitStatus[w - 1].unitalive then
             begin
               UnitStatus[w - 1].unitalive := false;
@@ -2701,6 +2707,17 @@ if assigned(chatview) then
             pw:=@tmp[6];
             w3:=pw^;
             statslog.Damage_StatEvent(w,w2,w3,Players[1].LastTimeStamp);
+            end;
+          if Length(tmp) >= 9 then
+            begin
+            pw:=@tmp[2];
+            w:=pw^;
+            pw:=@tmp[6];
+            w3:=pw^;
+            // the unit index is straight off the wire
+            if (w > 0) and (Integer(w) <= Length(UnitStatus)) then
+              UnitStatus[w - 1].DamageTaken :=
+                AddDamageTaken( UnitStatus[w - 1].DamageTaken, w3, Byte(tmp[9]) );
             end;
           end;
         #$1b :
@@ -3247,6 +3264,25 @@ finally
 end;
 end;
 
+// Health to put in the give packet for one unit of a player being taken; 0 = do
+// not give it. UnitId is the wire index, i.e. UnitStatus[] index + 1.
+function TDPlay.GetTakeHealth( UnitId : Word ) : Integer;
+var
+  UnitPtr : PUnitStruct;
+begin
+Result := UnitStatus[UnitId - 1].Health;
+if not IsTAVersion31 then
+  Exit;                          // unknown memory layout
+UnitPtr := TAUnit.Id2Ptr( UnitId );
+// an empty slot keeps the last unit's health, so test the type first
+if (UnitPtr = nil) or (UnitPtr.nUnitCategoryID = 0) or (UnitPtr.p_UnitDef = nil) then
+  Result := 0
+else
+  Result := EstimateTakeHealth( SmallInt(UnitPtr.nHealth),
+                                PGameUnitfInfo(UnitPtr.p_UnitDef).nMaxHP,
+                                UnitStatus[UnitId - 1].DamageTaken );
+end;
+
 function TDPlay.Receive(var lpidFrom: TDPID; var lpidTo: TDPID; dwFlags: longword;
         lpData: Pointer; var lpdwDataSize: longword) : HResult;
 var
@@ -3259,7 +3295,7 @@ var
    bufsize :integer;
    bogustill :TDPID;
    errorAddress,errorAddress2 : Longword;
-   i : Integer;
+   i, a : Integer;
 begin
 if TADemoRecorderOff then
   begin
@@ -3303,10 +3339,11 @@ try
         ip^ := Players[1].Id; //changed from 7E
         holdstring:=#$14+holdstring+#$00#$00#$00#$00+'F'+#$01#$00#$00#$00#$00+'d'+#$7F#$00#$00#$00#$00#$00;
         Assert( (integer(w)-1 >= Low(UnitStatus)) and ( (w-1) <= High(UnitStatus) ) );
-        setword(@holdstring[12], UnitStatus[w - 1].health);
+        a := GetTakeHealth( w );
+        setword(@holdstring[12], Word(a));
 
-        //Only take on units that are finished building
-        if UnitStatus[w - 1].DoneStatus = 0 then
+        //Only take on units that are finished building, and not already dead
+        if (UnitStatus[w - 1].DoneStatus = 0) and (a > 0) then
           SendLocal( holdstring, 0, true, false); //copy it to here and change below to maxunits-2 from maxunits-1
 
         if Players[i].TakeComDone then
