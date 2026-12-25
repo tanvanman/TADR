@@ -427,7 +427,7 @@ var
 implementation
 
 uses
- mmsystem, registry, RecorderClock,
+ mmsystem, registry, RecorderRegistry, RecorderClock,
  shfolder,
  DPLobbyWrapper,
  uDebug, textdata,
@@ -3679,11 +3679,11 @@ end;
 
 procedure TDPlay.ResetRecorder;
 var
-  reg :TRegIniFile;
+  reg :TRecorderRegistry;
 begin
 cs.Acquire;
 try
-  reg := TRegInifile.Create(MOD_REG_ROOT);
+  reg := TRecorderRegistry.Create(HKEY_CURRENT_USER, MOD_REG_ROOT);
 try
 {$IFDEF ThreadLogging}
   ThreadLogger.KnownThreads.Clear;
@@ -3740,17 +3740,14 @@ try
     reg.WriteString('Options', 'TADir', ParamStr(0));
     
   if demodir <> '' then
-  try
-    if IniSettings.modid > 0 then
+  begin
+    if (IniSettings.modid > 0) and (IniSettings.name <> '') then
     begin
-      if IniSettings.name <> '' then
-        ForceDirectories(IncludeTrailingPathDelimiter(demodir)+IncludeTrailingPathDelimiter(fnRemoveInvalidChar(IniSettings.name)))
-      else
-        ForceDirectories(demodir);
-    end else
-      ForceDirectories(demodir);
-  except
-    on e : EInOutError do
+      if not EnsureRecorderDirectory(IncludeTrailingPathDelimiter(demodir) +
+        IncludeTrailingPathDelimiter(fnRemoveInvalidChar(IniSettings.name))) then
+        demodir := '';
+    end
+    else if not EnsureRecorderDirectory(demodir) then
       demodir := '';
   end;
   if demodir = '' then
@@ -3759,12 +3756,7 @@ try
     if demodir <> '' then
       begin
       demodir := IncludeTrailingPathDelimiter(demodir)+'My Games\Total Annihilation\demos\';
-      try
-        ForceDirectories( demodir );
-      except
-        on e : EInOutError do
-          demodir := '';
-      end;
+      if not EnsureRecorderDirectory(demodir) then demodir := '';
       if demodir <> '' then
         reg.WriteString( 'Options', 'defdir', demodir );
       end;
@@ -3825,7 +3817,7 @@ procedure TDPlay.Exiting();
 var
   LogFile : TTextFile;
   i : Integer;
-  reg : TRegInifile;
+  reg : TRecorderRegistry;
 begin
 cs.Acquire;
 try
@@ -3845,7 +3837,7 @@ IsInGame := False;
 TADemoRecorderOff := True;
 try
   // write out persistant options
-  reg := TRegInifile.Create (MOD_REG_ROOT);
+  reg := TRecorderRegistry.Create(HKEY_CURRENT_USER, MOD_REG_ROOT);
   try
     reg.WriteInteger( 'Options', 'DecompressionBufferSize', DecompressionBufferSize);
   finally
