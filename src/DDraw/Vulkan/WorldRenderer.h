@@ -48,5 +48,6 @@ namespace TDrawVulkan
         ModelTile modelTiles;
         OverlayPass orderedLayers;
         VkExtent2D previousSource = {}, previousOutput = {};
+        bool previousRunScale = false;
     };
 }

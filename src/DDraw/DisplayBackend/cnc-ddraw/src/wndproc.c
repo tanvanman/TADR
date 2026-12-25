@@ -388,6 +388,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                     LeaveCriticalSection(&g_ddraw.cs);
 
                     WaitForSingleObject(g_ddraw.render.thread, INFINITE);
+                    CloseHandle(g_ddraw.render.thread);
                     g_ddraw.render.thread = NULL;
                 }
 
@@ -540,6 +541,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                     LeaveCriticalSection(&g_ddraw.cs);
 
                     WaitForSingleObject(g_ddraw.render.thread, INFINITE);
+                    CloseHandle(g_ddraw.render.thread);
                     g_ddraw.render.thread = NULL;
                 }
 

@@ -17,6 +17,7 @@ using namespace std;
 #include "HudNotifications.h"
 #if HARDWARE_RENDERER_ENABLE
 #include "HardwareFrameBridge.h"
+#include "ModelOptions.h"
 #include "ModelRenderer.h"
 #include "NativeOverlaySurface.h"
 #endif
@@ -735,6 +736,11 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 #if HARDWARE_RENDERER_ENABLE
 				HardwareFrameBridge::NativeFrameCommit commit;
 				CaptureModelFrame(lpBack);
+				if (ModelRenderer::ConsumeScreenshotFrame())
+				{
+					SaveScreenShotNow(false);
+					ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+				}
 				HRESULT modelResult;
 				{ModelSurfaceTimer modelTimer(2);
 					modelResult=lpFront->Flip(NULL,DDFLIP_DONOTWAIT);
@@ -852,6 +858,11 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 #if HARDWARE_RENDERER_ENABLE
 				HardwareFrameBridge::NativeFrameCommit commit;
 				CaptureModelFrame(lpBack);
+				if (ModelRenderer::ConsumeScreenshotFrame())
+				{
+					SaveScreenShotNow(false);
+					ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+				}
 				HRESULT modelResult;
 				{ModelSurfaceTimer modelTimer(2);
 					modelResult=lpFront->Blt(NULL,lpBack,NULL,DDBLT_ASYNC,NULL);
@@ -1006,6 +1017,11 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 #if HARDWARE_RENDERER_ENABLE
 			HardwareFrameBridge::NativeFrameCommit commit;
 			CaptureModelFrame(lpBack);
+			if (ModelRenderer::ConsumeScreenshotFrame())
+			{
+				SaveScreenShotNow(false);
+				ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+			}
 			HRESULT modelResult;
 			{ModelSurfaceTimer modelTimer(2);
 				modelResult=lpFront->Flip(NULL,DDFLIP_DONOTWAIT);
@@ -1214,6 +1230,22 @@ void IDDrawSurface::CreateClipplist()
 
 void IDDrawSurface::ScreenShot()
 {
+#if HARDWARE_RENDERER_ENABLE
+	// When the hardware renderer is active in-game, lpBack omits GPU-owned units,
+	// shadows, explosions, particles, and projectiles. Render the very next frame
+	// in software so the saved PCX captures the complete scene, then resume GPU.
+	if (DataShare && DataShare->TAProgress == TAInGame &&
+		ModelOptions::GPU() && ModelRenderer::HasParticlesHook() && lpBack)
+	{
+		ModelRenderer::BeginScreenshotFrame();
+		return;
+	}
+#endif
+	SaveScreenShotNow(true);
+}
+
+void IDDrawSurface::SaveScreenShotNow(bool waitUnlock)
+{
 	//create the creenshot
 	char ScreenShotName[MAX_PATH*2];
 
@@ -1233,9 +1265,12 @@ void IDDrawSurface::ScreenShot()
 
 	OutptTxt(ScreenShotName);
 
-	while (lpBackLockOn)
+	if (waitUnlock)
 	{
-		Sleep ( 1);
+		while (lpBackLockOn)
+		{
+			Sleep ( 1);
+		}
 	}
 	PCX PCXScreen;
 

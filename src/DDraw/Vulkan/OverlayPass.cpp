@@ -795,7 +795,7 @@ bool OverlayPass::Prepare(VkCommandBuffer cmd, const BaseImage& target, VkExtent
 bool OverlayPass::RecordPass(VkCommandBuffer cmd, const BaseImage& target, VkExtent2D sourceSize,
     const std::vector<Overlay>& overlays, uint32_t firstOverlay, uint32_t overlayCount,
     VkImageLayout& targetLayout, VkPipelineStageFlags& targetStage, VkAccessFlags& targetAccess,
-    const BaseImage* transitionAtlas, bool atlasBound, uint32_t fogFlags)
+    const BaseImage* transitionAtlas, bool atlasBound, uint32_t fogFlags, bool* atlasTransitionedOut)
 {
     auto& r = *resources;
     if (!r.ready || !cmd || !r.framebuffer || !target.image || !sourceSize.width || !sourceSize.height ||
@@ -951,6 +951,7 @@ bool OverlayPass::RecordPass(VkCommandBuffer cmd, const BaseImage& target, VkExt
         }
         cursor = runEnd;
     }
+    if (atlasTransitionedOut) *atlasTransitionedOut = atlasTransitioned;
     return true;
 }
 

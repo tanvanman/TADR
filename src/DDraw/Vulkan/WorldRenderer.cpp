@@ -18,8 +18,10 @@ bool WorldRenderer::Record(VkCommandBuffer cmd, const IndexedFrameView& base, Vk
     result = {};
     if (layers && layers->painterOrder.empty() && !layers->models.empty())
         return false;
+    const bool runScale = (base.size.width != output.width || base.size.height != output.height || filterMode == 4u);
     if (base.size.width != previousSource.width || base.size.height != previousSource.height ||
-        output.width != previousOutput.width || output.height != previousOutput.height)
+        output.width != previousOutput.width || output.height != previousOutput.height ||
+        runScale != previousRunScale)
         orderedLayers.ReleaseTarget();
     bool hasDitherFog = false;
     if (layers)
@@ -39,6 +41,7 @@ bool WorldRenderer::Record(VkCommandBuffer cmd, const IndexedFrameView& base, Vk
         return false;
     previousSource = base.size;
     previousOutput = output;
+    previousRunScale = runScale;
 
     if (!layers || layers->painterOrder.empty())
     {
@@ -104,8 +107,8 @@ bool WorldRenderer::Record(VkCommandBuffer cmd, const IndexedFrameView& base, Vk
     {
         if (chunk.modelCount)
         {
-            if (atlasReadByOverlay)
-                modelTiles.RecordAtlasReuseBarrier(cmd);
+            if (atlasReadByOverlay || atlasReadyForOverlay)
+                modelTiles.RecordAtlasReuseBarrier(cmd, atlasReadByOverlay);
             if (!modelTiles.RecordAtlasPass(cmd, layers->models, chunk.modelFirst, chunk.modelCount, chunk.atlasSize))
                 return false;
             atlasReadyForOverlay = true;
@@ -114,11 +117,12 @@ bool WorldRenderer::Record(VkCommandBuffer cmd, const IndexedFrameView& base, Vk
         if (chunk.layerCount)
         {
             const BaseImage* transitionAtlas = atlasReadyForOverlay ? &atlas : nullptr;
+            bool transitioned = false;
             if (!orderedLayers.RecordPass(cmd, color, base.size, layers->painterOrder,
                     chunk.layerFirst, chunk.layerCount, targetLayout, targetStage, targetAccess,
-                    transitionAtlas, anyModel, fogFlags))
+                    transitionAtlas, anyModel, fogFlags, &transitioned))
                 return false;
-            if (transitionAtlas)
+            if (transitionAtlas && transitioned)
             {
                 atlasReadyForOverlay = false;
                 atlasReadByOverlay = true;

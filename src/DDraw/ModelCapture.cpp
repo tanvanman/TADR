@@ -10,6 +10,9 @@
 #if REPAIR_HEALTH_SYNC_ENABLE
 #include "RepairHealthSync.h"
 #endif
+#if TRANSPORT_ANIMATIONS_ENABLE
+#include "TransportAnimations.h"
+#endif
 #include "TeamColorNanolathe.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -1042,8 +1045,20 @@ namespace ModelCapture
         count=hdr.count;id=hdr.id;cloak=hdr.cloak;renderFlags=hdr.renderFlags;
         owner=hdr.owner;color=hdr.color;sea=hdr.sea;local=hdr.local;
         defFlags=hdr.defFlags;flags=hdr.flags;tick=hdr.tick;remaining=hdr.remaining;
+        const BYTE* canonicalObject=object;
+        const BYTE* canonicalUnit=unit;
+#if TRANSPORT_ANIMATIONS_ENABLE
+        const void* mapped=TransportAnimations::CanonicalObject(object);
+        if(mapped && mapped!=object)
+        {
+            canonicalObject=static_cast<const BYTE*>(mapped);
+            const BYTE* realOwner=nullptr;
+            if(Read(canonicalObject,offsetof(Object3doStruct,ThisUnit),realOwner) && realOwner)
+                canonicalUnit=realOwner;
+        }
+#endif
 #if REPAIR_HEALTH_SYNC_ENABLE
-        remaining=RepairHealthSync::DisplayNanoframe(reinterpret_cast<const UnitStruct*>(unit));
+        remaining=RepairHealthSync::DisplayNanoframe(reinterpret_cast<const UnitStruct*>(canonicalUnit));
 #endif
         // Recorder's NanoFrameUnits plugin splices 0x458E18 after DllMain to give
         // placement ghosts (unit index 0xFFFE/0xFFFF) fixed non-shimmering colours.
@@ -1067,6 +1082,8 @@ namespace ModelCapture
         refusal="root or player palette";
         if((!main && !Read(reinterpret_cast<const void*>(0x511DE8),0,main)) || !Read(main,0x1B8A+owner*0x14B,player) || !Read(player,0x96,color))return false;
         if(!Read(main,0x1420F,featureUnit))featureUnit=nullptr;
+        const BYTE* canonicalObject=object;
+        const BYTE* canonicalUnit=unit;
 #endif
         WorkspaceLease lease(static_cast<unsigned>(capturePath.size()-1));auto& workspace=lease.value;auto& addresses=workspace.addresses;addresses.resize(count);
         refusal="piece node table";if(!SnapshotPieces(object,count,workspace))return false;
@@ -1155,8 +1172,8 @@ namespace ModelCapture
         auto instance=std::make_shared<GpuModels::Instance>();
         instance->mesh=asset.mesh;instance->zeroShade=static_cast<float>(zeroShade);instance->smooth=ModelOptions::Smooth();
         UnitPose::Sample& sample=instance->current;
-        const bool isFeature=(featureUnit && unit==featureUnit);
-        sample.identity=isFeature?((0xFFFF0000ull<<32)|reinterpret_cast<uintptr_t>(object)):((static_cast<uint64_t>(id)<<32)|reinterpret_cast<uintptr_t>(unit));
+        const bool isFeature=(featureUnit && canonicalUnit==featureUnit);
+        sample.identity=isFeature?((0xFFFF0000ull<<32)|reinterpret_cast<uintptr_t>(canonicalObject)):((static_cast<uint64_t>(id)<<32)|reinterpret_cast<uintptr_t>(canonicalUnit));
         sample.model=asset.poseIdentity;sample.epoch=epoch;
 #ifndef TADR_MODEL_TEST
         sample.tick=tick;
@@ -1174,7 +1191,7 @@ namespace ModelCapture
             if(workspace.pieces.empty()){if(!Read(primitive,kPieceMoveOff,fields.move) || !Read(primitive,kPieceTurnOff,fields.turn) || !Read(primitive,kPieceFlagsOff,fields.flags))return false;}
             else{const BYTE* source=workspace.pieces.data()+p*kPieceStride;memcpy(&fields.move,source+kPieceMoveOff,sizeof(fields.move));memcpy(&fields.turn,source+kPieceTurnOff,sizeof(fields.turn));fields.flags=source[kPieceFlagsOff];}
         }
-        if(capturePath.size()==1 && history.size()>=4096)history.clear();History& prior=history[object];
+        if(capturePath.size()==1 && history.size()>=4096)history.clear();History& prior=history[canonicalObject];
         if(prior.current.identity!=sample.identity || prior.current.model!=sample.model || prior.current.epoch!=sample.epoch)prior.previous.reset();
         else if(prior.current.tick!=sample.tick)prior.previous=std::make_shared<const UnitPose::Sample>(prior.current);
         instance->previous=prior.previous;
@@ -1219,7 +1236,7 @@ namespace ModelCapture
 #else
         instance->sun=hdr.sun;instance->shadeScale=hdr.shadeScale;
 #endif
-        HardwareFrameBridge::Unit result;result.identityToken=reinterpret_cast<uintptr_t>(object);result.skinned=instance;result.width=width;result.height=height;result.hotX=hotX;result.hotY=hotY;result.key=key;result.hasHeight=hasHeight;result.heightBias=(defFlags&0x40000000)?125.f:50.f;result.stockSurfaces=false;
+        HardwareFrameBridge::Unit result;result.identityToken=reinterpret_cast<uintptr_t>(canonicalObject);result.skinned=instance;result.width=width;result.height=height;result.hotX=hotX;result.hotY=hotY;result.key=key;result.hasHeight=hasHeight;result.heightBias=(defFlags&0x40000000)?125.f:50.f;result.stockSurfaces=false;
         result.sourceWidth=width;result.sourceHeight=height;result.sourceHotX=hotX;result.sourceHotY=hotY;result.rasterScale=ModelOptions::Scale();result.rasterScaleY=ModelOptions::ScaleY();
         refusal="interpolated model exceeds bounded canvas";if(!Canvas(*instance,result.width,result.height,result.hotX,result.hotY))return false;
 #ifndef TADR_MODEL_TEST

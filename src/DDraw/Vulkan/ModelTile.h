@@ -51,7 +51,7 @@ namespace TDrawVulkan
         // reusing the same atlas image across passes.
         bool PrepareAtlas(VkCommandBuffer commands, const std::vector<ModelTileDraw>& draws,
             VkExtent2D maxSize, BaseImage& result);
-        void RecordAtlasReuseBarrier(VkCommandBuffer commands);
+        void RecordAtlasReuseBarrier(VkCommandBuffer commands, bool fromShaderRead = true);
         bool RecordAtlasPass(VkCommandBuffer commands, const std::vector<ModelTileDraw>& draws,
             uint32_t firstDraw, uint32_t drawCount, VkExtent2D passSize);
         void CommitCache();

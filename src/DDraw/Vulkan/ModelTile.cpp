@@ -418,8 +418,8 @@ struct ModelTile::Resources
     bool EnsureStorage(VkDeviceSize size)
     {
         if (size <= capacity) return true;
-        ClearStorage();
         const VkDeviceSize grown = (std::max)(AlignUp(size, 65536), (std::min)(VkDeviceSize(64 * 1024 * 1024), capacity * 2));
+        ClearStorage();
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = grown;
         info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -908,16 +908,16 @@ struct ModelTile::Resources
         return true;
     }
 
-    void RecordReuseBarrierInternal(VkCommandBuffer cmd)
+    void RecordReuseBarrierInternal(VkCommandBuffer cmd, bool fromShaderRead)
     {
         if (!ready || !cmd || !color.image || !depth.image) return;
         VkImageAspectFlags depthAspects = VK_IMAGE_ASPECT_DEPTH_BIT;
         if (depthFormat == VK_FORMAT_D24_UNORM_S8_UINT) depthAspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
         VkImageMemoryBarrier barriers[2]{};
         barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barriers[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        barriers[0].srcAccessMask = fromShaderRead ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         barriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        barriers[0].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barriers[0].oldLayout = fromShaderRead ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         barriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -934,8 +934,11 @@ struct ModelTile::Resources
         barriers[1].image = depth.image;
         barriers[1].subresourceRange = {depthAspects, 0, 1, 0, 1};
 
+        const VkPipelineStageFlags colorSrcStage = fromShaderRead
+            ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+            : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         CmdPipelineBarrier(cmd,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+            colorSrcStage | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
             0, 0, nullptr, 0, nullptr, 2, barriers);
     }
@@ -1004,9 +1007,9 @@ bool ModelTile::PrepareAtlas(VkCommandBuffer cmd, const std::vector<ModelTileDra
     return resources->PrepareInternal(cmd, draws, maxSize, false, result);
 }
 
-void ModelTile::RecordAtlasReuseBarrier(VkCommandBuffer cmd)
+void ModelTile::RecordAtlasReuseBarrier(VkCommandBuffer cmd, bool fromShaderRead)
 {
-    resources->RecordReuseBarrierInternal(cmd);
+    resources->RecordReuseBarrierInternal(cmd, fromShaderRead);
 }
 
 bool ModelTile::RecordAtlasPass(VkCommandBuffer cmd, const std::vector<ModelTileDraw>& draws,

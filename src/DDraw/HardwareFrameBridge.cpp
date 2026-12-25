@@ -1425,7 +1425,7 @@ namespace
             }
         }
         GLuint p=a.CreateProgram();for(int i=0;i<2;++i){a.AttachShader(p,shaders[i]);a.DeleteShader(shaders[i]);}
-        a.LinkProgram(p);GLint ok=0;a.GetProgramiv(p,0x8B82,&ok);return ok ? p : 0;
+        a.LinkProgram(p);GLint ok=0;a.GetProgramiv(p,0x8B82,&ok);if(!ok){a.DeleteProgram(p);return 0;}return p;
     }
     void Parameters(GLint filter=GL_NEAREST)
     {
@@ -6407,12 +6407,16 @@ namespace HardwareFrameBridge
             return false;
         });
         std::sort(layers.begin(),layers.end());
-        for(unsigned index:layers)
+        try
         {
-            auto& layer=g_layers[index];
-            if(layer.nano>=0 || layer.preview || layer.sprite || layer.effect || layer.lineColor>=0 || layer.gpuPolyColor>=0 || layer.gpuTexturedQuad || layer.gpuGrayRect || layer.gpuGraySprite)RestoreOverlay(layer,&bounds);
-            else if(layer.counted)g_softwareRegionRecovery(layer.identity,bounds);
+            for(unsigned index:layers)
+            {
+                auto& layer=g_layers[index];
+                if(layer.nano>=0 || layer.preview || layer.sprite || layer.effect || layer.lineColor>=0 || layer.gpuPolyColor>=0 || layer.gpuTexturedQuad || layer.gpuGrayRect || layer.gpuGraySprite)RestoreOverlay(layer,&bounds);
+                else if(layer.counted)g_softwareRegionRecovery(layer.identity,bounds);
+            }
         }
+        catch(...){RejectCandidate("conservative-recovery-failed");return;}
         if(exclude)ObserveWrite(pixels,pitch,input);
     }
     void ObserveDisplayWrite(const RECT* bounds)
@@ -6963,6 +6967,11 @@ namespace HardwareFrameBridge
             LARGE_INTEGER begin,end,frequency;QueryPerformanceCounter(&begin);
             auto owned=AcquireFrameSlot();
             if(!owned){Refused("owned-frame-pool-busy");RecoverSoftware();g_candidateReady=false;return;}
+            // Allocate and copy the final surface before moving g_candidate or
+            // swapping g_layers so any allocation/copy failure still has intact
+            // layers for RecoverSoftware().
+            owned->indices.resize(static_cast<size_t>(width)*height);RECT all={0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
+            if(!CopyRows(owned->indices.data(),static_cast<const BYTE*>(pixels),pitch,all)){RecoverSoftware();g_candidateReady=false;return;}
             LARGE_INTEGER visualClock,visualFrequency;QueryPerformanceCounter(&visualClock);QueryPerformanceFrequency(&visualFrequency);owned->visualClock=visualClock.QuadPart;owned->visualFrequency=visualFrequency.QuadPart;
             owned->recoveryGeometry.reset();owned->width=width;owned->height=height;owned->frame=g_candidate.frame;owned->displayEpoch=g_candidate.displayEpoch;
 #if HARDWARE_RENDERER_ENABLE
@@ -7005,8 +7014,6 @@ namespace HardwareFrameBridge
                     owned->hasBasePalette=true;
                 }
             }
-            owned->indices.resize(static_cast<size_t>(width)*height);RECT all={0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
-            if(!CopyRows(owned->indices.data(),static_cast<const BYTE*>(pixels),pitch,all)){RecoverSoftware();g_candidateReady=false;return;}
             // Remove our software sprite in the OWNED indexed snapshot before
             // scaling the terrain. Restoring a nearest-filtered rectangle after
             // scaling made its boundary visible against the surrounding terrain.

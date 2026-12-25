@@ -19,6 +19,9 @@
 #include "IncreaseCompositeSize.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #if MEX_UPGRADE_ENABLE
 #include "MexUpgrade.h"
 #include <intrin.h>
@@ -125,8 +128,45 @@ namespace
     {
         const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         if (HasSmallMap(ta))
-            SmallMapViewport::ClearMargins(PixelSurface(surface), WorldView(ta),
+        {
+            const SmallMapViewport::Surface s = PixelSurface(surface);
+            const SmallMapViewport::Rect view = WorldView(ta);
+            SmallMapViewport::ClearMargins(s, view,
                 ta->EyeBallMapXPos, ta->EyeBallMapYPos, ta->MapSizeX, ta->MapSizeY);
+#if HARDWARE_RENDERER_ENABLE
+            if (SmallMapViewport::Valid(s))
+            {
+                const SmallMapViewport::Rect clip = SmallMapViewport::Clip(s, view);
+                if (!SmallMapViewport::Empty(clip))
+                {
+                    const int leftX = SmallMapViewport::Bounded(static_cast<std::int64_t>(view.left) - ta->EyeBallMapXPos, clip.left, clip.right);
+                    const int rightX = SmallMapViewport::Bounded(static_cast<std::int64_t>(view.left) - ta->EyeBallMapXPos + ta->MapSizeX, leftX, clip.right);
+                    const int topY = SmallMapViewport::Bounded(static_cast<std::int64_t>(view.top) - ta->EyeBallMapYPos, clip.top, clip.bottom);
+                    const int botY = SmallMapViewport::Bounded(static_cast<std::int64_t>(view.top) - ta->EyeBallMapYPos + ta->MapSizeY, topY, clip.bottom);
+                    if (topY > clip.top)
+                    {
+                        RECT r = { clip.left, clip.top, clip.right, topY };
+                        HardwareFrameBridge::ObserveWrite(surface->lpSurface, surface->lPitch, r);
+                    }
+                    if (clip.bottom > botY)
+                    {
+                        RECT r = { clip.left, botY, clip.right, clip.bottom };
+                        HardwareFrameBridge::ObserveWrite(surface->lpSurface, surface->lPitch, r);
+                    }
+                    if (botY > topY && leftX > clip.left)
+                    {
+                        RECT r = { clip.left, topY, leftX, botY };
+                        HardwareFrameBridge::ObserveWrite(surface->lpSurface, surface->lPitch, r);
+                    }
+                    if (botY > topY && clip.right > rightX)
+                    {
+                        RECT r = { rightX, topY, clip.right, botY };
+                        HardwareFrameBridge::ObserveWrite(surface->lpSurface, surface->lPitch, r);
+                    }
+                }
+            }
+#endif
+        }
         reinterpret_cast<void (__stdcall*)(OFFSCREEN*)>(0x004689C0u)(surface);
     }
 

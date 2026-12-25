@@ -62,7 +62,8 @@ namespace TDrawVulkan
         bool RecordPass(VkCommandBuffer commands, const BaseImage& target, VkExtent2D sourceSize,
             const std::vector<Overlay>& overlays, uint32_t firstOverlay, uint32_t overlayCount,
             VkImageLayout& targetLayout, VkPipelineStageFlags& targetStage, VkAccessFlags& targetAccess,
-            const BaseImage* transitionAtlas, bool atlasBound, uint32_t fogFlags = 0);
+            const BaseImage* transitionAtlas, bool atlasBound, uint32_t fogFlags = 0,
+            bool* atlasTransitionedOut = nullptr);
         bool RestoreOpaqueAlpha(VkCommandBuffer commands, const BaseImage& target,
             VkImageLayout& targetLayout, VkPipelineStageFlags& targetStage, VkAccessFlags& targetAccess);
 

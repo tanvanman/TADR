@@ -1316,6 +1316,13 @@ void CBuildGhost::RenderGhostAtCurrentBuildSpot(bool showNag)
     edgeFrame.PtrFrameBits = edgeScratch.data();
     edgeFrame.Bits2_Ptr    = nullptr;
     kFn_CopyGafToContext(&off, &edgeFrame, cx, cy);
+#if HARDWARE_RENDERER_ENABLE
+    if (gpuPreview.active)
+    {
+        HardwareFrameBridge::EndPreview();
+        gpuPreview.active = false;
+    }
+#endif
 
     // First-use tutorial tip centred just above the build rectangle.
     // Shown only at the cursor (not at each line-build slot — that would be

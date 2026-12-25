@@ -630,6 +630,7 @@ bool UnicodeSupport::Blt (LPDIRECTDRAWSURFACE DescSurface)
 		DDBLTFX ddbltfx;
 		DDRAW_INIT_STRUCT( ddbltfx);
 		ddbltfx.ddckSrcColorkey.dwColorSpaceLowValue= ImeSurfaceBackground;
+		ddbltfx.ddckSrcColorkey.dwColorSpaceHighValue= ImeSurfaceBackground;
 
 		RECT Src;
 

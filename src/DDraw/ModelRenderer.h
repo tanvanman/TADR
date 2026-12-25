@@ -6,6 +6,8 @@ namespace ModelRenderer
     void GameFrame(bool active);
     void FramePresented();
     void ViewportCovered(bool covered);
+    void BeginScreenshotFrame();
+    bool ConsumeScreenshotFrame();
     const char* StatusText();
     void OnGameTeardown();
     bool HasParticlesHook();

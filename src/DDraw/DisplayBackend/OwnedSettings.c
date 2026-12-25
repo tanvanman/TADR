@@ -290,6 +290,13 @@ BOOL TDrawDisplaySettingsMessage(HWND window,UINT message)
  // Preserve the live window position when callers do not explicitly override it.
  next.posX=previous.posX;
  next.posY=previous.posY;
+ if(!memcmp(&next,&previous,sizeof(next)))
+ {
+  AcquireSRWLockExclusive(&settings_lock);
+  queued=FALSE;last_error=0;++applied;
+  ReleaseSRWLockExclusive(&settings_lock);
+  return TRUE;
+ }
  // Changing only the provider stages it for next launch, and changing only
  // scaling filter / mouse options updates atomically with zero swapchain reset.
  {

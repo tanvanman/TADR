@@ -634,6 +634,7 @@ HRESULT dd_RestoreDisplayMode()
     if (g_ddraw.render.thread)
     {
         WaitForSingleObject(g_ddraw.render.thread, INFINITE);
+        CloseHandle(g_ddraw.render.thread);
         g_ddraw.render.thread = NULL;
     }
 
@@ -1665,8 +1666,15 @@ ULONG dd_Release()
             if (g_ddraw.render.thread)
             {
                 WaitForSingleObject(g_ddraw.render.thread, INFINITE);
+                CloseHandle(g_ddraw.render.thread);
                 g_ddraw.render.thread = NULL;
             }
+        }
+
+        if (g_ddraw.render.sem)
+        {
+            CloseHandle(g_ddraw.render.sem);
+            g_ddraw.render.sem = NULL;
         }
 
         if (!g_config.windowed)

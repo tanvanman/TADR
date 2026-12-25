@@ -173,7 +173,7 @@ namespace
         BYTE* gate=nullptr;BYTE* gafGate=nullptr;BYTE* rectGate=nullptr;BYTE* gafFastGate=nullptr;BYTE* particleGate=nullptr;BYTE jump[5]={0xE9};
         ~Hook(){entry.reset();observer.reset();if(gate)VirtualFree(gate,0,MEM_RELEASE);if(gafGate)VirtualFree(gafGate,0,MEM_RELEASE);if(rectGate)VirtualFree(rectGate,0,MEM_RELEASE);if(gafFastGate)VirtualFree(gafFastGate,0,MEM_RELEASE);if(particleGate)VirtualFree(particleGate,0,MEM_RELEASE);}
     };
-    std::vector<std::unique_ptr<Hook>> hooks;const Hook* copyGafHook=nullptr;volatile LONG armed=0,game=0;bool enabled=true;volatile LONG viewportCovered=0;
+    std::vector<std::unique_ptr<Hook>> hooks;const Hook* copyGafHook=nullptr;volatile LONG armed=0,game=0;bool enabled=true;volatile LONG viewportCovered=0;volatile LONG screenshotCpuFrame=0;
     DWORD gameThread=0;const BYTE* pending=nullptr;
     bool directPosePackets=false;
     bool simulationUnitSweeps=false;
@@ -364,10 +364,18 @@ namespace
 #endif
     struct Deferred
     {
-        const BYTE* object=nullptr;void* renderer=nullptr;Screen target={};int camera[3]={};int color=0;
+        const BYTE* object=nullptr;const void* identity=nullptr;void* renderer=nullptr;Screen target={};int camera[3]={};int color=0;
         std::vector<uintptr_t> owned;bool used=false;const void* bitmap=nullptr;const BYTE* bitmapPixels=nullptr;
         bool fromPoseOnly=false;
     };
+    const void* SubjectIdentity(const void* object)
+    {
+#if TRANSPORT_ANIMATIONS_ENABLE && !defined(TADR_MODEL_TEST)
+        return TransportAnimations::CanonicalObject(object);
+#else
+        return object;
+#endif
+    }
     void RecordOwned(Deferred& draw,const HardwareFrameBridge::Unit& unit)
     {
         draw.owned.clear();auto visit=[&](auto&& self,const HardwareFrameBridge::Unit& value)->void
@@ -604,11 +612,11 @@ namespace
     bool Prepared(){return prepared<deferred.size() && HardwareFrameBridge::HasCandidate();}
     void RecoverRegion(const void* identity,const RECT& bounds)
     {
-        if(prepared<deferred.size() && deferred[prepared].object==identity && !deferred[prepared].used)return;
+        if(prepared<deferred.size() && deferred[prepared].identity==identity && !deferred[prepared].used)return;
         if(!HardwareFrameBridge::ReplaySoftware(identity,nullptr,nullptr,true,&bounds))throw 1;
     }
     bool Owned(const void* object)
-    {return Prepared() && std::find(deferred[prepared].owned.begin(),deferred[prepared].owned.end(),reinterpret_cast<uintptr_t>(object))!=deferred[prepared].owned.end();}
+    {return Prepared() && std::find(deferred[prepared].owned.begin(),deferred[prepared].owned.end(),reinterpret_cast<uintptr_t>(SubjectIdentity(object)))!=deferred[prepared].owned.end();}
     NativeShadowPolicy::Path ShadowPolicy(const BYTE* object,int& dy,bool opaque,int* groundOut=nullptr,bool* aircraftOut=nullptr)
     {
         const BYTE *owner=nullptr,*definition=nullptr,*main=nullptr,*display=nullptr;DWORD flags=0,unitFlags=0;WORD render=0,air=0,displayFlags=0;BYTE sea=0;std::array<int,3> position={};
@@ -848,7 +856,7 @@ namespace
         if(!Read(args,4,targetAddress) || !Read(targetAddress,0,draw.target) ||
             !Read(args,12,draw.camera[0]) || !Read(args,16,draw.camera[1]) || !Read(args,20,draw.camera[2]) ||
             !Read(args,24,draw.color) || !Read(MainStructSlot(),0,main))return;
-        draw.object=object;draw.renderer=reinterpret_cast<void*>(b->Ecx);
+        draw.object=object;draw.identity=SubjectIdentity(object);draw.renderer=reinterpret_cast<void*>(b->Ecx);
         if(PrepareSubject(std::move(draw),main,false))ReturnCall(b,24);
     }
     // The presenter only rewrites body angles and posed geometry if these
@@ -879,7 +887,7 @@ namespace
             !Read(args,4,unit) || !Read(unit,EngineOff::UnitObject3do,object) || !postSimulation->models.count(object) ||
             !RetailPoseCurrent(unit,object))return false;
         Deferred draw;
-        draw.object=object;
+        draw.object=object;draw.identity=SubjectIdentity(object);
         const BYTE* renderer=nullptr;
         if(!Read(root,EngineOff::MainModelMapBuffer,renderer) || !Read(renderer,EngineOff::ContextScratch,scratch) ||
             !Read(args,0,target) || !Read(target,0,draw.target) || !Read(object,EngineOff::ObjectBodyImage,source))return false;
@@ -912,11 +920,11 @@ namespace
         if(!Read(root,EngineOff::MainCameraX,cameraX) || !Read(root,EngineOff::MainCameraY,cameraZ) ||
             !Read(unit,EngineOff::UnitType,definition) || !Read(definition,EngineOff::UnitDefName,name))return false;
         memcpy(type,name.data(),name.size());
-        if(!HardwareFrameBridge::WantsUnit(type,object))return false;
+        if(!HardwareFrameBridge::WantsUnit(type,draw.identity))return false;
         draw.camera[0]=static_cast<int>(static_cast<unsigned>(cameraX)<<16);
         draw.camera[2]=static_cast<int>(static_cast<unsigned>(cameraZ)<<16);
         pending=nullptr;prepared=static_cast<size_t>(-1);shadowBlitSuppressed=false;
-        HardwareFrameBridge::BeginSubject(object);
+        HardwareFrameBridge::BeginSubject(draw.identity);
         const bool admitted=PrepareSubject(std::move(draw),root,true,snapshot);
         HardwareFrameBridge::EndSubject();
         prepared=static_cast<size_t>(-1);
@@ -968,9 +976,10 @@ namespace
             draw.fromPoseOnly=true;
         }
         memcpy(type,name.data(),name.size());
-        if(!HardwareFrameBridge::WantsUnit(type,draw.object))return;
+        draw.identity=SubjectIdentity(draw.object);
+        if(!HardwareFrameBridge::WantsUnit(type,draw.identity))return;
         pending=nullptr;prepared=static_cast<size_t>(-1);shadowBlitSuppressed=false;
-        HardwareFrameBridge::BeginSubject(draw.object);
+        HardwareFrameBridge::BeginSubject(draw.identity);
         bool admitted=PrepareSubject(std::move(draw),main,true);
         HardwareFrameBridge::EndSubject();
         prepared=static_cast<size_t>(-1);
@@ -2180,7 +2189,7 @@ namespace
         if(site.kind==PieceBegin)
         {
             const void *object=nullptr,*target=nullptr;Screen surface={};
-            if(Read(args,0,object) && Read(args,4,target) && Read(target,0,surface))HardwareFrameBridge::BeginDirectPiece(object,surface.lpSurface,surface.lPitch);
+            if(Read(args,0,object) && Read(args,4,target) && Read(target,0,surface))HardwareFrameBridge::BeginDirectPiece(SubjectIdentity(object),surface.lpSurface,surface.lPitch);
             else HardwareFrameBridge::BeginDirectPiece(nullptr,nullptr,0);
             if(HardwareFrameBridge::ReplacedPiece())NativeModelDispatch::SkipPiece(b,reinterpret_cast<void*>(site.address+site.size));return;
         }
@@ -2197,14 +2206,15 @@ namespace
         {
             pending=nullptr;prepared=static_cast<size_t>(-1);shadowBlitSuppressed=false;DWORD caller=0;const BYTE *object=nullptr,*unit=nullptr,*definition=nullptr;
             if(!Read(args,0,caller) || caller!=0x45894D || !Read(args,8,object))return;
-            HardwareFrameBridge::BeginSubject(object);
+            const void* identity=SubjectIdentity(object);
+            HardwareFrameBridge::BeginSubject(identity);
             char type[33]={};std::array<char,32> name={};
             if(enabled && Read(object,EngineOff::ObjectOwner,unit) && Read(unit,EngineOff::UnitType,definition) && Read(definition,EngineOff::UnitDefName,name))
-            {memcpy(type,name.data(),name.size());if(HardwareFrameBridge::WantsUnit(type,object)){pending=object;strcpy_s(pendingType,type);}}
+            {memcpy(type,name.data(),name.size());if(HardwareFrameBridge::WantsUnit(type,identity)){pending=object;strcpy_s(pendingType,type);}}
             if(enabled && HardwareFrameBridge::OmitRetainedFrameModel()){ReturnCall(b,24);return;}
             if(pending && ModelReplayState::DropInvalidCachedSource(const_cast<BYTE*>(object)))
             {static unsigned badCaches=0;if(++badCaches<=12)IDDrawSurface::OutptFmtTxt("[Models] invalid model cache handles dropped object=%p type=%s",object,type);pending=nullptr;ReturnCall(b,24);return;}
-            HardwareFrameBridge::BeginSubject(object);if(pending)Prepare(object,b,args);return;
+            HardwareFrameBridge::BeginSubject(identity);if(pending)Prepare(object,b,args);return;
         }
         if(site.kind==CommitDone){pending=nullptr;HardwareFrameBridge::EndSubject();prepared=static_cast<size_t>(-1);return;}
         if(site.kind==Compose)
@@ -2391,7 +2401,8 @@ namespace
                     {HardwareFrameBridge::ObserveImageWrite(target.lpSurface,target.lPitch,target.ScreenRect,x-image.hotX,y-image.hotY,image.width,image.height,image.color,image.key,false,true);pending=nullptr;return;}
                     // First-spawn cache creation happens after the entry hook.
                     // Retain its now-valid source for any later effect recovery.
-                    for(auto it=deferred.rbegin();it!=deferred.rend();++it)if(it->object==pending)
+                    const void* pendingIdentity=SubjectIdentity(pending);
+                    for(auto it=deferred.rbegin();it!=deferred.rend();++it)if(it->identity==pendingIdentity)
                     {const void* bitmap=nullptr;NativeStockDraws::Gaf cache={};if(Read(pending,EngineOff::ObjectBodyImage,bitmap) && Read(bitmap,0,cache)){it->bitmap=bitmap;it->bitmapPixels=cache.color;}RecordOwned(*it,captured);break;}
                     HardwareFrameBridge::Publish(std::move(captured));
                 }
@@ -2646,7 +2657,7 @@ namespace ModelRenderer
     void OnGameTeardown()
     {
         if(!InterlockedCompareExchange(&armed,0,0))return;
-        InterlockedExchange(&game,0);InterlockedExchange(&viewportCovered,0);GpuModels::ClearRecoveryCache();HardwareFrameBridge::SceneHardware(false);HardwareFrameBridge::GameState(false);
+        InterlockedExchange(&game,0);InterlockedExchange(&viewportCovered,0);InterlockedExchange(&screenshotCpuFrame,0);GpuModels::ClearRecoveryCache();HardwareFrameBridge::SceneHardware(false);HardwareFrameBridge::GameState(false);
         deferred.clear();outlineMotion.clear();lastOutlineValid=false;lastOutlineMotion.reset();worldMotion.Clear();prepared=static_cast<size_t>(-1);captureReasons.clear();
         pending=nullptr;pendingType[0]=0;shadowBlitSuppressed=false;gameThread=0;
         ResetSceneAudit();sceneAuditAt=0;
@@ -2675,8 +2686,12 @@ namespace ModelRenderer
     }
     void GameFrame(bool active)
     {
-        if(!InterlockedCompareExchange(&armed,0,0))return;InterlockedExchange(&game,active?1:0);HardwareFrameBridge::GameState(active);ModelCapture::GameState(active);if(!active)gameThread=0;
-        int backend=HardwareFrameBridge::BackendStatus(active);enabled=ModelOptions::GPU() && backend==1;
+        if(!InterlockedCompareExchange(&armed,0,0))return;
+        if(!active)InterlockedExchange(&screenshotCpuFrame,0);
+        InterlockedExchange(&game,active?1:0);HardwareFrameBridge::GameState(active);ModelCapture::GameState(active);if(!active)gameThread=0;
+        int backend=HardwareFrameBridge::BackendStatus(active);
+        const bool screenshotPending=InterlockedCompareExchange(&screenshotCpuFrame,0,0)!=0;
+        enabled=ModelOptions::GPU() && backend==1 && !screenshotPending;
         static bool backendWarned=false;
         if(!active || backend>=0 || !ModelOptions::GPU())backendWarned=false;
         if(ModelOptions::GPU() && backend<0)
@@ -2685,6 +2700,17 @@ namespace ModelRenderer
         HardwareFrameBridge::SceneHardware(active && enabled && !InterlockedCompareExchange(&viewportCovered,0,0));
     }
     void ViewportCovered(bool covered){InterlockedExchange(&viewportCovered,covered?1:0);if(covered)HardwareFrameBridge::SceneHardware(false);}
+    void BeginScreenshotFrame()
+    {
+        if(!InterlockedCompareExchange(&armed,0,0))return;
+        InterlockedExchange(&screenshotCpuFrame,1);
+        enabled=false;
+        HardwareFrameBridge::SceneHardware(false);
+    }
+    bool ConsumeScreenshotFrame()
+    {
+        return InterlockedExchange(&screenshotCpuFrame,0)!=0;
+    }
     void FramePresented()
     {
         if(!armed)return;HardwareFrameBridge::FramePresented(!game);deferred.clear();prepared=static_cast<size_t>(-1);LARGE_INTEGER now,frequency;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&frequency);

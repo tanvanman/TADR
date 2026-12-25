@@ -165,6 +165,7 @@ namespace
 	#pragma pack(pop)
 
 	DrawModel g_view = {};
+	const Object3doStruct* g_viewSource = nullptr;
 	std::vector<int32_t> g_vertices;
 
 	struct CallSite
@@ -244,6 +245,7 @@ namespace
 			g_lastServed = 0;
 			g_view.header.BodyImage = nullptr;
 			g_view.header.ShadowImage = nullptr;
+			g_viewSource = nullptr;
 		}
 		g_tick = ta->GameTime;
 		return ta;
@@ -1070,6 +1072,7 @@ namespace
 
 	Object3doStruct* MakeDrawModel(const Transport& transport, const ModelDrawContext* context)
 	{
+		g_viewSource = nullptr;
 		auto* model = transport.model;
 		auto* source = Pieces(model);
 		const unsigned count = model->NumParts;
@@ -1116,11 +1119,14 @@ namespace
 		PosePieces(&g_view.header, g_view.header.BaseObject, 0);
 		if (!PoseCarriedUnits(g_view.header)) return model;
 
-		return FitsCompositor(&g_view.header, context) ? &g_view.header : model;
+		if (!FitsCompositor(&g_view.header, context)) return model;
+		g_viewSource = model;
+		return &g_view.header;
 	}
 
 	Object3doStruct* __stdcall SelectDrawModel(void* context, Object3doStruct* model)
 	{
+		g_viewSource = nullptr;
 		auto* ta = Session();
 		if (ta && model && model->ThisUnit && !g_receive.empty())
 		{
@@ -1159,6 +1165,7 @@ namespace
 
 	void __stdcall ForgetModel(Object3doStruct* model)
 	{
+		if (model && model == g_viewSource) g_viewSource = nullptr;
 		if (model && model->ThisUnit)
 		{
 			const uint16_t slot = model->ThisUnit->UnitInGameIndex;
@@ -1243,6 +1250,7 @@ namespace TransportAnimations
 		}
 		g_view.header.BodyImage = nullptr;
 		g_view.header.ShadowImage = nullptr;
+		g_viewSource = nullptr;
 		g_send.clear();
 		g_receive.clear();
 		g_drawCargo.clear();
@@ -1271,6 +1279,11 @@ namespace TransportAnimations
 	void SetDrawTarget(unsigned long target)
 	{
 		g_drawTarget = target ? static_cast<DWORD>(target) : 0x00458810u;
+	}
+
+	const void* CanonicalObject(const void* object)
+	{
+		return (object && object == &g_view.header && g_viewSource) ? g_viewSource : object;
 	}
 #endif
 }
