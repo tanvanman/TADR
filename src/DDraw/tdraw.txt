@@ -156,6 +156,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.26.2
+- Damaged or malicious maps, units, weapons, menus, briefings and other text files no longer crash the game or take
+  control of it. A map that cannot be played is shown grey, with the reason (thanks Code-Herder)
+
 *2026.12.26
 - Each .zip now has two builds of the recorder, with and without encryption, and the mod's maintainer chooses which one to
   distribute (see RECORDER BUILDS)
