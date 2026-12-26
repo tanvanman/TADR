@@ -953,9 +953,10 @@ namespace
 	// THE SAVED GAME. The engine writes an object in a section "Script%i" (0x48771F): the file's checksum,
 	// the eight records, the count, the statics and the pieces, in exactly the bytes its load wants
 	// (0x4B207E), or it leaves the unit as its Create made it. So that section stays the engine's, its
-	// count that of the eight and none of them waiting on another record, and the records past them go in one of their own, "Script%i threads",
-	// which a build without them never asks for: SavedThreads, then the records, their completions 0 as
-	// the engine saves its own (0x4B1F05). It is written only while one of them is busy.
+	// count that of the eight and none of them waiting on a record past them. Those go in a section of
+	// their own, "Script%i threads", which a build without them never asks for: SavedThreads, then the
+	// records, their completions 0 as the engine saves its own (0x4B1F05). It is written only while one
+	// of them is busy.
 
 	struct SavedThreads
 	{
@@ -1006,7 +1007,7 @@ namespace
 		Settle(vm);
 		const unsigned busy = BusyMore(vm);
 		uint32_t& count = *reinterpret_cast<uint32_t*>(cob + kCount);
-		const uint32_t callers = FreeCallers(vm);
+		const uint32_t callers = t->threads > kThreads ? FreeCallers(vm) : 0;
 		count -= busy;
 		const int r = reinterpret_cast<StreamFn>(VA_SAVE)(cob, saved);
 		count += busy;

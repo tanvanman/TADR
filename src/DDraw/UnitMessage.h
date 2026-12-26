@@ -25,7 +25,7 @@ namespace UnitMessage
 		OffMap,          // a feature on a cell outside the map
 		NoPiece,         // carried at a piece the carrier's model does not have
 		NoMover,         // a mobile unit without a mover
-		WeaponSlot,      // not one of a unit's three weapons
+		WeaponSlot,      // not a weapon slot the unit has
 		NoWeapon,        // no weapon in that slot, or no projectile array
 		ShotDivide,      // a ballistic shot whose flight time divides by zero
 		ReasonCount

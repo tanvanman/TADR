@@ -37,7 +37,8 @@
 // ALL OR NOTHING. Install() compares every site with the bytes of the stock TotalA.exe and builds
 // every stub before it writes anything. If a site differs (another exe, or another patch already
 // there), or a write does not read back, nothing stays patched and one log line says which site.
-// It needs TABugFix's interceptor search (0x49D120) and TargetCandidates' scan calls in place.
+// It needs TABugFix's interceptor search (0x49D120), TargetCandidates' scan calls and
+// WeaponFiredExt's message in place.
 //
 // ANOTHER DLL'S PATCHES. The recorder patches after every DllMain, so after Install(). Before the
 // checksum of a type with a fourth weapon is made, and each time a game loads its unit types, the

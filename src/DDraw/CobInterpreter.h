@@ -3,8 +3,8 @@
 // The units' COB scripts on our interpreter (CobVm.h), on the engine's own COB objects. The same
 // results as the engine's interpreter, call for call, but where the engine's interpreter reads or
 // writes memory its thread does not own, calls through a word a script wrote, or ends the game
-// (WHAT CHANGES), and where a script has MORE THREADS than the engine's eight. A unit whose scripts all sleep is not visited until
-// one wakes, which keeps the cost of the checks at the engine's.
+// (WHAT CHANGES), and where a script has MORE THREADS than the engine's eight. A unit whose scripts
+// all sleep is not visited until one wakes, which keeps the cost of the checks at the engine's.
 //
 // THE ENGINE'S. Each unit with a script owns a COB object (unit+0x9A, 0x544 bytes, made by 0x485D40):
 // eight thread records of 0xA4 bytes from +0x1C, the running count at +0x53C. The unit tick calls
@@ -32,9 +32,9 @@
 //   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
 //     entries in progress on it, whether it is to be covered again, its turn schedule, the extension of
 //     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, and its records past the
-//     eighth. The size is the push at
-//     0x485D73, its operand at 0x485D74. The constructor's call 0x485D88 writes the tail and zeroes
-//     the rest, the destructor body's call 0x485E33 lets go of the script and frees the extension.
+//     eighth. The size is the push at 0x485D73, its operand at 0x485D74. The constructor's call
+//     0x485D88 writes the tail and zeroes the rest, the destructor body's call 0x485E33 lets go of
+//     the script and frees the extension.
 //     An object is covered at its first entry, and again at the first outermost entry after other
 //     code wrote its records -- a saved game's load (0x487600), an entry made from inside a call
 //     out of the object -- and at every outermost entry while it runs EXACT.

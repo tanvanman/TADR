@@ -1,6 +1,6 @@
 {
   "format": "ta-scenario/1",
-  "description": "A tower of eight lasers shoots at a building until it is told to hold its fire, and later to stop: every weapon has to let go. It is the player's only unit, so Ctrl+A selects it alone. The ZX types are made by ingame.py (README.md).",
+  "description": "A tower of eight lasers shoots at a building until it is told to hold its fire: every weapon has to let go. It is the player's only unit, so Ctrl+A selects it alone. The ZX types are made by ingame.py (README.md).",
   "seed": 20261223,
   "on_error": "abort",
   "setup": {
