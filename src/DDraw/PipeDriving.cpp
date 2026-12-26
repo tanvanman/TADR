@@ -11,6 +11,7 @@
 #include "tamem.h"
 #include "tafunctions.h"
 #include "CameraBounds.h"
+#include "ExtraWeapons.h"
 
 #include <windows.h>
 #include <sstream>
@@ -1011,6 +1012,9 @@ static const Command s_commands[] = {
 	{ "eye", PipeWhere::Any, 5000 },
 	{ "switches", PipeWhere::Any, 5000 },
 	{ "roster", PipeWhere::Play, 10000 },
+#if EXTRA_WEAPONS_ENABLE
+	{ "weapons", PipeWhere::Play, 10000 },
+#endif
 	{ "scenario_apply", PipeWhere::Play, 60000 },
 #if COB_INTERPRETER_ENABLE
 	{ "script_trace", PipeWhere::Play, 5000 },
@@ -1161,6 +1165,14 @@ std::string PipeDriving::Execute(const std::string& line, PipePoint at, std::uni
 	}
 	if (cmd == "roster")
 		return Roster();
+#if EXTRA_WEAPONS_ENABLE
+	if (cmd == "weapons")
+	{
+		std::string which;
+		std::getline(iss, which);
+		return "OK " + ExtraWeapons::Describe(which);
+	}
+#endif
 	if (cmd == "switches")
 		return Switches(iss);
 #if COB_INTERPRETER_ENABLE

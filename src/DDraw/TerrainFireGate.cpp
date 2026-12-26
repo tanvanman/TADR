@@ -17,7 +17,6 @@ static const DWORD kAutoAimHookAddr = 0x49E1D6u;
 static const DWORD kAutoAimHookLen  = 8u;
 static const DWORD kNextSlotAddr    = 0x49E541u;  // loop increment
 
-static const DWORD kUnitPosOff  = 0x6Au;      // UnitStruct::Pos
 static const DWORD kSeaLevelOff = 0x1427Fu;   // TAdynmemStruct::SeaLevel (byte)
 static const DWORD kTADynMemPtr = 0x00511DE8u;
 
@@ -66,20 +65,25 @@ TerrainFireGate::~TerrainFireGate()
 // GetPosHeight reads only Pos.x and Pos.z, so for an airborne unit it returns the
 // terrain height underneath it. This is the engine's own over-water test -- see
 // UNITS_CreateCorpse @ 0x4863D0 and AirOrder_SetCruiseAltitude @ 0x44E6EA.
-int __stdcall TerrainFireGate::FireGateRouter(PInlineX86StackBuffer pBuf)
+bool TerrainFireGate::Blocks(const WeaponStruct* weapon, const UnitStruct* unit)
 {
-    const uint32_t tags = WeaponTags::Get((const void*)pBuf->Ebx);
+    const uint32_t tags = WeaponTags::Get(weapon);
     if (!(tags & kTerrainGateTags))
-        return 0;
+        return false;
 
-    const int h = GetPosHeight((Position_Dword*)(pBuf->Edi + kUnitPosOff));
+    const int h = GetPosHeight((Position_Dword*)&unit->XPos__);
     if (h < 0)
-        return 0;   // off-map: GetPosHeight returns -1, which would read as water
+        return false;   // off-map: GetPosHeight returns -1, which would read as water
 
     const int seaLevel = *(BYTE*)(*(DWORD*)kTADynMemPtr + kSeaLevelOff);
     const uint32_t blocking = (h <= seaLevel) ? (uint32_t)WeaponTags::NotOverWater
                                               : (uint32_t)WeaponTags::NotOverLand;
-    if (!(tags & blocking))
+    return (tags & blocking) != 0;
+}
+
+int __stdcall TerrainFireGate::FireGateRouter(PInlineX86StackBuffer pBuf)
+{
+    if (!Blocks((const WeaponStruct*)pBuf->Ebx, (const UnitStruct*)pBuf->Edi))
         return 0;
 
     pBuf->rtnAddr_Pvoid = (LPVOID)kNextSlotAddr;

@@ -17,6 +17,7 @@
 #include <new>
 
 #include "FunctionPatch.h"
+#include "ExtraWeapons.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -719,6 +720,7 @@ namespace
 	// read: a few hundred bytes compared a scan, about ten scans a tick. Once either fails, the scan's
 	// requests walk the records for the rest of the process.
 	bool g_scanRefused;
+	int g_scanKind;   // the image ScanIsKnown() accepted: 1 stock, 2 the targetlocking rewrite
 
 	bool ScanUnchanged()
 	{
@@ -740,10 +742,12 @@ namespace
 	bool ScanIsKnown()
 	{
 		const char* which = "stock";
+		g_scanKind = 1;
 		BuildScanImage(false);
 		if (!ScanMatchesImage())
 		{
 			which = "targetlocking";
+			g_scanKind = 2;
 			BuildScanImage(true);
 		}
 		if (!ScanMatchesImage())
@@ -779,11 +783,18 @@ namespace
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		const unsigned __int64 before = ColumnSources();
 #endif
+#if EXTRA_WEAPONS_ENABLE
+		void* const cursor = ExtraWeapons::ScanCursor(scanner);
+#endif
 		g_inScan = ScanUnchanged();
 		g_columns[0].record = g_columns[1].record = nullptr;
 		const int result = reinterpret_cast<ScanFn>(kScanAddr)(scanner, param);
 		g_inScan = false;
 		g_columns[0].record = g_columns[1].record = nullptr;
+#if EXTRA_WEAPONS_ENABLE
+		// The scan gave targets to three weapons a unit; the others of the units it passed, here.
+		ExtraWeapons::AfterScan(scanner, cursor, param, g_scanKind);
+#endif
 #if TDRAW_TARGET_CANDIDATES_VERIFY
 		++g_scans;
 		if (ColumnSources() != before && g_scansChanged++ < 8)
@@ -940,6 +951,11 @@ namespace TargetCandidates
 			InstallScan();
 		if (g_anyPatch.Installed())
 			InstallRadar();
+	}
+
+	int ScanKind()
+	{
+		return g_scanHooks[0] && g_scanHooks[1] ? g_scanKind : 0;
 	}
 
 	void Shutdown()

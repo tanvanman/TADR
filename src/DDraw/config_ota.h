@@ -79,6 +79,10 @@
 // it touches memory its thread does not own or ends the game, so every player needs the same build.
 #define COB_INTERPRETER_ENABLE 1
 
+// More than three weapons a unit: Weapon4= to Weapon16= in a unit's FBI (ExtraWeapons.h). It changes what
+// units can do, and every player needs the same build and the same switch, so it is 0 until a mod asks.
+#define EXTRA_WEAPONS_ENABLE 0
+
 // Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
 // (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.
 #define BUILDGHOST_EXTRA_EFFECT_PIECES_ENABLE 0
