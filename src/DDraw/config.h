@@ -223,8 +223,9 @@
 //     cosines and sines, and the C runtime's _hypot (0x4FB440) with one
 //     control-word switch each way, each result the engine's bit for bit.
 // All but the pathfinder give the engine's results exactly; the pathfinder changes
-// only when this machine's own units are searched, as each machine searches for its
-// own players' units alone and sends their moves. So none of these desyncs a
+// only when this machine's own units are searched and at which weight
+// (PATHFIND_QUIET_200_ENABLE), as each machine searches for its own players' units
+// alone and sends their moves. So none of these desyncs a
 // peer without them. Every config_*.h must define it explicitly as 0 or 1
 // (CONTRIBUTING.md: no fallback here).
 //

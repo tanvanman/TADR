@@ -1462,8 +1462,9 @@ namespace
 			return true;
 		unsigned n[2], at[2], taken[2] = { 0, 0 }, nj = 0;
 		Walk(&e, n);
-		// THE WEIGHT, by the tick's load, as the engine grades it (0x40EBBF..0x40EC06). Where kQuiet is kBusy
-		// the middle level is never taken.
+		// THE WEIGHT, by the tick's load, one for all. (The engine keeps one per player, by the slots its budget
+		// examined in 150 calls over the units a player may have: 0x40EBBF..0x40EC06.) Where kQuiet is kBusy the
+		// middle level is never taken.
 		const unsigned wi = n[0] + n[1] > kBusy ? 2 : n[0] + n[1] > kQuiet ? 1 : 0;
 		e.weight *= kWeightTimes[wi];
 #if TDRAW_PATHFIND_VERIFY
