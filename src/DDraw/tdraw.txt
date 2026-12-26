@@ -102,6 +102,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Coordinated multi-transport Load/Unload                     y     n     n      n     y      n      n
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     n      n      n
+  built-in display backend and Vulkan hardware renderer       y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -155,6 +156,11 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.26.3
+- Built-in display backend and Vulkan hardware renderer for units, effects and shadows, with smoother animation, model
+  antialiasing and scaling filters, set from a new Display tab in the Ctrl+F2 options (prota; thanks TAG_Venom; see NEW
+  FEATURES IN DETAIL)
 
 *2026.12.26.2
 - Damaged or malicious maps, units, weapons, menus, briefings and other text files no longer crash the game or take
@@ -656,6 +662,35 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Built-in display backend and hardware renderer
+  tdraw.dll now contains its own display backend, so an external ddraw.dll and
+  ddraw.ini are no longer used. Units, effects and shadows can be drawn by the
+  graphics card through Vulkan. If Vulkan cannot start, the game falls back to
+  OpenGL.
+
+  The Ctrl+F2 options have a new Display tab:
+    Renderer            Vulkan or OpenGL. Takes effect after restarting TA.
+    Output mode         Windowed, Borderless, Exclusive or Native.
+    Image scaling       Stretch, Aspect or Integer.
+    Scaling filter      Catmull, Nearest, Sharp, Lanczos2, Dedither or
+                        Bilinear.
+    Model antialiasing  Off, 2x, 4x, 8x or 16x.
+    Hardware models     Off returns to the original CPU renderer.
+    Interpolation       Smooths animation and movement between game ticks.
+    VSync, window border and window size.
+  "Lock cursor to window" and "Scale mouse speed" are on the Controls tab.
+  Press Apply or OK to use new display and window settings.
+
+  Hotkeys:
+    Alt+Enter                  switch between fullscreen and windowed
+    Alt+Page Down              maximise or restore the window
+    Ctrl+Tab                   release the mouse cursor
+    Right Alt+Right Ctrl       release the mouse cursor
+
+  Display settings are saved in the [TDrawDisplay] section of the game's ini
+  file. This changes only what is drawn. It does not affect the simulation,
+  replays or players on other releases.
 
 - Unfinished labs are selected only by clicking
 
