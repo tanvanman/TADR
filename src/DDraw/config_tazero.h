@@ -78,6 +78,10 @@
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
 
+// Paths searched at the base weight while up to 200 units want one in a tick, and at 4 times above; only this
+// machine's own units' paths change. Needs FAST_SIMULATION_ENABLE. See config.h.
+#define PATHFIND_QUIET_200_ENABLE 0
+
 // Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
 // it touches memory its thread does not own or ends the game, so every player needs the same build.
 #define COB_INTERPRETER_ENABLE 1
