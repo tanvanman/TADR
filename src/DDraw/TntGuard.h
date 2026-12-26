@@ -4,6 +4,9 @@
 
 #if TNT_GUARD_ENABLE
 
+#include <string>
+#include <vector>
+
 // A map's TNT file is checked when it is read: whole when a level loads it, and the stored picture
 // when a menu shows it, and the header when a lobby works out the map's checksum.
 //
@@ -75,6 +78,12 @@ namespace TntGuard
 {
 	void Install();
 	void Shutdown();
+
+	// Why the map file at `path` cannot be loaded, null when it can: for a menu, before a level asks.
+	// `whole`: read and checked as a level's is; otherwise only that it is there, and its header. Null
+	// too when the guard is not installed: then nothing is known.
+	// `features`, for a whole file: the names in its table of features, for the caller to look up.
+	const char* Problem(const char* path, bool whole, std::vector<std::string>* features = nullptr);
 }
 
 #endif

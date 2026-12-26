@@ -258,6 +258,10 @@
 // see StaleAttackerGuard.h.
 #define STALE_ATTACKER_GUARD_ENABLE 0
 
+// A damaged or malicious text file (TDF, FBI, OTA, GUI, a briefing, an AI profile, a translation) cannot
+// crash the game or run code; every other one reads as before. See TdfGuard.h.
+#define TDF_GUARD_ENABLE 1
+
 // Initial remote commander visual and position sync from game start (replaces GhostComFix);
 // see CommanderInitialSync.h.
 #define COMMANDER_INITIAL_SYNC_ENABLE 1

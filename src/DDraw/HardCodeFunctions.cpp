@@ -719,6 +719,13 @@ _ChangeGameSpeed ChangeGameSpeed= (_ChangeGameSpeed)0x0490DF0;
 
 _Index2Frame_InSequence Index2Frame_InSequence= (_Index2Frame_InSequence )0x04B7F30;
 _GAF_DrawTransformed GAF_DrawTransformed = (_GAF_DrawTransformed)0x4c7580;
+
+_TdfGetInt TdfGetInt= (_TdfGetInt)0x4C46C0;
+_TdfGetText TdfGetText= (_TdfGetText)0x4C48C0;
+_TdfSelectAt TdfSelectAt= (_TdfSelectAt)0x4C3490;
+_TA_Language TA_Language= (_TA_Language)0x49F580;
+_TA_Translate TA_Translate= (_TA_Translate)0x4C5740;
+
 _CopyGafToContext CopyGafToContext= (_CopyGafToContext)0x04B7F90;
 
 _CheckUnitInPlayerLOS CheckUnitInPlayerLOS= (_CheckUnitInPlayerLOS)0x00465AC0;
@@ -777,6 +784,8 @@ _TestGridSpot TestGridSpot = (_TestGridSpot)0x47D2E0;
 ///--------------------TAMainStruct
 TAdynmemStruct * * TAmainStruct_PtrPtr= (TAdynmemStruct * *)0x0511DE8;
 TAProgramStruct * * TAProgramStruct_PtrPtr= (TAProgramStruct * *)0x051FBD0;
+EngineVector<void*> * * TAFeatureFiles_PtrPtr= (EngineVector<void*> * *)0x0511FB4;
+char * * TAMapNames_PtrPtr= (char * *)0x05122D4;
 
 DWORD Sfx_mallocBufSizeAddr= 0x00471C87;
 

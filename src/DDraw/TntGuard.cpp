@@ -36,21 +36,26 @@ namespace
 	// They are tested at Install(), and again at every map file loaded. TADR's own recorder
 	// is a second DLL loaded after this one, and its MinimapExpand, not registered today (Plugins.pas),
 	// would patch 0x466799 and 0x4833DC inside these ranges, so an install-time test alone could miss
-	// it. TABugFix's 0x483A75/0x483AD3/0x483B31, not installed either, are in them too. The
-	// radar one matters most: MinimapExpand widens the radar past the 126 that RadarSize() models,
-	// and the picture bound derived from it would then be too small for 0x4B95A0 to read within.
+	// it. The radar one matters most: MinimapExpand widens the radar past the 126 that RadarSize()
+	// models, and the picture bound derived from it would then be too small for 0x4B95A0 to read within.
 	const StockRange kRelied[] = {
 		{ 0x00483633u, 0x005u, 0x6459DF98u, "LoadMap's call of the loader" },
 		{ 0x0048369Bu, 0x105u, 0xA84E9968u, "the header's offsets, both versions" },
 		{ 0x00483950u, 0x052u, 0x71536639u, "the tile map's and the grid's sizes" },
-		{ 0x00483A3Eu, 0x103u, 0x090B7E61u, "the cell walk, its strides and its markers" },
+		// Less the three bytes at 0x483A75, 0x483AD3 and 0x483B31: the owner a map's feature is given, 10,
+		// which no limit here depends on. ProTA's own dplayx.dll (its patch loader) makes it 11, for
+		// TABugFix's DrawPlayer11DT to draw those features regardless of line of sight.
+		{ 0x00483A3Eu, 0x037u, 0x84E33F5Au, "the cell walk, its strides and its markers" },
+		{ 0x00483A76u, 0x05Du, 0x0485530Du, "the cell walk, its strides and its markers" },
+		{ 0x00483AD4u, 0x05Du, 0x9940CBD2u, "the cell walk, its strides and its markers" },
+		{ 0x00483B32u, 0x00Fu, 0xF8EBB64Du, "the cell walk, its strides and its markers" },
 		{ 0x004833B0u, 0x042u, 0x07C70873u, "the scroll extents at 0x4833BF and 0x4833DA, which the "
 			"radar's size and the border mask both come from" },
 		{ 0x00482C7Eu, 0x022u, 0x0129492Cu, "the spatial hash's 16.16 rounding" },
 		{ 0x00466780u, 0x062u, 0xE6FFEB18u, "the radar's size" },
 		{ 0x004B8DA0u, 0x022u, 0xCF9F790Fu, "the stored picture's block" },
 		{ 0x004B95A0u, 0x060u, 0x238309CCu, "the stored picture's two-to-one shrink" },
-		{ 0x004224B0u, 0x098u, 0x2A83A5EEu, "the feature name's format on the stack, and its table's growth" },
+		{ 0x004224B5u, 0x093u, 0x1FF80385u, "the feature name's format on the stack, and its table's growth" },
 		{ 0x004B7F90u, 0x041u, 0xC84769DFu, "the stored picture's copy by 16-bit sizes" },
 		{ 0x004668EBu, 0x036u, 0xB0F8247Au, "the minimap built from the tiles, and its tile clamp" },
 		{ 0x00423CBDu, 0x023u, 0xBBE833C1u, "the feature definition's index" },
@@ -387,6 +392,43 @@ namespace TntGuard
 		}
 		g_patch.Install(reinterpret_cast<const void*>(&LoadTntFile),
 			"installed: a map's TNT file is checked when it is read (0x429660)");
+	}
+
+	const char* Problem(const char* path, bool whole, std::vector<std::string>* features)
+	{
+		if (!g_patch.Installed() || !StillStock())
+			return nullptr;
+		const POPENTAFILE file = EngineOpen(path);
+		if (!file)
+			return "its terrain (.tnt) is missing";
+		const int size = filelen_HPI(file);
+		const char* why = nullptr;
+		BYTE header[TntFile::kHeader];
+		if (!ReadHeader(file, header))
+			why = TntFile::kTooShort;
+		else if (!whole)
+		{
+			if (TntFile::Read32(header) == TntFile::kVersion2 && !TntFile::ChecksumFits(header, size))
+				why = "its terrain (.tnt) is damaged";
+		}
+		else
+		{
+			const std::unique_ptr<BYTE[]> block(new (std::nothrow) BYTE[size]);
+			EngineSeek(file, 0);
+			if (!block)
+				why = "there is no memory for its terrain (.tnt)";
+			else if (read_HPI(file, block.get(), size) != size)
+				why = "its terrain (.tnt) could not be read whole";
+			else if (!(why = TntFile::Check(block.get(), size).refused) && features)
+			{
+				const DWORD count = TntFile::Read32(block.get() + TntFile::kOffNameCount);
+				const BYTE* const names = block.get() + TntFile::Read32(block.get() + TntFile::kOffNames);
+				for (DWORD i = 0; i < count; ++i)   // Check() has cut each inside its 128 bytes
+					features->push_back(reinterpret_cast<const char*>(names + i * TntFile::kNameRecord + 4));
+			}
+		}
+		fclose_HPI(file);
+		return why;
 	}
 
 	void Shutdown()

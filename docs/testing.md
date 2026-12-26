@@ -43,6 +43,9 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
 | `tnt-file` | `TntFile.h` | g++ | 5 s | What the map file check passes, the engine can load |
+| `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
+| `tdf-parse-exe` | `TdfParse.h`, `OtaFile.h` | MSVC, TotalA.exe | 15 s | The same texts through the exe's own parser: the same trees, or both refuse |
+| `word-wrap` | `WordWrap.h` | g++ | 5 s | The word wrap of briefings and message boxes, against the engine's own steps |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |

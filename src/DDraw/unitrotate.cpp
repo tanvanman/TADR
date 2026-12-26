@@ -2,6 +2,7 @@
 
 #include "buildghost.h"
 #include "dialog.h"
+#include "FeatureGuard.h"
 #include "iddrawsurface.h"
 #include "hook/hook.h"
 #include "taHPI.h"
@@ -1356,6 +1357,8 @@ static int __stdcall OrderResurrect_Entry_Proc(PInlineX86StackBuffer X86StrackBu
     // Root tile bytes 0xA..0xB double as the FeatureAnimData index.
     unsigned animIdx =
         *reinterpret_cast<unsigned short*>(&tile->FeatureDefDy);
+    // A feature that is no wreck keeps its damage there instead (FeatureGuard).
+    if (animIdx >= FeatureGuard::kWrecks) return 0;
     // WreckageInfoStruct mirrors the engine's FeatureAnimData (stride 0x30);
     // XTurn (+0x22) is the heading word the resurrect handler will copy onto
     // the new unit's Volume.

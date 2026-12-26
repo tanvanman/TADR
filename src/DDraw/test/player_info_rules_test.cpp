@@ -56,7 +56,7 @@ static void Names()
 		{ "0x44726E, 0x448030, %s %s", 100, sizeof(" broke alliance with ") },
 		{ "0x486C56, the lead", 100, sizeof(" has taken the lead with -2147483648 kills") },
 		{ "0x4504B7, a player lost", 200, sizeof(" has gone to a better place") },
-		{ "0x454FE4, disconnected", 240, sizeof("Player  has disconnected") },
+		{ "0x454FE4, disconnected", 200, sizeof("Player  has disconnected") },
 		{ "0x455323, modified", 240, sizeof(" has modified his executable.  Game integrity breached.") },
 		{ "0x46802E, 0x46878B, the unit's debug line", 128, sizeof("playerno: 255 '' REMOTE - BUILDING\n") },
 		{ "0x493977, the list of allies, 30 bytes a player", 30, 1 },

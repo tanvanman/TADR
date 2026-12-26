@@ -1004,7 +1004,8 @@ int __stdcall JunkYardmapFixProc(PInlineX86StackBuffer X86StrackBuffer)
 {
 	const UnitDefStruct* ud = (UnitDefStruct*)X86StrackBuffer->Ebp;
 	const bool yardmapDefined = X86StrackBuffer->Eax;
-	if (!yardmapDefined || ud->FootX == 0 || ud->FootY == 0) {
+	// Its size is the product, signed: one negative footprint asks for more memory than there is.
+	if (!yardmapDefined || ud->FootX == 0 || ud->FootY == 0 || (ud->FootX < 0) != (ud->FootY < 0)) {
 		// null yardmap
 		X86StrackBuffer->rtnAddr_Pvoid = (LPVOID)0x42d073;
 		return X86STRACKBUFFERCHANGE;

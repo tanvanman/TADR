@@ -721,6 +721,16 @@
 #error "STALE_ATTACKER_GUARD_ENABLE must be 0 or 1"
 #endif
 
+// TdfGuard.h: TDF, FBI, OTA and GUI files are read by TADR's own parser. It gives the tree the engine's
+// gives, checksums included, so a lobby may mix builds; only a value mended in a damaged file can differ,
+// and the maxdamage of a few types that have no script and are never made.
+#ifndef TDF_GUARD_ENABLE
+#error "config_*.h must define TDF_GUARD_ENABLE"
+#endif
+#if TDF_GUARD_ENABLE != 0 && TDF_GUARD_ENABLE != 1
+#error "TDF_GUARD_ENABLE must be 0 or 1"
+#endif
+
 // CommanderInitialSync.h: eliminates initial remote commander flashing, wrong spawn placement,
 // and first-sync-cycle movement corruption in multiplayer games and replays. Buffers state-6-only
 // packets that arrive during state-5 loading, initializes the starting remote commander complete

@@ -34,7 +34,7 @@ the measured runs and what they mean for the design are in the
 - **The SKIRMISH screen's Start branch** (`0x47AED2..0x47B0BC`, game thread; `ebx` = 1 from
   `0x47AEEB`) sets the player count, the word `main+0x2A3C`, to the AI entries plus one
   (`0x47AF39..0x47AF58`); reads the map's `.ota` through `0x435A20` with the name at
-  `[main+0x29A0]+0x11C` (`0x47AF77`; a failure shows the string at `0x50842C`); refuses unless one
+  `[main+0x29A0]+0x11C` (`0x47AF77`; a failure shows the string at `0x50842C`, pushed at `0x47AF87`, through `TranslateString 0x4C5740` at `0x47B0CB` and the OK box `0x4ABD90` at `0x47B0DE`, with `gi` = `main+0x519` and width `0x1E0` [DISASSEMBLED 2026-12-22]); refuses unless one
   of the first `main+0x38D81` settings entries is an AI (controller 2, `0x47AFB7`) and one a human
   (controller 1, `0x47AFD6`), and unless the count is within the map's player maximum `0x437300`
   (`0x47AFDE..0x47AFFA`, string `0x5083FC`); calls the alliance test `0x479760` (`0x47B035`; on a nonzero answer `0x47B03E..0x47B04A` push the
