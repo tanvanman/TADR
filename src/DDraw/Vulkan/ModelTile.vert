@@ -47,6 +47,7 @@ void main()
     uint header = atlas.w * 8u;
     uint boneBase = frameWords[header];
     uint flagBase = frameWords[header + 1u];
+    float depthBias = uintBitsToFloat(frameWords[header + 7u]);
 
     int piece = int(material.z + 0.5);
     uint bone = boneBase + uint(piece) * 12u;
@@ -64,7 +65,7 @@ void main()
         int shaded = int(dot(n, sun.xyz) * sun.w) & 31;
         row = float(shaded == 0 ? int(origin.w) : shaded);
     }
-    if (flags.y != 0u && shadeFlags < 2.0)
+    if ((flags.y == 1u || flags.y == 2u) && shadeFlags < 2.0)
         transformed = vec3(0);
     localHeight = transformed.y;
     transformed += origin.xyz;
@@ -79,7 +80,7 @@ void main()
     qab = quad.zw;
     bounds = rect;
     indexAndTexture = vec2(material.w, textured);
-    heightKey = transformed.y;
+    heightKey = (flags.y == 3u) ? (origin.y + depthBias) : (transformed.y + depthBias);
     edgeBary = bary;
     edgeBoundary = boundary;
 }

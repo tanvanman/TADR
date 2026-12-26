@@ -91,7 +91,7 @@ namespace
     const char* vs=R"GLSL(#version 130
 in vec3 position;in vec3 normal;in vec4 material;in vec4 quad;in vec4 rect;in float textured;in vec3 bary;in vec3 boundary;
 uniform vec4 bones[768];uniform vec4 pieceShade[64];
-uniform vec2 imageSize,hot,wireScale;uniform float rasterSnap;uniform vec3 sun,origin;uniform float shadeScale,zeroShade;uniform int lit,shadowPass;
+uniform vec2 imageSize,hot,wireScale;uniform float rasterSnap;uniform vec3 sun,origin;uniform float shadeScale,zeroShade,depthBias;uniform int lit,shadowPass;
 out vec2 uv,qh;flat out vec2 qab;flat out vec4 bounds;flat out float flatIndex,isTexture;
 out float row,heightKey,localHeight;out vec3 edgeBary;flat out vec3 edgeBoundary;
 void main(){
@@ -100,12 +100,12 @@ void main(){
  m=floor(m*65536.0+.5)/65536.0;
  float flags=pieceShade[p/4][p%4];row=-1.0;
  if(lit!=0 && mod(flags,2.0)>.5){vec3 n=vec3(dot(bones[b].xyz,normal),dot(bones[b+1].xyz,normal),dot(bones[b+2].xyz,normal));int r=int(dot(n,sun)*shadeScale)&31;row=float(r==0?int(zeroShade):r);}
- if(shadowPass!=0 && flags<2.0)m=vec3(0);
+ if((shadowPass==1 || shadowPass==2) && flags<2.0)m=vec3(0);
  localHeight=m.y;m+=origin;vec2 pixel=(shadowPass==1?vec2(m.x+m.y*.25,-m.z-m.y*.25):vec2(m.x,-m.z-m.y*.5))+hot;
  pixel=floor(pixel*wireScale*rasterSnap+.5)/(wireScale*rasterSnap);
  gl_Position=vec4(pixel/imageSize*2.0-1.0,0,1);
  uv=material.xy;qh=quad.xy;qab=quad.zw;bounds=rect;
- flatIndex=material.w;isTexture=textured;heightKey=m.y;edgeBary=bary;edgeBoundary=boundary;
+ flatIndex=material.w;isTexture=textured;heightKey=(shadowPass==3)?(origin.y+depthBias):(m.y+depthBias);edgeBary=bary;edgeBoundary=boundary;
 })GLSL";
     // Quad inversion follows Code-Herder's MIT native shader. This preserves a
     // whole quad's texture map rather than stretching it separately per triangle.
@@ -131,7 +131,7 @@ vec4 tap(vec2 p){p=clamp(p,bounds.xy,bounds.xy+bounds.zw-1.0);
  return lookup(floor(texture(atlas,(p+.5)/atlasSize).r*255.0+.5));}
 void main(){vec4 c;
  if(shadowPass==1){color=vec4(texture(palette,vec2(.5/256.0,.5)).rgb,1);gl_FragDepth=clamp(.5-heightKey/4096.0,0.0,1.0);return;}
- if(shadowPass==2){if(waterMode==1 && plane()<=waterCut)discard;float idx=flatIndex;if(isTexture>.5){vec2 st=clamp(qab.x>0.0?quadST(qh,qab):uv,0.0,1.0);vec2 p=clamp(floor(bounds.xy+st*(bounds.zw-1.0)+.5),bounds.xy,bounds.xy+bounds.zw-1.0);idx=floor(texture(atlas,(p+.5)/atlasSize).r*255.0+.5);}if(abs(idx-outputKey)<.5)discard;color=vec4(texture(palette,vec2(.5/256.0,.5)).rgb,1);gl_FragDepth=clamp(.5-heightKey/4096.0,0.0,1.0);return;}
+ if(shadowPass==2 || shadowPass==3){if(waterMode==1 && plane()<=waterCut)discard;float idx=flatIndex;if(isTexture>.5){vec2 st=clamp(qab.x>0.0?quadST(qh,qab):uv,0.0,1.0);vec2 p=clamp(floor(bounds.xy+st*(bounds.zw-1.0)+.5),bounds.xy,bounds.xy+bounds.zw-1.0);idx=floor(texture(atlas,(p+.5)/atlasSize).r*255.0+.5);}if(abs(idx-outputKey)<.5)discard;vec3 sc=texture(palette,vec2(.5/256.0,.5)).rgb;color=(shadowPass==3)?vec4(sc*.5,.5):vec4(sc,1);gl_FragDepth=clamp(.5-heightKey/4096.0,0.0,1.0);return;}
  if((digCut>=0.0 && plane()<=digCut) || (waterMode==1 && plane()<=waterCut))discard;
  if(buildPass==2){vec3 distance=edgeBary/max(abs(dFdx(edgeBary))*wireScale.x+abs(dFdy(edgeBary))*wireScale.y,vec3(1e-8));
   if(min(edgeBoundary.x>.5?distance.x:1e9,min(edgeBoundary.y>.5?distance.y:1e9,edgeBoundary.z>.5?distance.z:1e9))>.5)discard;}
@@ -252,6 +252,7 @@ namespace GpuModels
         if(!Valid(i) || !width || !height || width>2048 || height>2048 || pixels.size()!=static_cast<size_t>(width)*height ||
             clip.left<0 || clip.top<0 || clip.right>static_cast<LONG>(width) || clip.bottom>static_cast<LONG>(height) || clip.left>=clip.right || clip.top>=clip.bottom ||
             depth.size()!=static_cast<size_t>(clip.right-clip.left)*(clip.bottom-clip.top) || (i.lit && shade.size()!=8192) || (i.waterMode==2 && i.water.size()!=256))return false;
+        if(i.shadow==3)return true;
         const RecoveryEntry* cached=RecoveryEntryFor(prepared,i,hotX,hotY,origin,remaining);
         UnitPose::Result posed;if(!cached && !UnitPose::Compose(i.mesh->skeleton,i.current,nullptr,0,0,false,posed))return false;
         bool needsPlane=!recoveryOptimisations || i.constructing || i.waterMode!=0 || i.digCut>=0;
@@ -272,7 +273,7 @@ namespace GpuModels
                 float h=w[0]*p[0].y+w[1]*p[1].y+w[2]*p[2].y;
                 float plane=0;if(needsPlane){plane=RecoveryFloor(h-origin.y)+bias;plane-=RecoveryFloor(plane/256)*256;}
                 if((i.digCut>=0 && plane<=i.digCut) || (i.waterMode==1 && plane<=i.waterCut))continue;
-                float z=h;
+                float z=h+i.depthBias;
                 size_t dz=static_cast<size_t>(row-clip.top)*pitch+col-clip.left;if(z<depth[dz]-1e-5f)continue;
                 BYTE index=i.shadow==1?0:static_cast<BYTE>(v[0].index);
                 if(i.shadow!=1 && v[0].textured>.5f)
@@ -456,7 +457,7 @@ namespace GpuModels
         // Exact evaluated output inputs, not tick/identity or a hash. Mesh owners
         // are validated through weak identities in the tile manifest. Travel, opacity and ownership masks
         // are applied later and cannot invalidate the local shaded image.
-        auto mesh=i.mesh.get();put(mesh);put(i.lit);put(i.shadow);put(i.sun);put(i.shadeScale);put(i.zeroShade);
+        auto mesh=i.mesh.get();put(mesh);put(i.lit);put(i.shadow);put(i.sun);put(i.shadeScale);put(i.zeroShade);put(i.depthBias);
         put(i.constructing);put(i.nanoThreshold);put(i.wireIndex);put(i.nanoColors);put(i.waterCut);put(i.digCut);put(i.waterMode);
         size_t count=pose->matrices.size();put(count);append(pose->matrices.data(),count*sizeof(UnitPose::Matrix));
         count=pose->flags.size();put(count);append(pose->flags.data(),count);
@@ -499,7 +500,7 @@ namespace GpuModels
         if(uploadedFlagCount!=flagFloats || memcmp(uploadedFlags.data(),flags.data(),flagFloats*sizeof(float)))
         {a.Uniform4fv(location("pieceShade[0]"),static_cast<GLsizei>(flagFloats/4),flags.data());std::copy_n(flags.data(),flagFloats,uploadedFlags.data());uploadedFlagCount=flagFloats;}
         Set2f(location("imageSize"),static_cast<float>(width),static_cast<float>(height));auto motion=localTiles?UnitPose::Vec3{}:ViewOffset(i);Set2f(location("hot"),hotX+motion.x,hotY+motion.y);
-        Set3f(location("sun"),i.sun.x,i.sun.y,i.sun.z);Set1f(location("shadeScale"),i.shadeScale);Set1f(location("zeroShade"),i.zeroShade);Set1i(location("lit"),i.lit?1:0);
+        Set3f(location("sun"),i.sun.x,i.sun.y,i.sun.z);Set1f(location("shadeScale"),i.shadeScale);Set1f(location("zeroShade"),i.zeroShade);Set1f(location("depthBias"),i.depthBias);Set1i(location("lit"),i.lit?1:0);
         Set1i(location("shadowPass"),static_cast<int>(i.shadow));Set1f(location("crispTextures"),ModelOptions::Crisp()?1.f:0.f);
         Set1f(location("outputKey"),key);Set1f(location("heightBias"),bias);Set2f(location("atlasSize"),static_cast<float>(i.mesh->atlasWidth),static_cast<float>(i.mesh->atlasHeight));
         Set1f(location("rasterSnap"),rasterSnapGrid);
@@ -528,6 +529,14 @@ namespace GpuModels
             glColorMask(priorColor[0],priorColor[1],priorColor[2],priorColor[3]);glDepthMask(GL_FALSE);
             for(int pass=1;pass<=2;++pass){Set1i(location("buildPass"),pass);glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));}
             glDepthMask(priorDepth);glDepthFunc(priorFunction);if(!priorTest)glDisable(GL_DEPTH_TEST);
+        }
+        else if(i.shadow==3)
+        {
+            GLboolean priorBlend=glIsEnabled(GL_BLEND);GLint priorSrc=0,priorDst=0,priorFunc=0;
+            glGetIntegerv(GL_BLEND_SRC,&priorSrc);glGetIntegerv(GL_BLEND_DST,&priorDst);glGetIntegerv(GL_DEPTH_FUNC,&priorFunc);
+            glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glDepthFunc(GL_LESS);
+            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));
+            glDepthFunc(priorFunc);glBlendFunc(priorSrc,priorDst);if(!priorBlend)glDisable(GL_BLEND);
         }
         else glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));bool good=glGetError()==GL_NO_ERROR;
         if(!batch)
@@ -572,7 +581,7 @@ namespace GpuModels
         for(size_t piece=0;piece<activePose->flags.size();++piece)
         {
             const auto p=activePose->flags[piece];
-            if(i.shadow!=0 && !(p&2))continue;
+            if((i.shadow==1 || i.shadow==2) && !(p&2))continue;
             const auto& box=(*boxes)[piece];if(!box.valid)continue;
             for(unsigned corner=0;corner<8;++corner)
             {

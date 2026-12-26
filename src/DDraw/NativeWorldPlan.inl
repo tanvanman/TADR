@@ -170,6 +170,7 @@ struct NativeWorldPlan
         view.palette=reinterpret_cast<const uint32_t*>(part.palette);
         view.shadeTable=part.Shade().data();view.waterTable=instance.water.data();view.atlas=instance.mesh->atlas.data();
         view.constructing=instance.constructing;
+        view.depthBias=instance.depthBias;
         view.meshSerial=instance.mesh->cacheSerial;
         models.push_back({view,{}});
         for(const auto& child:part.attached)

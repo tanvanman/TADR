@@ -772,3 +772,14 @@
 #if HARDWARE_RENDERER_ENABLE != 0 && HARDWARE_RENDERER_ENABLE != 1
 #error "HARDWARE_RENDERER_ENABLE must be 0 or 1"
 #endif
+
+// Display-only Pass-A factory-exit depth fix (software CompositeBuffer + hardware Vulkan/OpenGL
+// renderer): renders units exiting factories above the build pad/slipway regardless of direction
+// while preserving tall factory geometry occlusion and exiting-unit shadows. See FactoryExitDepth.h.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef FACTORY_EXIT_DEPTH_ENABLE
+#error "config_*.h must define FACTORY_EXIT_DEPTH_ENABLE"
+#endif
+#if FACTORY_EXIT_DEPTH_ENABLE != 0 && FACTORY_EXIT_DEPTH_ENABLE != 1
+#error "FACTORY_EXIT_DEPTH_ENABLE must be 0 or 1"
+#endif

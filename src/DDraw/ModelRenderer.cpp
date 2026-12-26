@@ -33,6 +33,9 @@
 #if TRANSPORT_ANIMATIONS_ENABLE
 #include "TransportAnimations.h"
 #endif
+#if FACTORY_EXIT_DEPTH_ENABLE
+#include "FactoryExitDepth.h"
+#endif
 #else
 #include "../../tools/model-test-host.h"
 // Keep the production observer in the standalone tests without the DLL/UI host.
@@ -488,6 +491,9 @@ namespace
         if(!Read(root,EngineOff::MainGameOptionMask,render) || render!=packet->renderFlags ||
             !Read(object,EngineOff::ObjectOwner,owner) || owner!=model.owner || !Read(owner,EngineOff::UnitInGameIndex,id) || id!=model.id ||
             !Read(object,EngineOff::ObjectModelTurn,body) || body!=model.body)return nullptr;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        if(FactoryExitDepth::HasTemporaryExitChildren(reinterpret_cast<const UnitStruct*>(owner)))return nullptr;
+#endif
         ++postSimModelUses;
         return &model.unit;
     }

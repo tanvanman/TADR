@@ -55,9 +55,10 @@ namespace GpuModels
         std::shared_ptr<const UnitPose::Sample> previous;
         std::shared_ptr<const VisualMotion::Track> motion;
         bool smooth=true,lit=false;
-        uint8_t shadow=0; // 0=none, 1=structure slant shadow, 2=mobile silhouette shadow
+        uint8_t shadow=0; // 0=none, 1=structure slant shadow, 2=mobile silhouette shadow, 3=in-tile attached exit shadow
         UnitPose::Vec3 sun;
         float shadeScale=5,zeroShade=5;
+        float depthBias=0; // heightKey-only offset (leaves screen projection & localHeight waterline intact)
         bool constructing=false;
         float nanoThreshold=0,wireIndex=160;
         std::array<float,3> nanoColors={{-1,-1,-1}}; // above, band, below

@@ -96,6 +96,9 @@ using namespace std;
 #include "TransportQueueCapacity.h"
 #include "LoadedVtolStopFix.h"
 #include "TransportUnloadOrientationFix.h"
+#if FACTORY_EXIT_DEPTH_ENABLE
+#include "FactoryExitDepth.h"
+#endif
 #include "FactoryPadFacing.h"
 #include "MultiTransportOrders.h"
 #if FACTORY_CONTROL_ENABLE
@@ -481,6 +484,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Install(); // own bytes only: 0x48ACAF detach-only branch in AttachUnit_Apply (disjoint from 0x48AC88/0x48AD25 and UnitActions.pas 0x48A8B9)
 #endif
+#if FACTORY_EXIT_DEPTH_ENABLE
+		FactoryExitDepth::Install();         // display-only Pass-A hooks: 0x469975 / 0x469AFD / 0x4596D8 (disjoint from ModelRenderer 0x469AF6, GUIEnhancements 0x4699EB, DrawPlayer11DT 0x469A7B, Builders.pas 0x45961B, SafeModelAddr 0x4596EB)
+#endif
 		FactoryPadFacing::Install();          // own bytes only: 0x48ACA7 attach-only branch in AttachUnit_Apply (disjoint from VtolPickupContentionFix 0x48AC88, TransportUnloadOrientationFix 0x48ACAF, MultiTransportOrders 0x48AD25; no recorder patch in 0x48AB70); calls 0x43E180, unpatched
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
@@ -562,6 +568,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TRANSPORT_UNLOAD_ORIENTATION_FIX_ENABLE
 		TransportUnloadOrientationFix::Shutdown();
+#endif
+#if FACTORY_EXIT_DEPTH_ENABLE
+		FactoryExitDepth::Shutdown();
 #endif
 		FactoryPadFacing::Shutdown();
 #if MULTI_TRANSPORT_ORDERS_ENABLE
