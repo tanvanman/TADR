@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if PCX_GUARD_ENABLE
-
 #include "PictureGuard.h"
 
 #include <cstring>
@@ -166,5 +162,3 @@ namespace PictureGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

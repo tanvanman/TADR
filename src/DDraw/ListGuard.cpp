@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if LIST_GUARD_ENABLE
-
 #include "ListGuard.h"
 
 #include <cstdio>
@@ -94,5 +90,3 @@ namespace ListGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

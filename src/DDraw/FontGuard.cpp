@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if FONT_GUARD_ENABLE
-
 #include "FontGuard.h"
 
 #include <cstring>
@@ -191,5 +187,3 @@ namespace FontGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

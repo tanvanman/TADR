@@ -277,29 +277,3 @@
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
 #define HARDWARE_RENDERER_ENABLE 0
-
-// A damaged or malicious archive (HPI, UFO, CCX, GP3) cannot crash the game or run code; every other one
-// reads as before. See ArchiveGuard.h.
-#define HPI_GUARD_ENABLE 1
-
-// A damaged or malicious picture file (GAF) cannot crash the game or run code; every other one draws as before,
-// but for a sequence of no frames, which is clear. See SpriteGuard.h.
-#define GAF_GUARD_ENABLE 1
-
-// A damaged or malicious model (3DO) cannot crash the game or run code; every other one draws as before. See ModelGuard.h.
-#define MODEL_GUARD_ENABLE 1
-
-// A damaged or malicious PCX picture cannot crash the game or run code; every other one draws as before. See PictureGuard.h.
-#define PCX_GUARD_ENABLE 1
-
-// A damaged WAV sound cannot hang the game, and a briefing's long voice name cannot overflow; every other sound plays as before. See SoundGuard.h.
-#define SOUND_GUARD_ENABLE 1
-
-// A damaged or malicious font (.FNT) cannot crash the game or run code; every other one draws as before. See FontGuard.h.
-#define FONT_GUARD_ENABLE 1
-
-// A damaged or malicious list of unit limits (SAVEGAME\*.LST) cannot crash or hang the game; every other one loads as before. See ListGuard.h.
-#define LIST_GUARD_ENABLE 1
-
-// A short palette or colour table cannot make the game read past it; every other one is used as before. See PaletteGuard.h.
-#define PALETTE_GUARD_ENABLE 1

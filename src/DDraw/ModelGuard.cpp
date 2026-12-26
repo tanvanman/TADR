@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if MODEL_GUARD_ENABLE
-
 #include "ModelGuard.h"
 
 #include <climits>
@@ -265,5 +261,3 @@ namespace ModelGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

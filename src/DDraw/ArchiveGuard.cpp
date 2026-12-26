@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if HPI_GUARD_ENABLE
-
 #include "ArchiveGuard.h"
 
 #include <algorithm>
@@ -255,5 +251,3 @@ namespace ArchiveGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

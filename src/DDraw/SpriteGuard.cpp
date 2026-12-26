@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if GAF_GUARD_ENABLE
-
 #include "SpriteGuard.h"
 
 #include <cstring>
@@ -241,5 +237,3 @@ namespace SpriteGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

@@ -467,30 +467,14 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		DataGuard::Install();                // 0x429F50, 0x431ADA, 0x42DDE3, 0x433195, 0x4333D9, 0x433500, 0x433733, 0x43375B, 0x45F9A1, 0x467CA1, 0x4768D6, 0x4768DB, 0x47A8FE, 0x47B1F0, 0x47FDA6, 0x483BB3, 0x49134D (the recorder splices 0x429F61, in a compared range and at no site)
 		TranslationGuard::Install();         // the calls of 0x4C5740 and 0x4E42B0 in its two tables (the recorder's ClockPosition writes the format before one, at 0x46A254)
 #endif
-#if HPI_GUARD_ENABLE
 		ArchiveGuard::Install();             // 0x4BB4BF, 0x4BB7C0 whole, 0x4BBF3C, 0x4BDEF4 (the recorder calls 0x4BBC40, which opens through the first, and 0x4BBE50, which reads through the second)
-#endif
-#if GAF_GUARD_ENABLE
 		SpriteGuard::Install();              // 0x4B8C60 whole; calls 0x42A4FF, 0x4318E4, 0x4AEE51, the 55 of 0x4B8D40 in 0x4298A1..0x429E89, 0x431906, 0x4783B4, 0x4783E7, and of 0x4B7F30 at 0x46001B, 0x4679EB, 0x478B0A, 0x498748, 0x4A26E7..0x4A29B4, 0x4A86F2..0x4A891F (the recorder splices 0x429AC5 and 0x43190B, each after one of these calls, once this has compared 0x429870..0x429E93)
-#endif
-#if MODEL_GUARD_ENABLE
 		ModelGuard::Install();               // 0x4CB560 whole; calls 0x42136C, 0x421380, 0x43E3F4, 0x458664, 0x458678, 0x4586C9, 0x459128, 0x459B96, 0x459BB1, 0x45A39C, 0x45A3BA, 0x45A750, 0x45A7B4, 0x46BC1E, 0x46BC3A; the jumps 0x4B90E3 (in what 0x4596D8 calls) and 0x4B9E28; operands 0x491909, 0x491921, 0x49193F (ShadingFix is at 0x45A2EC, LimitCrack at 0x458195, TABugFix at 0x458B87 and 0x458C5A, ModelRenderer and FastProjectiles at the entries of nine draws, all outside its compared ranges; the recorder's MinimapExpand is at 0x42122F, 0x42126E, 0x458533 and 0x46BB59, in them, once they are compared)
-#endif
-#if PCX_GUARD_ENABLE
 		PictureGuard::Install();             // 0x4CAF30 and 0x4CB080 whole; calls 0x4292BD, 0x425B8F (the recorder writes a colour at 0x425C56, in a compared range, later)
-#endif
-#if SOUND_GUARD_ENABLE
 		SoundGuard::Install();               // 0x4D02A0 and 0x4D0680 compared whole; calls 0x4D02BA, 0x47F0B0; jumps 0x4D0359, 0x4D043A; operands 0x4D06B2, 0x4D06E2
-#endif
-#if FONT_GUARD_ENABLE
 		FontGuard::Install();                // 0x4CCF66, past the six bytes ModelRenderer hooks; calls 0x491378 (after the recorder's 0x491373), 0x431BF1, 0x4A8F8F, 0x4A8FDC, 0x4A95A7 (UnicodeSupport's 0x4C16D4 and 0x4C1744 lie outside its compared ranges)
-#endif
-#if LIST_GUARD_ENABLE
 		ListGuard::Install();                // 0x44B140 whole, call 0x44B46F
-#endif
-#if PALETTE_GUARD_ENABLE
 		PaletteGuard::Install();             // calls 0x4264EF, 0x42A407, 0x42E175, 0x42E205, 0x42E295, 0x49812E (PictureGuard compares 0x429330 and patches none of it)
-#endif
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
@@ -561,30 +545,14 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TNT_GUARD_ENABLE
 		TntGuard::Shutdown();
 #endif
-#if PALETTE_GUARD_ENABLE
 		PaletteGuard::Shutdown();
-#endif
-#if LIST_GUARD_ENABLE
 		ListGuard::Shutdown();
-#endif
-#if FONT_GUARD_ENABLE
 		FontGuard::Shutdown();
-#endif
-#if SOUND_GUARD_ENABLE
 		SoundGuard::Shutdown();
-#endif
-#if PCX_GUARD_ENABLE
 		PictureGuard::Shutdown();
-#endif
-#if MODEL_GUARD_ENABLE
 		ModelGuard::Shutdown();
-#endif
-#if GAF_GUARD_ENABLE
 		SpriteGuard::Shutdown();
-#endif
-#if HPI_GUARD_ENABLE
 		ArchiveGuard::Shutdown();
-#endif
 #if TDF_GUARD_ENABLE
 		TranslationGuard::Shutdown();
 		DataGuard::Shutdown();

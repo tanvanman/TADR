@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if SOUND_GUARD_ENABLE
-
 #include "SoundGuard.h"
 
 #include <cstring>
@@ -138,5 +134,3 @@ namespace SoundGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif

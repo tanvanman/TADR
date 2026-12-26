@@ -1,7 +1,3 @@
-#include "config.h"
-
-#if PALETTE_GUARD_ENABLE
-
 #include "PaletteGuard.h"
 
 #include <cstring>
@@ -142,5 +138,3 @@ namespace PaletteGuard
 
 	void Shutdown() { g_patches.Remove(); }
 }
-
-#endif
