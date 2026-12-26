@@ -114,7 +114,7 @@ int main()
 	facDef.FootX = 6;
 	facDef.FootY = 6;
 	facDef.canbuildCount = 10;
-	facDef.UnitTypeMask_0 = 0x84u; // Builder
+	facDef.UnitTypeMask_0 = UNITINFOMASK_0::builder;
 	SetDefBounds(facDef, -48, 48, 0, 56, -48, 48);
 
 	UnitDefStruct mobDef = {};
@@ -155,11 +155,21 @@ int main()
 		assert(fac.FirstTransportedUnit_p == nullptr);
 		assert(mobZ1.TransporterUnit_p == nullptr);
 		assert(mobZ1.pNextUnitInSortBucket == &dummySpatialNext);
-		assert(u1Obj.TimeVisible == 200); // ZBuffer=1 kept sprite cache
+		assert(u1Obj.TimeVisible == 0);   // ZBuffer=1 also invalidated (mode -1 bakes dont-cache limbs)
 		assert(u0Obj.TimeVisible == 0);   // ZBuffer=0 invalidated sprite cache
 		assert(fObj.TimeVisible == 100);
 		assert(!state.IsAttachedExitChild(&mobZ1));
-		std::printf("[PASS] Test 1: North-exiting attachment, restoration & ZBuffer cache policy\n");
+
+		// Bit 0x4 is NOT UNITINFOMASK_0::builder (0x40); non-factory structures with bit 0x4 must be ignored.
+		UnitDefStruct nonFactoryDef = {};
+		nonFactoryDef.FootX = 4;
+		nonFactoryDef.FootY = 4;
+		nonFactoryDef.canbuildCount = 0;
+		nonFactoryDef.UnitTypeMask_0 = 0x4u;
+		Object3doStruct nfObj = {};
+		UnitStruct nonFactory = MakeFactory(nonFactoryDef, nfObj, 320, 20, 320, 4, 4);
+		assert(!FactoryExitDepth::IsFactoryOrOpenYardBuilding(&nonFactory));
+		std::printf("[PASS] Test 1: North-exiting attachment, restoration, cache reset & builder bit check\n");
 	}
 
 	// Test 2: Same-bucket & south-exiting unit attached while on pad/doorway, unattached once clear
@@ -700,6 +710,130 @@ int main()
 		state.Restore();
 		assert(!state.HasTemporaryExitChildren(&facWithExit));
 		std::printf("[PASS] Test 13: HasTemporaryExitChildren scopes HW SimulationModel invalidation\n");
+	}
+
+	// Test 14: Partly submerged unit (uAlt < seaLevel) linked to factory at/above seaLevel
+	// preserves BLUE_TABLE tint for friendly/sonared units and erases underwater pixels for un-sonared enemies.
+	{
+		const unsigned char seaLevel = 80;
+		const int compW = 16, compH = 16;
+		std::vector<unsigned char> compPixels(compW * compH, 255);
+		std::vector<unsigned char> compZ(compW * compH, 0);
+		std::vector<unsigned char> uPixels(compW * compH, 255);
+		std::vector<unsigned char> uZ(compW * compH, 0);
+		unsigned char blueTable[256];
+		for (int i = 0; i < 256; ++i)
+		{
+			blueTable[i] = static_cast<unsigned char>((i + 150) & 0xFF);
+		}
+
+		// Factory pad at z=46 (below ship deck z=58-8=50, below keel z=55-8=47) and tall wall at x=12 (z=80).
+		for (int x = 3; x <= 13; ++x)
+		{
+			compPixels[6 * compW + x] = (x >= 11) ? 77 : 33;
+			compZ[6 * compW + x] = (x >= 11) ? 80 : 46;
+		}
+		// Ship at uAlt=72 (sea=80 -> waterZCutoff = (80 - 72) + 50 = 58), relH = 72 - 80 = -8:
+		// x=4..6: underwater keel (uZ=56 <= 58, mergedZ=48 > 46)
+		// x=7..12: above-water hull (uZ=64 > 58, mergedZ=56 > 46, behind wall z=80 at x=11..12)
+		for (int x = 4; x <= 12; ++x)
+		{
+			uPixels[6 * compW + x] = 20;
+			uZ[6 * compW + x] = (x <= 6) ? 56 : 64;
+		}
+
+		GAFFrame uBitmap = {}, compBuf = {};
+		uBitmap.Width = compW;
+		uBitmap.Height = compH;
+		uBitmap.xPosition = 8;
+		uBitmap.yPosition = 8;
+		uBitmap.Background = 255;
+		uBitmap.PtrFrameBits = uPixels.data();
+		uBitmap.pZBuffer = uZ.data();
+
+		compBuf.Width = compW;
+		compBuf.Height = compH;
+		compBuf.xPosition = 8;
+		compBuf.yPosition = 8;
+		compBuf.Background = 255;
+		compBuf.PtrFrameBits = compPixels.data();
+		compBuf.pZBuffer = compZ.data();
+
+		Object3doStruct syObj = {}, shipObj = {};
+		UnitStruct shipyard = MakeFactory(facDef, syObj, 320, 80, 320, 6, 6);
+		UnitStruct ship = MakeMobile(mobDef, shipObj, 320, 72, 300, 3, 3);
+		ship.cOwnerID = 0; // friendly to viewer 0
+
+		assert(FactoryExitDepth::CompositePartlySubmergedChildIntoParent(
+			&ship, &shipyard, &uBitmap, &compBuf, 0, 0, -8, seaLevel, 0, blueTable));
+		for (int x = 4; x <= 6; ++x)
+		{
+			assert(compPixels[6 * compW + x] == blueTable[20]); // underwater keel tinted blue
+		}
+		for (int x = 7; x <= 10; ++x)
+		{
+			assert(compPixels[6 * compW + x] == 20); // above-water hull untinted
+		}
+		for (int x = 11; x <= 12; ++x)
+		{
+			assert(compPixels[6 * compW + x] == 77); // tall wall stays in front
+		}
+
+		// Reset compBuf and test un-sonared enemy: underwater pixels must be erased (not drawn)!
+		for (int x = 3; x <= 13; ++x)
+		{
+			compPixels[6 * compW + x] = (x >= 11) ? 77 : 33;
+			compZ[6 * compW + x] = (x >= 11) ? 80 : 46;
+		}
+		ship.cOwnerID = 1; // enemy without sonar bit
+		assert(FactoryExitDepth::CompositePartlySubmergedChildIntoParent(
+			&ship, &shipyard, &uBitmap, &compBuf, 0, 0, -8, seaLevel, 0, blueTable));
+		for (int x = 4; x <= 6; ++x)
+		{
+			assert(compPixels[6 * compW + x] == 33); // underwater keel erased
+		}
+		for (int x = 7; x <= 10; ++x)
+		{
+			assert(compPixels[6 * compW + x] == 20); // above-water hull still visible
+		}
+		GAFFrame noZ = uBitmap;
+		noZ.pZBuffer = nullptr;
+		assert(!FactoryExitDepth::CompositePartlySubmergedChildIntoParent(
+			&ship, &shipyard, &noZ, &compBuf, 0, 0, -8, seaLevel, 0, blueTable));
+		std::printf("[PASS] Test 14: Partly submerged child preserves waterline tint/erase over sea-level factory\n");
+	}
+
+	// Test 15: Intervening structure blocks grazing & Pass-2 transitive attachment across intermediate rows
+	// while still allowing a unit centered on the factory pad to attach.
+	{
+		MockDrawGrid grid;
+		UnitDefStruct wallDef = {};
+		wallDef.FootX = 2;
+		wallDef.FootY = 2;
+		wallDef.canbuildCount = 0;
+		wallDef.UnitTypeMask_0 = 0;
+		SetDefBounds(wallDef, -16, 16, 0, 40, -16, 16);
+
+		Object3doStruct fObj = {}, wObj = {}, grazeObj = {}, padObj = {};
+		UnitStruct fac = MakeFactory(facDef, fObj, 320, 20, 320, 6, 6);
+		// Intervening non-factory structure in row 11 overlapping grazing unit at row 10
+		UnitStruct wall = MakeFactory(wallDef, wObj, 260, 20, 280, 2, 2);
+		// Grazing unit at row 10: center (260, 268) is outside factory footprint (272..368, 272..368),
+		// overlaps factory outer box and overlaps wall in row 11.
+		UnitStruct grazing = MakeMobile(mobDef, grazeObj, 260, 20, 268, 2, 2);
+		// Pad unit at row 10: center (320, 280) is inside factory footprint.
+		UnitStruct onPad = MakeMobile(mobDef, padObj, 320, 20, 280, 2, 2);
+
+		grid.AddUnit(10, &grazing);
+		grid.AddUnit(10, &onPad);
+		grid.AddUnit(11, &wall);
+		grid.AddUnit(13, &fac);
+
+		state.BeginPassA(grid.View(), 0, MockDrawGrid::kNumRows, 600, 600);
+		assert(!state.IsAttachedExitChild(&grazing));
+		assert(state.IsAttachedExitChild(&onPad));
+		state.Restore();
+		std::printf("[PASS] Test 15: Intervening structure blocks grazing attachment while pad exit still attaches\n");
 	}
 
 	std::printf("ALL FACTORY EXIT DEPTH TESTS PASSED!\n");

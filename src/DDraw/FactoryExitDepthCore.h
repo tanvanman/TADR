@@ -17,7 +17,7 @@ namespace FactoryExitDepth
 	const unsigned int kUnitStateHidden = 0x20000u;
 	const unsigned int kUnitStateStructure = 0x20000000u;
 
-	const unsigned long kUnitTypeBuilderBit = 0x4u;
+	const unsigned long kUnitTypeBuilderBit = UNITINFOMASK_0::builder; // 0x40 (tamem.h)
 	const unsigned long kUnitTypeSkipShadowMask = 0x02081000u; // canhover (0x1000) | floater (0x80000) | NoShadow (0x02000000)
 	const unsigned long kUnitTypeDiggerBit = 0x40000000u;
 
@@ -106,6 +106,17 @@ namespace FactoryExitDepth
 		int radius;
 		int assignedFactory;
 		bool submergedUnderSurfaceFactory;
+	};
+
+	struct StructureBox
+	{
+		const UnitStruct* unit;
+		int bucket;
+		int slotIndex;
+		int minX;
+		int maxX;
+		int minZ;
+		int maxZ;
 	};
 
 	struct AttachedExitChild
@@ -318,11 +329,53 @@ namespace FactoryExitDepth
 		return true;
 	}
 
+	inline bool IsOrderStrictlyBetween(int aBucket, int aSlot, int bBucket, int bSlot, int midBucket, int midSlot)
+	{
+		if (aBucket < bBucket || (aBucket == bBucket && aSlot < bSlot))
+		{
+			const bool afterA = (midBucket > aBucket) || (midBucket == aBucket && midSlot > aSlot);
+			const bool beforeB = (midBucket < bBucket) || (midBucket == bBucket && midSlot < bSlot);
+			return afterA && beforeB;
+		}
+		if (aBucket > bBucket || (aBucket == bBucket && aSlot > bSlot))
+		{
+			const bool afterB = (midBucket > bBucket) || (midBucket == bBucket && midSlot > bSlot);
+			const bool beforeA = (midBucket < aBucket) || (midBucket == aBucket && midSlot < aSlot);
+			return afterB && beforeA;
+		}
+		return false;
+	}
+
+	inline bool HasInterveningStructure(
+		const MobileCandidate& mc,
+		const FactoryCandidate& fc,
+		const std::vector<StructureBox>& structures)
+	{
+		for (size_t i = 0; i < structures.size(); ++i)
+		{
+			const StructureBox& s = structures[i];
+			if (s.unit == fc.unit)
+			{
+				continue;
+			}
+			if (!IsOrderStrictlyBetween(mc.bucket, mc.slotIndex, fc.bucket, fc.slotIndex, s.bucket, s.slotIndex))
+			{
+				continue;
+			}
+			if (mc.minX < s.maxX && mc.maxX > s.minX && mc.minZ < s.maxZ && mc.maxZ > s.minZ)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	struct PassAState
 	{
 		bool inPassA = false;
 		std::vector<FactoryCandidate> factories;
 		std::vector<MobileCandidate> mobiles;
+		std::vector<StructureBox> structures;
 		std::vector<SavedUnitLinks> savedUnits;
 		std::vector<SavedBucketSlot> savedSlots;
 		std::vector<SavedBucketHeader> savedHeaders;
@@ -497,6 +550,7 @@ namespace FactoryExitDepth
 
 			factories.clear();
 			mobiles.clear();
+			structures.clear();
 
 			for (int b = firstBucket; b < endBucket; ++b)
 			{
@@ -549,6 +603,16 @@ namespace FactoryExitDepth
 
 					if ((state & kUnitStateStructure) != 0u)
 					{
+						StructureBox sb;
+						sb.unit = u;
+						sb.bucket = b;
+						sb.slotIndex = s;
+						sb.minX = (footMinX < posX + defMinX) ? footMinX : (posX + defMinX);
+						sb.maxX = (footMaxX > posX + defMaxX) ? footMaxX : (posX + defMaxX);
+						sb.minZ = (footMinZ < posZ + defMinZ) ? footMinZ : (posZ + defMinZ);
+						sb.maxZ = (footMaxZ > posZ + defMaxZ) ? footMaxZ : (posZ + defMaxZ);
+						structures.push_back(sb);
+
 						if (u->Nanoframe != 0.0f)
 						{
 							continue;
@@ -671,6 +735,10 @@ namespace FactoryExitDepth
 					const bool centerInside =
 						(mc.posX >= fc.footMinX && mc.posX <= fc.footMaxX &&
 						 mc.posZ >= fc.footMinZ && mc.posZ <= fc.footMaxZ);
+					if (!centerInside && HasInterveningStructure(mc, fc, structures))
+					{
+						continue;
+					}
 					const int area = overX * overZ;
 					if (bestFactory < 0 ||
 						(centerInside && !bestCenterInside) ||
@@ -744,6 +812,10 @@ namespace FactoryExitDepth
 						{
 							continue;
 						}
+						if (HasInterveningStructure(mc, fc, structures))
+						{
+							continue;
+						}
 
 						mc.assignedFactory = attached.assignedFactory;
 						mc.submergedUnderSurfaceFactory = submergedUnderSurface;
@@ -768,10 +840,10 @@ namespace FactoryExitDepth
 				{
 					SaveUnit(fc.tailChild, false);
 				}
-				// Only ZBuffer=0 units (e.g., CORFAV/CORTRUCK) need sprite-cache invalidation
-				// after being rendered through the 2-plane attached-child path.
-				const bool needsCacheReset = (mc.unit->ZBufferFlag & kZBufferEnabledBit) == 0u;
-				SaveUnit(mc.unit, needsCacheReset);
+				// FUN_00459670 redraws attached children into BodyImage with mode -1 (baking
+				// dont-cache limbs/turrets too). Always clear TimeVisible on restore so
+				// standalone rendering rebuilds a cached-only image without stale double limbs.
+				SaveUnit(mc.unit, true);
 
 				mc.unit->TransporterUnit_p = fc.unit;
 				mc.unit->pNextUnitInSortBucket = nullptr;
@@ -1193,6 +1265,106 @@ namespace FactoryExitDepth
 					const bool tintBlue = (blueTable != nullptr) && (childWaterZCutoff >= 0) && (uZ <= childWaterZCutoff);
 					compPixels[cIdx] = tintBlue ? blueTable[uPix] : uPix;
 					compZBuf[cIdx] = static_cast<unsigned char>(shiftedZ);
+				}
+			}
+		}
+		return true;
+	}
+
+	// Composite a partly submerged exit child (uAlt < seaLevel) into a factory at or above
+	// sea level (fAlt >= seaLevel), where FUN_00459200 skips its parent waterline pass.
+	// Applies the child's own underwater BLUE_TABLE tint (friendly / sonar-visible) or
+	// erase (enemy without sonar), matching standalone software and hardware rendering.
+	inline bool CompositePartlySubmergedChildIntoParent(
+		const UnitStruct* childUnit,
+		const UnitStruct* parentUnit,
+		const GAFFrame* uBitmap,
+		GAFFrame* compBuf,
+		int relScreenX,
+		int relScreenY,
+		int relH,
+		unsigned char seaLevel,
+		char viewPlayerId,
+		const unsigned char* blueTable)
+	{
+		if (!childUnit || !parentUnit || !childUnit->UnitType || !parentUnit->UnitType)
+		{
+			return false;
+		}
+		if (!uBitmap || !compBuf || !uBitmap->PtrFrameBits || !uBitmap->pZBuffer ||
+			!compBuf->PtrFrameBits || !compBuf->pZBuffer)
+		{
+			return false;
+		}
+
+		const int uW = static_cast<int>(uBitmap->Width);
+		const int uH = static_cast<int>(uBitmap->Height);
+		const int compW = static_cast<int>(compBuf->Width);
+		const int compH = static_cast<int>(compBuf->Height);
+		if (uW <= 0 || uH <= 0 || compW <= 0 || compH <= 0)
+		{
+			return false;
+		}
+
+		const int uBias = ((childUnit->UnitType->UnitTypeMask_0 & kUnitTypeDiggerBit) != 0u) ? kHeightBiasDigger : kHeightBiasDefault;
+		const int sea = static_cast<int>(seaLevel);
+		const int uAlt = static_cast<int>(static_cast<short>(childUnit->ZPos));
+		const int childWaterDepth = sea - uAlt;
+		const int childWaterZCutoff = (childWaterDepth > 0) ? (childWaterDepth + uBias) : -1;
+		const bool underwaterVisible = IsUnderwaterVisibleToViewer(childUnit, viewPlayerId);
+
+		const unsigned char* const uPixels = uBitmap->PtrFrameBits;
+		const unsigned char* const uZBuf = uBitmap->pZBuffer;
+		unsigned char* const compPixels = compBuf->PtrFrameBits;
+		unsigned char* const compZBuf = compBuf->pZBuffer;
+		const unsigned char uTrans = uBitmap->Background;
+
+		const int compStartX =
+			static_cast<int>(static_cast<short>(compBuf->xPosition)) -
+			static_cast<int>(static_cast<short>(uBitmap->xPosition)) +
+			relScreenX;
+		const int compStartY =
+			static_cast<int>(static_cast<short>(compBuf->yPosition)) -
+			static_cast<int>(static_cast<short>(uBitmap->yPosition)) +
+			relScreenY;
+
+		for (int uy = 0; uy < uH; ++uy)
+		{
+			const int sy = compStartY + uy;
+			if (sy < 0 || sy >= compH)
+			{
+				continue;
+			}
+			const int uRowOff = uy * uW;
+			const int compRowOff = sy * compW;
+			for (int ux = 0; ux < uW; ++ux)
+			{
+				const int sx = compStartX + ux;
+				if (sx < 0 || sx >= compW)
+				{
+					continue;
+				}
+				const int uIdx = uRowOff + ux;
+				const unsigned char uPix = uPixels[uIdx];
+				if (uPix == uTrans)
+				{
+					continue;
+				}
+				const int uZ = static_cast<int>(uZBuf[uIdx]);
+				const bool underWater = (childWaterZCutoff >= 0) && (uZ <= childWaterZCutoff);
+				if (underWater && !underwaterVisible)
+				{
+					continue;
+				}
+				const int mergedZ = uZ + relH;
+				const int cIdx = compRowOff + sx;
+				if (static_cast<int>(compZBuf[cIdx]) <= mergedZ)
+				{
+					const unsigned char clampedZ = (mergedZ < 0)
+						? 0u
+						: ((mergedZ > 255) ? 255u : static_cast<unsigned char>(mergedZ));
+					compPixels[cIdx] = (underWater && blueTable != nullptr) ? blueTable[uPix] : uPix;
+					compZBuf[cIdx] = clampedZ;
 				}
 			}
 		}

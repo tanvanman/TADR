@@ -1549,7 +1549,7 @@ namespace
     bool Valid(const HardwareFrameBridge::Unit& u,unsigned depth=0)
     {
         if(!std::isfinite(u.opacity) || u.opacity<=0 || u.opacity>1 || (u.opacity<1 && (!u.blend || u.blend->size()!=65536)))return false;
-        if(depth>=16 || u.attached.size()>16)return false;
+        if(depth>=16 || u.attached.size()>32)return false;
         if(u.rasterScale!=1 && u.rasterScale!=2 && u.rasterScale!=4)return false;
         unsigned sy=u.rasterScaleY?u.rasterScaleY:u.rasterScale;if(sy!=u.rasterScale && sy*2!=u.rasterScale)return false;
         if(u.skinned)return u.width && u.height && u.width<=2048 && u.height<=2048 && u.stockRGBA.empty() && !u.stockSurfaces && GpuModels::Valid(*u.skinned) &&
@@ -1596,13 +1596,22 @@ namespace
         }
         return true;
     }
-    bool DrawModels(const HardwareFrameBridge::Unit& u,unsigned width,unsigned height,int hotX,int hotY,UnitPose::Vec3 origin={},unsigned depth=0,unsigned scale=4,unsigned scaleY=0)
+    bool DrawModels(const HardwareFrameBridge::Unit& u,unsigned width,unsigned height,int hotX,int hotY,UnitPose::Vec3 origin={},unsigned depth=0,unsigned scale=4,unsigned scaleY=0,const GpuModels::Instance* rootInst=nullptr)
     {
-        if(depth>=16 || !u.skinned || !GpuModels::Draw(*u.skinned,width,height,hotX,hotY,u.key,u.heightBias,u.palette,u.Shade(),origin,static_cast<float>(scale),static_cast<float>(scaleY?scaleY:scale)))return false;
+        if(depth>=16 || !u.skinned)return false;
+        float drawHotX=static_cast<float>(hotX),drawHotY=static_cast<float>(hotY);
+        if(depth>0 && rootInst)
+        {
+            LARGE_INTEGER now,freq;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
+            const auto delta=GpuModels::ChildMotionDelta(rootInst,*u.skinned,origin,now.QuadPart,freq.QuadPart,GpuModels::LocalTiles());
+            drawHotX+=delta.x;drawHotY+=delta.y;
+        }
+        if(!GpuModels::Draw(*u.skinned,width,height,drawHotX,drawHotY,u.key,u.heightBias,u.palette,u.Shade(),origin,static_cast<float>(scale),static_cast<float>(scaleY?scaleY:scale)))return false;
+        const GpuModels::Instance* nextRoot=(depth==0)?u.skinned.get():rootInst;
         for(const auto& child:u.attached)
         {
             UnitPose::Vec3 offset={origin.x+child.offset.x,origin.y+child.offset.y,origin.z+child.offset.z};
-            if(!child.unit || !DrawModels(*child.unit,width,height,hotX,hotY,offset,depth+1,scale,scaleY))return false;
+            if(!child.unit || !DrawModels(*child.unit,width,height,hotX,hotY,offset,depth+1,scale,scaleY,nextRoot))return false;
         }
         return true;
     }
@@ -1617,10 +1626,17 @@ namespace
         auto append=[&](const void* data,size_t size){if(!size)return;const BYTE* p=static_cast<const BYTE*>(data);stamp.bytes.insert(stamp.bytes.end(),p,p+size);};
         auto put=[&](const auto& value){append(&value,sizeof(value));};
         put(tile.width);put(tile.height);put(tile.scale);put(tile.scaleY);int hotX=root.hotX-tile.crop.left,hotY=root.hotY-tile.crop.top;put(hotX);put(hotY);bool crisp=ModelOptions::Crisp();put(crisp);
+        LARGE_INTEGER stampNow={},stampFreq={};
+        if(!root.attached.empty()){QueryPerformanceCounter(&stampNow);QueryPerformanceFrequency(&stampFreq);}
         auto collect=[&](auto&& self,const HardwareFrameBridge::Unit& u,UnitPose::Vec3 origin,unsigned depth)->bool
         {
             if(depth>=16 || !u.skinned || stamp.bytes.size()>256*1024)return false;
             put(origin);put(u.key);put(u.heightBias);append(u.palette,sizeof(u.palette));
+            if(depth>0)
+            {
+                const auto delta=GpuModels::ChildMotionDelta(root.skinned.get(),*u.skinned,origin,stampNow.QuadPart,stampFreq.QuadPart,GpuModels::LocalTiles());
+                put(delta);
+            }
             const auto& shade=u.Shade();size_t count=u.skinned->lit?shade.size():0;put(count);append(shade.data(),count);
             if(!GpuModels::RenderStamp(*u.skinned,stamp.bytes))return false;
             stamp.meshes.push_back(u.skinned->mesh);count=u.attached.size();put(count);

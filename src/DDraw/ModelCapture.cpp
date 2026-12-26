@@ -1404,7 +1404,7 @@ namespace ModelCapture
 #if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
         for(auto& exitShadow:pendingExitShadows)
         {
-            if(result.attached.size()>=16)break;
+            if(result.attached.size()>=32)break;
             result.attached.push_back(std::move(exitShadow));
         }
 #endif

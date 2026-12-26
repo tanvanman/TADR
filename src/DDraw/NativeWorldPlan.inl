@@ -142,11 +142,14 @@ struct NativeWorldPlan
             lastPose.tick==instance.current.tick && lastPose.body==instance.current.body &&
             lastPose.previous==instance.previous.get() && lastPose.smooth==instance.smooth &&
             lastPose.index<poseUsed;
+        const auto childDelta=(depth>0)?GpuModels::ChildMotionDelta(root.skinned.get(),instance,origin,now,frequency,true):UnitPose::Vec3{};
+        const float modelHotX=static_cast<float>(root.hotX)+childDelta.x;
+        const float modelHotY=static_cast<float>(root.hotY)+childDelta.y;
         Part* storage=nullptr;
         if(canReusePose)
         {
             storage=&poses[lastPose.index];
-            if(!GpuModels::PrepareNativeTile(instance,root.width,root.height,root.hotX,root.hotY,part.key,part.heightBias,
+            if(!GpuModels::PrepareNativeTile(instance,root.width,root.height,modelHotX,modelHotY,part.key,part.heightBias,
                     scale,scaleY,origin,now,frequency,view.params,storage->pose,storage->flags,bounds,&storage->pose))
                 return Fail("model pose");
         }
@@ -155,7 +158,7 @@ struct NativeWorldPlan
             const size_t myIndex=poseUsed;
             if(poseUsed>=poses.size())poses.emplace_back();
             storage=&poses[poseUsed++];
-            if(!GpuModels::PrepareNativeTile(instance,root.width,root.height,root.hotX,root.hotY,part.key,part.heightBias,
+            if(!GpuModels::PrepareNativeTile(instance,root.width,root.height,modelHotX,modelHotY,part.key,part.heightBias,
                     scale,scaleY,origin,now,frequency,view.params,storage->pose,storage->flags,bounds))
                 return Fail("model pose");
             if(depth==0 && instance.current.identity!=0)

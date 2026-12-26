@@ -448,6 +448,7 @@ namespace GpuModels
         return VisualMotion::Offset(*i.motion,now.QuadPart,frequency.QuadPart,i.shadow);
     }
     void LocalTiles(bool enabled){localTiles=enabled;}
+    bool LocalTiles(){return localTiles;}
     bool RenderStamp(const Instance& i,std::vector<BYTE>& bytes)
     {
         if(!batch || !localTiles || !Valid(i))return false;
@@ -478,7 +479,7 @@ namespace GpuModels
         }
         InterlockedExchange(&m.checked,1);return true;
     }
-    bool Draw(const Instance& i,unsigned width,unsigned height,int hotX,int hotY,BYTE key,float bias,
+    bool Draw(const Instance& i,unsigned width,unsigned height,float hotX,float hotY,BYTE key,float bias,
               const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin,float rasterScale,float rasterScaleY)
     {
         if(!Valid(i) || !width || !height || !palette || (i.lit && shade.size()!=8192) || (i.waterMode==2 && i.water.size()!=256))return false;
@@ -548,7 +549,7 @@ namespace GpuModels
         return good;
     }
 #if HARDWARE_RENDERER_ENABLE
-    bool PrepareNativeTile(const Instance& i,unsigned width,unsigned height,int hotX,int hotY,BYTE key,float bias,
+    bool PrepareNativeTile(const Instance& i,unsigned width,unsigned height,float hotX,float hotY,BYTE key,float bias,
         unsigned scale,unsigned scaleY,UnitPose::Vec3 origin,int64_t now,int64_t frequency,
         TDrawVulkan::ModelTileParams& params,UnitPose::Result& pose,std::vector<float>& flags,std::array<float,4>& bounds,
         const UnitPose::Result* reusedPose)
@@ -561,7 +562,7 @@ namespace GpuModels
             activePose=&pose;
         }
         params={
-            {float(width),float(height),float(hotX),float(hotY)},
+            {float(width),float(height),hotX,hotY},
             {float(scale),float(scaleY),rasterSnapGrid,ModelOptions::Crisp()?1.f:0.f},
             {i.sun.x,i.sun.y,i.sun.z,i.shadeScale},{origin.x,origin.y,origin.z,i.zeroShade},
             {bias,i.nanoThreshold,i.waterCut,i.digCut},{i.nanoColors[0],i.nanoColors[1],i.nanoColors[2],i.wireIndex},
@@ -642,7 +643,7 @@ namespace GpuModels
         bool any=false;auto motion=localTiles?UnitPose::Vec3{}:ViewOffset(instance);
         for(size_t piece=0;piece<bounds->size();++piece)
         {
-            if(instance.shadow!=0 && !(pose->flags[piece]&2))continue;
+            if((instance.shadow==1 || instance.shadow==2) && !(pose->flags[piece]&2))continue;
             const auto& box=(*bounds)[piece];if(!box.valid)continue;
             for(unsigned corner=0;corner<8;++corner)
             {

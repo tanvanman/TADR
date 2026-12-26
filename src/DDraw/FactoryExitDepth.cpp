@@ -200,6 +200,30 @@ namespace
 			ta->mapDebugMode,
 			static_cast<unsigned int>(program->IsFullScreen_mask),
 			program->ALPHA_TABLE);
+
+		const int sea = static_cast<int>(ta->SeaLevel);
+		const int uAlt = static_cast<int>(static_cast<short>(childUnit->ZPos));
+		const int fAlt = static_cast<int>(static_cast<short>(parentUnit->ZPos));
+		if (uAlt < sea && fAlt >= sea)
+		{
+			if (FactoryExitDepth::CompositePartlySubmergedChildIntoParent(
+				childUnit,
+				parentUnit,
+				uBitmap,
+				compBuf,
+				relScreenX,
+				relScreenY,
+				relH,
+				ta->SeaLevel,
+				ta->LOS_Sight_PlayerID,
+				program->BLUE_TABLE))
+			{
+				buf->Esp += 0x14u;
+				buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(
+					kChildCompositeDrawAddr + sizeof(kExpectedChildCompositeDrawBytes));
+				return X86STRACKBUFFERCHANGE;
+			}
+		}
 		return 0;
 	}
 }
@@ -260,6 +284,11 @@ namespace FactoryExitDepth
 	bool HasTemporaryExitChildren(const UnitStruct* factoryUnit)
 	{
 		return g_installed && g_state.HasTemporaryExitChildren(factoryUnit);
+	}
+
+	bool IsAttachedExitChild(const UnitStruct* unit)
+	{
+		return g_installed && g_state.IsAttachedExitChild(unit);
 	}
 
 	bool IsSubmergedExitChild(const UnitStruct* unit)

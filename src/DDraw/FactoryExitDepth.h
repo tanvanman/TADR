@@ -41,6 +41,7 @@ namespace FactoryExitDepth
 
 	// Read-only Pass-A queries for the hardware renderer (ModelCapture.cpp / ModelRenderer.cpp).
 	bool HasTemporaryExitChildren(const UnitStruct* factoryUnit);
+	bool IsAttachedExitChild(const UnitStruct* unit);
 	bool IsSubmergedExitChild(const UnitStruct* unit);
 	bool IsStandardExitChild(const UnitStruct* unit);
 	bool ShouldCastHardwareExitShadow(
