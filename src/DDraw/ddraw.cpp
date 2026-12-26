@@ -417,7 +417,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
-		Pathfinder::Install();
+#endif
+#if FAST_PATHFINDER_ENABLE
+		Pathfinder::Install();    // after ExactFpu::Install, which moves the process's affinity: this one makes threads
 #endif
 #if COB_INTERPRETER_ENABLE
 		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
@@ -621,10 +623,12 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
 #endif
+#if FAST_PATHFINDER_ENABLE
+		Pathfinder::Shutdown();
+#endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Shutdown();
 		ParticleWalk::Shutdown();
-		Pathfinder::Shutdown();
 		ExactFpu::Shutdown();
 #endif
 #if COB_INTERPRETER_ENABLE

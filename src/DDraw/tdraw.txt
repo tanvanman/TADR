@@ -103,7 +103,6 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     n      n      n
   built-in display backend and Vulkan hardware renderer       y     n     n      n     n      n      n
-  Straighter paths for groups (up to 200 units at once)       n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod

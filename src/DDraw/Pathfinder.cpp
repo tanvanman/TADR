@@ -6,7 +6,7 @@
 #define TDRAW_PATHFIND_VERIFY 0
 #endif
 
-#if FAST_SIMULATION_ENABLE
+#if FAST_PATHFINDER_ENABLE
 
 #include "Pathfinder.h"
 
@@ -144,18 +144,12 @@ namespace
 	// A tick with more than kQuiet units ready is searched at kWeightTimes[1] times the base weight, one
 	// with more than kBusy at kWeightTimes[2] times. A higher weight makes a search cheaper and its path
 	// worse.
-#if PATHFIND_QUIET_200_ENABLE
 	// MEASURED 2026-12-25 in game, open ground, groups of 5 to 100: at 4 / 64 and 3 / 6 times, 81 of 582
 	// units swung left and right on the way, against 1 with the engine's scheduler; at 200 and 4 times,
 	// none.
 	const unsigned kQuiet         = 200;
 	const unsigned kBusy          = 200;
 	const unsigned kWeightTimes[] = { 1, 4, 4 };
-#else
-	const unsigned kQuiet         = 4;
-	const unsigned kBusy          = kCapSearches;
-	const unsigned kWeightTimes[] = { 1, 3, 6 };
-#endif
 	const unsigned kRetry       = 60;          // the engine's gate (0x44F271)
 	const unsigned kThreads     = 4;           // the most threads that search, the scheduler's own counted
 	const unsigned kHelpers     = kThreads - 1;
