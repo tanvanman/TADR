@@ -37,7 +37,11 @@
 
 
 #include <stdio.h>
+#include <climits>
+#include <new>
 #include "pcx.h"
+#include "PcxFile.h"
+#include "pcxread.h"
 
 PALETTEENTRY TAPalette[256] = {
 {0x00, 0x00, 0x00, 0x00},
@@ -299,6 +303,7 @@ PALETTEENTRY TAPalette[256] = {
 
 PCX::PCX()
 {
+	nWidth = nHeight = lImageSize = lSize = 0;
 	lpBuffer = NULL;
 	palette = new PALETTEENTRY[256];
 }
@@ -332,181 +337,49 @@ void PCX::CopyPalette(PALETTEENTRY *p)
 	memcpy(palette, p, 256 * sizeof(PALETTEENTRY));
 }
 
-BOOL PCX::Load(const char *filename, BOOL fOnlyHeader)
+BOOL PCX::Load(const char *filename)
 {
-	short num_bytes, i;
-	long count;
-	BYTE data;
-	DWORD bw = 0;
+	Erase();
+	nWidth = nHeight = lImageSize = lSize = 0;
 
-	HANDLE file = CreateFile(filename, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-
-	if((!file)
-		||(INVALID_HANDLE_VALUE==file))
+	std::vector<BYTE> file;
+	PcxFile::Size size;
+	if(!ReadDiskFile(filename, file) || !PcxFile::Fits(file.data(), file.size(), size))
 		return FALSE;
 
-	ReadFile(file, &header, sizeof(header), &bw, NULL);
-
-
-	long lFileSize = GetFileSize(file, NULL) - sizeof(header);
-
-	 nWidth = header.height- header.y+1;
-	 nHeight = header.width- header.x+1;
-	lSize = (nHeight*nWidth);
-	lImageSize = lSize;
-	lSize= (lSize* (header.bits_per_pixel/ 8)/ 1000+ 1)* 1000;
-
-	if(lpBuffer)
+	static_assert(sizeof(header) == PcxFile::kHeader, "the header is not as in the file");
+	memcpy(&header, file.data(), sizeof(header));
+	// a picture too large to hold, or whose rounded size does not fit in a long, is refused
+	const long long rounded = (static_cast<long long>(size.width) * size.height / 1000 + 1) * 1000;
+	if(rounded > LONG_MAX)
+		return FALSE;
+	try
 	{
-		Erase();
+		lpBuffer = new BYTE[static_cast<size_t>(rounded)]();
 	}
-	if(fOnlyHeader)
+	catch(const std::bad_alloc&)
 	{
-		CloseHandle(file);
-		Erase();
-		return TRUE;
-	}
-	//
-	BYTE *tmpbuf = (BYTE *)malloc (lFileSize);
-	BYTE *svtmpbuf = tmpbuf; // to delete tmpbuf later...
-
-	if(tmpbuf == NULL)
-	{
-		CloseHandle(file);
 		return FALSE;
 	}
+	nWidth = size.height;                // the two are exchanged, as they always were here
+	nHeight = size.width;
+	lImageSize = nWidth * nHeight;
+	lSize = static_cast<long>(rounded);
+	size_t at;
+	PcxFile::Pixels(file.data(), file.size(), size, false, lpBuffer, &at);
 
-	lpBuffer = new BYTE[lSize];
-	if (lpBuffer == NULL )
-	{
-		delete [] svtmpbuf;
-		CloseHandle(file);
-		return FALSE;
-	}
-	ReadFile ( file, tmpbuf, lFileSize, &bw, NULL);
-	CloseHandle(file);
-	count = 0;
-	while(count < lImageSize)
-	{
-		data = *tmpbuf++;
-		if((data >= 192) && (data <= 255))
-		{
-			num_bytes = data - 192;
-			data  = *tmpbuf++;
-			while(num_bytes-- > 0)
-			{
-				lpBuffer[count++] = data;
-			}
-		}
-		else
-		{
-			lpBuffer[count++] = data;
-		}
-	}
-
+	// the palette is after a byte 0xc
 	if(header.num_color_planes == 1)
 	{
-		while(*tmpbuf++ != 0xc); 
-		for(i = 0; i < 256; i++)
+		while(at < file.size() && file[at] != 0xc)
+			at++;
+		if(at + 1 + PcxFile::kPalette <= file.size())
 		{
-			palette[i].peRed   = *tmpbuf++;
-			palette[i].peGreen = *tmpbuf++;
-			palette[i].peBlue  = *tmpbuf++;
-			palette[i].peFlags = PC_EXPLICIT;
+			const BYTE *colour = &file[at + 1];
+			for(int i = 0; i < 256; i++, colour += 3)
+				palette[i] = PALETTEENTRY{ colour[0], colour[1], colour[2], PC_EXPLICIT };
 		}
 	}
-	free (svtmpbuf);
-	return TRUE;
-}
-
-// this function reads a single line from a 24-bit PCX-image
-// put values from 0 to 2 in iStartPos to store the line's
-// data at the right position (look in Load24() for further info)
-BYTE *PCX::ReadLine24(BYTE *pbuf, DWORD line, short iStartPos)
-{
-	DWORD lByteCount = 0, lBytesRead = 0, lWritePos = iStartPos;
-	BYTE data;
-	BYTE *buffer24 = (BYTE *)&lpBuffer[line * 3];
-	while(lBytesRead < static_cast<DWORD>(header.width + 1))
-	{
-		data = *pbuf++;
-		if((data >= 192) && (data <= 255))
-		{
-			lByteCount = data - 192;
-			data  = *pbuf++;
-			while(lByteCount-- > 0)
-			{
-				buffer24[lWritePos] = data;
-				lWritePos += 3;
-				lBytesRead++;
-			}
-		}
-		else
-		{
-			buffer24[lWritePos] = data;
-			lWritePos += 3;
-			lBytesRead++;
-		}
-	}
-	return pbuf;
-}
-
-// This function loads a 24-bit PCX-file into a buffer with the format
-// R G B R G B...  or  B G R B G R...  or any combination you like
-// note that it does not load the file into three different bit-planes
-// although it wouldn't be too hard to fix that if you prefer it.
-BOOL PCX::Load24(const char *filename)
-{
-	short i;
-	DWORD bw = 0;
-
-	HANDLE file = CreateFile(filename, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-
-	if(!file)
-		return FALSE;
-
-	ReadFile(file, &header, sizeof(header), &bw, NULL);
-
-	long lFileSize = GetFileSize(file, NULL) - sizeof(header);
-
-	long nWidth = header.width + 1;
-	long nHeight = header.height + 1;
-	long lSize = nWidth * nHeight * 3;
-	lImageSize = lSize;
-	if(lpBuffer)
-	{
-		delete[] lpBuffer;
-		lpBuffer= NULL;
-	}
-
-	BYTE *tmpbuf = new BYTE[lFileSize];
-	BYTE *svtmpbuf = tmpbuf; // to delete tmpbuf later...
-
-	lpBuffer = new BYTE[lSize];
-	if(lpBuffer == NULL || tmpbuf == NULL)
-	{
-		CloseHandle(file);
-		return FALSE;
-	}
-	memset(lpBuffer, 0, lSize);
-	ReadFile(file, tmpbuf, lFileSize, &bw, NULL);
-	CloseHandle(file);
-
-	// the data is stored as bitplanes in the pcx-image, thus first a row of red, then a row
-	// of green and finally a row of blue. Then comes next row of red...
-	// so, depending on the videocard you might want to swap the last numbers in the
-	// ReadLine24() call. If your card has the format RGB, then the numbers would be
-	// (0,1,2) or if you like me has a card with the BGR format then you should have
-	// them like below (2,1,0)
-	for(i = 0; i < nHeight; i++)
-	{
-		tmpbuf = ReadLine24(tmpbuf, i * nWidth, 2);
-		tmpbuf = ReadLine24(tmpbuf, i * nWidth, 1);
-		tmpbuf = ReadLine24(tmpbuf, i * nWidth, 0);
-	}
-	delete[] svtmpbuf;
-
-	// transformer
 	return TRUE;
 }
 

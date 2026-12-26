@@ -17,6 +17,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [5. Voting No in the reject dialog](#5-voting-no-in-the-reject-dialog)
   - [6. The structure flag read as dying](#6-the-structure-flag-read-as-dying)
   - [16. The pathfinder's weight, one count for every seat](#16-the-pathfinders-weight-one-count-for-every-seat)
+  - [17. A unit's `.OVR` file is not guarded](#17-a-units-ovr-file-is-not-guarded)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
   - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
@@ -49,6 +50,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [11](#11-places-patched-twice) | `WeaponsExpand.pas`, `GUIEnhancements.pas`, `UnitLimit.pas` | overwrite patches of `tdraw.dll` | **In the source only**\*: a crash when weapons load, or no reload bars. The shipped recorder overwrites only the unit limit, which matters only if the ini doesn't set it |
 | [12](#12-harmless) | several | wrong names, unused declarations | No |
 | [16](#16-the-pathfinders-weight-one-count-for-every-seat) | `Pathfinder.cpp` | one search weight from every served seat's ready units; the exe keeps one per player | **Yes, for players**, in a skirmish or on a host with computer players: a human's group is searched at its computer players' weight |
+| [17](#17-a-units-ovr-file-is-not-guarded) | `ArchiveGuard.h` | leaves a unit's `.OVR` to the engine's own unpacking, as it does saved games | **Yes, with a damaged or malicious mod:** reads and writes past heap blocks at the menus' pre-scan [not run] |
 
 \* **The shipped recorder DLLs don't contain this code.** `compile.yml` packages `prebuilt/recorder`, none of whose seven DLLs held these addresses [MEASURED 2026-12-18, recorder 2026.11.4], and `src/Recorder416/dist`, whose DLLs hold the same addresses as those [MEASURED 2026-12-25]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from `src/Recorder`.
 
@@ -117,6 +119,12 @@ Fix: hook `0x44606C` with 5 bytes (`test eax,eax`, `jne 0x446076`, `push esi`) a
 The limits are TADR's own. Without `PATHFIND_QUIET_200_ENABLE` there are the exe's three levels: the base weight up to 4 units ready, 3 times up to 64, 6 times above. At 3 times, units of a group of 5 or more on open ground swing left and right on the way and arrive later, where the exe's scheduler walks them straight [MEASURED 2026-12-22 and 2026-12-25, in game]. With the switch (Escalation) there are two: the base weight up to 200, 4 times above [MEASURED 2026-12-25: no unit of groups of 5 to 100 on open ground zigzags; on one stretch of rough ground, fewer of a 48-unit group have arrived after 94 s than under the exe's scheduler, 35 to 37 against 44, cause unknown].
 
 **Verdict: in a skirmish, or on a host with computer players, a human's small group can still be searched at a higher weight, from its computer players' load.** How often that happens in a real game is not measured.
+
+### 17. A unit's `.OVR` file is not guarded
+
+`ArchiveGuard.h` names what the guards leave to the engine's own unpacking (`0x4B384F`, `0x4B432A`): saved games and the banks of units. The HAPIBANK reader `0x4B3770` opens `units\<name>.OVR` for each unit file the menus' pre-scan reads (`0x42ABFA` in `0x42A8D0`), and that file can come from any mod's archive. A packed one goes through `0x4D1970` with nothing checked against the file: the sum reads as many bytes as the piece's header says, and method 1 writes as many as its data says into a block that the header's size alone gave (*HAPIBANK files* in [process](process.md#where-the-engine-looks-for-archives-verified-2026-09-09)). TADR's source has no other guard on it.
+
+**Verdict: a damaged or malicious `.OVR` in a mod's archive can read and write past the engine's heap blocks when the menus start** [DISASSEMBLED 2026-12-21; INFERRED from the code, not run]. A saved game can do the same. Fix: check a bank's pieces as `HpiFile::Unpack` checks an archive's.
 
 ## In the recorder's source
 

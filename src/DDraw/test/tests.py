@@ -52,6 +52,16 @@ def cpp(test, a, work):
     return [str(toolchain.compile(toolchain.pick('auto'), HERE / test.files[0], work / 'test', optimize=True))]
 
 
+def hpi_file(test, a, work):
+    """With zlib where g++ has it: without it, only the archives' stored blocks are tried."""
+    source = HERE / test.files[0]
+    if toolchain.pick('auto') == 'gcc':
+        flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-O2', '-g', '-fsanitize=address,undefined']
+        if subprocess.run(['g++', *flags, '-DWITH_ZLIB', str(source), '-lz', '-o', str(work / 'test')], capture_output=True).returncode == 0:
+            return [str(work / 'test')]
+    return cpp(test, a, work)
+
+
 def script(test, a, work):
     return [sys.executable, str(HERE / test.files[0])]
 
@@ -169,13 +179,29 @@ TESTS = [
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',
-         'tnt_file_test.cpp', 'TntFile.h', cpp),
+         'tnt_file_test.cpp', 'TntFile.h LeBytes.h', cpp),
     Test('tdf-parse', 'g++', 10, 'The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access',
          'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse),
     Test('tdf-parse-exe', 'MSVC, TotalA.exe', 15, "The same texts through the exe's own parser: the same trees, or both refuse",
          'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse_exe),
     Test('word-wrap', 'g++', 5, "The word wrap of briefings and message boxes, against the engine's own steps",
          'word_wrap_test.cpp', 'WordWrap.h', cpp),
+    Test('hpi-file', 'g++', 10, 'Archives (.hpi, .ufo, .ccx, .gp3): what is left of a damaged one, the engine can follow and unpack',
+         'hpi_file_test.cpp', 'HpiFile.h ArchiveGuard.* LeBytes.h EngineFiles.h', hpi_file),
+    Test('gaf-file', 'g++', 10, 'Pictures (.gaf): what the check passes, the engine can load and draw',
+         'gaf_file_test.cpp', 'GafFile.h SpriteGuard.* ByteClaims.h LeBytes.h', cpp),
+    Test('model-file', 'g++', 10, 'Models (.3do): what is left of a damaged one, the engine can load and draw',
+         'model_file_test.cpp', 'ModelFile.h ModelGuard.* ByteClaims.h LeBytes.h', cpp),
+    Test('pcx-file', 'g++', 5, 'Pictures (.pcx): read no further than the file, and a whole one as the engine reads it',
+         'pcx_file_test.cpp', 'PcxFile.h PictureGuard.* pcxread.* PCX.CPP PCX.H LeBytes.h', cpp),
+    Test('wav-file', 'g++', 5, "Sounds (.wav): the search for a sound's chunks always ends, and finds what the engine finds",
+         'wav_file_test.cpp', 'WavFile.h SoundGuard.*', cpp),
+    Test('fnt-file', 'g++', 5, 'Fonts (.fnt): every letter of a mended one can be drawn, and a whole one draws as it did',
+         'fnt_file_test.cpp', 'FntFile.h FontGuard.* LeBytes.h', cpp),
+    Test('list-file', 'g++', 5, 'Lists of unit limits (.lst): read no further than the file, and a whole one gives its limits',
+         'list_file_test.cpp', 'ListFile.h ListGuard.*', cpp),
+    Test('palette-file', 'g++', 5, 'Palettes and colour tables: never more copied than the file has',
+         'palette_file_test.cpp', 'PaletteFile.h PaletteGuard.*', cpp),
     Test('drawn-move', 'g++', 50, 'Drawn move formations: the geometry and the input, against a fake engine',
          'run_drawn_move_tests.py drawn_move_geometry_test.cpp drawn_move_input_test.py drawn_move_input_cases.h '
          'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',

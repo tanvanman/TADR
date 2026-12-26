@@ -772,3 +772,69 @@
 #if HARDWARE_RENDERER_ENABLE != 0 && HARDWARE_RENDERER_ENABLE != 1
 #error "HARDWARE_RENDERER_ENABLE must be 0 or 1"
 #endif
+
+// ArchiveGuard.h: local, what a file that can be read gives is not changed, so a lobby may mix builds.
+#ifndef HPI_GUARD_ENABLE
+#error "config_*.h must define HPI_GUARD_ENABLE"
+#endif
+#if HPI_GUARD_ENABLE != 0 && HPI_GUARD_ENABLE != 1
+#error "HPI_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// SpriteGuard.h: local, what a file that can be read gives is not changed, but for a sequence of no frames, which now
+// draws a clear one. A lobby may mix builds.
+#ifndef GAF_GUARD_ENABLE
+#error "config_*.h must define GAF_GUARD_ENABLE"
+#endif
+#if GAF_GUARD_ENABLE != 0 && GAF_GUARD_ENABLE != 1
+#error "GAF_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// ModelGuard.h: local, so a lobby may mix builds. What a file that can be read gives is not changed, but for a unit
+// script that names a piece its model lacks as the place to aim at: builds can differ there, as players could before.
+#ifndef MODEL_GUARD_ENABLE
+#error "config_*.h must define MODEL_GUARD_ENABLE"
+#endif
+#if MODEL_GUARD_ENABLE != 0 && MODEL_GUARD_ENABLE != 1
+#error "MODEL_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// PictureGuard.h: local, what a file that can be read gives is not changed, so a lobby may mix builds.
+#ifndef PCX_GUARD_ENABLE
+#error "config_*.h must define PCX_GUARD_ENABLE"
+#endif
+#if PCX_GUARD_ENABLE != 0 && PCX_GUARD_ENABLE != 1
+#error "PCX_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// SoundGuard.h: local, a sound the engine can read plays as before, so a lobby may mix builds.
+#ifndef SOUND_GUARD_ENABLE
+#error "config_*.h must define SOUND_GUARD_ENABLE"
+#endif
+#if SOUND_GUARD_ENABLE != 0 && SOUND_GUARD_ENABLE != 1
+#error "SOUND_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// FontGuard.h: local, what a font that can be read gives is not changed, so a lobby may mix builds.
+#ifndef FONT_GUARD_ENABLE
+#error "config_*.h must define FONT_GUARD_ENABLE"
+#endif
+#if FONT_GUARD_ENABLE != 0 && FONT_GUARD_ENABLE != 1
+#error "FONT_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// ListGuard.h: local, a whole list gives the limits it gave, so a lobby may mix builds.
+#ifndef LIST_GUARD_ENABLE
+#error "config_*.h must define LIST_GUARD_ENABLE"
+#endif
+#if LIST_GUARD_ENABLE != 0 && LIST_GUARD_ENABLE != 1
+#error "LIST_GUARD_ENABLE must be 0 or 1"
+#endif
+
+// PaletteGuard.h: local, a whole palette or table is used as it was, so a lobby may mix builds.
+#ifndef PALETTE_GUARD_ENABLE
+#error "config_*.h must define PALETTE_GUARD_ENABLE"
+#endif
+#if PALETTE_GUARD_ENABLE != 0 && PALETTE_GUARD_ENABLE != 1
+#error "PALETTE_GUARD_ENABLE must be 0 or 1"
+#endif

@@ -2264,7 +2264,7 @@ namespace
         unsigned int sz = 0;
         char* raw = readfile_HPI(hpiPath, &sz);
         if (!raw) return false;
-        if (sz < 12 || sz > 16u * 1024u * 1024u)
+        if (sz < 64 || sz > 16u * 1024u * 1024u)
         {
             IDDrawSurface::OutptFmtTxt("[BuildRotateGAF] %s: implausible size %u, skipping",
                 hpiPath, sz);
@@ -2281,7 +2281,7 @@ namespace
             if (numEntries < 1 || numEntries > 1024) break;
 
             unsigned entryOff = *reinterpret_cast<const unsigned*>(p + 12);
-            if (entryOff + 40 > sz) break;
+            if (entryOff > sz - 40) break;
             unsigned short frameCount = *reinterpret_cast<const unsigned short*>(p + entryOff);
             if (frameCount != 4)
             {
@@ -2297,7 +2297,7 @@ namespace
                 if (frameTableOff + (size_t)i * 8 + 8 > sz) { framesOk = false; break; }
                 unsigned framePtrOff =
                     *reinterpret_cast<const unsigned*>(p + frameTableOff + (size_t)i * 8);
-                if (framePtrOff + 24 > sz) { framesOk = false; break; }
+                if (framePtrOff > sz - 24) { framesOk = false; break; }
 
                 unsigned short  W   = *reinterpret_cast<const unsigned short*>(p + framePtrOff + 0);
                 unsigned short  H   = *reinterpret_cast<const unsigned short*>(p + framePtrOff + 2);

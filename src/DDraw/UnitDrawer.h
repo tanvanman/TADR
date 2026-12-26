@@ -4,11 +4,7 @@ class FullScreenMinimap;
 class PCX;
 struct UnitStruct;
 //DWORD WINAPI UnitMapDrawerProc( LPVOID argc);
-class TABMP;
 class PCX;
-#define USEPCX (1)
-#define USEBMP (0)
-#define USEBAD (-1)
 class UnitIcon
 {
 public:
@@ -19,9 +15,7 @@ public:
 	LPBYTE Data ();
 	long BufSize ();
 private:
-	TABMP * bmp;
-	PCX * pcx;
-	int Use;
+	PCX * pcx;		// null when it could not be loaded
 };
 
 class UnitsMinimap 

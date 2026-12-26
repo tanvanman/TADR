@@ -42,10 +42,18 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `vote` | `VoteReject.*` | 1 game | 60 s | Who counts in a vote to reject a player, and when it carries |
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
-| `tnt-file` | `TntFile.h` | g++ | 5 s | What the map file check passes, the engine can load |
+| `tnt-file` | `TntFile.h`, `LeBytes.h` | g++ | 5 s | What the map file check passes, the engine can load |
 | `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
 | `tdf-parse-exe` | `TdfParse.h`, `OtaFile.h` | MSVC, TotalA.exe | 15 s | The same texts through the exe's own parser: the same trees, or both refuse |
 | `word-wrap` | `WordWrap.h` | g++ | 5 s | The word wrap of briefings and message boxes, against the engine's own steps |
+| `hpi-file` | `HpiFile.h`, `ArchiveGuard.*`, `LeBytes.h`, `EngineFiles.h` | g++ | 10 s | Archives (.hpi, .ufo, .ccx, .gp3): what is left of a damaged one, the engine can follow and unpack |
+| `gaf-file` | `GafFile.h`, `SpriteGuard.*`, `ByteClaims.h`, `LeBytes.h` | g++ | 10 s | Pictures (.gaf): what the check passes, the engine can load and draw |
+| `model-file` | `ModelFile.h`, `ModelGuard.*`, `ByteClaims.h`, `LeBytes.h` | g++ | 10 s | Models (.3do): what is left of a damaged one, the engine can load and draw |
+| `pcx-file` | `PcxFile.h`, `PictureGuard.*`, `pcxread.*`, `PCX.CPP`, `PCX.H`, `LeBytes.h` | g++ | 5 s | Pictures (.pcx): read no further than the file, and a whole one as the engine reads it |
+| `wav-file` | `WavFile.h`, `SoundGuard.*` | g++ | 5 s | Sounds (.wav): the search for a sound's chunks always ends, and finds what the engine finds |
+| `fnt-file` | `FntFile.h`, `FontGuard.*`, `LeBytes.h` | g++ | 5 s | Fonts (.fnt): every letter of a mended one can be drawn, and a whole one draws as it did |
+| `list-file` | `ListFile.h`, `ListGuard.*` | g++ | 5 s | Lists of unit limits (.lst): read no further than the file, and a whole one gives its limits |
+| `palette-file` | `PaletteFile.h`, `PaletteGuard.*` | g++ | 5 s | Palettes and colour tables: never more copied than the file has |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |
