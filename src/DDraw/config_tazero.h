@@ -265,7 +265,7 @@
 
 // Clear stale Attacker_p (+0xF0) pointers on unit death and require live attackers in guard retaliation;
 // see StaleAttackerGuard.h.
-#define STALE_ATTACKER_GUARD_ENABLE 0
+#define STALE_ATTACKER_GUARD_ENABLE 1
 
 // A damaged or malicious text file (TDF, FBI, OTA, GUI, a briefing, an AI profile, a translation) cannot
 // crash the game or run code; every other one reads as before. See TdfGuard.h.
@@ -276,4 +276,4 @@
 #define COMMANDER_INITIAL_SYNC_ENABLE 1
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
-#define HARDWARE_RENDERER_ENABLE 0
+#define HARDWARE_RENDERER_ENABLE 1
