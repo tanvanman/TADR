@@ -87,7 +87,8 @@ namespace ExtraWeapons
 	// Compares every site, then patches all of them or none. Logs one line either way.
 	void Install();
 
-	// Puts the engine's bytes back, but where another DLL has patched since, and frees the tables. Safe when nothing was installed.
+	// Puts the engine's bytes back, but where another DLL has patched since, and frees the tables.
+	// Safe when nothing was installed.
 	void Shutdown();
 
 	// How many weapon slots `unit` has: 3 for a stock type.

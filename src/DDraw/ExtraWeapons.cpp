@@ -42,15 +42,6 @@ namespace
 	const size_t kScanCursor  = 0x39u;          //   and the last unit a scan passed
 	const size_t kAiWakeTick  = 0x0Du;          // the AI object at PlayerStruct::AiConfig: the tick it waits for
 
-	// The engine's reader of a text file.
-	struct TdfReader
-	{
-		TdfParse::Section* root;
-		TdfParse::Section* selected;            // the section the last TdfSection() found (0x4C3410)
-		DWORD              unknown08;
-	};
-	static_assert(sizeof(TdfReader) == 0x0C && offsetof(TdfReader, selected) == 0x04, "the engine's text file reader");
-
 	// UnitStruct::UnitSelected, the unit's state bits
 	const DWORD kStateRuns     = 0x80000000u;   // the scan passes only a unit with it
 
@@ -329,8 +320,8 @@ namespace
 	typedef int*  (__stdcall  *PiecePosFn)(int* out, UnitStruct* unit, int piece);
 	typedef WeaponStruct* (__stdcall *WeaponByNameFn)(const char* name);
 	typedef char* (__thiscall *TdfValueFn)(const TdfParse::Section* section, const char* key);
-	typedef void  (__thiscall *TdfRewindFn)(TdfReader* tdf);
-	typedef int   (__thiscall *TdfSectionFn)(TdfReader* tdf, const char* name);
+	typedef void  (__thiscall *TdfRewindFn)(TdfParse::Reader* tdf);
+	typedef int   (__thiscall *TdfSectionFn)(TdfParse::Reader* tdf, const char* name);
 	typedef void  (__stdcall  *SendStartFn)(UnitStruct* unit, const char* name, int argc, int a0, int a1, int a2, int a3);
 	typedef int   (__stdcall  *SolveFn)(UnitStruct* unit, WeaponStruct* weapon, short* heading, short* pitch, DWORD index, int* target);
 	typedef int   (__cdecl    *HeadingFn)(int x, int z);
@@ -385,7 +376,7 @@ namespace
 	const float* const  kBuilt        = reinterpret_cast<const float*>(0x004FC968u);    // 0.0
 
 	// Every weapon TDF the game parsed.
-	inline TdfReader* WeaponTdfs() { return *reinterpret_cast<TdfReader**>(0x005122A0u); }
+	inline TdfParse::Reader* WeaponTdfs() { return *reinterpret_cast<TdfParse::Reader**>(0x005122A0u); }
 	inline int WeaponTdfCount()    { return *reinterpret_cast<int*>(0x005122A4u); }
 
 	// ---- the engine's own functions, for a stock type or a slot below 3 ----------------------
@@ -1190,7 +1181,7 @@ namespace
 	// the stored checksum of the first loaded weapon TDF that has the section, 0 when none has.
 	DWORD WeaponChecksum(const char* name)
 	{
-		TdfReader* tdf = WeaponTdfs();
+		TdfParse::Reader* tdf = WeaponTdfs();
 		if (!tdf)
 			return 0;
 		for (int i = 0, n = WeaponTdfCount(); i < n; ++i, ++tdf)
