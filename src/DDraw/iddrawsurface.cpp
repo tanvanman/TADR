@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 #include <mutex>
 #include <vector>
@@ -14,6 +15,12 @@ using namespace std;
 #include "tafunctions.h"
 
 #include "HudNotifications.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#include "ModelOptions.h"
+#include "ModelRenderer.h"
+#include "NativeOverlaySurface.h"
+#endif
 #include "VoteReject.h"
 #include "DebugPipeServer.h"
 #include "PipeDriving.h"
@@ -71,6 +78,27 @@ std::recursive_mutex WinProcMutex;
 
 HANDLE IDDrawSurface::TDrawLogFile = 0;
 
+#if HARDWARE_RENDERER_ENABLE
+class ModelSurfaceTimer
+{
+    unsigned stage;LARGE_INTEGER begin={};
+public:
+    explicit ModelSurfaceTimer(unsigned value):stage(value){if(HardwareFrameBridge::SurfaceTimingActive())QueryPerformanceCounter(&begin);}
+    ~ModelSurfaceTimer(){if(begin.QuadPart){LARGE_INTEGER end;QueryPerformanceCounter(&end);HardwareFrameBridge::RecordSurfaceCost(stage,end.QuadPart-begin.QuadPart);}}
+};
+
+static void CaptureModelFrame(LPDIRECTDRAWSURFACE surface)
+{
+    if(!HardwareFrameBridge::PrepareFinalFrame())return;
+    DDSURFACEDESC desc={};desc.dwSize=sizeof(desc);
+    HRESULT result;
+    {ModelSurfaceTimer modelTimer(1);result=surface->Lock(nullptr,&desc,DDLOCK_WAIT|DDLOCK_READONLY,nullptr);}
+    if(result!=DD_OK){HardwareFrameBridge::FinalSurfaceUnavailable(result);return;}
+    HardwareFrameBridge::CaptureFinalFrame(desc.lpSurface,desc.dwWidth,desc.dwHeight,desc.lPitch);
+    surface->Unlock(nullptr);
+}
+#endif
+
 IDDrawSurface::IDDrawSurface(LPDIRECTDRAW lpDD, LPDDSURFACEDESC lpTAddsc, LPDIRECTDRAWSURFACE FAR *arg2, IUnknown FAR *arg3,  HRESULT * rtn_p, 
 	bool iWindowed, int iScreenWidth, int iScreenHeight)
 {
@@ -80,6 +108,9 @@ IDDrawSurface::IDDrawSurface(LPDIRECTDRAW lpDD, LPDDSURFACEDESC lpTAddsc, LPDIRE
 	DWORD dwDisposition;
 	DWORD Size;
 
+#if HARDWARE_RENDERER_ENABLE
+	VerticalSync=false; // presentation sync belongs to the owned display thread
+#endif
 	lpFront = NULL;
 	lpBack= NULL;
 	lpDDClipper= NULL;
@@ -459,6 +490,9 @@ HRESULT __stdcall IDDrawSurface::IsLost()
 
 HRESULT __stdcall IDDrawSurface::Lock(LPRECT arg1, LPDDSURFACEDESC arg2, DWORD arg3, HANDLE arg4)
 {
+#if HARDWARE_RENDERER_ENABLE
+    HardwareFrameBridge::BeginDisplayLock();
+#endif
 #ifdef XPOYDEBG
 	HRESULT result = lpFront->Lock(arg1, arg2, arg3, arg4);
 
@@ -474,6 +508,9 @@ HRESULT __stdcall IDDrawSurface::Lock(LPRECT arg1, LPDDSURFACEDESC arg2, DWORD a
 	HRESULT result;
 	{
 		PROFILE_SCOPE("Lock.lpBackLock");
+#if HARDWARE_RENDERER_ENABLE
+		ModelSurfaceTimer modelTimer(0);
+#endif
 		result = lpBack->Lock ( arg1, arg2, arg3, arg4);
 	}
 
@@ -495,6 +532,11 @@ HRESULT __stdcall IDDrawSurface::Lock(LPRECT arg1, LPDDSURFACEDESC arg2, DWORD a
 	lPitch = arg2->lPitch;
 	dwHeight= arg2->dwHeight;
 	dwWidth= arg2->dwWidth;
+#if HARDWARE_RENDERER_ENABLE
+	if(result!=DD_OK)HardwareFrameBridge::EndDisplayLock();
+	else if(GetCurrentThreadId()!=LocalShare->GuiThreadId && !(arg3&DDLOCK_READONLY))HardwareFrameBridge::ExternalDisplayWrite();
+	else if(GetCurrentThreadId()==LocalShare->GuiThreadId)HardwareFrameBridge::FrameLocked(SurfaceMemory,dwWidth,dwHeight,lPitch);
+#endif
 	return result;
 #endif
 
@@ -540,6 +582,9 @@ HRESULT __stdcall IDDrawSurface::SetPalette(LPDIRECTDRAWPALETTE arg1)
 
 HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 {
+#if HARDWARE_RENDERER_ENABLE
+	HardwareFrameBridge::DisplayUnlockGuard modelUnlock;
+#endif
 #ifdef SYNCHRONISE_THREADS
     std::lock_guard<std::recursive_mutex> lock(WinProcMutex);
 #endif
@@ -570,6 +615,13 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 	PipeDriving::CountFrame();
 #endif
 	UpdateTAProcess ( );
+#if HARDWARE_RENDERER_ENABLE
+	ModelRenderer::GameFrame(DataShare->TAProgress==TAInGame);
+	NativeOverlaySurface nativeOverlay(lpBack);
+	LPDIRECTDRAWSURFACE overlaySurface=&nativeOverlay;
+#else
+	LPDIRECTDRAWSURFACE overlaySurface=lpBack;
+#endif
 	{
 		PROFILE_SCOPE("Unlock.TAFExporter_FrameUpdate");
 		TAFStatusExporter->FrameUpdate();
@@ -681,10 +733,26 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 
 			{
 				PROFILE_SCOPE("Unlock.lpFrontFlip");
+#if HARDWARE_RENDERER_ENABLE
+				HardwareFrameBridge::NativeFrameCommit commit;
+				CaptureModelFrame(lpBack);
+				if (ModelRenderer::ConsumeScreenshotFrame())
+				{
+					SaveScreenShotNow(false);
+					ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+				}
+				HRESULT modelResult;
+				{ModelSurfaceTimer modelTimer(2);
+					modelResult=lpFront->Flip(NULL,DDFLIP_DONOTWAIT);
+					if(modelResult!=DD_OK)modelResult=lpFront->Flip(NULL,DDFLIP_WAIT);
+				}
+				if(modelResult==DD_OK)ModelRenderer::FramePresented();
+#else
 				if (lpFront->Flip(NULL, DDFLIP_DONOTWAIT) != DD_OK)
 				{
 					lpFront->Flip(NULL, DDFLIP_WAIT);
 				}
+#endif
 			}
 
 			{
@@ -739,14 +807,14 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				return result;
 			}
 			{ PROFILE_SCOPE("Unlock.SetClipBattle"); lpDDClipper->SetClipList ( BattleFieldRegion,0); }
-			if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(lpBack); }
+			if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(overlaySurface); }
 
 
 			if (CommanderWarp && GameingState_P
 				&&(gameingstate::MULTI==GameingState_P->State))
 			{
 				PROFILE_SCOPE("Unlock.CommanderWarp_Blit");
-				CommanderWarp->Blit(lpBack);
+				CommanderWarp->Blit(overlaySurface);
 			}
 
 
@@ -755,7 +823,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				&&(GUIExpander->myMinimap))
 			{
 				PROFILE_SCOPE("Unlock.Minimap_Blit");
-				GUIExpander->myMinimap->Blit ( lpBack);
+				GUIExpander->myMinimap->Blit ( overlaySurface);
 			}
 
 #endif
@@ -764,13 +832,13 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			if (GameingState_P && ResourceBarsGameState(GameingState_P->State))
 			{
 				PROFILE_SCOPE("Unlock.Income_Blit");
-				Income->BlitIncome(lpBack);
+				Income->BlitIncome(overlaySurface);
 			}
 
-			{ PROFILE_SCOPE("Unlock.SettingsDialog_Blit"); SettingsDialog->BlitDialog(lpBack); }
-			if (VoteRejectDlg) { PROFILE_SCOPE("Unlock.VoteRejectDlg_Blit"); VoteRejectDlg->BlitDialog(lpBack); }
+			{ PROFILE_SCOPE("Unlock.SettingsDialog_Blit"); SettingsDialog->BlitDialog(overlaySurface); }
+			if (VoteRejectDlg) { PROFILE_SCOPE("Unlock.VoteRejectDlg_Blit"); VoteRejectDlg->BlitDialog(overlaySurface); }
 #if TA_HOOK_ENABLE
-			if (TAHook) { PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(lpBack); }
+			if (TAHook) { PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(overlaySurface); }
 #endif
 #ifdef TADR_DEBUG_PIPE
 			// Drain debug pipe every frame regardless of game phase.
@@ -782,16 +850,32 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			if (NULL!=NowSupportUnicode)
 			{
 				PROFILE_SCOPE("Unlock.Unicode_Blt");
-				NowSupportUnicode->Blt ( lpBack);
+				NowSupportUnicode->Blt ( overlaySurface);
 			}
 
 			{
 				PROFILE_SCOPE("Unlock.lpFront_Blt_lpBack");
+#if HARDWARE_RENDERER_ENABLE
+				HardwareFrameBridge::NativeFrameCommit commit;
+				CaptureModelFrame(lpBack);
+				if (ModelRenderer::ConsumeScreenshotFrame())
+				{
+					SaveScreenShotNow(false);
+					ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+				}
+				HRESULT modelResult;
+				{ModelSurfaceTimer modelTimer(2);
+					modelResult=lpFront->Blt(NULL,lpBack,NULL,DDBLT_ASYNC,NULL);
+					if(modelResult!=DD_OK){modelResult=lpFront->Blt(NULL,lpBack,NULL,DDBLT_WAIT,NULL);OutptTxt("lpBack to lpFront Blit failed");}
+				}
+				if(modelResult==DD_OK)ModelRenderer::FramePresented();
+#else
 				if(lpFront->Blt(NULL, lpBack, NULL, DDBLT_ASYNC, NULL)!=DD_OK)
 				{
 					lpFront->Blt(NULL, lpBack, NULL, DDBLT_WAIT, NULL);
 					OutptTxt("lpBack to lpFront Blit failed");
 				}
+#endif
 			}
 		}
 		lpBackLockOn= false;
@@ -880,7 +964,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			}
 
 			{ PROFILE_SCOPE("Unlock.SetClipBattle"); lpDDClipper->SetClipList ( BattleFieldRegion,0); }
-			if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(lpBack); }
+			if (WhiteBoard) { PROFILE_SCOPE("Unlock.WhiteBoard_Blit"); WhiteBoard->Blit(overlaySurface); }
 
 
 
@@ -888,7 +972,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				&&(gameingstate::MULTI==GameingState_P->State))
 			{
 				PROFILE_SCOPE("Unlock.CommanderWarp_Blit");
-				CommanderWarp->Blit(lpBack);
+				CommanderWarp->Blit(overlaySurface);
 			}
 
 
@@ -897,7 +981,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				&&(GUIExpander->myMinimap))
 			{
 				PROFILE_SCOPE("Unlock.Minimap_Blit");
-				GUIExpander->myMinimap->Blit ( lpBack);
+				GUIExpander->myMinimap->Blit ( overlaySurface);
 			}
 #endif
 
@@ -906,13 +990,13 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			if (GameingState_P && ResourceBarsGameState(GameingState_P->State))
 			{
 				PROFILE_SCOPE("Unlock.Income_Blit");
-				Income->BlitIncome(lpBack);
+				Income->BlitIncome(overlaySurface);
 			}
 
-			{ PROFILE_SCOPE("Unlock.SettingsDialog_Blit"); SettingsDialog->BlitDialog(lpBack); }
-			if (VoteRejectDlg) { PROFILE_SCOPE("Unlock.VoteRejectDlg_Blit"); VoteRejectDlg->BlitDialog(lpBack); }
+			{ PROFILE_SCOPE("Unlock.SettingsDialog_Blit"); SettingsDialog->BlitDialog(overlaySurface); }
+			if (VoteRejectDlg) { PROFILE_SCOPE("Unlock.VoteRejectDlg_Blit"); VoteRejectDlg->BlitDialog(overlaySurface); }
 #if TA_HOOK_ENABLE
-			if (TAHook) { PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(lpBack); }
+			if (TAHook) { PROFILE_SCOPE("Unlock.TAHook_Blit"); TAHook->Blit(overlaySurface); }
 #endif
 #ifdef TADR_DEBUG_PIPE
 			// Drain debug pipe every frame regardless of game phase.
@@ -924,16 +1008,32 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			if (NULL!=NowSupportUnicode)
 			{
 				PROFILE_SCOPE("Unlock.Unicode_Blt");
-				NowSupportUnicode->Blt ( lpBack);
+				NowSupportUnicode->Blt ( overlaySurface);
 			}
 		}
 
 		{
 			PROFILE_SCOPE("Unlock.lpFrontFlip");
+#if HARDWARE_RENDERER_ENABLE
+			HardwareFrameBridge::NativeFrameCommit commit;
+			CaptureModelFrame(lpBack);
+			if (ModelRenderer::ConsumeScreenshotFrame())
+			{
+				SaveScreenShotNow(false);
+				ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+			}
+			HRESULT modelResult;
+			{ModelSurfaceTimer modelTimer(2);
+				modelResult=lpFront->Flip(NULL,DDFLIP_DONOTWAIT);
+				if(modelResult!=DD_OK)modelResult=lpFront->Flip(NULL,DDFLIP_WAIT);
+			}
+			if(modelResult==DD_OK)ModelRenderer::FramePresented();
+#else
 			if(lpFront->Flip(NULL, DDFLIP_DONOTWAIT) != DD_OK)
 			{
 				lpFront->Flip(NULL, DDFLIP_WAIT);
 			}
+#endif
 		}
 
 
@@ -1130,6 +1230,22 @@ void IDDrawSurface::CreateClipplist()
 
 void IDDrawSurface::ScreenShot()
 {
+#if HARDWARE_RENDERER_ENABLE
+	// When the hardware renderer is active in-game, lpBack omits GPU-owned units,
+	// shadows, explosions, particles, and projectiles. Render the very next frame
+	// in software so the saved PCX captures the complete scene, then resume GPU.
+	if (DataShare && DataShare->TAProgress == TAInGame &&
+		ModelOptions::GPU() && ModelRenderer::HasParticlesHook() && lpBack)
+	{
+		ModelRenderer::BeginScreenshotFrame();
+		return;
+	}
+#endif
+	SaveScreenShotNow(true);
+}
+
+void IDDrawSurface::SaveScreenShotNow(bool waitUnlock)
+{
 	//create the creenshot
 	char ScreenShotName[MAX_PATH*2];
 
@@ -1149,9 +1265,12 @@ void IDDrawSurface::ScreenShot()
 
 	OutptTxt(ScreenShotName);
 
-	while (lpBackLockOn)
+	if (waitUnlock)
 	{
-		Sleep ( 1);
+		while (lpBackLockOn)
+		{
+			Sleep ( 1);
+		}
 	}
 	PCX PCXScreen;
 
@@ -1337,7 +1456,7 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 
 		if((Msg == WM_KEYUP)||(WM_KEYDOWN==Msg))
 		{
-			if((wParam == 120&&(GetAsyncKeyState ( 17) &0x8000)>0)
+			if((wParam == 120&&(DisplayFrontend::GetAsyncKeyState ( 17) &0x8000)>0)
 				||wParam == VK_SNAPSHOT)
 			{
 				IDDrawSurface* surface = (IDDrawSurface*)LocalShare->DDrawSurfClass;

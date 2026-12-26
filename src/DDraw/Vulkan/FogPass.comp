@@ -1,0 +1,129 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+struct Overlay {
+    vec4 rect;
+    vec4 endpoints;
+    uvec4 options;
+    uvec4 material;
+    vec4 sourceTile;
+    uvec4 maskInfo;
+};
+
+layout(set = 0, binding = 0, std430) readonly buffer Overlays {
+    Overlay overlays[];
+};
+layout(set = 0, binding = 1, std430) readonly buffer Data {
+    uint data[];
+};
+layout(set = 0, binding = 2, std430) readonly buffer SpriteCache {
+    uint cachedSprites[];
+};
+layout(set = 0, binding = 3, rgba8) uniform image2D target;
+
+layout(push_constant) uniform FogPush {
+    uint firstLayer;
+    uint layerCount;
+    float sourceWidth;
+    float sourceHeight;
+    uint flags;
+};
+
+uint byteAt(uint offset)
+{
+    return (data[offset >> 2u] >> (8u * (offset & 3u))) & 255u;
+}
+
+uint byteAtCached(uint offset)
+{
+    return (cachedSprites[offset >> 2u] >> (8u * (offset & 3u))) & 255u;
+}
+
+bool maskReject(Overlay item, uvec2 p)
+{
+    uint mode = item.options.w & 3u;
+    if (mode == 0u) return false;
+    if (mode == 1u)
+        return p.x < item.maskInfo.x || p.y < item.maskInfo.y ||
+               p.x >= item.maskInfo.z || p.y >= item.maskInfo.w;
+    if (mode == 2u)
+    {
+        uint offset = item.options.y + p.y * item.maskInfo.x + (p.x >> 3u);
+        return ((byteAt(offset) >> (p.x & 7u)) & 1u) == 0u;
+    }
+    return byteAt(item.options.y + p.y * uint(item.rect.z) + p.x) < 128u;
+}
+
+void main()
+{
+    ivec2 outSize = imageSize(target);
+    if (layerCount == 0u)
+    {
+        ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+        if (px.x < outSize.x && px.y < outSize.y)
+        {
+            vec4 c = imageLoad(target, px);
+            imageStore(target, px, vec4(c.rgb, 1.0));
+        }
+        return;
+    }
+
+    uint idx = firstLayer + gl_GlobalInvocationID.z;
+    if (idx >= firstLayer + layerCount)
+        return;
+
+    Overlay item = overlays[idx];
+    vec2 scale = vec2(outSize) / vec2(sourceWidth, sourceHeight);
+    ivec2 pxMin = max(ivec2(floor(item.rect.xy * scale)), ivec2(0));
+    ivec2 pxMax = min(ivec2(ceil((item.rect.xy + item.rect.zw) * scale)), outSize);
+    ivec2 px = pxMin + ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= pxMax.x || px.y >= pxMax.y)
+        return;
+
+    vec2 srcPos = (vec2(px) + 0.5) / scale;
+    if (srcPos.x < item.rect.x || srcPos.y < item.rect.y ||
+        srcPos.x >= item.rect.x + item.rect.z || srcPos.y >= item.rect.y + item.rect.w)
+        return;
+
+    vec2 local = srcPos - item.rect.xy;
+    uvec2 p = uvec2(clamp(floor(local + 0.0001), vec2(0.0), item.rect.zw - 1.0));
+    if (maskReject(item, p))
+        return;
+
+    if (item.options.x == 8u)
+    {
+        uint offset = item.options.z + p.y * uint(item.rect.z) + p.x;
+        uint entry = (item.options.w & 4u) != 0u ? byteAtCached(offset) : byteAt(offset);
+        if (entry == item.material.x)
+            return;
+    }
+
+    uint dither = item.material.y;
+    if (dither != 0u)
+    {
+        vec4 c = imageLoad(target, px);
+        // Untouched base terrain and light-lit terrain (alpha == 0) were already
+        // fogged by CPU DitherRect + ScaleBase; never double-darken or box them.
+        if (c.a <= 0.001)
+            return;
+        vec3 pal0 = unpackUnorm4x8(data[0]).rgb;
+        vec3 outRgb;
+        if ((flags & 1u) != 0u)
+        {
+            outRgb = mix(c.rgb, pal0, 0.5 * c.a);
+        }
+        else
+        {
+            uvec2 srcPix = uvec2(floor(srcPos));
+            uint parity = dither - 1u;
+            outRgb = (((srcPix.x + srcPix.y + parity) & 1u) == 0u) ? mix(c.rgb, pal0, c.a) : c.rgb;
+        }
+        imageStore(target, px, vec4(outRgb, 0.0));
+        return;
+    }
+
+    vec4 c = imageLoad(target, px);
+    float g = (c.r + c.g + c.b) / 3.0;
+    imageStore(target, px, vec4(g, g, g, c.a));
+}

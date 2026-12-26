@@ -743,3 +743,13 @@
 #if COMMANDER_INITIAL_SYNC_ENABLE != 0 && COMMANDER_INITIAL_SYNC_ENABLE != 1
 #error "COMMANDER_INITIAL_SYNC_ENABLE must be 0 or 1"
 #endif
+
+// Embedded display backend (OwnedDisplay) and native Vulkan 3D hardware renderer (with OpenGL/CPU
+// fallback), configured from the Ctrl+F2 Display tab. Display-only; changes no simulation state.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef HARDWARE_RENDERER_ENABLE
+#error "config_*.h must define HARDWARE_RENDERER_ENABLE"
+#endif
+#if HARDWARE_RENDERER_ENABLE != 0 && HARDWARE_RENDERER_ENABLE != 1
+#error "HARDWARE_RENDERER_ENABLE must be 0 or 1"
+#endif

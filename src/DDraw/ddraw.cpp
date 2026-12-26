@@ -1,7 +1,13 @@
 //---------------------------------------------------------------------------
 #include "config.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "DisplayBackend/FrontendWinApi.h"
+#endif
 #include "oddraw.h"
 #include "iddraw.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "DisplayBackend/OwnedBackend.h"
+#endif
 
 #include "iddrawsurface.h"
 
@@ -48,6 +54,11 @@ using namespace std;
 #include "ShareGuard.h"
 #include "ShareUnitSettings.h"
 #include "ShadingFix.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "ModelRenderer.h"
+#include "FastParticles.h"
+#include "FastProjectiles.h"
+#endif
 #include "WeaponIdOverflow.h"
 #include "WeaponFiredExt.h"
 #include "UnitIdentity.h"
@@ -214,7 +225,11 @@ int __stdcall AddtionInitAfterDDraw (PInlineX86StackBuffer X86StrackBuffer)
 	if ((*TAProgramStruct_PtrPtr)
 		&&(*TAProgramStruct_PtrPtr)->TAClass_Hwnd)
 	{// when TA is running, run another instance will cause TA hwnd is not create in here.
+#if HARDWARE_RENDERER_ENABLE
+		LocalShare->TAWndProc = (WNDPROC)DisplayFrontend::SetWindowLongA ( (*TAProgramStruct_PtrPtr)->TAClass_Hwnd, GWL_WNDPROC, (long)WinProc);
+#else
 		LocalShare->TAWndProc = (WNDPROC)SetWindowLong ( (*TAProgramStruct_PtrPtr)->TAClass_Hwnd, GWL_WNDPROC, (long)WinProc);
+#endif
 	}
  	
 
@@ -222,7 +237,11 @@ int __stdcall AddtionInitAfterDDraw (PInlineX86StackBuffer X86StrackBuffer)
 }
 void AddtionReleaseAfterDDraw (void)
 {
+#if HARDWARE_RENDERER_ENABLE
+	DisplayFrontend::SetWindowLongA ( (*TAProgramStruct_PtrPtr)->TAClass_Hwnd, GWL_WNDPROC, (long)LocalShare->TAWndProc);
+#else
 	SetWindowLong ( (*TAProgramStruct_PtrPtr)->TAClass_Hwnd, GWL_WNDPROC, (long)LocalShare->TAWndProc);
+#endif
 	if (NULL!=NowSupportUnicode)
 	{
 		delete NowSupportUnicode;
@@ -252,7 +271,12 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		*/
 		LoadLibrary("dplayx.dll");
 		
+#if HARDWARE_RENDERER_ENABLE
+		if (!OwnedBackend::Attach(hinst)) return FALSE;
+		SDDraw = NULL;
+#else
 		SDDraw = LoadLibrary("ddraw.dll");
+#endif
 		SetupFileMap();
 		DataShare = reinterpret_cast<DataSharePTR>(pMapView);
 		SetupLocalFileMap();
@@ -272,6 +296,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 
 		IDDrawSurface::OutptTxt ("Init TAConfig");
 		MyConfig = new TADRConfig ();
+#if HARDWARE_RENDERER_ENABLE
+		OwnedBackend::ConfigureDisplay(MyConfig->IniPath());
+#endif
 
 		IDDrawSurface::OutptTxt ("Install Limit Crack");
 		NowCrackLimit= new LimitCrack;
@@ -335,10 +362,20 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		HealthBarColors::Install();          // own bytes only: the 5-byte entry of Unit_DrawHealthBar 0x46A430 (ReloadBars and UnitStatusCounters hook its caller, 0x469CB1 / 0x469CF9)
 #endif
 		ShadingFix::Install();
+#if HARDWARE_RENDERER_ENABLE
+		ModelRenderer::Install();            // draw-pipeline observers/gates at 0x459200, 0x45894D, 0x4584B4/0x4584B9, 0x458997/0x45899C, 0x4593FF/0x459404, 0x459476/0x45947B, 0x459830, 0x459C70, 0x4586A0, 0x45A790, 0x46BAE0, 0x468D55, 0x4C6553, 0x4C6558, 0x4B7F90..0x4B8EC0, 0x4B9D70, 0x4BE950, 0x4BF4D0..0x4C0310, 0x4C7580, 0x4CBBE0, 0x4CBEF1, 0x4CC7AB, 0x4CCDEA, 0x4CCF60, 0x471F90, 0x420B46, 0x472E30, 0x4730F0, 0x475470, 0x475700, 0x469842..0x469BD0, 0x49692D, 0x496943; chains on TransportAnimations at 0x45AE73; coexists with GameTickHook (0x4969CB) and TntGuard (0x4B7F90)
+#endif
 #if REPAIR_HEALTH_SYNC_ENABLE
 		RepairHealthSync::Install();
 #endif
 		ZeroDamageMapWeapons::Install();
+#if FAST_SIMULATION_ENABLE
+		ParticleWalk::Install();             // before FastParticles: FastParticles::Tick() runs inside ParticleWalk::WalkLayers()
+#endif
+#if HARDWARE_RENDERER_ENABLE
+		FastParticles::Install();            // particle emitters 0x471FD0..0x472C50, teardown 0x471DE0, debris-tick gate 0x420B00, optional fallback 0x471F90 (requires ParticleWalk; before TeamColorNanolathe so it skips redundant emitter/palette hooks)
+		FastProjectiles::Install();          // GPU projectile draw 0x49BE60 and flying debris draw 0x4211D0
+#endif
 		TeamColorNanolathe::Install();
 		VoteReject::Install();
 		ShareUnitSettings::Install();
@@ -379,7 +416,6 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
-		ParticleWalk::Install();
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
 		Pathfinder::Install();
 #endif
@@ -543,8 +579,15 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		AlliedBuildQueueSync::Shutdown();
 #endif
 		ShadingFix::Shutdown();
-		ZeroDamageMapWeapons::Shutdown();
 		TeamColorNanolathe::Shutdown();
+#if HARDWARE_RENDERER_ENABLE
+		FastProjectiles::Shutdown();
+		FastParticles::Shutdown();
+#endif
+		ZeroDamageMapWeapons::Shutdown();
+#if HARDWARE_RENDERER_ENABLE
+		ModelRenderer::Shutdown();
+#endif
 #if SHARE_ABUSE_GUARD
 		ShareGuard::Shutdown();
 #endif
@@ -609,10 +652,19 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 
 
 
+#if HARDWARE_RENDERER_ENABLE
+		OwnedBackend::Detach();
+#else
 		FreeLibrary(SDDraw);
+#endif
 		ShutdownLocalFileMap();
 		ShutDownTAHookFileMap();
 	}
+
+#if HARDWARE_RENDERER_ENABLE
+	if (reason == DLL_THREAD_ATTACH || reason == DLL_THREAD_DETACH)
+		OwnedBackend::ThreadEvent(reason);
+#endif
 
 	return 1;
 }
@@ -623,15 +675,21 @@ HRESULT WINAPI DirectDrawCreate(GUID FAR *lpGUID, LPDIRECTDRAW FAR *lplpDD, IUnk
 	EngineLimits::AbortIfInstallFailed();
 	AlliedProjectileCollision::AbortIfInstallFailed();
 	IDDrawSurface::OutptTxt("DirectDrawCreate");
+#if !HARDWARE_RENDERER_ENABLE
 	if(SDDraw == NULL)
 	{
 		SDDraw = LoadLibrary("ddraw.dll");
 		SetupFileMap();
 		DataShare = reinterpret_cast<DataSharePTR>(pMapView);
 	}
+#endif
 
 	DirectDrawCreateProc Proc;
+#if HARDWARE_RENDERER_ENABLE
+	Proc = (DirectDrawCreateProc)OwnedBackend::Entry("DirectDrawCreate");
+#else
 	Proc = (DirectDrawCreateProc) GetProcAddress(SDDraw, "DirectDrawCreate");
+#endif
 	HRESULT Result = Proc(lpGUID, lplpDD, pUnkOuter);
 
 	IDDraw *DClass = new IDDraw(*lplpDD, Windowed);
@@ -816,7 +874,11 @@ FARPROC WINAPI GetAddress(PCSTR pszProcName)
 {
 	FARPROC fpAddress;
 
+#if HARDWARE_RENDERER_ENABLE
+	fpAddress = OwnedBackend::Entry(pszProcName);
+#else
 	fpAddress = GetProcAddress ( SDDraw, pszProcName);
+#endif
 
 	return fpAddress;
 }

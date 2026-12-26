@@ -17,6 +17,9 @@
 #include "tamem.h"
 #include "tafunctions.h"
 #include "taHPI.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "ModelRenderer.h"
+#endif
 
 namespace
 {
@@ -140,6 +143,38 @@ namespace
 		ExitProcess(1);   // EngineFatal does not return
 	}
 
+#if HARDWARE_RENDERER_ENABLE
+	// Checks kRelied, accounting for ModelRenderer's verified 6-byte entry splice
+	// on CopyGafToContext (0x004B7F90) so TntGuard stays active with the hardware
+	// renderer while still rejecting any unknown patch to that range.
+	const StockRange* FirstNotStockWithRenderer(const StockRange* ranges, size_t count)
+	{
+		for (size_t i = 0; i < count; ++i)
+		{
+			const BYTE* p = reinterpret_cast<const BYTE*>(ranges[i].at);
+			DWORD h = 0x811C9DC5u;
+			const BYTE* origBytes = nullptr;
+			DWORD origLen = 0;
+			if (ranges[i].at == 0x004B7F90u && ModelRenderer::CopyGafHookOriginalBytes(origBytes, origLen) &&
+				origBytes && origLen <= ranges[i].len)
+			{
+				for (DWORD n = 0; n < origLen; ++n)
+					h = (h ^ origBytes[n]) * 0x01000193u;
+				for (DWORD n = origLen; n < ranges[i].len; ++n)
+					h = (h ^ p[n]) * 0x01000193u;
+			}
+			else
+			{
+				for (DWORD n = ranges[i].len; n; --n)
+					h = (h ^ *p++) * 0x01000193u;
+			}
+			if (h != ranges[i].fnv)
+				return &ranges[i];
+		}
+		return nullptr;
+	}
+#endif
+
 	// kRelied, tested again at every map file, after every other DLL is in. False when any of it has
 	// changed: the limits no longer describe the engine, so nothing is certified against them and the
 	// game goes on as it would without this module.
@@ -148,7 +183,11 @@ namespace
 		// Every file, not once per process: a patch can arrive at any moment, and whether this answer
 		// still holds is the whole question. Fourteen FNV walks over about 0x500 bytes, against a load
 		// that already copies 13 * width * height, is not worth remembering.
+#if HARDWARE_RENDERER_ENABLE
+		const StockRange* const changed = FirstNotStockWithRenderer(kRelied, _countof(kRelied));
+#else
 		const StockRange* const changed = FirstNotStock(kRelied, _countof(kRelied));
+#endif
 		if (!changed)
 			return true;
 		IDDrawSurface::OutptFmtTxt("[TntGuard] %s is no longer the stock code; this map file is not checked, "
@@ -384,7 +423,11 @@ namespace TntGuard
 		// Nothing is certified against limits that may no longer describe the code: if any of the
 		// engine arithmetic TntFile.h models has changed, the guard stays out of the way and says so,
 		// rather than passing files it can no longer vouch for.
+#if HARDWARE_RENDERER_ENABLE
+		if (const StockRange* const changed = FirstNotStockWithRenderer(kRelied, _countof(kRelied)))
+#else
 		if (const StockRange* const changed = FirstNotStock(kRelied, _countof(kRelied)))
+#endif
 		{
 			IDDrawSurface::OutptFmtTxt("[TntGuard] DISABLED: %s is not the stock code; a damaged or malicious "
 				"map file can still crash the game", changed->what);

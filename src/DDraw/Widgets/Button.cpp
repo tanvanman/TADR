@@ -2,10 +2,11 @@
 #include "../DialogBase.h"
 
 Button::Button(int x, int y, LPDIRECTDRAWSURFACE skin, int initialState, int numStates, bool depressable,
-	const std::vector<std::string>& stateLabels, const std::string& registryKey, std::function<void(int)> onStateChange) :
+	const std::vector<std::string>& stateLabels, const std::string& registryKey, std::function<void(int)> onStateChange, int skinStates) :
 	Widget(x, y, 16, 16),
 	m_stateLabels(stateLabels),
 	m_numStates(numStates),
+	m_skinStates(skinStates > 0 ? skinStates : numStates),
 	m_state(initialState),
 	m_depressed(false),
 	m_onStateChange(onStateChange),
@@ -19,7 +20,7 @@ Button::Button(int x, int y, LPDIRECTDRAWSURFACE skin, int initialState, int num
 	if (skin->GetSurfaceDesc(&surfaceDesc) == ERROR_SUCCESS)
 	{
 		m_skinWidth = surfaceDesc.dwWidth;
-		m_width = surfaceDesc.dwWidth / (m_numStates + depressable);
+		m_width = surfaceDesc.dwWidth / (m_skinStates + depressable);
 		m_height = surfaceDesc.dwHeight;
 	}
 }
@@ -72,11 +73,11 @@ void Button::DoDraw(DialogBase* dialog)
 
 	if (m_depressed || m_disabled)
 	{
-		xofs = m_numStates * m_width;
+		xofs = m_skinStates * m_width;
 	}
 	if (xofs > m_skinWidth - m_width)
 	{
-		xofs = m_state * m_width;
+		xofs = (m_numStates > m_skinStates ? 0 : m_state) * m_width;
 	}
 	if (xofs <= m_skinWidth - m_width)
 	{

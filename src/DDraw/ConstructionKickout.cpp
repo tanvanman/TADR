@@ -1,4 +1,5 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "ConstructionKickout.h"
 
 #include "dialog.h"
@@ -202,7 +203,7 @@ bool ConstructionKickout::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPAR
 
 bool ConstructionKickout::IsKickoutOverrideKeyPressed()
 {
-	return GetAsyncKeyState(((Dialog*)LocalShare->Dialog)->GetClickSnapOverrideKey()) & 0x8000;
+	return DisplayFrontend::GetAsyncKeyState(((Dialog*)LocalShare->Dialog)->GetClickSnapOverrideKey()) & 0x8000;
 }
 
 bool ConstructionKickout::IsUnitBeingKickedOut(UnitStruct* unit)

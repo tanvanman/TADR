@@ -1,3 +1,8 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include <vector>
@@ -85,7 +90,7 @@ UnicodeSupport::UnicodeSupport(LPCSTR FontName, DWORD Color, DWORD Background, B
 		return ;
 	}
 
-	UnicodeYellowFont= CreateFontA ( 
+	UnicodeYellowFont= DisplayFrontend::CreateFontA ( 
 		12,                                                 //   nHeight 
 		0,                                                   //   nWidth 
 		0,                                                   //   nEscapement 
@@ -459,6 +464,10 @@ BOOL UnicodeSupport::UnicodeDrawTextA (OFFSCREEN * OFFSCREEN_Ptr, char * Str_cst
 		
 		if (TRUE==UnicodeValid)
 		{//only drawText when shall using unicode
+#if HARDWARE_RENDERER_ENABLE
+			if (HardwareFrameBridge::TracksPixels(OFFSCREEN_Ptr->lpSurface, OFFSCREEN_Ptr->lPitch))
+				HardwareFrameBridge::RejectCandidate("unicode-GDI-full-copy");
+#endif
 			
 			if (IsIDDrawLost())
 			{
@@ -621,6 +630,7 @@ bool UnicodeSupport::Blt (LPDIRECTDRAWSURFACE DescSurface)
 		DDBLTFX ddbltfx;
 		DDRAW_INIT_STRUCT( ddbltfx);
 		ddbltfx.ddckSrcColorkey.dwColorSpaceLowValue= ImeSurfaceBackground;
+		ddbltfx.ddckSrcColorkey.dwColorSpaceHighValue= ImeSurfaceBackground;
 
 		RECT Src;
 
@@ -681,7 +691,7 @@ BOOL CALLBACK UAVW_EnumProc (HWND hwnd, LPARAM lParam)
 			VisibleWnd tmp;
 			tmp.hdc= GetWindowDC ( hwnd);
 			tmp.hwnd= hwnd;
-			GetWindowRect ( hwnd, &(tmp.rect));
+			DisplayFrontend::GetWindowRect ( hwnd, &(tmp.rect));
 			if ((0!=(tmp.rect.right- tmp.rect.left))
 				&&(0!=(tmp.rect.bottom- tmp.rect.top)))
 			{
@@ -901,7 +911,7 @@ void UnicodeSupport::SendStr (char * InputStrBuf)
 {
 	for (int i= 0; 0!=InputStrBuf[i]; ++i)
 	{
-		SendMessageA ( *reinterpret_cast<HWND *>(0x51F320+ 0x0040), WM_CHAR, InputStrBuf[i], 0);
+		DisplayFrontend::SendMessageA ( *reinterpret_cast<HWND *>(0x51F320+ 0x0040), WM_CHAR, InputStrBuf[i], 0);
 	}
 }
 

@@ -65,6 +65,7 @@ public:
 	LONG ReadTAReg_Str (LPTSTR lpValueName, LPCSTR Data, DWORD Strlen);
 
 	unsigned int GetIniCrc (void);
+	const char* IniPath() const { return IniFilePath_cstr; }
 	
 	LPCSTR FindRegStr (LPSTR Name_cstrp, LPCSTR Default);
 	DWORD FindRegDword (LPSTR Name_cstrp, DWORD Default);

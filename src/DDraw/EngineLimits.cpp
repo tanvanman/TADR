@@ -588,3 +588,8 @@ bool EngineLimits::IsInstalled()
 {
 	return s_installed;
 }
+
+const void* EngineLimits::ExplosionPool()
+{
+	return &s_explosionPool;
+}

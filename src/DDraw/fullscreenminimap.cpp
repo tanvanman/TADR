@@ -2,6 +2,10 @@
 // 	.text:0048363A 0B4 8B 03                                                           mov     eax, [ebx]
 // .text:0048363C 0B4 3D 20 10 00 00                                                  cmp     eax, 4128
 #include "config.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#include "ModelRenderer.h"
+#endif
 #include "oddraw.h"
 
 
@@ -641,6 +645,9 @@ void FullScreenMinimap::LockBlit_MEGA (LPVOID lpSurfaceMem, int dwWidth,int dwHe
 
 		if (TAInGame==DataShare->TAProgress)
 		{
+#if HARDWARE_RENDERER_ENABLE
+			HardwareFrameBridge::RejectCandidate("active-megamap");
+#endif
 			TAStuff->LockBlit_MEGA ( lpSurfaceMem, dwWidth, dwHeight, lPitch);
 		}
 	}
@@ -658,6 +665,9 @@ void FullScreenMinimap::LockBlit_TA (LPVOID lpSurfaceMem, int dwWidth,int dwHeig
 		}
 		if (TAInGame==DataShare->TAProgress)
 		{
+#if HARDWARE_RENDERER_ENABLE
+			HardwareFrameBridge::RejectCandidate("active-megamap");
+#endif
 			TAStuff->LockBlit_TA ( lpSurfaceMem, dwWidth, dwHeight, lPitch);
 		}
 	}
@@ -768,12 +778,18 @@ bool FullScreenMinimap::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM
 
 void FullScreenMinimap::EnterMegaMap ()
 {
+#if HARDWARE_RENDERER_ENABLE
+	ModelRenderer::ViewportCovered(true);
+#endif
 	Blit_b= TRUE;
 
 
 }
 void FullScreenMinimap::QuitMegaMap ( )
 {
+#if HARDWARE_RENDERER_ENABLE
+	ModelRenderer::ViewportCovered(false);
+#endif
 	Blit_b= FALSE;
 }
 
