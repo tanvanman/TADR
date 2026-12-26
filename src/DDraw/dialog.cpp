@@ -1,4 +1,10 @@
 #include "config.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "DisplayBackend/FrontendWinApi.h"
+#include "ModelOptions.h"
+#include "HardwareFrameBridge.h"
+#include "DisplayBackend/OwnedSettings.h"
+#endif
 #include "Dialog.h"
 
 #include "cincome.h"
@@ -24,6 +30,29 @@
 #include <stdio.h>
 #include <algorithm>
 
+struct Dialog::DisplayControls
+{
+#if HARDWARE_RENDERER_ENABLE
+	std::shared_ptr<Button> gpuModelsButton;
+	std::shared_ptr<Button> modelAAButton;
+	std::shared_ptr<Button> modelSmoothButton;
+	std::shared_ptr<Button> displayMode;
+	std::shared_ptr<Button> displayScaling;
+	std::shared_ptr<Button> displayBackend;
+	std::shared_ptr<Button> displayFilter;
+	std::shared_ptr<Button> displayVsync;
+	std::shared_ptr<Button> displayBorder;
+	std::shared_ptr<Button> lockCursorButton;
+	std::shared_ptr<Button> adjMouseButton;
+	std::shared_ptr<IntegerField> displayWidth;
+	std::shared_ptr<IntegerField> displayHeight;
+	std::shared_ptr<Label> displayStatus;
+	LPDIRECTDRAWSURFACE lpStagedButton5 = nullptr;
+	LPDIRECTDRAWSURFACE lpStagedButton6 = nullptr;
+	bool applyPending = false;
+#endif
+};
+
 Dialog::Dialog(BOOL Vidmem_a)
     : DialogBase(Vidmem_a, DialogWidth, DialogHeight, ROW_HEIGHT)
 {
@@ -33,6 +62,56 @@ Dialog::Dialog(BOOL Vidmem_a)
     lpStyleSelector = CreateSurfPCXResource(18, Vidmem_a);
     lpViewSelector = CreateSurfPCXResource(19, Vidmem_a);
 	lpStagedButton3 = CreateSurfPCXResource(6,  Vidmem_a);
+#if HARDWARE_RENDERER_ENABLE
+	m_display = std::make_unique<DisplayControls>();
+	{
+		LPDIRECTDRAW taDD = (LPDIRECTDRAW)LocalShare->TADirectDraw;
+		auto makeStaged = [&](int stages) -> LPDIRECTDRAWSURFACE {
+			DDSURFACEDESC ddsd;
+			DDRAW_INIT_STRUCT(ddsd);
+			ddsd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+			ddsd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+			ddsd.dwWidth = (stages + 1) * 120;
+			ddsd.dwHeight = 20;
+			LPDIRECTDRAWSURFACE surf = nullptr;
+			if (taDD && taDD->CreateSurface(&ddsd, &surf, NULL) == DD_OK)
+				return surf;
+			return nullptr;
+		};
+		m_display->lpStagedButton5 = makeStaged(5);
+		m_display->lpStagedButton6 = makeStaged(6);
+		auto fillStaged = [](LPDIRECTDRAWSURFACE src, LPDIRECTDRAWSURFACE dst, int stages) {
+			if (!src || !dst || stages < 2) return;
+			const int pitch = stages >= 6 ? 8 : 9;
+			for (int s = 0; s < stages; ++s) {
+				const int fx = s * 120;
+				RECT rSrc = { 0, 0, 120, 20 }, rDst = { fx, 0, fx + 120, 20 };
+				dst->Blt(&rDst, src, &rSrc, DDBLT_WAIT, nullptr);
+				RECT rBgSrc = { 24, 2, 73, 18 }, rBgDst = { fx + 68, 2, fx + 117, 18 };
+				dst->Blt(&rBgDst, src, &rBgSrc, DDBLT_WAIT, nullptr);
+				for (int i = 0; i < stages; ++i) {
+					const int lx = 109 - (stages - 1 - i) * pitch;
+					RECT rLit = (i == s) ? RECT{ 91, 3, 99, 18 } : RECT{ 100, 3, 108, 18 };
+					RECT rOut = { fx + lx, 3, fx + lx + 8, 18 };
+					dst->Blt(&rOut, src, &rLit, DDBLT_WAIT, nullptr);
+				}
+			}
+			const int dfx = stages * 120;
+			RECT rDepSrc = { 360, 0, 480, 20 }, rDepDst = { dfx, 0, dfx + 120, 20 };
+			dst->Blt(&rDepDst, src, &rDepSrc, DDBLT_WAIT, nullptr);
+			RECT rDepBgSrc = { 384, 2, 433, 18 }, rDepBgDst = { dfx + 68, 2, dfx + 117, 18 };
+			dst->Blt(&rDepBgDst, src, &rDepBgSrc, DDBLT_WAIT, nullptr);
+			for (int i = 0; i < stages; ++i) {
+				const int lx = 109 - (stages - 1 - i) * pitch;
+				RECT rOff = { 100, 3, 108, 18 };
+				RECT rOut = { dfx + lx, 3, dfx + lx + 8, 18 };
+				dst->Blt(&rOut, src, &rOff, DDBLT_WAIT, nullptr);
+			}
+		};
+		fillStaged(lpStagedButton3, m_display->lpStagedButton5, 5);
+		fillStaged(lpStagedButton3, m_display->lpStagedButton6, 6);
+	}
+#endif
 	lpCheckBox      = CreateSurfPCXResource(10, Vidmem_a);
 	lpStagedButton1 = CreateSurfPCXResource(11, Vidmem_a);
 
@@ -44,6 +123,11 @@ Dialog::Dialog(BOOL Vidmem_a)
 
 	ReadPos();
 	ReadSettings();
+#if HARDWARE_RENDERER_ENABLE
+    ModelOptions::SetGPU(m_display->gpuModelsButton->GetState() != 0);
+    ModelOptions::SetAA(m_display->modelAAButton->GetState());
+    ModelOptions::SetSmooth(m_display->modelSmoothButton->GetState() != 0);
+#endif
     UpdateEconomyControls();
     SelectPage(Controls);
 
@@ -56,6 +140,10 @@ Dialog::Dialog(BOOL Vidmem_a)
 // All profiles use this one control definition and the same saved settings.
 // Capability flags omit unsupported controls; there is no second flat layout.
 #define PAGE_ROW(n) (34 + (n) * 22)
+#if HARDWARE_RENDERER_ENABLE
+#define DISPLAY_CHECK_ROW(n) (34 + (n) * 20)
+#define DISPLAY_BAR_ROW(n)   (106 + (n) * 20)
+#endif
 
 void Dialog::AddControl(Page page, const std::shared_ptr<Widget>& widget)
 {
@@ -66,10 +154,31 @@ void Dialog::AddControl(Page page, const std::shared_ptr<Widget>& widget)
 void Dialog::BuildControls()
 {
     m_widgets.push_back(std::make_shared<Label>(16, 10, "OPTIONS"));
+#if HARDWARE_RENDERER_ENABLE
+    const char* names[] = { "Controls", "Units", "Resources", "Display" };
+#else
     const char* names[] = { "Controls", "Units", "Resources" };
-    for (int page = Controls; page < PageCount; ++page)
+#endif
+    for (int page = Controls; page < ActivePageCount; ++page)
         m_widgets.push_back(std::make_shared<TabButton>(8, 32 + page * 40, lpMenuButton,
             names[page], [this, page]() { return m_page == page; }, [this, page]() { SelectPage(page); }));
+#if HARDWARE_RENDERER_ENABLE
+    BuildDisplayControls();
+    AddControl(Rendering, std::make_shared<Label>(132, 10, "DISPLAY"));
+    AddControl(Rendering, m_display->gpuModelsButton = std::make_shared<Button>(132, DISPLAY_CHECK_ROW(0), lpCheckBox,
+        ModelOptions::GPU() ? 1 : 0, 2, false, std::vector<std::string>(), "GpuUnitModels",
+        [](int value) { ModelOptions::SetGPU(value != 0); }));
+    AddControl(Rendering, std::make_shared<Label>(156, DISPLAY_CHECK_ROW(0), "Hardware models (off uses original CPU renderer)"));
+    AddControl(Rendering, m_display->modelSmoothButton = std::make_shared<Button>(132, DISPLAY_CHECK_ROW(1), lpCheckBox,
+        ModelOptions::Smooth() ? 1 : 0, 2, false, std::vector<std::string>(), "GpuModelInterpolation",
+        [](int value) { ModelOptions::SetSmooth(value != 0); }));
+    AddControl(Rendering, std::make_shared<Label>(156, DISPLAY_CHECK_ROW(1), "Interpolate animation and movement"));
+    AddControl(Rendering, std::make_shared<Label>(132, DISPLAY_BAR_ROW(4), "Model edge antialiasing"));
+    AddControl(Rendering, m_display->modelAAButton = std::make_shared<Button>(376, DISPLAY_BAR_ROW(4),
+        m_display->lpStagedButton5 ? m_display->lpStagedButton5 : lpStagedButton3, ModelOptions::AA(), 5, true,
+        std::vector<std::string>{"Off", "2x", "4x", "8x", "16x"}, "GpuModelAALevel",
+        [](int value) { ModelOptions::SetAA(value); }, m_display->lpStagedButton5 ? 5 : 3));
+#endif
     AddControl(Controls, std::make_shared<Label>(132, 10, "CONTROLS"));
     AddControl(Units, std::make_shared<Label>(132, 10, "CONSTRUCTION UNITS"));
     AddControl(Economy, std::make_shared<Label>(132, 10, "ALLIED RESOURCE BARS"));
@@ -119,12 +228,15 @@ void Dialog::BuildControls()
 #endif
     AddControl(Controls, m_chatBackdropButton = std::make_shared<Button>(322, 190, lpCheckBox, 0, 2, false, std::vector<std::string>(), "ChatBackdrop"));
     AddControl(Controls, std::make_shared<Label>(342, 190, "Accessible Chat"));
+#if !HARDWARE_RENDERER_ENABLE
     AddControl(Controls, m_vsyncButton = std::make_shared<Button>(322, 212, lpCheckBox, 0, 2, false, std::vector<std::string>(), "VSync"));
     AddControl(Controls, std::make_shared<Label>(342, 212, "VSync"));
+#endif
 #if ALLIED_BUILD_QUEUE_ENABLE
-    AddControl(Controls, m_showAlliedBuildQueuesButton = std::make_shared<Button>(322, 234, lpCheckBox,
+    const int allyQueuesY = HARDWARE_RENDERER_ENABLE ? 212 : 234;
+    AddControl(Controls, m_showAlliedBuildQueuesButton = std::make_shared<Button>(322, allyQueuesY, lpCheckBox,
         1, 2, false, std::vector<std::string>(), "ShowAlliedBuildQueues"));
-    AddControl(Controls, std::make_shared<Label>(342, 234, "Show ally queues"));
+    AddControl(Controls, std::make_shared<Label>(342, allyQueuesY, "Show ally queues"));
 #endif
 
     AddControl(Units, m_buildMenuRotationOverlayButton = std::make_shared<Button>(132, 34, lpCheckBox,
@@ -192,24 +304,30 @@ void Dialog::BuildControls()
     { if (LocalShare->Income) static_cast<CIncome*>(LocalShare->Income)->ResetEconomyPositions(); }));
 #endif
     m_widgets.push_back(m_okButton = std::make_shared<TabButton>(8, 272, lpMenuButton, "OK", []() { return false; }, [this]()
-    { SetAll(); HideDialog(); }));
+    {
+#if HARDWARE_RENDERER_ENABLE
+        ApplyDisplayControls(true);
+#else
+        SetAll(); HideDialog();
+#endif
+    }));
     auto previousPage = std::make_shared<Button>(400, 288, lpPagePrevious, 0, 1, true,
-        std::vector<std::string>(), "", [this](int) { PlaySound_Effect("nextbuildmenu", 0); SelectPage((m_page + PageCount - 1) % PageCount); });
+        std::vector<std::string>(), "", [this](int) { PlaySound_Effect("nextbuildmenu", 0); SelectPage((m_page + ActivePageCount - 1) % ActivePageCount); });
     previousPage->m_colourKey = 9;
     m_widgets.push_back(previousPage);
     auto nextPage = std::make_shared<Button>(450, 288, lpPageNext, 0, 1, true,
-        std::vector<std::string>(), "", [this](int) { PlaySound_Effect("nextbuildmenu", 0); SelectPage((m_page + 1) % PageCount); });
+        std::vector<std::string>(), "", [this](int) { PlaySound_Effect("nextbuildmenu", 0); SelectPage((m_page + 1) % ActivePageCount); });
     nextPage->m_colourKey = 9;
     m_widgets.push_back(nextPage);
 }
 
 void Dialog::SelectPage(int page)
 {
-    if (page < 0 || page >= PageCount) page = Controls;
+    if (page < 0 || page >= ActivePageCount) page = Controls;
     for (auto& widget : m_widgets) widget->CancelInteraction();
     Move = false;
     m_page = page;
-    for (int group = Controls; group < PageCount; ++group)
+    for (int group = Controls; group < ActivePageCount; ++group)
         for (auto& widget : m_pages[group]) widget->m_hidden = group != page;
 }
 
@@ -249,6 +367,15 @@ Dialog::~Dialog()
     if (lpViewSelector) lpViewSelector->Release();
 	if(lpStagedButton3)
 		lpStagedButton3->Release();
+#if HARDWARE_RENDERER_ENABLE
+	if (m_display)
+	{
+		if (m_display->lpStagedButton5)
+			m_display->lpStagedButton5->Release();
+		if (m_display->lpStagedButton6)
+			m_display->lpStagedButton6->Release();
+	}
+#endif
 	if(lpCheckBox)
 		lpCheckBox->Release();
 	if(lpStagedButton1)
@@ -278,6 +405,10 @@ void Dialog::ShowDialog()
     posX = ((*TAProgramStruct_PtrPtr)->ScreenWidth - DialogWidth) / 2;
     posY = ((*TAProgramStruct_PtrPtr)->ScreenHeight - DialogHeight) / 2;
 	CorrectPos(); //make sure dialog is inside screen
+#if HARDWARE_RENDERER_ENABLE
+	SyncRenderingControls();
+	SyncDisplayControls();
+#endif
 	RestoreAll ( );
 	RenderDialog();
 	m_visible = true;
@@ -332,6 +463,13 @@ void Dialog::BlitDialog(LPDIRECTDRAWSURFACE DestSurf)
 		SetAll();
 		FirstBlit = false;
 	}
+#if HARDWARE_RENDERER_ENABLE
+	if (m_visible)
+	{
+		if (m_display && m_display->applyPending) PollDisplayApply();
+		SyncRenderingControls();
+	}
+#endif
 	DialogBase::BlitDialog(DestSurf);
 }
 
@@ -355,6 +493,42 @@ void Dialog::RestoreAll()
     RestoreFromPCX(18, lpStyleSelector);
     RestoreFromPCX(19, lpViewSelector);
 	RestoreFromPCX(6,  lpStagedButton3);
+#if HARDWARE_RENDERER_ENABLE
+	auto rebuildStaged = [](LPDIRECTDRAWSURFACE src, LPDIRECTDRAWSURFACE dst, int stages) {
+		if (!src || !dst || stages < 2) return;
+		dst->Restore();
+		const int pitch = stages >= 6 ? 8 : 9;
+		for (int s = 0; s < stages; ++s) {
+			const int fx = s * 120;
+			RECT rSrc = { 0, 0, 120, 20 }, rDst = { fx, 0, fx + 120, 20 };
+			dst->Blt(&rDst, src, &rSrc, DDBLT_WAIT, nullptr);
+			RECT rBgSrc = { 24, 2, 73, 18 }, rBgDst = { fx + 68, 2, fx + 117, 18 };
+			dst->Blt(&rBgDst, src, &rBgSrc, DDBLT_WAIT, nullptr);
+			for (int i = 0; i < stages; ++i) {
+				const int lx = 109 - (stages - 1 - i) * pitch;
+				RECT rLit = (i == s) ? RECT{ 91, 3, 99, 18 } : RECT{ 100, 3, 108, 18 };
+				RECT rOut = { fx + lx, 3, fx + lx + 8, 18 };
+				dst->Blt(&rOut, src, &rLit, DDBLT_WAIT, nullptr);
+			}
+		}
+		const int dfx = stages * 120;
+		RECT rDepSrc = { 360, 0, 480, 20 }, rDepDst = { dfx, 0, dfx + 120, 20 };
+		dst->Blt(&rDepDst, src, &rDepSrc, DDBLT_WAIT, nullptr);
+		RECT rDepBgSrc = { 384, 2, 433, 18 }, rDepBgDst = { dfx + 68, 2, dfx + 117, 18 };
+		dst->Blt(&rDepBgDst, src, &rDepBgSrc, DDBLT_WAIT, nullptr);
+		for (int i = 0; i < stages; ++i) {
+			const int lx = 109 - (stages - 1 - i) * pitch;
+			RECT rOff = { 100, 3, 108, 18 };
+			RECT rOut = { dfx + lx, 3, dfx + lx + 8, 18 };
+			dst->Blt(&rOut, src, &rOff, DDBLT_WAIT, nullptr);
+		}
+	};
+	if (m_display)
+	{
+		rebuildStaged(lpStagedButton3, m_display->lpStagedButton5, 5);
+		rebuildStaged(lpStagedButton3, m_display->lpStagedButton6, 6);
+	}
+#endif
 	RestoreFromPCX(10, lpCheckBox);
 	RestoreFromPCX(11, lpStagedButton1);
 
@@ -365,10 +539,22 @@ void Dialog::RestoreAll()
 bool Dialog::Message(HWND WinProchWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
 	if (DataShare->TAProgress == TAInGame && Msg == WM_KEYDOWN && wParam == VK_F2 &&
+#if HARDWARE_RENDERER_ENABLE
+		(DisplayFrontend::GetAsyncKeyState(VK_CONTROL) & 0x8000))
+#else
 		(GetAsyncKeyState(VK_CONTROL) & 0x8000))
+#endif
 	{
 		if (lParam & (1L << 30)) return true;
-		if (m_visible) { SetAll(); HideDialog(); } else ShowDialog();
+		if (m_visible)
+		{
+#if HARDWARE_RENDERER_ENABLE
+			ApplyDisplayControls(true);
+#else
+			SetAll(); HideDialog();
+#endif
+		}
+		else ShowDialog();
 		return true;
 	}
 	if (!m_visible) return false;
@@ -377,14 +563,18 @@ bool Dialog::Message(HWND WinProchWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 	{
 		if (Msg == WM_KEYDOWN && wParam == VK_ESCAPE)
 		{ SetAll(); HideDialog(); return true; }
+#if HARDWARE_RENDERER_ENABLE
+        if (!EditingField() && !(DisplayFrontend::GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(DisplayFrontend::GetAsyncKeyState(VK_MENU) & 0x8000))
+#else
         if (!EditingField() && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000))
+#endif
         {
             if ((Msg == WM_KEYDOWN || Msg == WM_KEYUP) && (wParam == VK_OEM_COMMA || wParam == VK_OEM_PERIOD))
             {
                 if (Msg == WM_KEYDOWN && !(lParam & (1L << 30)))
                 {
                     PlaySound_Effect("nextbuildmenu", 0);
-                    SelectPage((m_page + (wParam == VK_OEM_COMMA ? PageCount - 1 : 1)) % PageCount);
+                    SelectPage((m_page + (wParam == VK_OEM_COMMA ? ActivePageCount - 1 : 1)) % ActivePageCount);
                 }
                 return true;
             }
@@ -496,6 +686,16 @@ bool Dialog::GetNewResourceBarsEnabled()
 }
 
 
+#if HARDWARE_RENDERER_ENABLE
+void Dialog::SyncRenderingControls()
+{
+    if (!m_display) return;
+    if (m_display->gpuModelsButton) m_display->gpuModelsButton->SetState(ModelOptions::GPU() ? 1 : 0);
+    if (m_display->modelAAButton) m_display->modelAAButton->SetState(ModelOptions::AA());
+    if (m_display->modelSmoothButton) m_display->modelSmoothButton->SetState(ModelOptions::Smooth() ? 1 : 0);
+}
+#endif
+
 void Dialog::SetAll()
 {
 	CIncome *Income = (CIncome*)LocalShare->Income;
@@ -507,7 +707,11 @@ void Dialog::SetAll()
 	IDDrawSurface *SurfClass = (IDDrawSurface*)LocalShare->DDrawSurfClass;
 	if (SurfClass)
 	{
+#if HARDWARE_RENDERER_ENABLE
+		SurfClass->Set(false); // owned display thread provides the selected sync/cap
+#else
 		SurfClass->Set (m_vsyncButton->GetState());
+#endif
 	}
 	
 #if TA_HOOK_ENABLE
@@ -734,3 +938,134 @@ int __stdcall PressInOption (PInlineX86StackBuffer X86StrackBuffer)
     ((Dialog*)LocalShare->Dialog)->HideDialog();
 	return 0;
 }
+
+#if HARDWARE_RENDERER_ENABLE
+namespace {
+// These controls persist atomically in the TDraw INI, independently of the
+// existing per-widget registry settings and the legacy wrapper's ddraw.ini.
+class DisplayButton : public Button {
+public: using Button::Button;
+ void RegistryRead(HKEY) override {} void RegistryWrite(HKEY) override {}
+};
+class DisplayInteger : public IntegerField {
+public: using IntegerField::IntegerField;
+ void RegistryRead(HKEY) override {} void RegistryWrite(HKEY) override {}
+};
+}
+void Dialog::BuildDisplayControls()
+{
+ TDrawDisplaySettings s = { sizeof(s), TDRAW_DISPLAY_SETTINGS_ABI };
+ TDrawOwnedDisplayGetSettings(&s, nullptr);
+ auto check = [&](int x, int row, const char* label, bool value) {
+  auto b = std::make_shared<DisplayButton>(x, DISPLAY_CHECK_ROW(row), lpCheckBox, value ? 1 : 0, 2, false, std::vector<std::string>(), "");
+  AddControl(Rendering, b);
+  AddControl(Rendering, std::make_shared<Label>(x + 24, DISPLAY_CHECK_ROW(row), label));
+  return b;
+ };
+ m_display->displayVsync = check(132, 2, "VSync", s.vsync != FALSE);
+ m_display->displayBorder = check(328, 2, "Window border", s.border != FALSE);
+ auto choice = [&](int row, const char* label, int value, const std::vector<std::string>& labels) {
+  AddControl(Rendering, std::make_shared<Label>(132, DISPLAY_BAR_ROW(row), label));
+  int count = int(labels.size());
+  LPDIRECTDRAWSURFACE skin = lpStagedButton3; int skinStates = 3;
+  if (count == 2 && lpStyleSelector) { skin = lpStyleSelector; skinStates = 2; }
+  else if (count == 4 && lpViewSelector) { skin = lpViewSelector; skinStates = 4; }
+  else if (count == 5 && m_display->lpStagedButton5) { skin = m_display->lpStagedButton5; skinStates = 5; }
+  else if (count == 6 && m_display->lpStagedButton6) { skin = m_display->lpStagedButton6; skinStates = 6; }
+  auto b = std::make_shared<DisplayButton>(376, DISPLAY_BAR_ROW(row), skin, value, count, true, labels, "", std::function<void(int)>(), skinStates);
+  AddControl(Rendering, b);
+  return b;
+ };
+ m_display->displayBackend = choice(0, "Renderer", s.graphicsBackend, { "OpenGL", "Vulkan" });
+ m_display->displayMode = choice(1, "Output mode", s.mode, { "Windowed", "Borderless", "Exclusive", "Native" });
+ m_display->displayScaling = choice(2, "Image scaling", s.scaling, { "Stretch", "Aspect", "Integer" });
+ m_display->displayFilter = choice(3, "Scaling filter", s.shaderMode, { "Catmull", "Nearest", "Sharp", "Lanczos2", "Dedither", "Bilinear" });
+ AddControl(Rendering, std::make_shared<Label>(132, 212, "Window size"));
+ AddControl(Rendering, m_display->displayWidth = std::make_shared<DisplayInteger>(376, 212, 52, ROW_HEIGHT, s.width, 0, 8192, ""));
+ AddControl(Rendering, std::make_shared<Label>(432, 212, "x"));
+ AddControl(Rendering, m_display->displayHeight = std::make_shared<DisplayInteger>(444, 212, 52, ROW_HEIGHT, s.height, 0, 8192, ""));
+ AddControl(Rendering, m_display->displayStatus = std::make_shared<Label>(132, 242, "Apply or OK updates display & window settings."));
+ AddControl(Rendering, std::make_shared<TabButton>(132, 272, lpMenuButton, "Apply", []() { return false; }, [this]() { ApplyDisplayControls(false); }));
+ AddControl(Rendering, std::make_shared<Label>(244, 284, "Apply display & window"));
+ AddControl(Controls, m_display->lockCursorButton = std::make_shared<DisplayButton>(132, 212, lpCheckBox, s.lockCursor ? 1 : 0, 2, false, std::vector<std::string>(), ""));
+ AddControl(Controls, std::make_shared<Label>(152, 212, "Lock cursor to window"));
+ AddControl(Controls, m_display->adjMouseButton = std::make_shared<DisplayButton>(132, 234, lpCheckBox, s.adjMouse ? 1 : 0, 2, false, std::vector<std::string>(), ""));
+ AddControl(Controls, std::make_shared<Label>(152, 234, "Scale mouse speed"));
+}
+void Dialog::SyncDisplayControls()
+{
+ if (!m_display || !m_display->displayMode) return;
+ TDrawDisplaySettings s = { sizeof(s), TDRAW_DISPLAY_SETTINGS_ABI };
+ TDrawDisplaySettingsStatus status = { sizeof(status), TDRAW_DISPLAY_SETTINGS_ABI };
+ if (!TDrawOwnedDisplayGetSettings(&s, &status)) return;
+ m_display->displayMode->SetState(s.mode);
+ m_display->displayScaling->SetState(s.scaling);
+ m_display->displayVsync->SetState(s.vsync ? 1 : 0);
+ m_display->displayBorder->SetState(s.border ? 1 : 0);
+ m_display->displayWidth->m_value = s.width;
+ m_display->displayHeight->m_value = s.height;
+ m_display->displayBackend->SetState(s.graphicsBackend);
+ m_display->displayFilter->SetState(s.shaderMode);
+ if (m_display->lockCursorButton) m_display->lockCursorButton->SetState(s.lockCursor ? 1 : 0);
+ if (m_display->adjMouseButton) m_display->adjMouseButton->SetState(s.adjMouse ? 1 : 0);
+ const char* fallback = nullptr;
+ switch (status.backendFallback)
+ {
+ case TDRAW_VULKAN_RUNTIME_MISSING: fallback = "Vulkan runtime unavailable; using fallback renderer."; break;
+ case TDRAW_VULKAN_RUNTIME_INVALID: fallback = "Vulkan could not load the 32-bit runtime."; break;
+ case TDRAW_VULKAN_DEVICE_FAILED: fallback = "Vulkan could not start the GPU driver."; break;
+ case TDRAW_VULKAN_OUTPUT_FAILED: fallback = "Vulkan display failed to initialize."; break;
+ }
+ m_display->displayStatus->m_text = status.pending ? "Applying display settings..." :
+    status.lastError == ERROR_WRITE_FAULT ? "Display settings could not be saved." :
+    status.lastError ? "Display change failed. Previous settings restored." :
+    status.backendRestartRequired ? (status.activeBackend == TDRAW_BACKEND_VULKAN ?
+        "Vulkan active. Restart TA for OpenGL." : "OpenGL active. Restart TA for Vulkan.") :
+    fallback ? fallback :
+    status.activeBackend == TDRAW_BACKEND_VULKAN ?
+    "Active: Vulkan. Apply/OK updates display & window." :
+    "Active: OpenGL. Apply/OK updates display & window.";
+}
+void Dialog::PollDisplayApply()
+{
+ if (!m_display) return;
+ TDrawDisplaySettings current = { sizeof(current), TDRAW_DISPLAY_SETTINGS_ABI };
+ TDrawDisplaySettingsStatus status = { sizeof(status), TDRAW_DISPLAY_SETTINGS_ABI };
+ if (!TDrawOwnedDisplayGetSettings(&current, &status) || status.pending) return;
+ m_display->applyPending = false;
+ SyncDisplayControls();
+}
+void Dialog::ApplyDisplayControls(bool close)
+{
+ if (!m_display || !m_display->displayMode) { SetAll(); WriteSettings(); if (close) HideDialog(); return; }
+ TDrawDisplaySettings s = { sizeof(s), TDRAW_DISPLAY_SETTINGS_ABI };
+ s.mode = m_display->displayMode->GetState();
+ s.scaling = m_display->displayScaling->GetState();
+ s.maxfps = -1;
+ s.width = m_display->displayWidth->m_value;
+ s.height = m_display->displayHeight->m_value;
+ s.vsync = m_display->displayVsync->GetState() != 0;
+ s.border = m_display->displayBorder->GetState() != 0;
+ s.graphicsBackend = m_display->displayBackend->GetState();
+ s.shaderMode = m_display->displayFilter->GetState();
+ s.lockCursor = m_display->lockCursorButton ? (m_display->lockCursorButton->GetState() != 0) : TRUE;
+ s.adjMouse = m_display->adjMouseButton ? (m_display->adjMouseButton->GetState() != 0) : FALSE;
+ TDrawDisplaySettings current = { sizeof(current), TDRAW_DISPLAY_SETTINGS_ABI };
+ TDrawDisplaySettingsStatus status = { sizeof(status), TDRAW_DISPLAY_SETTINGS_ABI };
+ if (TDrawOwnedDisplayGetSettings(&current, &status) && !status.pending)
+ {
+  s.posX = current.posX; s.posY = current.posY;
+  if (s.mode == current.mode && s.scaling == current.scaling && s.maxfps == current.maxfps && s.width == current.width && s.height == current.height && s.vsync == current.vsync && s.border == current.border && s.graphicsBackend == current.graphicsBackend && s.shaderMode == current.shaderMode && s.lockCursor == current.lockCursor && s.adjMouse == current.adjMouse)
+  { SetAll(); WriteSettings(); if (close) HideDialog(); return; }
+ }
+ if (TDrawOwnedDisplayRequestSettings(&s))
+ {
+     SetAll();
+     WriteSettings();
+     m_display->applyPending = true;
+     m_display->displayStatus->m_text = "Applying display settings...";
+     if (close) HideDialog();
+ }
+ else m_display->displayStatus->m_text = GetLastError() == ERROR_INVALID_PARAMETER ? "Use a valid scaling filter and window size." : "Display is not ready; try again shortly.";
+}
+#endif

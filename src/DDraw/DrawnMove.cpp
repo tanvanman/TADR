@@ -1,4 +1,5 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 #include "DrawnMove.h"
 
@@ -68,7 +69,7 @@ namespace
     }
     bool KeyHeld() {
         const int key=formationKey.load();
-        return key != 0 && (GetAsyncKeyState(key) & 0x8000) != 0;
+        return key != 0 && (DisplayFrontend::GetAsyncKeyState(key) & 0x8000) != 0;
     }
     bool IsFormationKey(WPARAM vk) {
         const int key=formationKey.load();

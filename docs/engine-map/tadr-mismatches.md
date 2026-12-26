@@ -19,6 +19,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [13. A building read as an empty unit record](#13-a-building-read-as-an-empty-unit-record)
   - [14. The build list copied past its end](#14-the-build-list-copied-past-its-end)
   - [15. A stone read as a unit's shot](#15-a-stone-read-as-a-units-shot)
+  - [16. The pathfinder's weight, one count for every seat](#16-the-pathfinders-weight-one-count-for-every-seat)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
   - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
@@ -53,6 +54,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [10](#10-the-player-flags-as-a-delphi-set) | `TA_MemoryStructures.pas` | bit masks used as a Delphi set | **In the source only**\*: wrong flags read and written |
 | [11](#11-places-patched-twice) | `WeaponsExpand.pas`, `GUIEnhancements.pas`, `UnitLimit.pas` | overwrite patches of `tdraw.dll` | **In the source only**\*: a crash when weapons load, or no reload bars. The shipped recorder overwrites only the unit limit, which matters only if the ini doesn't set it |
 | [12](#12-harmless) | several | wrong names, unused declarations | No |
+| [16](#16-the-pathfinders-weight-one-count-for-every-seat) | `Pathfinder.cpp` | one search weight from every served seat's ready units; the exe keeps one per player | **Yes, for players**, in a skirmish or on a host with computer players: a human's group is searched at its computer players' weight |
 
 \* **The shipped recorder DLLs don't contain this code.** `compile.yml` packages `prebuilt/recorder`, none of whose seven DLLs held these addresses [MEASURED 2026-12-18, recorder 2026.11.4], and `src/Recorder416/dist`, whose DLLs hold the same addresses as those [MEASURED 2026-12-25]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from `src/Recorder`.
 
@@ -137,6 +139,14 @@ What is read there lies beyond the count and is never used. But where the block 
 When that unit is alive and its first weapon has an ID of 256 or more, the hook sends a `WeaponFiredExt` with that weapon in place of the stone. The receiver then has a shot of that unit, at a target made of the angle's low byte: most are refused as no unit, and the stone is lost there; the rest are played as a shot nobody fired.
 
 **Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), some stones of a shower are missing in the other players' games** [DISASSEMBLED + SOURCE 2026-12-24; not reproduced in a game]. With `EXTRA_WEAPONS_ENABLE 1` the hook knows the stones by the address their broadcast returns to, `0x49DFFB`, and lets them go. Fix: do that in every build.
+
+### 16. The pathfinder's weight, one count for every seat
+
+`Pathfinder.cpp`, the tick (`THE WEIGHT, by the tick's load`), counts the units ready in the tick over the blocks of every served player, types 1 to 3 (local human, local computer, remote human), and gives every search of the tick one weight from that count; only this machine's own units ever ask, a remote unit's ground proxy answering no (`0x44EFF0`). The exe keeps ten weights, one per player, each from that player's own slots examined (`0x40EBBF..0x40EC06`), and credits every player the same share of the budget (`0x40EC22..0x40EC85`) ([units.md](units.md), *The pathfinder*) [SOURCE + DISASSEMBLED 2026-12-22]. TADR grades by the tick's load, one weight for all; the exe by how far its budget got round each player's own slots in 150 calls.
+
+The limits are TADR's own. Without `PATHFIND_QUIET_200_ENABLE` there are the exe's three levels: the base weight up to 4 units ready, 3 times up to 64, 6 times above. At 3 times, units of a group of 5 or more on open ground swing left and right on the way and arrive later, where the exe's scheduler walks them straight [MEASURED 2026-12-22 and 2026-12-25, in game]. With the switch (Escalation) there are two: the base weight up to 200, 4 times above [MEASURED 2026-12-25: no unit of groups of 5 to 100 on open ground zigzags; on one stretch of rough ground, fewer of a 48-unit group have arrived after 94 s than under the exe's scheduler, 35 to 37 against 44, cause unknown].
+
+**Verdict: in a skirmish, or on a host with computer players, a human's small group can still be searched at a higher weight, from its computer players' load.** How often that happens in a real game is not measured.
 
 ## In the recorder's source
 

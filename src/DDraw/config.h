@@ -223,8 +223,9 @@
 //     cosines and sines, and the C runtime's _hypot (0x4FB440) with one
 //     control-word switch each way, each result the engine's bit for bit.
 // All but the pathfinder give the engine's results exactly; the pathfinder changes
-// only when this machine's own units are searched, as each machine searches for its
-// own players' units alone and sends their moves. So none of these desyncs a
+// only when this machine's own units are searched and at which weight
+// (PATHFIND_QUIET_200_ENABLE), as each machine searches for its own players' units
+// alone and sends their moves. So none of these desyncs a
 // peer without them. Every config_*.h must define it explicitly as 0 or 1
 // (CONTRIBUTING.md: no fallback here).
 //
@@ -233,6 +234,24 @@
 #endif
 #if FAST_SIMULATION_ENABLE != 0 && FAST_SIMULATION_ENABLE != 1
 #error "FAST_SIMULATION_ENABLE must be 0 or 1"
+#endif
+
+//
+// PATHFIND_QUIET_200_ENABLE -- Pathfinder.cpp: a tick's paths are searched at the base weight while up to 200
+// units want one, and at 4 times it above. Without it: at the base weight up to 4 units, at 3 times up to 64,
+// at 6 times above. A higher weight makes a search cheaper and its path worse: at 3 times, units of a group of
+// 5 or more on open ground swing left and right on the way. It changes unit paths, so it is a switch; each
+// machine searches only for its own players' units and sends their moves. Every config_*.h must define it
+// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+//
+#ifndef PATHFIND_QUIET_200_ENABLE
+#error "config_*.h must define PATHFIND_QUIET_200_ENABLE"
+#endif
+#if PATHFIND_QUIET_200_ENABLE != 0 && PATHFIND_QUIET_200_ENABLE != 1
+#error "PATHFIND_QUIET_200_ENABLE must be 0 or 1"
+#endif
+#if PATHFIND_QUIET_200_ENABLE && !FAST_SIMULATION_ENABLE
+#error "PATHFIND_QUIET_200_ENABLE requires FAST_SIMULATION_ENABLE 1 -- it is a rule of the pathfinder that switch installs."
 #endif
 
 //
@@ -750,6 +769,16 @@
 #error "STALE_ATTACKER_GUARD_ENABLE must be 0 or 1"
 #endif
 
+// TdfGuard.h: TDF, FBI, OTA and GUI files are read by TADR's own parser. It gives the tree the engine's
+// gives, checksums included, so a lobby may mix builds; only a value mended in a damaged file can differ,
+// and the maxdamage of a few types that have no script and are never made.
+#ifndef TDF_GUARD_ENABLE
+#error "config_*.h must define TDF_GUARD_ENABLE"
+#endif
+#if TDF_GUARD_ENABLE != 0 && TDF_GUARD_ENABLE != 1
+#error "TDF_GUARD_ENABLE must be 0 or 1"
+#endif
+
 // CommanderInitialSync.h: eliminates initial remote commander flashing, wrong spawn placement,
 // and first-sync-cycle movement corruption in multiplayer games and replays. Buffers state-6-only
 // packets that arrive during state-5 loading, initializes the starting remote commander complete
@@ -761,4 +790,14 @@
 #endif
 #if COMMANDER_INITIAL_SYNC_ENABLE != 0 && COMMANDER_INITIAL_SYNC_ENABLE != 1
 #error "COMMANDER_INITIAL_SYNC_ENABLE must be 0 or 1"
+#endif
+
+// Embedded display backend (OwnedDisplay) and native Vulkan 3D hardware renderer (with OpenGL/CPU
+// fallback), configured from the Ctrl+F2 Display tab. Display-only; changes no simulation state.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef HARDWARE_RENDERER_ENABLE
+#error "config_*.h must define HARDWARE_RENDERER_ENABLE"
+#endif
+#if HARDWARE_RENDERER_ENABLE != 0 && HARDWARE_RENDERER_ENABLE != 1
+#error "HARDWARE_RENDERER_ENABLE must be 0 or 1"
 #endif

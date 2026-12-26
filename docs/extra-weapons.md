@@ -3,7 +3,7 @@
 https://github.com/user-attachments/assets/c4df59a4-0c18-489d-a78a-868914774f5f
 
 *A tank with nine weapons, made for the film and part of no mod, in a build with
-`EXTRA_WEAPONS_ENABLE 1` and the Vulkan renderer of pull request #102. The feature is off in every
+`EXTRA_WEAPONS_ENABLE 1`, drawn by the Vulkan renderer. The feature is off in every
 mod's build for now. Besides `Weapon4=` a weapon needs its functions in the unit's script:
 [below](#in-the-units-script).*
 

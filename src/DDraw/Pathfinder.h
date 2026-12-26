@@ -39,13 +39,15 @@
 //      the engine's own set path and flag call, in the order chosen; one not begun is put back; one
 //      still running is carried to a later join. A set goal 0x44F2A0 on a course with a search due
 //      meets it first, so a result never lands on a goal it was not found for.
-//   The weight is the engine's base in a tick with at most kQuiet units ready, 3 times it while every
-//   ready unit can begin this tick, 6 times it beyond: the engine's three weights, by the tick's load.
+//   The weight goes by the tick's load: the engine's base in a tick with at most kQuiet (4) units ready,
+//   3 times it up to kBusy (64, what a tick can begin), 6 times it beyond -- the engine's three weights.
+//   With PATHFIND_QUIET_200_ENABLE (config.h): the base up to 200 units ready, 4 times it above.
 //
 // WHAT CHANGES, and what does not. Each path is exactly the engine's search on that tick's maps (the
 // check build compares them search by search). What differs is WHEN a unit is searched and at which
-// of the engine's three weights: no budget, so about 30 searches a tick against 23 and a unit waits
-// about 20 ticks against 48; and a long search's path may arrive a tick or more after the tick that
+// weight: no budget, so about 30 searches a tick against 23 and a unit waits about 20 ticks against 48
+// (measured without PATHFIND_QUIET_200_ENABLE, whose searches at the base weight cost more, so fewer
+// fit a tick); and a long search's path may arrive a tick or more after the tick that
 // chose it, which depends on the machine. Units answer orders sooner. A machine searches for its own
 // players' units alone: only the local ground course (vtable 0x4FD458) asks for a search, a remote
 // unit's ground proxy answering no (its slot is 0x44EFF0, `xor eax, eax`), and its moves reach the

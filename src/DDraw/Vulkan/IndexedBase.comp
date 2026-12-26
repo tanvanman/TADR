@@ -1,0 +1,22 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, std430) readonly buffer Source {
+    uint palette[256];
+    uint indices[];
+};
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D target;
+layout(push_constant) uniform DecodePush { uint flags; } push;
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(target);
+    if (any(greaterThanEqual(pixel, size)))
+        return;
+
+    uint offset = uint(pixel.y * size.x + pixel.x);
+    uint index = (indices[offset / 4] >> (8 * (offset % 4))) & 255;
+    float outAlpha = (push.flags & 1u) != 0u ? 0.0 : 1.0;
+    imageStore(target, pixel, vec4(unpackUnorm4x8(palette[index]).rgb, outAlpha));
+}

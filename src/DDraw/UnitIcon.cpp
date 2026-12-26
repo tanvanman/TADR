@@ -1,3 +1,5 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 #include "BMP.h"
 #include "PCX.H"
@@ -100,7 +102,7 @@ void  TABMP::Transformer (LPBYTE Bits,  LOGPALETTE * Palette_p, LPBITMAPINFO Src
 	
 	HPALETTE palette= CreatePalette ( Palette_p);
 
-	SelectPalette ( dc, palette, TRUE);
+	DisplayFrontend::SelectPalette ( dc, palette, TRUE);
 	bitmap_h= CreateDIBitmap ( dc, &SrcBMPInfo_p->bmiHeader, CBM_INIT, SrcBits, SrcBMPInfo_p, DIB_PAL_COLORS);
 
 	HGLOBAL old= SelectObject ( dc, bitmap_h);

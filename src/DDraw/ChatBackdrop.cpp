@@ -1,4 +1,7 @@
 #include "config.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #include "ChatBackdrop.h"
 
 #include "tamem.h"
@@ -169,6 +172,10 @@ namespace
 
 		unsigned char* base = (unsigned char*)s->lpSurface;
 		const int pitch = s->lPitch;
+#if HARDWARE_RENDERER_ENABLE
+		RECT modelBounds = { left, top, right, bottom };
+		HardwareFrameBridge::ObserveWrite(base, pitch, modelBounds);
+#endif
 		for (int y = top; y < bottom; ++y)
 			std::memset(base + y * pitch + left, BLACK_INDEX, right - left);
 	}

@@ -141,7 +141,21 @@ namespace
 	// at 6 times).
 	const unsigned kCapSearches = 64;
 	const unsigned kCapPops     = 64000;
-	const unsigned kQuiet       = 4;
+	// A tick with more than kQuiet units ready is searched at kWeightTimes[1] times the base weight, one
+	// with more than kBusy at kWeightTimes[2] times. A higher weight makes a search cheaper and its path
+	// worse.
+#if PATHFIND_QUIET_200_ENABLE
+	// MEASURED 2026-12-25 in game, open ground, groups of 5 to 100: at 4 / 64 and 3 / 6 times, 81 of 582
+	// units swung left and right on the way, against 1 with the engine's scheduler; at 200 and 4 times,
+	// none.
+	const unsigned kQuiet         = 200;
+	const unsigned kBusy          = 200;
+	const unsigned kWeightTimes[] = { 1, 4, 4 };
+#else
+	const unsigned kQuiet         = 4;
+	const unsigned kBusy          = kCapSearches;
+	const unsigned kWeightTimes[] = { 1, 3, 6 };
+#endif
 	const unsigned kRetry       = 60;          // the engine's gate (0x44F271)
 	const unsigned kThreads     = 4;           // the most threads that search, the scheduler's own counted
 	const unsigned kHelpers     = kThreads - 1;
@@ -1448,9 +1462,11 @@ namespace
 			return true;
 		unsigned n[2], at[2], taken[2] = { 0, 0 }, nj = 0;
 		Walk(&e, n);
-		// THE WEIGHT, by the tick's load: the engine's three (0x40EBBF..0x40EC06)
-		const unsigned wi = n[0] + n[1] > kCapSearches ? 2 : n[0] + n[1] > kQuiet ? 1 : 0;
-		e.weight *= wi == 2 ? 6 : wi == 1 ? 3 : 1;
+		// THE WEIGHT, by the tick's load, one for all. (The engine keeps one per player, by the slots its budget
+		// examined in 150 calls over the units a player may have: 0x40EBBF..0x40EC06.) Where kQuiet is kBusy the
+		// middle level is never taken.
+		const unsigned wi = n[0] + n[1] > kBusy ? 2 : n[0] + n[1] > kQuiet ? 1 : 0;
+		e.weight *= kWeightTimes[wi];
 #if TDRAW_PATHFIND_VERIFY
 		s_check.weight[wi]++;
 #endif
@@ -1946,9 +1962,9 @@ namespace
 			c.patch_entries, c.patch_differ, c.patch_refused, c.patch_kept, c.kept_stale);
 		IDDrawSurface::OutptFmtTxt("[Pathfinder] VERIFY %s: our searches beside the game made again on the engine's maps: %u, %u equal, "
 			"%u DIFFERENT; %u made inside the scheduler; %u carried past their tick, %u a set goal overtook running and %u not begun; "
-			"ticks at the base weight %u, at 3 times %u, at 6 times %u; ticks searched beside the game %u, inside the scheduler: %u not "
+			"ticks at the base weight %u, at %u times %u, at %u times %u; ticks searched beside the game %u, inside the scheduler: %u not "
 			"in play, %u with no helper, %u with no copies, %u with no page",
-			when, c.live, c.live_equal, c.live_differ, c.inside, c.carried, c.stale, c.skipped, c.weight[0], c.weight[1], c.weight[2],
+			when, c.live, c.live_equal, c.live_differ, c.inside, c.carried, c.stale, c.skipped, c.weight[0], kWeightTimes[1], c.weight[1], kWeightTimes[2], c.weight[2],
 			c.beside[BESIDE], c.beside[BESIDE_NOT_PLAY], c.beside[BESIDE_NO_HELPER], c.beside[BESIDE_NO_COPIES], c.beside[BESIDE_NO_PAGE]);
 		// each engine block against the mean of our blocks either side of it, per tick
 		unsigned slower = 0, pairs = 0;

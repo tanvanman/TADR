@@ -980,7 +980,7 @@ request, which Impure's slot hold sees. It returns NULL when no slot is free (`0
 (`0x485F7C`), a type without def `+0x241` bit `0x800000` (`0x485FAA`) and a type at its own
 limit, def `+0x15A` (`0x485FE4`). **Its callers and NULL**: the four factory and build callers
 (`0x4028EA`, `0x403D5B`, `0x405104`, `0x41409B`) link the result to the order (`0x489690` takes
-NULL) and test the link: NULL says "Unable to create any more units" (`0x4028FF` → `0x47F780`),
+NULL) and test the link: NULL says "Unable to create any more units" (the string `0x501310`, `0x4028FF` → `0x47F780`),
 and the first three sleep the order 300 ticks (`0x439E80`) while `0x41409B` returns 8 at once
 (`0x4140BD`), which drops the order: result 8 unlinks and frees the node (`0x43B8A8`). The text is `0x501310`, passed
 with kind 7 to `0x47F780(unit, kind, text)` (`0x4028FF`, `0x403D70`, `0x405119`, `0x4140B0`), where a text

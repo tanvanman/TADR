@@ -1,7 +1,13 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "unitrotate.h"
 
 #include "buildghost.h"
 #include "dialog.h"
+#include "FeatureGuard.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "ModelRenderer.h"
+#endif
 #include "iddrawsurface.h"
 #include "hook/hook.h"
 #include "taHPI.h"
@@ -1356,6 +1362,8 @@ static int __stdcall OrderResurrect_Entry_Proc(PInlineX86StackBuffer X86StrackBu
     // Root tile bytes 0xA..0xB double as the FeatureAnimData index.
     unsigned animIdx =
         *reinterpret_cast<unsigned short*>(&tile->FeatureDefDy);
+    // A feature that is no wreck keeps its damage there instead (FeatureGuard).
+    if (animIdx >= FeatureGuard::kWrecks) return 0;
     // WreckageInfoStruct mirrors the engine's FeatureAnimData (stride 0x30);
     // XTurn (+0x22) is the heading word the resurrect handler will copy onto
     // the new unit's Volume.
@@ -1465,6 +1473,9 @@ static int __stdcall FreeGameData_Entry_Proc(PInlineX86StackBuffer)
 #endif
     // Drop CBuildGhost caches that hold pointers into TA's per-game pools.
     if (CBuildGhost* g = CBuildGhost::GetInstance()) g->OnGameTeardown();
+#if HARDWARE_RENDERER_ENABLE
+    ModelRenderer::OnGameTeardown();
+#endif
 #ifdef TADR_DEBUG_PIPE
     PipeScenarioLevelEnded();
 #endif
@@ -1892,7 +1903,7 @@ bool CUnitRotate::Message(HWND, UINT Msg, WPARAM wParam, LPARAM)
     // Shift is INTENTIONALLY allowed: line-building (shift-click rows) is
     // exactly when the player most often wants to rotate, and forcing them to
     // lift Shift just to press '/' is friction.
-    if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) return false;
+    if ((DisplayFrontend::GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) return false;
 
     // The rotation key (default '/' = VK_OEM_2) cycles through the rotations
     // allowed by the current build unit's "Rotations" FBI field. The actual
