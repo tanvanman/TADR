@@ -787,13 +787,14 @@ def scenes_game(a, dll, out, report):
     launch(a, dll)
     kept = {}
 
-    def scene(file, seconds):
+    def scene(file, seconds, every=0.5):
         at = scenario(a.instance, file)
-        kept[file] = watch(a.instance, seconds)
+        kept[file] = watch(a.instance, seconds, every)
         return at, kept[file]
     try:
         cli("skirmish", a.instance, "--mapping", "mapped", "--los", "permanent")
-        at, seen = scene("towers", a.seconds)
+        # Often: every half second falls in step with the towers' salvos, and can miss each one's short flight.
+        at, seen = scene("towers", a.seconds, every=0.1)
         ten, sixteen, frame = (shot_slots(seen, at[h]) for h in ("ten", "sixteen", "frame"))
         report.check("towers: with Weapon2 and Weapon3 left out, the other eight fire and those two never", ten == {1, *range(4, 11)}, f"fired: {sorted(ten)}")
         report.check("towers: all sixteen weapons of a unit fire", sixteen == set(range(1, 17)), f"fired: {sorted(sixteen)}")
