@@ -303,9 +303,8 @@
 // weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so every unit
 // keeps three where another DLL has patched that loop, the lob solver, the interceptor search's call
 // or the slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
-// WeaponAimNTrajectory with UseInterceptsOnlyList, WeaponsIDPatch); the recorder DLLs TADR ships
-// hold none of them. Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no
-// fallback here).
+// WeaponAimNTrajectory, WeaponsIDPatch); the recorder DLLs TADR ships hold none of them. Every
+// config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 #ifndef EXTRA_WEAPONS_ENABLE
 #error "config_*.h must define EXTRA_WEAPONS_ENABLE"
 #endif

@@ -102,7 +102,9 @@ Three layers, cheapest first:
 3. **`net-fuzz`** alters the messages a running game receives. By default it alters the messages about units;
    `--codes` picks others and `--lobby` alters those of the battle room. A failure prints its seed, and
    `--seed N` runs it again. **`--guards 0`** is the control: the same seed without the checks, which should fail.
-   Try several seeds; one that passes proves little.
+   Try several seeds; one that passes proves little. `--codes 533` alters the message of a shot of weapon 4 or
+   later. Only a build with `EXTRA_WEAPONS_ENABLE 1` in `config_ota.h` reads it: make that change in a copy of the
+   checkout.
 
 ```
 python3 src/DDraw/test/tests.py run net-play -- --only take

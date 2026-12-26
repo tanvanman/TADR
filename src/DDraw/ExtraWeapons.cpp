@@ -331,7 +331,6 @@ namespace
 	typedef char* (__thiscall *TdfValueFn)(void* tdf, const char* key);
 	typedef void  (__thiscall *TdfRewindFn)(void* tdf);
 	typedef int   (__thiscall *TdfSectionFn)(void* tdf, const char* name);
-	typedef DWORD* (__stdcall *CategoriesFn)(const char* names);
 	typedef void  (__stdcall  *SendStartFn)(UnitStruct* unit, const char* name, int argc, int a0, int a1, int a2, int a3);
 	typedef int   (__stdcall  *SolveFn)(UnitStruct* unit, WeaponStruct* weapon, short* heading, short* pitch, DWORD index, int* target);
 	typedef int   (__cdecl    *HeadingFn)(int x, int z);
@@ -360,7 +359,6 @@ namespace
 	const TdfValueFn     TdfValue     = reinterpret_cast<TdfValueFn>(0x004C4630u);
 	const TdfRewindFn    TdfRewind    = reinterpret_cast<TdfRewindFn>(0x004C3E10u);
 	const TdfSectionFn   TdfSection   = reinterpret_cast<TdfSectionFn>(0x004C3410u);
-	const CategoriesFn   Categories   = reinterpret_cast<CategoriesFn>(0x00488C50u);
 	const SendStartFn    SendStart    = reinterpret_cast<SendStartFn>(0x00456200u);
 	const SolveFn        Solve        = reinterpret_cast<SolveFn>(0x0049D910u);
 	const HeadingFn      Heading      = reinterpret_cast<HeadingFn>(0x004B715Au);
@@ -405,7 +403,6 @@ namespace
 	typedef void  (__stdcall  *UnitIndexFn)(UnitStruct* unit, int index);
 	typedef int   (__stdcall  *RangeFn)(UnitStruct* unit, DWORD index);
 	typedef UnitStruct* (__stdcall *TargetUnitFn)(UnitStruct* unit, int index);
-	typedef void  (__thiscall *CopyTypeFn)(UnitDefStruct* to, UnitDefStruct* from);
 
 	SetupFn       EngineSetup;
 	AimLoopFn     EngineAimLoop;
@@ -417,10 +414,9 @@ namespace
 	SlotNumberFn  EngineHoldSlot, EngineFreeSlot;
 	SetTargetFn   EngineSetTarget;
 	SetPointFn    EngineSetPoint;
-	UnitIndexFn   EngineClearTarget, EngineDropTarget;
+	UnitIndexFn   EngineClearTarget;
 	RangeFn       EngineRange;
 	TargetUnitFn  EngineTargetUnit;
-	CopyTypeFn    EngineCopyType;
 
 	// ---- the three script-name helpers (0x43E2E0, 0x43E240, 0x43E1E0) ------------------------
 
@@ -560,19 +556,6 @@ namespace
 	{
 		for (int i = 3, count = CountOf(unit); i < count; ++i)
 			ClearTargetOf(unit, i);
-	}
-
-	void __stdcall DropTarget(UnitStruct* unit, int index)                               // 0x48A160
-	{
-		if (index < 3)
-		{
-			EngineDropTarget(unit, index);
-			return;
-		}
-		Hit(C_HELPERS);
-		UnitWeaponSlot* const s = SlotOf(unit, index);
-		s->Target = 0;
-		s->TargetSpot = 0x8000u;
 	}
 
 	int __stdcall Range(UnitStruct* unit, DWORD index)                                   // 0x49ADF0
@@ -1058,26 +1041,6 @@ namespace
 		}
 	}
 
-	// ---- the type copy (0x42B370): a record stays with the type it describes ----------------
-
-	void __fastcall CopyType(UnitDefStruct* to, void* /*edx*/, UnitDefStruct* from)
-	{
-		EngineCopyType(to, from);
-		if (!g_anyExtended)
-			return;
-		const TypeRecord* const source = TypeOf(from);
-		TypeRecord* const place = TypePlace(to, source != nullptr);
-		if (!place)
-			return;
-		if (source)
-		{
-			*place = *source;
-			place->def = to;
-		}
-		else
-			place->def = nullptr;
-	}
-
 	// ---- what the spliced sites call (cdecl) ------------------------------------------------
 
 	int __cdecl SlotNumber(UnitStruct* unit, UnitWeaponSlot* slot)
@@ -1216,7 +1179,7 @@ namespace
 			sprintf_s(key, "w%d_badTargetCategory", n);
 			value[0] = 0;
 			TdfGetText(tdf, value, key, 100, "none");
-			r->badMask[n - 4] = Categories(value);
+			r->badMask[n - 4] = GetUnitIDMaskAryByCategory(value);
 		}
 		r->def = def;
 		InterlockedExchange(&g_anyExtended, 1);
@@ -1358,10 +1321,8 @@ namespace
 		{ "set target",            0x0048A060u, 8,  { 0x8B,0x44,0x24,0x0C,0x8B,0x54,0x24,0x08 },           &SetTarget,    &EngineSetTarget },
 		{ "set ground target",     0x0048A0A0u, 8,  { 0x8B,0x44,0x24,0x0C,0x8B,0x54,0x24,0x04 },           &SetPoint,     &EngineSetPoint },
 		{ "clear target",          0x0048A0F0u, 7,  { 0x56,0x8B,0x74,0x24,0x0C,0x8B,0xC6 },                &ClearTarget,  &EngineClearTarget },
-		{ "drop target",           0x0048A160u, 8,  { 0x8B,0x44,0x24,0x08,0x8B,0x54,0x24,0x04 },           &DropTarget,   &EngineDropTarget },
 		{ "range",                 0x0049ADF0u, 8,  { 0x8B,0x44,0x24,0x08,0x8B,0x54,0x24,0x04 },           &Range,        &EngineRange },
 		{ "target unit",           0x0048A190u, 8,  { 0x8B,0x44,0x24,0x08,0x8B,0x54,0x24,0x04 },           &TargetUnit,   &EngineTargetUnit },
-		{ "type copy",             0x0042B370u, 7,  { 0x8B,0xC1,0x53,0x8B,0x4C,0x24,0x08 },                &CopyType,     &EngineCopyType },
 	};
 
 	const Splice g_splices[] =
@@ -1783,6 +1744,10 @@ namespace ExtraWeapons
 	{
 		if (!g_installed)
 			return;
+		// A site another DLL has patched since keeps that DLL's bytes.
+		for (size_t i = 0; i < kSites; ++i)
+			if (g_written[i] && std::memcmp(g_written[i]->m_AddrToHook, g_bytes[i], g_written[i]->m_LenToModify_Dw) != 0)
+				(void)g_written[i].release();
 		Unwrite();
 		g_installed = false;
 		InterlockedExchange(&g_anyExtended, 0);

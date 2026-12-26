@@ -259,6 +259,10 @@ namespace
 	// retargets the call at 0x408B48 to its own anti-nuke search, which reads; MaxScriptSlots.pas
 	// enlarges the script object (0x485D74) and patches 0x4B08C0's slot code (0x4B08E5, 0x4B0923),
 	// which the script start runs inside the scan, and those stores stay in that script object.
+	// With EXTRA_WEAPONS_ENABLE, ExtraWeapons is there too (0x40B965, 0x40B9FD, 0x49ABC6, 0x49ADF0,
+	// 0x48A060, 0x48A0A0, 0x48A0F0, 0x48A190), and AfterScan() does the slots past the third while the
+	// columns are still in use. They write weapon slots and PendingEvents, and start scripts with
+	// `now` 0 only.
 	// Four mods rewrite the scan's weapon loop ("Eliminate targetlocking"): Total Mayhem 11.3 and
 	// ProTA 4.8 in the patch lists their dplayx.dll loaders write before tdraw loads, TA Zero and
 	// Escalation in their exes. The rewrite calls the same 0x48A190 and 0x49ABB0, and its one store

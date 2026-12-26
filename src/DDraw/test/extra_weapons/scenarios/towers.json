@@ -1,6 +1,6 @@
 {
   "format": "ta-scenario/1",
-  "description": "Towers with an enemy in range each: ten lasers with Weapon2 and Weapon3 left out, all sixteen weapons, and one still under construction, which must not fire. From the Impure Patch's wpn-llt10. The ZX types are made by ingame.py (README.md).",
+  "description": "Towers with an enemy in range each: one named to Weapon10 with Weapon2 and Weapon3 left out, all sixteen weapons, and one still under construction, which must not fire. From the Impure Patch's wpn-llt10. The ZX types are made by ingame.py (README.md).",
   "seed": 20261223,
   "on_error": "abort",
   "setup": {

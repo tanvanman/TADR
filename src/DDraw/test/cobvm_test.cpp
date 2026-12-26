@@ -1,9 +1,10 @@
 // CobVm's offline test: CobVm.cpp as the DLL builds it, run on the engine's object layout with every
 // block it may touch -- the object, the statics, the animation, the model, a deep program's extension,
-// the records past the engine's eight, the script file -- flush against a page that faults, so a read or a write one byte outside a block
-// is caught where it happens. Every call runs twice from the same state: as the object would run it
-// (FAST while it is covered by the proof) and forced EXACT. The two must leave the same bytes and make
-// the same calls out. Windows only: VirtualAlloc guard pages and structured exceptions.
+// the records past the engine's eight, the script file -- flush against a page that faults, so a read
+// or a write one byte outside a block is caught where it happens. Every call runs twice from the same
+// state: as the object would run it (FAST while it is covered by the proof) and forced EXACT. The two
+// must leave the same bytes and make the same calls out. Windows only: VirtualAlloc guard pages and
+// structured exceptions.
 //
 // It builds CobVm.cpp alone, so CobInterpreter.cpp -- the engine hooks, the unit-id bound, the script
 // file's lifetime across the engine's read and release, the refused-type gate -- is not exercised here;
