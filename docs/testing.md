@@ -104,7 +104,7 @@ Three layers, cheapest first:
    `--seed N` runs it again. **`--guards 0`** is the control: the same seed without the checks, which should fail.
    Try several seeds; one that passes proves little. `--codes 533` alters the message of a shot of weapon 4 or
    later. Only a build with `EXTRA_WEAPONS_ENABLE 1` in `config_ota.h` reads it: make that change in a copy of the
-   checkout.
+   checkout. No unit of this game has a fourth weapon, so each must be refused; `extra-weapons` sends good ones too.
 
 ```
 python3 src/DDraw/test/tests.py run net-play -- --only take

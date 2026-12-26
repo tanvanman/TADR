@@ -302,9 +302,9 @@
 // COB_INTERPRETER_ENABLE and FAST_SIMULATION_ENABLE. For a unit with more than three
 // weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so every unit
 // keeps three where another DLL has patched that loop, the lob solver, the interceptor search's call
-// or the slot setup's calls. The recorder's source has plugins that would (ScriptCallsExtend,
-// WeaponAimNTrajectory, WeaponsIDPatch); the recorder DLLs TADR ships hold none of them. Every
-// config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+// or the slot setup's calls. The recorders' sources have plugins that would (ExtraWeapons.cpp,
+// g_watched); the recorder DLLs TADR ships hold none of them. Every config_*.h must define it
+// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 #ifndef EXTRA_WEAPONS_ENABLE
 #error "config_*.h must define EXTRA_WEAPONS_ENABLE"
 #endif

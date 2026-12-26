@@ -328,9 +328,9 @@ namespace
 	typedef int   (__thiscall *ScriptIndexFn)(void* script, const char* name);
 	typedef int*  (__stdcall  *PiecePosFn)(int* out, UnitStruct* unit, int piece);
 	typedef WeaponStruct* (__stdcall *WeaponByNameFn)(const char* name);
-	typedef char* (__thiscall *TdfValueFn)(void* tdf, const char* key);
-	typedef void  (__thiscall *TdfRewindFn)(void* tdf);
-	typedef int   (__thiscall *TdfSectionFn)(void* tdf, const char* name);
+	typedef char* (__thiscall *TdfValueFn)(const TdfParse::Section* section, const char* key);
+	typedef void  (__thiscall *TdfRewindFn)(TdfReader* tdf);
+	typedef int   (__thiscall *TdfSectionFn)(TdfReader* tdf, const char* name);
 	typedef void  (__stdcall  *SendStartFn)(UnitStruct* unit, const char* name, int argc, int a0, int a1, int a2, int a3);
 	typedef int   (__stdcall  *SolveFn)(UnitStruct* unit, WeaponStruct* weapon, short* heading, short* pitch, DWORD index, int* target);
 	typedef int   (__cdecl    *HeadingFn)(int x, int z);
@@ -1134,9 +1134,9 @@ namespace
 	}
 
 	// The FBI loader (0x42BF40) has stored weapon1..3: read weapon4.. and their bad-target masks.
-	// `tdf` is the reader the loader itself asks; `none` the null record it stores for an absent
+	// `info` is the file's section the loader reads; `none` the null record it stores for an absent
 	// weapon.
-	void __cdecl OnLoadType(UnitDefStruct* def, void* tdf, WeaponStruct* none)
+	void __cdecl OnLoadType(UnitDefStruct* def, const TdfParse::Section* info, WeaponStruct* none)
 	{
 		if (g_threeOnly)
 			return;
@@ -1148,7 +1148,7 @@ namespace
 			weapon[n - 4] = none;
 			sprintf_s(key, "weapon%d", n);
 			value[0] = 0;
-			TdfGetText(tdf, value, key, 0x80, "");
+			TdfGetText(info, value, key, 0x80, "");
 			if (!value[0])
 				continue;
 			WeaponStruct* const found = WeaponByName(value);
@@ -1178,7 +1178,7 @@ namespace
 			r->weapon[n - 4] = weapon[n - 4];
 			sprintf_s(key, "w%d_badTargetCategory", n);
 			value[0] = 0;
-			TdfGetText(tdf, value, key, 100, "none");
+			TdfGetText(info, value, key, 100, "none");
 			r->badMask[n - 4] = GetUnitIDMaskAryByCategory(value);
 		}
 		r->def = def;
@@ -1210,15 +1210,15 @@ namespace
 	// The slot number goes into each term. A plain XOR of weapon checksums, as the engine does for
 	// its fixed five, would let two slots holding the same weapon cancel out, and a name no TDF
 	// defines (checksum 0) vanish, while the unit has those slots here.
-	void __cdecl OnChecksum(UnitDefStruct* def, void* tdf)
+	void __cdecl OnChecksum(UnitDefStruct* def, const TdfParse::Section* info)
 	{
-		if (!def || !tdf)
+		if (!def || !info)
 			return;
 		char key[16];
 		for (int n = 4; n <= kCap; ++n)
 		{
 			sprintf_s(key, "weapon%d", n);
-			const char* const value = TdfValue(tdf, key);
+			const char* const value = TdfValue(info, key);
 			if (!value || !*value)
 				continue;
 			if (ThreeOnly())                    // the checksum of a game without the module
@@ -1330,11 +1330,11 @@ namespace
 		// The unit-data load's entry: `sub esp,0x610`.
 		{ "unit data load", 0x0042D2E0u, 6, { 0x81,0xEC,0x10,0x06,0x00,0x00 },
 			&OnUnitDataLoad, 0, {}, R_NONE, 6, { 0x81,0xEC,0x10,0x06,0x00,0x00 } },
-		// The FBI loader, after it stored weapon3: ebp the type, [esp+0x14] its TDF reader, esi
+		// The FBI loader, after it stored weapon3: ebp the type, [esp+0x14] its section, esi
 		// the null weapon record. The replaced `mov eax,[ebp+0x1EE]; cmp eax,esi` runs after.
 		{ "FBI loader", 0x0042CEF2u, 8, { 0x8B,0x85,0xEE,0x01,0x00,0x00,0x3B,0xC6 },
 			&OnLoadType, 3, { Reg(R_EBP), Stack(0x14), Reg(R_ESI) }, R_NONE, 8, { 0x8B,0x85,0xEE,0x01,0x00,0x00,0x3B,0xC6 } },
-		// The unit checksum: ebp the type, [esp+0x1C] its TDF reader. The replaced
+		// The unit checksum: ebp the type, [esp+0x1C] its section. The replaced
 		// `mov edx,[ebp+0x146]` then reads back what this folded in.
 		{ "unit checksum", 0x0042B004u, 6, { 0x8B,0x95,0x46,0x01,0x00,0x00 },
 			&OnChecksum, 2, { Reg(R_EBP), Stack(0x1C) }, R_NONE, 6, { 0x8B,0x95,0x46,0x01,0x00,0x00 } },
@@ -1601,9 +1601,10 @@ namespace
 
 	// Places this module writes nothing to, but whose code its C stands in for or calls from a
 	// return address of its own. Anything there but the engine's bytes is another DLL's patch that
-	// the C would drop or mislead, so the module then stays out. The recorder's source has such
-	// plugins (ScriptCallsExtend.pas in the aim loop, WeaponAimNTrajectory.pas in the lob solver
-	// and at the interceptor's search, WeaponsExpand.pas at the slot setup's three calls); the
+	// the C would drop or mislead, so the module then stays out. The recorders' sources have such
+	// plugins: in src/Recorder ScriptCallsExtend.pas in the aim loop, WeaponAimNTrajectory.pas in the
+	// lob solver and at the interceptor's search, WeaponsExpand.pas at the slot setup's three calls;
+	// in src/Recorder416 AimPrimary.pas in the aim loop and HighTrajectory.pas in the lob solver. The
 	// recorder DLLs TADR ships hold none of them.
 	struct Watched
 	{

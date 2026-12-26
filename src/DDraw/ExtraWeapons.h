@@ -45,7 +45,7 @@
 // sites are compared again, and with them the code this module's C stands in for or calls (the aim
 // loop, the lob solver, the interceptor search's call, the slot setup's calls). If any has changed,
 // no type gets a fourth weapon or the checksum of one until the game is closed, and one log line
-// says why. The recorder's source has plugins that would change them, the
+// says why. The recorders' sources have plugins that would change them (g_watched names them), the
 // recorder DLLs TADR ships do not.
 //
 // The tables are pages allocated as types and units come. A page that cannot be had is this
@@ -87,7 +87,7 @@ namespace ExtraWeapons
 	// Compares every site, then patches all of them or none. Logs one line either way.
 	void Install();
 
-	// Puts the engine's bytes back and frees the tables. Safe when nothing was installed.
+	// Puts the engine's bytes back, but where another DLL has patched since, and frees the tables. Safe when nothing was installed.
 	void Shutdown();
 
 	// How many weapon slots `unit` has: 3 for a stock type.

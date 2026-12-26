@@ -154,14 +154,15 @@ As the second and third always did:
   building drops one, from any slot, the first three included. It never picks a target of its own, so
   a bomber's bomb belongs in `Weapon1`, the one its orders aim.
 - **TADR's other features that read a unit's weapons read the first three**: `ReloadBars`,
-  `UnitStatusCounters`, `UnitMinimap`, `ChallengeResponse`, and `GuardStandingOrders` (ProTA,
-  TA Zero), which aims the first three.
+  `UnitStatusCounters`, `UnitMinimap`, `ChallengeResponse`, `ExternQuickKey` (which aircraft count as
+  armed), `FactoryPrequeue` (Escalation; a factory with a stockpile weapon can't be selected while it is
+  built), and `GuardStandingOrders` (ProTA, TA Zero), which aims the first three.
 - **Another DLL's patches of the engine's aim code.** For a unit with more than three weapons the
   module runs the aim loop itself. At the menu, and each time a game loads its units, it checks
   whether another DLL has patched that loop, the lob solver or the slot setup's calls. If one has,
   it says so in the log and every unit has three weapons until the game is closed; in a network
   game the types with more are then left out for everyone. The recorder DLLs TADR ships patch none
-  of these; some plugins in the recorder's source would.
+  of these; some plugins in the recorders' sources would.
 
 ## In a network game
 
