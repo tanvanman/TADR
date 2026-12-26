@@ -103,6 +103,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     n      n      n
   built-in display backend and Vulkan hardware renderer       y     n     n      n     n      n      n
+  Straighter paths for groups (up to 200 units at once)       n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -156,6 +157,9 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.26.4
+- Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (escalation; thanks RDKL)
 
 *2026.12.26.3
 - Built-in display backend and Vulkan hardware renderer for units, effects and shadows, with smoother animation, model

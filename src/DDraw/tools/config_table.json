@@ -53,7 +53,8 @@
     {"label": "Guard retaliation respects fire and movement orders", "macros": ["GUARD_STANDING_ORDERS_ENABLE"], "kind": "bool"},
     {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"},
     {"label": "Clear stale attacker pointers; guards ignore dead attack", "macros": ["STALE_ATTACKER_GUARD_ENABLE"], "kind": "bool"},
-    {"label": "built-in display backend and Vulkan hardware renderer", "macros": ["HARDWARE_RENDERER_ENABLE"], "kind": "bool"}
+    {"label": "built-in display backend and Vulkan hardware renderer", "macros": ["HARDWARE_RENDERER_ENABLE"], "kind": "bool"},
+    {"label": "Straighter paths for groups (up to 200 units at once)", "macros": ["PATHFIND_QUIET_200_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",
