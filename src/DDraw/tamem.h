@@ -467,7 +467,10 @@ struct TAdynmemStruct{
 	char WorkStatusMask ;// 02A44 
 	char data7[0x231];  
 	POINT CurtMousePostion;//0x2C76
-	char data7_[0x10];  //
+	int field_2C7E;
+	int field_2C82;
+	unsigned int MouseMessage;	//0x2C86, the WM_ of the mouse record the game acts on
+	int field_2C8A;
 	short BuildPosX; //0x2C8E
 	short BuildPosY;
 	unsigned int CircleSelect_Pos1TAx;
@@ -907,6 +910,34 @@ struct PlayerInfoStruct
 	unsigned short PropertyMask;// 0x009b // & 0x4000:location random(0)/fixed(1)
 };
 
+// A saved game's file in memory (HAPIBANK): sections, each a list of items found by name. 0x4B4560
+// makes a section the current one and 0x4B4BA0 an item of it, made when there is none (0x4B4A80
+// finds or makes it); the size, the seek, the read and the write (0x4B4BF0, 0x4B4C10, 0x4B4C80,
+// 0x4B4CF0) are the current item's, at its position [DISASSEMBLED 2026-12-22].
+struct SavedGameItem {
+	int Used;                     // 0x00
+	char* Name;                   // 0x04
+	int Size;                     // 0x08: of Data, in bytes
+	int Position;                 // 0x0C: where the next read or write goes
+	unsigned char* Data;          // 0x10: null until something is written
+};
+struct SavedGameSection {
+	char unknown0[8];
+	int ItemCount;                // 0x08
+	int CurrentItem;              // 0x0C: set by 0x4B4BA0
+	int unknown10;
+	SavedGameItem* Items;         // 0x14
+};
+struct SavedGameBank {
+	int unknown0;
+	SavedGameSection* Sections;   // 0x04
+	int CurrentSection;           // 0x08: negative with none
+};
+struct SavedGameReader {
+	SavedGameBank* Bank;          // 0x00: null with no file
+};
+static_assert(sizeof(SavedGameItem) == 0x14 && sizeof(SavedGameSection) == 0x18, "the saved game's items and sections");
+
 // A COB script file's header. In the file each pointer is an offset from the header; the load 0x4B2450
 // adds the file's address to each (0x4B24A7..0x4B2527), and to every entry of the three tables below.
 struct CobHeader {
@@ -986,7 +1017,7 @@ struct UnitDefStruct {
 	/* 0x18E */ CobHeader* cobDataPtr;
 	/* 0x192 */ unsigned long lRawSpeed_maxvelocity;
 	/* 0x196 */ unsigned long data_15;
-	/* 0x19A */ unsigned long data_16;
+	/* 0x19A */ unsigned long data_16;                 // brakerate: the ground step's -delta (0x43D02F, 0x43CD46)
 	/* 0x19E */ unsigned long cceleration;
 	/* 0x1A2 */ unsigned long bankscale;
 	/* 0x1A6 */ unsigned long pitchscale;
@@ -1075,8 +1106,13 @@ enum UnitSelectState
 	UnitValid2_State         = 0x20,
 	UnitInSight_State        = 0x40,
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
+	UnitLayer_Mask           = 0x00000003, // bits 0 and 1: where the unit is
+	UnitLayer_Air            = 0x00000002, //   2: in the air (docs/engine-map/units.md, the +0x110 bits)
+	UnitDying_State          = 0x00004000, // bit 14: its death is pending (the damage receiver's write, 0x489EE2)
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
-	UnitAlive_State          = 0x10000000  // FUN_00485a40 (0x485A70): live unit slot
+	UnitStanding_State       = 0x003C0000, // the move and fire states, bits 18 to 21: a plant gives them to what it builds (0x40294D..0x40298C)
+	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
+	UnitStructure_State      = 0x20000000  // a building: one is never carried (0x48AAC0), and a finished one is not detached (0x41B95B)
 };
 
 // One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
@@ -1116,11 +1152,23 @@ struct UnitMoverStruct {
   void* MovementClass;         // 0x04: UnitDefStruct::movementclass
   char data08[0x18];           // 0x08..0x1F
   unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
-  char data24[0x02];           // 0x24..0x25
+  short TurnStep;              // 0x24: how far the unit turns this tick, the ground step's clamp to the turn rate (0x43CF9D..0x43CFC9)
   unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30 / Pathfinder MOVER_STAMP)
   char data2A[0x04];           // 0x2A..0x2D
   unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
 };                             // 0x2F
+
+// The course of a local aircraft's mover (UnitMoverStruct::MoveCourse; 0x28 bytes, vtable 0x4FD9B0,
+// made at 0x4907E0): where the air step 0x43D290 steers to. The course step 0x490690 writes the
+// point each tick the aircraft has a goal.
+struct AirCourseStruct {
+  void* vtable;                // 0x00
+  void* Goal;                  // 0x04: 0 with none
+  UnitStruct* Unit;            // 0x08
+  int TargetX;                 // 0x0C: 65536 a map pixel
+  int TargetHeight;            // 0x10: far from the goal, cruisealt over the highest ground or sea around (0x49074F, 0x49076B)
+  int TargetZ;                 // 0x14
+};
 
 struct UnitStruct {
   union {
@@ -1228,7 +1276,19 @@ struct UnitStruct {
   // 0xBC..0xEB: the unit's resource object (0x4010B0 makes it: two 0x18-byte blocks). It is `this`
   // of 0x4012A0, which pays a cost from the owner's stored energy and metal at once; its +0x30 is
   // Owner_PlayerPtr1.
-  char ResourceObject[48];
+  union {
+    char ResourceObject[48];
+    struct {
+      char data17_2[16];               // 0xBC..0xCB
+      // What the unit information bar shows of the unit (0x46AC1E..0x46AC3C reads, 0x46B19B.. draws).
+      float EnergyMake;                // 0xCC
+      float EnergyUse;                 // 0xD0
+      float MetalRefund;               // 0xD4: metal back to the owner: a cancelled build's (0x4026DD..0x4026E3), an unbuilt frame's (0x41BBA1..)
+      char data17_3[12];               // 0xD8..0xE3
+      float MetalMake;                 // 0xE4
+      float MetalUse;                  // 0xE8
+    };
+  };
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -2046,6 +2106,7 @@ enum UNITINFOMASK_0
 	canfly           = 0x800,
 	canhover         = 0x1000,
 	hidedamage		 = 0x4000,
+	floater          = 0x80000,   // Floater=1: a landed or standing unit is put at the sea's level less its waterline (0x48A938)
 	activatewhenbuilt = 0x40000,
 	antiweapons      = 0x20000000
 };
@@ -2220,12 +2281,15 @@ static_assert(offsetof(UnitStruct, UnitInGameIndex)           == 0xA8,   "UnitSt
 static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDefStruct.UnitTypeMask_1");
 static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
 static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
+static_assert(offsetof(TAdynmemStruct, MouseMessage)          == 0x2C86, "TAdynmemStruct.MouseMessage");
 static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
 static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
 static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
 static_assert(offsetof(MOUSEEVENT, fwKeys)                    == 0x08,   "MOUSEEVENT.fwKeys");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
+static_assert(offsetof(UnitStruct, EnergyMake) == 0xCC && offsetof(UnitStruct, EnergyUse) == 0xD0
+	&& offsetof(UnitStruct, MetalMake) == 0xE4 && offsetof(UnitStruct, MetalUse) == 0xE8, "UnitStruct economy (data17_2 split)");
 static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitStruct.TargetObserverList_p");
 static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
 static_assert(offsetof(UnitOrdersStruct, WakeMask)            == 0x06,   "UnitOrdersStruct.WakeMask");
@@ -2409,6 +2473,8 @@ static_assert(sizeof(UnitMoverStruct)                            == 0x2F,    "Un
 static_assert(offsetof(UnitMoverStruct, MoveCourse)              == 0x00,    "UnitMoverStruct.MoveCourse");
 static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "UnitMoverStruct.MovementClass");
 static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
+static_assert(offsetof(UnitMoverStruct, TurnStep)                == 0x24,    "UnitMoverStruct.TurnStep");
+static_assert(offsetof(AirCourseStruct, TargetHeight)            == 0x10,    "AirCourseStruct.TargetHeight");
 static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
 static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
 static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");

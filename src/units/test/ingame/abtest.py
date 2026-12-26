@@ -22,16 +22,21 @@ Reload. steps.py is one unit type whose Lua file is rewritten while the game run
      `+units reload` typed in the chat after each change: a file that does not compile, the unit
      passing from COB to Lua, script:Reload, an error in a thread. Named `reload` for --only.
 
-Network. With --join NAME, a second instance: a game of two machines after the first, in which no
-     Lua file may be read and a Lua type's unit must do as its COB twin, line for line. Named
-     `network` for --only.
+Network. With --join NAME, a second instance: a game of two machines after the first, with Lua
+     scripts on both (network.py, net/*.lua). Each machine owns 18 COB and Lua pairs, three units
+     that send messages and share values, and an armed unit with no .cob; both machines trace all
+     of it, and the unit types come from an archive whose Lua files differ in chosen places, for
+     the engine's unit check. Named `network` for --only. A second short game, `library`, differs
+     in a file the scripts include. `replay` plays the first game's recording, where a replayer
+     reads it.
 
 Saved. At the end the game is saved from its own menu, ended, and the save loaded in a game started
-     afresh: it must reach play with every Lua file loaded again and no error logged, and
-     checks/saved.lua's unit must start again at Create. Named `saved` for --only.
+     afresh: it must reach play with every Lua file loaded again and no error logged,
+     checks/saved.lua's unit must start again at Create, and checks/kept.lua's must find its table
+     and its player's shared values as they were. Named `saved` for --only.
 
 The DLL is built here from a copy of this checkout's src/, kept beside the instances, in which
-the mod's config has LUA_UNIT_SCRIPTS_ENABLE 1 (it is 0 in every mod's config, and a switch is
+the mod's config has LUA_UNIT_SCRIPTS_ENABLE 1 (it is 0 for most mods, and a switch is
 turned on in its config file only), with the debug pipe. Nothing the run makes is kept in the
 repository: the unit types go into the instance's game folder, the results into --out.
 
@@ -57,22 +62,36 @@ sys.path.insert(0, str(HERE))
 from tadrdrive import archive, core      # noqa: E402
 import cases as cases_module             # noqa: E402
 import cobfile                           # noqa: E402
+import decompile                         # noqa: E402
+import network                           # noqa: E402
 import program                           # noqa: E402
 import steps as steps_module             # noqa: E402
 import trace                             # noqa: E402
 
 SWITCH = "LUA_UNIT_SCRIPTS_ENABLE"
+MORE_WEAPONS = "EXTRA_WEAPONS_ENABLE"       # on beside it, but with --three: a unit's weapons past the third
 GAME_TICK = "*0x511DE8+0x38A47:4"        # TAdynmemStruct::GameTime
 TRACE_FILE = "abtrace.txt"
 SAVE = "abtest"                          # the saved game's name
-MADE = r"z[aknr]\d\d[cl]?\.(fbi|cob|lua)|zchecklib\.lua"      # the files this test writes into a game folder
-NET_COB, NET_LUA, NET_TRACE = "ZN00C", "ZN00L", "abtrace-net.txt"
+MADE = r"z[aknr]\d\d+[clp-s]?(\.(fbi|cob|lua|tdf)|\d\.(gui|gaf))|zchecklib\.lua|zninclude\.lua"      # the files this test writes into a game folder
 PAUSED = "*0x511DE8+0x38A51:1"           # IsGamePaused
+INTERFACE = "*0x511DE8+0x37EFA:1"        # the Interface Type; at 1 the right button gives the order under the pointer
+UNITS = "*0x511DE8+0x14357:4"            # the units, one after the other: BeginUnitsArray_p, and in each its
+UNIT_SIZE, UNIT_CARRIER, UNIT_STATE, UNIT_SELECTED = 0x118, 0x86, 0x110, 0x10     # TransporterUnit_p, and UnitSelected's bit
+MAPS = ("Red River", "Moon Quartet")     # land and sea; land alone (both The Core Contingency's)
+NEAR_PLANT = 400                         # map pixels: a plant's unit is first seen within this of it
+SECOND_ACT = 300                         # game ticks after the units are made: the second orders, all in one pause
+LAST_ACT = 600                           # and the last ones, in another
+ORDER_BUTTONS, ATTACK_LIT = "*0x511DE8+0x37EC1:1", 2     # which order buttons the selection lights (docs/engine-map/ui.md)
+VIEW = (128, 32, 1024, 736)              # the map's part of a 1024x768 screen
 LOG_TAG = "[Units] "
 
 # Where things stand: on flat ground, so a COB unit and its Lua twin are asked the same things.
 ENEMY = (160, -96)          # a unit's target or attacker, from the unit
+FOES = ((48, -112), (160, 16), ENEMY)   # three of them, nearest first: 122, 161 and 187 map pixels away
 TOWER_REACH = 300           # the laser tower's range: it shoots at will once its own target is gone
+DEEP = 24                   # a ship's water: this far under the sea's level at least (the deepest MinWaterDepth of the stock ships is 15)
+PLAIN = (-420, -540, 620, 420)   # from a unit that flies in its room: the land an aircraft's altitude goes by ("sky")
 ROOM = 352                  # two tests are this far apart at least: a unit, its enemy and where it is sent stay clear of the next
 MARGIN = 16
 CLEAR = 512                 # and every unit this far from where a commander stands, out of its laser
@@ -80,6 +99,13 @@ STORE = 1000000             # each seat's metal and energy
 # The enemies. A target whose model moves (a solar collector opening) is aimed at a little differently
 # from one unit to the next, so the targets are buildings that stand still.
 STURDY, WEAK, TOWER = "CORFUS", "CORESTOR", "CORLLT"
+STUNNER = "ARMSPID"         # its weapon paralyses
+# A unit's own side's: what a builder works on, what a transport loads, what lands on a pad.
+FRAME, PASSENGER, FLYER, HELPER, AIR_HELPER = "ARMRAD", "ARMPW", "ARMFIG", "ARMCV", "ARMCA"
+FRIEND = (112, 0)           # where that one stands, from the unit
+HELPER_AT = (0, 64)         # and a builder that guards the unit: just down the map from it, where the game sends one that helps
+                            # a build (its path is sought to a point due south of the frame), and facing it
+                            # [MEASURED 2026-12-22, checks/guard.lua]
 
 
 def die(text):
@@ -87,18 +113,35 @@ def die(text):
     sys.exit(2)
 
 
+def run_cli(*args, timeout=600):
+    """One tadr-cli call, whatever it answers: its output and its exit code."""
+    return subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), *map(str, args)], capture_output=True, text=True, timeout=timeout)
+
+
 def cli(*args, timeout=600, check=True):
-    run = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), *map(str, args)], capture_output=True, text=True, timeout=timeout)
+    run = run_cli(*args, timeout=timeout)
     if check and run.returncode:
         die(f"tadr-cli {' '.join(map(str, args))}: {(run.stderr or run.stdout).strip()[-400:]}")
     return run.stdout
+
+
+def roster(name) -> list:
+    """The units of the running game, as `tadr-cli roster` tells them."""
+    return json.loads(cli("roster", name, "--json"))["units"]
+
+
+def start_game(name, map_name, dll):
+    """The skirmish these tests are played in, its toggles set, with the DLL."""
+    cli("launch", name, "--headless", "--res", "1024x768", "--map", map_name, "--speed", "10", "--dll", dll,
+        "--player", "0:1:0:0", "--player", "1:2:1:1")
+    cli("skirmish", name, "--mapping", "mapped", "--los", "permanent")
 
 
 def dll_of(copy: Path, mod) -> Path:
     return copy / "src" / "DDraw" / "Public" / f"{mod}-tadr_debug_pipe" / "tdraw.dll"
 
 
-def mirror(copy: Path, mod):
+def mirror(copy: Path, mod, switches=(SWITCH,)):
     """Makes copy/src this checkout's src/, but for the mod's config, where unit scripts are on.
 
     A file is copied when its size or time differs and keeps its time, so the build in the copy
@@ -126,17 +169,18 @@ def mirror(copy: Path, mod):
             if rel / name not in seen:
                 (Path(folder) / name).unlink()
     text = (source / config).read_bytes()
-    off, on = f"#define {SWITCH} 0".encode(), f"#define {SWITCH} 1".encode()
-    if text.count(off) != 1:
-        die(f"{config} does not have one '#define {SWITCH} 0': the test turns that line on in its copy")
-    text = text.replace(off, on)
+    for switch in switches:
+        off, on = f"#define {switch} 0".encode(), f"#define {switch} 1".encode()
+        if text.count(off) + text.count(on) != 1:
+            die(f"{config} does not have one '#define {switch}' of 0 or 1: the test needs it on in its copy")
+        text = text.replace(off, on)            # a mod that ships with it on has it already
     if not (target / config).is_file() or (target / config).read_bytes() != text:
         (target / config).write_bytes(text)         # its time is now: what includes it is compiled again
 
 
-def build(copy: Path, mod, jobs):
+def build(copy: Path, mod, jobs, switches=(SWITCH,)):
     """tdraw.dll for the mod from the copy of the sources, with the debug pipe."""
-    mirror(copy, mod)
+    mirror(copy, mod, switches)
     folder = dll_of(copy, mod).parent.name
     if core.WINDOWS:
         from tadrdrive import instance
@@ -165,8 +209,11 @@ class Types:
         self.vfs = archive.Vfs(game, archive=mod_archive)      # the mod's own archive first, as the game mounts it
         self.units = self._folder("units")
         self.scripts = self._folder("scripts")
+        self.guis = self._folder("guis")
+        self.download = self._folder("download")
+        self.anims = self._folder("anims")
         self.made = []
-        for folder in (self.units, self.scripts):           # what an earlier run made
+        for folder in (self.units, self.scripts, self.guis, self.download, self.anims):    # what an earlier run made
             for old in folder.iterdir():
                 if re.fullmatch(MADE, old.name.lower()):
                     old.unlink()
@@ -193,15 +240,43 @@ class Types:
             return None
         return cobfile.parse(self.stock(f"scripts/{base}.cob"))["pieces"]
 
-    def make(self, name, base, cob: bytes, lua: str = None, label=""):
+    def make(self, name, base, cob: bytes, lua: str = None, label="", settings=None, menus=None, builds=(), buttons=None):
+        """settings: lines of the .fbi to change, {key: value}; the stock unit must have each.
+        menus: the stock unit whose build menu it gets (its own by default).
+        builds: the types on its build list, which the game reads from a file of download/.
+        buttons: {a type a menu page has a button for: the type that button is to build}."""
         fbi = self.stock(f"units/{base}.fbi").decode("latin-1")
         number = 30000 + len(self.made)
-        for key, value in (("UnitName", name), ("Name", (label or name)[:30]), ("UnitNumber", str(number))):
+        if builds:                              # an entry with no MENU is on the list and on no page
+            (self.download / f"{name}.tdf").write_text("".join(
+                f"[MENUENTRY{n}]\r\n\t{{\r\n\tUNITMENU={name};\r\n\tUNITNAME={built};\r\n\t}}\r\n" for n, built in enumerate(builds, 1)),
+                encoding="latin-1", newline="")
+        for page in range(1, 10):               # a builder's menus go by its name: guis/<name><page>.gui
+            menu = self.vfs.open(f"guis/{menus or base}{page}.gui")
+            if not menu:
+                break
+            text = menu[0]
+            for old, new in (buttons or {}).items():    # a button builds the type it is named after
+                text, n = re.subn(rb"(?i)(\bname\s*=\s*)" + re.escape(old.encode()) + rb"(\s*;)", lambda m: m.group(1) + new.encode() + m.group(2), text)
+            (self.guis / f"{name}{page}.gui").write_bytes(text)
+            pictures = self.vfs.open(f"anims/{menus or base}{page}.gaf")    # a menu page's pictures are in the file of its name
+            if pictures:
+                (self.anims / f"{name}{page}.gaf").write_bytes(pictures[0])
+        for key, value in (("UnitName", name), ("Name", (label or name)[:30]), ("UnitNumber", str(number)),
+                           *((k, str(v)) for k, v in (settings or {}).items())):
+            if value.startswith("="):           # the stock unit's own value for another key
+                found = re.findall(rf"(?im)^\s*{value[1:]}\s*=\s*([^;]*?)\s*;", fbi)
+                if len(found) != 1:
+                    die(f"units/{base}.fbi: {len(found)} lines set {value[1:]}")
+                value = found[0]
             fbi, n = re.subn(rf"(?im)^(\s*{key}\s*=)[^;]*;", lambda m: m.group(1) + value + ";", fbi)
+            if n == 0 and key in (settings or {}):      # a line the stock unit has not: after its name's
+                fbi, n = re.subn(r"(?im)^(\s*UnitName\s*=[^;]*;)", lambda m: m.group(1) + f"\r\n\t{key}={value};", fbi)
             if n != 1:
                 die(f"units/{base}.fbi: {n} lines set {key}")
         (self.units / f"{name}.fbi").write_bytes(fbi.encode("latin-1"))
-        (self.scripts / f"{name}.cob").write_bytes(cob)
+        if cob is not None:                     # None: a type with a Lua script alone
+            (self.scripts / f"{name}.cob").write_bytes(cob)
         if lua is not None:
             (self.scripts / f"{name}.lua").write_text(lua, encoding="latin-1", newline="\n")
         self.made.append(name)
@@ -220,15 +295,20 @@ def placed(unit_id, unit_type, x, y, stimulus, fire="hold"):
     """The scenario's entries for one unit and what its stimulus puts beside it."""
     unit = {"id": unit_id, "type": unit_type, "owner": 0, "pos": [x, y], "facing": 0, "fire": "hold", "stance": "hold"}
     out = [unit]
-    foe = {"attack": STURDY, "weak": WEAK, "hit": TOWER, "die": TOWER}.get(stimulus)
+    if stimulus == "foes":                      # no order: every weapon's target is the game's own pick, or the script's
+        unit["fire"] = fire
+        out += [{"id": f"t{unit_id}{n}", "type": STURDY, "owner": 1, "pos": [x + dx, y + dy], "facing": 0}
+                for n, (dx, dy) in enumerate(FOES)]
+    foe = {"attack": STURDY, "weak": WEAK, "hit": TOWER, "die": TOWER, "stun": STUNNER}.get(stimulus)
     if foe:
         if foe != TOWER:
             unit["fire"] = fire
+        if foe not in (TOWER, STUNNER):
             unit["orders"] = [{"cmd": "attack", "target": "t" + unit_id}]
         enemy = {"id": "t" + unit_id, "type": foe, "owner": 1, "pos": [x + ENEMY[0], y + ENEMY[1]], "facing": 0}
         if stimulus == "weak":
             enemy["health"] = 3
-        if foe == TOWER:                        # ordered, so every tower opens fire at the same tick
+        if foe in (TOWER, STUNNER):             # ordered, so every one opens fire at the same tick
             enemy["orders"] = [{"cmd": "attack", "target": unit_id}]
         out.append(enemy)
     if stimulus == "die":
@@ -237,6 +317,16 @@ def placed(unit_id, unit_type, x, y, stimulus, fire="hold"):
         unit["health"] = 60
     if stimulus == "move":
         unit["orders"] = [{"cmd": "move", "to": [x + 160, y + 64]}]
+    # A unit of its own side beside it: something half built to work on, a passenger, a hurt aircraft.
+    friend = {"repair": (FRAME, {"nanoframe": 50}), "load": (PASSENGER, {}), "pad": (FLYER, {"health": 20}),
+              "guard": (HELPER, {"facing": 180, "orders": [{"cmd": "guard", "target": unit_id}]}),      # facing up the map
+              "airguard": (AIR_HELPER, {"orders": [{"cmd": "guard", "target": unit_id}]})}.get(stimulus)
+    if friend:
+        dx, dy = HELPER_AT if stimulus in ("guard", "airguard") else FRIEND
+        out.append({"id": "f" + unit_id, "type": friend[0], "owner": 0, "pos": [x + dx, y + dy], "facing": 0,
+                    "fire": "hold", "stance": "hold", **friend[1]})
+        if stimulus not in ("pad", "guard", "airguard"):
+            unit["orders"] = [{"cmd": stimulus, "target": "f" + unit_id}]
     return out
 
 
@@ -256,6 +346,37 @@ class Ground:
         level = max(range(min(sea + 1, 255), 256), key=heights.count)       # the commonest height of the land
         good = bytes(height == level and a == 0xFF and b == 0xFF for height, a, b in zip(heights, feature_low, feature_high))
         self.rows = [good[y * self.w:(y + 1) * self.w] for y in range(self.h)]
+        deep = bytes(height <= sea - DEEP and a == 0xFF and b == 0xFF for height, a, b in zip(heights, feature_low, feature_high))
+        self.sea_rows = [deep[y * self.w:(y + 1) * self.w] for y in range(self.h)]
+        self.heights, self.level, self.bumps = heights, level, None
+
+    def plain(self, x, y) -> bool:
+        """Whether the land around the spot is all of one height, as far as an aircraft that flies from it
+        looks: it cruises over the highest ground of the map's 128-pixel squares around it."""
+        x0, y0, x1, y1 = (x + PLAIN[0]) // 16, (y + PLAIN[1]) // 16, (x + PLAIN[2]) // 16, (y + PLAIN[3]) // 16
+        if x0 < 0 or y0 < 0 or x1 >= self.w or y1 >= self.h:
+            return False
+        if self.bumps is None:                  # how many cells above and left of each are not at the land's height
+            self.bumps, above = [[0] * (self.w + 1)], [0] * (self.w + 1)
+            for cy in range(self.h):
+                row, count, line = self.heights[cy * self.w:(cy + 1) * self.w], 0, [0]
+                for cx in range(self.w):
+                    count += row[cx] != self.level
+                    line.append(above[cx + 1] + count)
+                self.bumps.append(line)
+                above = line
+        b = self.bumps
+        return b[y1 + 1][x1 + 1] - b[y0][x1 + 1] - b[y1 + 1][x0] + b[y0][x0] == 0
+
+    def plains(self):
+        return ((x, y) for y in range(160, self.h * 16, 96) for x in range(160, self.w * 16, 96) if self.plain(x, y))
+
+    def deep(self, x0, y0, x1, y1) -> bool:
+        """Whether every cell the box touches is on the map, away from its edge, and bare water deep enough for any ship."""
+        cx0, cy0, cx1, cy1 = x0 // 16, y0 // 16, x1 // 16, y1 // 16
+        if cx0 < 8 or cy0 < 8 or cx1 >= self.w - 8 or cy1 >= self.h - 8:
+            return False
+        return all(0 not in self.sea_rows[cy][cx0:cx1 + 1] for cy in range(cy0, cy1 + 1))
 
     def flat(self, x0, y0, x1, y1) -> bool:
         """Whether every cell the box touches is on the map, away from its edge, at the land's commonest height and bare."""
@@ -275,6 +396,7 @@ class Layout:
         self.ground, self.commanders, self.busy_spots = ground, commanders, []
         self.quiet = self._quiet()
         self.lowest_quiet = 0
+        self.sea = self._sea()
 
     @staticmethod
     def apart(reach):
@@ -289,38 +411,151 @@ class Layout:
                 if self.ground.flat(x - 40, y - 40, x + 40, y + 40) and self._clear(x, y, CLEAR):
                     yield x, y
 
-    def _busy(self, reach):
+    def _sea(self):
+        """Spots in deep water with room to sail to where "move" sends a unit, each clear of the next."""
+        for y in range(160, self.ground.h * 16, ROOM):
+            for x in range(160, self.ground.w * 16, ROOM):
+                if self.ground.deep(x - 96, y - 96, x + 256, y + 160) and self._clear(x, y, CLEAR):
+                    yield x, y
+
+    def _busy(self, reach, plain=False):
         mine = self.apart(reach)
-        # Every 32: a unit's way over the ground depends on where in the map's squares it starts.
-        for y in range(self.ground.h * 16 // 32 * 32 - 160, self.lowest_quiet + mine, -32):
-            for x in range(160, self.ground.w * 16, 32):
+        # Every 64: a unit's way over the ground depends on where in the map's squares it starts. Two
+        # hovercraft 32 apart in that set off on different headings [MEASURED 2026-12-22, water-state].
+        for y in range(self.ground.h * 16 // 64 * 64 - 160, self.lowest_quiet + mine, -64):
+            for x in range(160, self.ground.w * 16, 64):
                 if (self.ground.flat(x - 64, y + ENEMY[1] - 64, x + ENEMY[0] + 80, y + 96) and self._clear(x, y, max(CLEAR, mine))
                         and all(abs(x - bx) >= max(mine, theirs) or abs(y - by) >= max(mine, theirs)
-                                for bx, by, theirs in self.busy_spots)):
+                                for bx, by, theirs in self.busy_spots)
+                        and (not plain or self.ground.plain(x, y))):
                     return x, y
         return None
 
     def place(self, wanted) -> list:
-        """A spot for each (stimulus, reach) of the list, in its order: [(x, y)]. The units that
+        """A spot for each (stimulus, reach, sea) of the list, in its order: [(x, y)]. The units that
         stand alone are placed first and the long reaches before the short, which packs best."""
         spots = [None] * len(wanted)
-        for i, (stimulus, _) in enumerate(wanted):
-            if stimulus in (None, "hurt"):
+        for i, (stimulus, _, sea) in enumerate(wanted):
+            if sea:
+                spots[i] = next(self.sea, None)
+                if not spots[i]:
+                    die("the map has no more deep water for the units of the sea")
+            elif stimulus in (None, "hurt"):
                 spots[i] = next(self.quiet, None)
                 if not spots[i]:
                     die("the map has no more flat ground for the units that stand alone")
                 self.lowest_quiet = max(self.lowest_quiet, spots[i][1])
-        for i in sorted((i for i in range(len(wanted)) if not spots[i]), key=lambda i: -wanted[i][1]):
-            spots[i] = self._busy(wanted[i][1])
+        for i in sorted((i for i in range(len(wanted)) if not spots[i]), key=lambda i: (wanted[i][0] != "sky", -wanted[i][1])):
+            spots[i] = self._busy(wanted[i][1], wanted[i][0] == "sky")
             if not spots[i]:
                 die(f"the map has flat ground for {len(self.busy_spots)} of the "
-                    f"{sum(1 for stimulus, _ in wanted if stimulus not in (None, 'hurt'))} units with an enemy or an order")
+                    f"{sum(1 for stimulus, _, sea in wanted if stimulus not in (None, 'hurt') and not sea)} units with an enemy or an order")
             self.busy_spots.append((*spots[i], self.apart(wanted[i][1])))
         return spots
 
 
 def game_tick(name) -> int:
     return int(json.loads(cli("peek", name, "--json", GAME_TICK))["peeks"][0]["value"].split()[0])
+
+
+def peek(name, what):
+    """(the address as the pipe takes it, the value) of one tadr-cli peek."""
+    words = cli("peek", name, what).split()
+    return words[1][2:], int(words[2])
+
+
+def second_act(name, acts, where) -> list:
+    """Gives each unit of `acts` [(unit id, type, then)] its second order while the game is paused,
+    so every one has it at the same tick; `where` is where each was made. What went wrong, if anything."""
+    wrong = []
+    cli("keys", name, "pause")
+    if peek(name, PAUSED)[1] != 1:
+        cli("keys", name, "pause")              # it was paused, and this resumes it
+        return ["the game did not pause for the second orders"]
+    address, was = peek(name, INTERFACE)
+    try:
+        cli("pipe", name, "write_bytes", address, "01")
+        units = {u["type"].upper(): u for u in roster(name)}
+        for unit_id, unit_type, then in acts:
+            x, y = where[unit_id]
+            if then[0] == "box" and len(then) > 2:      # the type the unit has become
+                unit_type = then[2]
+            if unit_type not in units:
+                wrong.append(f"{unit_type} is not in the game for its second order")
+            elif then[0] in ("build", "queue"): # the plant is selected with a click, and its menu's button for the unit clicked
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                if not (VIEW[0] < me["screen"][0] < VIEW[2] and VIEW[1] < me["screen"][1] < VIEW[3]):
+                    wrong.append(f"{unit_type} is not in view at {me['screen']}")
+                    continue
+                cli("keys", name, f"pclick:{me['screen'][0]},{me['screen'][1]}")
+                time.sleep(0.3)
+                clicked = run_cli("ui", name, "click", then[1], timeout=60)
+                if clicked.returncode:
+                    wrong.append(f"{unit_type}: its menu has no button {then[1]} to click: {(clicked.stderr or clicked.stdout).strip()[-160:]}")
+            elif then[0] == "unload":
+                cli("order", name, "--unit", units[unit_type]["engine_index"], "--expect", unit_type, "unload", "pos",
+                    x + then[1], y + then[2])
+            elif then[0] == "box":              # a selection box dragged over the unit: it is taken, and so many of the units on it
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                sx, sy = me["screen"]
+                corners = (sx - 70, sy - 70, sx + 70, sy + 70)
+                if not (VIEW[0] < corners[0] and VIEW[1] < corners[1] and corners[2] < VIEW[2] and corners[3] < VIEW[3]):
+                    wrong.append(f"{unit_type} is not in view at {me['screen']}")
+                    continue
+                cli("keys", name, "ddown:%d,%d" % corners[:2], "dmove:%d,%d" % corners[2:], "dup:%d,%d" % corners[2:])
+                first = peek(name, UNITS)[1]
+                at = lambda u: first + UNIT_SIZE * u["engine_index"]
+                aboard = [u for u in roster(name) if peek(name, f"0x{at(u) + UNIT_CARRIER:X}:4")[1] == at(me)]
+                taken = lambda u: bool(peek(name, f"0x{at(u) + UNIT_STATE:X}:1")[1] & UNIT_SELECTED)
+                if not taken(me):
+                    wrong.append(f"{unit_type}: a box over it does not select it")
+                if not aboard:
+                    wrong.append(f"{unit_type} carries nothing: the box shows nothing")
+                also = [u["type"] for u in aboard if taken(u)]
+                if len(also) != then[1]:
+                    wrong.append(f"{unit_type}: a box over it takes {len(also)} of the {len(aboard)} units on it, not {then[1]}: {also}")
+            elif then[0] in ("unarmed", "armed"):   # selected with a click: is Attack lit, and does the unit take the order?
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                state = f"0x{peek(name, UNITS)[1] + UNIT_SIZE * me['engine_index'] + UNIT_STATE:X}:1"
+                if then[0] == "armed" and peek(name, state)[1] & UNIT_SELECTED and not peek(name, ORDER_BUTTONS)[1] & ATTACK_LIT:
+                    wrong.append(f"{unit_type}: selected since before it had a gun, its Attack button is still grey")
+                cli("keys", name, f"pclick:{me['screen'][0]},{me['screen'][1]}")
+                time.sleep(0.3)
+                if not peek(name, state)[1] & UNIT_SELECTED:
+                    wrong.append(f"{unit_type}: a click at {me['screen']} does not select it")
+                    continue
+                lit = bool(peek(name, ORDER_BUTTONS)[1] & ATTACK_LIT)
+                if lit != (then[0] == "armed"):
+                    wrong.append(f"{unit_type}: its Attack button is {'lit' if lit else 'grey'} while it is {then[0]}")
+                cli("order", name, "--unit", me["engine_index"], "--expect", unit_type, "attack", "pos", x + 200, y, check=False)
+            elif then[0] == "leave":            # the aircraft on the unit is sent away
+                me = units[unit_type]
+                flyers = [u for u in roster(name) if u["type"].upper() == FLYER]
+                plane = min(flyers, key=lambda u: (u["world"][0] - me["world"][0]) ** 2 + (u["world"][1] - me["world"][1]) ** 2)
+                cli("order", name, "--unit", plane["engine_index"], "--expect", FLYER, "move", "pos", x + 400, y)
+            elif then[0] == "land":             # the aircraft is selected with a click, and the unit right-clicked
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                seen = roster(name)
+                me = next(u for u in seen if u["type"].upper() == unit_type)
+                flyers = [u for u in seen if u["type"].upper() == FLYER]
+                friend = min(flyers, key=lambda u: (u["world"][0] - x - FRIEND[0]) ** 2 + (u["world"][1] - y - FRIEND[1]) ** 2)
+                points = [friend["screen"], me["screen"]]
+                if any(not (VIEW[0] < px < VIEW[2] and VIEW[1] < py < VIEW[3]) for px, py in points):
+                    wrong.append(f"{unit_type} and its aircraft are not both in view at {points}")
+                else:
+                    cli("keys", name, f"pclick:{points[0][0]},{points[0][1]}", f"prclick:{points[1][0]},{points[1][1]}")
+    finally:
+        cli("pipe", name, "write_bytes", address, f"{was:02x}")
+        cli("eye", name, "release", check=False)
+        cli("keys", name, "pause")
+    return wrong
 
 
 def chat(name, text):
@@ -352,22 +587,30 @@ def reload_steps(a, inst, types, traced_cob) -> list:
                 time.sleep(step["settle"])
                 new = log_lines(inst)[before:]
         why += [f"never logged: {e}" for e in step["expect"] if not any(re.search(e, line) for line in new)]
-        why += [f"logged: {line}" for line in new for f in step.get("forbid", ()) if re.search(f, line)]
+        # The reload is typed into the game, which plays on meanwhile: what the file before it logs
+        # until the new one is in is not this step's.
+        begun = next((i for i, line in enumerate(new) if re.search(step["new_from"], line)), len(new)) if step.get("new_from") else 0
+        why += [f"logged: {line}" for line in new[begun:] for f in step.get("forbid", ()) if re.search(f, line)]
         if step.get("beats_after_error") and not why:   # the old threads, still running after the failed reload
             failed_at = next(i for i, line in enumerate(new) if re.search(step["expect"][0], line))
+            deadline = time.time() + 5
+            while not any(re.search(step["beats_after_error"], line) for line in new[failed_at + 1:]) and time.time() < deadline:
+                time.sleep(0.3)
+                new = log_lines(inst)[before:]
             if not any(re.search(step["beats_after_error"], line) for line in new[failed_at + 1:]):
                 why.append("the unit's threads stopped at the failed reload")
         results.append((step["name"], not why, why))
     return results
 
 
-def saved_step(a, inst, dll, lua_types, check_type) -> list:
+def saved_step(a, inst, dll, lua_types, loaded) -> list:
     """Saves the running game from its menu, ends it, loads the save in a game started afresh.
-    lua_types: the types whose Lua file must load again; check_type: checks/saved.lua's.
+    lua_types: the types whose Lua file must load again; loaded: [(check, type)], the check files
+    that make their checks a second time in the loaded game (their header's `-- loaded: N`).
     [(name, passed, [why])]."""
     name, results = a.instance, []
     save = inst.gamedir / "SAVEGAME" / (SAVE + ".SAV")
-    alive = {u["type"].upper() for u in json.loads(cli("roster", name, "--json"))["units"]}
+    alive = {u["type"].upper() for u in roster(name)}
     cli("keys", name, "tab")
     time.sleep(0.5)
     if "SAVEGAME" not in cli("ui", name):       # a mod's Tab menu with the options one step further (Escalation's)
@@ -395,7 +638,7 @@ def saved_step(a, inst, dll, lua_types, check_type) -> list:
         playing = json.loads(cli("status", name)).get("progress") == 3
         if playing and "1 (0x01)" in cli("peek", name, PAUSED):     # a loaded game starts paused
             cli("keys", name, "pause")
-        wanted = [rf"{check_type}: CHECKS DONE"] if check_type and check_type in alive else []
+        wanted = [rf"{check_type}: CHECKS DONE" for _, check_type in loaded if check_type in alive]
         deadline = time.time() + 30
         while playing and time.time() < deadline and not all(any(re.match(w, line) for line in log_lines(inst)) for w in wanted):
             time.sleep(0.5)
@@ -409,87 +652,24 @@ def saved_step(a, inst, dll, lua_types, check_type) -> list:
         if not playing:
             return results
         logged = log_lines(inst)                # the new game's: the log starts over with each launch
-        back = {u["type"].upper() for u in json.loads(cli("roster", name, "--json"))["units"]}
+        back = {u["type"].upper() for u in roster(name)}
         why = [f"{t} is not in the loaded game" for t in sorted(alive - back) if t.startswith("Z")]
         results.append(("every unit of the tests is in the loaded game", not why, why))
         mine = [t for t in lua_types if t in back]
         why = [f"the log does not say scripts\\{t}.lua was loaded" for t in mine if not any(line.startswith(f"scripts\\{t}.lua loaded") for line in logged)]
         why += [line for line in logged if any(line.startswith(f"scripts\\{t}.lua failed") for t in mine)]
         results.append((f"the Lua file of each of the {len(mine)} Lua types alive is loaded again", bool(mine) and not why, why))
-        if check_type:
+        for check, check_type in loaded:
             said = [line[len(check_type) + 2:] for line in logged if line.startswith(check_type + ":")]
             passed = [line for line in said if line.startswith("CHECK ") and line.endswith(" ok")]
             why = [line for line in said if not line.endswith(" ok") and line != "CHECKS DONE"]
             if "CHECKS DONE" not in said:
                 why.append("its Create did not run to its end in the loaded game" if check_type in back else "its unit was not alive at the save")
-            results.append((f"a loaded game starts a unit's script again at Create, with an empty self, and its threads run ({len(passed)} checks)",
-                            not why, why))
+            elif len(passed) != check["loaded"]:
+                why.append(f"{len(passed)} checks passed in the loaded game, where {check['loaded']} are made")
+            results.append((f"in the loaded game, checks/{check['name']}.lua: {check['title']} ({len(passed)} checks)", not why, why))
     finally:
         save.unlink(missing_ok=True)
-    return results
-
-
-def network_step(a, dll, types, ground, case, out) -> list:
-    """A game of two machines, a.instance its host: the pair NET_COB and NET_LUA is the host's.
-    A network game runs every unit's COB program, so the two units' lines must be the same and
-    no Lua file read. [(name, passed, [why])]."""
-    host, join = core.Inst(a.instance), core.Inst(a.join)
-    theirs = Types(join.gamedir, join.mod["archive"])       # takes an earlier run's types away there
-    theirs.vfs.close()
-    for folder, there in ((types.units, theirs.units), (types.scripts, theirs.scripts)):
-        for made in folder.iterdir():
-            if made.name.upper().startswith((NET_COB, NET_LUA)):
-                shutil.copy(made, there / made.name)
-    before = join.meta().get("dll")
-    join.save_meta(dict(join.meta(), dll=str(dll)))
-    trace_path = host.gamedir / NET_TRACE
-    trace_path.unlink(missing_ok=True)
-    results = []
-    try:
-        started = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "start", a.instance, a.join, "--map", a.map,
-                                  "--headless", "--speed", "10"], capture_output=True, text=True, timeout=900)
-        why = [] if started.returncode == 0 else (started.stderr or started.stdout).strip().splitlines()[-3:]
-        results.append(("a network game starts with unit scripts switched on on both machines", not why, why))
-        if why:
-            return results
-        commanders = [tuple(u["world"]) for u in json.loads(cli("roster", a.instance, "--json"))["units"]]
-        spots = Layout(ground, commanders).place([(None, 0), (None, 0)])
-        # No facing, fire state or health: a network game refuses what the other machine would not see.
-        units = [{"id": unit_id, "type": unit_type, "owner": 0, "pos": [x, y]}
-                 for unit_id, unit_type, (x, y) in zip(("nc", "nl"), (NET_COB, NET_LUA), spots)]
-        (out / "network.json").write_text(json.dumps({
-            "format": "ta-scenario/1", "description": "abtest: a COB unit and its Lua twin in a network game",
-            "on_error": "abort", "units": units, "setup": {"clear_existing": False, "switches": {"noshake": True}}}, indent=1))
-        cli("pipe", a.instance, "script_trace", "start", NET_TRACE)
-        cli("scenario", "apply", a.instance, out / "network.json")
-        first, deadline = game_tick(a.instance), time.time() + 60 + case.ticks / 10
-        while game_tick(a.instance) < first + case.ticks and time.time() < deadline:
-            time.sleep(1)
-        cli("pipe", a.instance, "script_trace", "stop")
-        shutil.copy(trace_path, out / "trace-net.txt")
-        traced = trace.read(out / "trace-net.txt")
-        read = [line for line in log_lines(host) + log_lines(join) if re.match(r"scripts.\S+\.lua (loaded|failed)", line)]
-        results.append(("no Lua file is read in a network game", not read, read[:4]))
-        if NET_COB in traced and NET_LUA in traced:
-            got = trace.compare(traced[NET_COB], traced[NET_LUA], case.ticks)
-            why = [] if got["same"] and got["lines"][0] else ["the units left no line" if got["same"] else
-                                                             f"line {got['first'][0] + 1}: COB {trace.describe(got['first'][1])}, Lua type {trace.describe(got['first'][2])}"]
-            lines = got["lines"][0]
-        else:
-            why, lines = ["a unit of the pair left no line in the trace"], 0
-        results.append((f"there a Lua type's unit runs its COB program: {lines} lines the same as its COB twin's", not why, why))
-        agree = subprocess.run([sys.executable, str(DRIVE / "tadr-cli.py"), "mp", "check", a.instance], capture_output=True, text=True, timeout=300)
-        results.append(("the two machines agree on every unit", agree.returncode == 0,
-                        [] if agree.returncode == 0 else (agree.stdout + agree.stderr).strip().splitlines()[-3:]))
-    finally:
-        for name in (a.instance, a.join):
-            cli("stop", name, check=False, timeout=120)
-        if before:
-            join.save_meta(dict(join.meta(), dll=before))
-        for there in (theirs.units, theirs.scripts):
-            for made in there.iterdir():
-                if re.fullmatch(MADE, made.name.lower()):
-                    made.unlink()
     return results
 
 
@@ -506,16 +686,27 @@ def main():
     ap.add_argument("--instance", default="unit-ab", help="the tadr-cli instance to run in (default unit-ab; made when missing)")
     ap.add_argument("--game", help="a game folder, to make the instance from")
     ap.add_argument("--mod", default="ota", help="the mod of that folder, as tadr-cli create takes it (default ota)")
+    ap.add_argument("--cob-twins", action="store_true",
+                    help="both units of every pair run the .cob: what differs then, the game does differently for two units "
+                         "of one type, and no script can be held to it")
+    ap.add_argument("--stock", action="append", default=[], metavar="UNIT",
+                    help="a unit of the game's, standing alone: its own .cob compared with that script read back and written "
+                         "in Lua (decompile.py); in any mod; may be given more than once")
+    ap.add_argument("--stock-ticks", type=int, default=300, help="how many game ticks a --stock unit is compared for (default 300)")
     ap.add_argument("--port", action="append", default=[], metavar="FILE.lua",
                     help="a stock unit's script ported to Lua by hand, to compare with the unit's own .cob; its first "
                          "lines name the unit and what to do to it, as a check's do (-- carrier: ARMSTUMP, -- stimulus: attack)")
-    ap.add_argument("--map", default="Moon Quartet", help="a map with much flat, bare land (default Moon Quartet)")
+    ap.add_argument("--map", help=f"a map with much flat, bare land, and deep water for the cases of the sea "
+                                  f"(default: the first of {', '.join(MAPS)} the game has)")
     ap.add_argument("--only", default="", help="names, or parts of names, of the cases and checks to run, comma-separated")
     ap.add_argument("--out", help="where the trace, the made scripts and the report go (default: abtest/ in the instance)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 8, help="compile jobs (default: every core)")
     ap.add_argument("--no-build", action="store_true", help="run the DLL as it was last built")
     ap.add_argument("--keep", action="store_true", help="leave the game running at the end")
+    ap.add_argument("--three", action="store_true", help=f"build with {SWITCH} alone, {MORE_WEAPONS} off: the tests of a unit's weapons past the third are left out")
     ap.add_argument("--join", metavar="NAME", help="a second instance of the same game: with it a network game is played after the first, this one joining")
+    ap.add_argument("--replayer", metavar="FOLDER", help="the folder of TA Forever's replayer.exe, which plays the network game's recording "
+                                                         "(default: ~/.local/opt/ta-forever/natives/bin; without one the recording is not played)")
     ap.add_argument("--list", action="store_true", help="name the cases and checks, and stop")
     a = ap.parse_args()
     wanted = [w for w in a.only.split(",") if w]
@@ -528,10 +719,11 @@ def main():
         die(f"no instance {a.instance} yet: give --game <a game folder>, and --mod if it is not OTA, to make it")
     mod = inst.meta()["mod"] if inst.exists else a.mod
     # one copy of the sources for each checkout that runs the test, beside the instances
-    copy = Path(inst.dir).parent.parent / "abtest-src" / hashlib.sha1(str(TADR).encode()).hexdigest()[:10]
+    # and one for each set of switches, so that a run with --three after one without compiles little
+    copy = Path(inst.dir).parent.parent / ("abtest-src-three" if a.three else "abtest-src") / hashlib.sha1(str(TADR).encode()).hexdigest()[:10]
     dll = dll_of(copy, mod)
     if not a.list and not a.no_build:
-        build(copy, mod, a.jobs)
+        build(copy, mod, a.jobs, (SWITCH,) if a.three else (SWITCH, MORE_WEAPONS))
     if not inst.exists:
         cli("create", a.instance, "--game", a.game, "--mod", mod, "--dll", dll)
     for name in filter(None, (a.instance, a.join)):
@@ -541,12 +733,24 @@ def main():
             die(f"{name} is running: quit it first (tadr-cli quit {name})")
 
     types = Types(inst.gamedir, inst.mod["archive"])
+    # tadr-cli keeps the unit types a game had when `tadr-cli units` last asked, and checks a
+    # scenario's names against that: this run's types are new ones.
+    (inst.dir / "catalogue.json").unlink(missing_ok=True)
+    if not a.map:
+        a.map = next((m for m in MAPS if types.vfs.open(f"maps/{m}.tnt")), MAPS[-1])
     # The cases, the checks and the reload steps are made from OTA's units, and laid out by their
     # weapons' ranges; in a mod the same names are other units. A --port is compared in any mod.
     own = mod == "ota"
-    if not own and not a.port:
-        die(f"{a.instance} is a {mod} instance: the cases and checks are made for OTA; in a mod, give --port files to compare")
-    all_cases = [c for c in cases_module.cases(types.pieces) if chosen(c.name)] if own else []
+    if not own and not a.port and not a.stock:
+        die(f"{a.instance} is a {mod} instance: the cases and checks are made for OTA; in a mod, give --stock units or --port files to compare")
+    all_cases = [c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has) if chosen(c.name)] if own else []
+    if a.three and any(c.more_weapons for c in all_cases):
+        print("abtest: left out, with more than three weapons: " + ", ".join(c.name for c in all_cases if c.more_weapons))
+        all_cases = [c for c in all_cases if not c.more_weapons]
+    for unit in a.stock:                        # a stock unit of the mod's, standing: its own .cob and that script in Lua
+        if not types.has(unit):
+            die(f"--stock {unit}: the game has no such unit")
+        all_cases.append(cases_module.Case(f"stock-{unit.lower()}", [], base=unit.upper(), ticks=a.stock_ticks, stock=True))
     for path in map(Path, a.port):
         text = path.read_text(encoding="latin-1")
         head = dict(re.findall(r"(?m)^-- (carrier|stimulus|seconds): *(\S+)", text))
@@ -561,14 +765,44 @@ def main():
         if not own or path.name == "lib.lua" or not chosen(path.stem):
             continue
         text = path.read_text(encoding="utf-8")
-        head = dict(re.findall(r"(?m)^-- (carrier|stimulus|seconds): *(\S+)", text))
-        checks.append({"name": path.stem, "text": text, "carrier": head.get("carrier", "ARMSTUMP"),
+        # Other types a check needs, such as what its unit builds on itself: `-- part: GUN ARMSTUMP gun.lua`
+        # makes one from that stock unit with checks/parts/gun.lua (`-` for the stock .cob alone), and
+        # @GUN@ stands for its name in the check's text and in the parts'; @SELF@ for the check's own.
+        parts = [(word, base, file, dict(pair.split("=", 1) for pair in more.split()))
+                 for word, base, file, more in re.findall(r"(?m)^-- part: *(\w+) +(\w+) +(\S+)((?: +\w+=\S+)*) *$", text)]
+        if len(parts) > 4:
+            die(f"checks/{path.name}: four parts at most")
+        names = {word: f"ZK{len(checks):02d}{'PQRS'[n]}" for n, (word, _, _, _) in enumerate(parts)}
+        names["SELF"] = f"ZK{len(checks):02d}"
+        named = lambda t: re.sub(r"@(\w+)@", lambda m: names.get(m.group(1), m.group(0)), t)
+        text = named(text)
+        head = dict(re.findall(r"(?m)^-- (carrier|stimulus|seconds|cob|inert|loaded|fire|reach|weapons|sea|menus): *(\S+)", text))
+        lists = {key: words.split() for key, words in re.findall(r"(?m)^-- (set|builds|buttons): *(.+?) *$", text)}
+        if int(head.get("weapons", 1)) > 3 and a.three:
+            print(f"abtest: check {path.stem} left out: its unit has {head['weapons']} weapons, and this build stops at three")
+            continue
+        title = re.search(r"(?m)^-- loaded: *\d+ +(.+)$", text)
+        then = re.search(r"(?m)^-- then: *(\w+)((?: +-?\w+)*) *$", text)     # numbers, or the type whose button is clicked
+        last = re.search(r"(?m)^-- last: *(\w+) *$", text)
+        checks.append({"name": path.stem, "type": names["SELF"], "text": text, "carrier": head.get("carrier", "ARMSTUMP"),
+                       "alone": head.get("cob") == "none", "inert": head.get("inert") == "yes",
+                       "loaded": int(head.get("loaded", 0)), "title": title.group(1) if title else "",
+                       "then": then and (then.group(1), *(int(word) if word.lstrip("-").isdigit() else word for word in then.group(2).split())),
+                       "last": (last.group(1),) if last else None,
+                       "fire": head.get("fire", "hold"), "reach": int(head.get("reach", 0)),
+                       "settings": {**{f"Weapon{n}": "=Weapon1" for n in range(2, int(head.get("weapons", 1)) + 1)},
+                                    **dict(word.split("=", 1) for word in lists.get("set", ()))},
+                       "sea": head.get("sea") == "yes", "menus": head.get("menus"), "builds": lists.get("builds", ()),
+                       "buttons": dict(word.split("=", 1) for word in lists.get("buttons", ())),
+                       "parts": [(names[word], base, None if file == "-" else named((HERE / "checks" / "parts" / file).read_text(encoding="utf-8")),
+                                  {key: named(value) for key, value in more.items()})
+                                 for word, base, file, more in parts],
                        "stimulus": head.get("stimulus"), "ticks": int(float(head.get("seconds", 10)) * 30),
                        "expect": re.findall(r"(?m)^-- expect: *(.+?) *$", text)})
     reloads = own and chosen("reload")
     saves = own and chosen("saved")
-    nets = own and bool(a.join) and chosen("network")
-    if wanted and "network" in wanted and not a.join:
+    nets = own and bool(a.join) and any(map(chosen, ("network", "library", "replay")))      # the last two go by the network game's files
+    if wanted and any(step in wanted for step in ("network", "library", "replay")) and not a.join:
         die("the network step needs --join <a second instance>")
     if a.list:
         if reloads:
@@ -584,9 +818,9 @@ def main():
         return 0
     if not all_cases and not checks and not reloads and not nets:
         die("nothing to run")
-    for unit in (STURDY, WEAK, TOWER):
+    for unit in (STURDY, WEAK, TOWER, FRAME, PASSENGER, FLYER):
         if not types.has(unit):
-            die(f"the game has no {unit}, which the tests shoot at")
+            die(f"the game has no {unit}, which the tests put beside their units")
 
     out = Path(a.out) if a.out else inst.dir / "abtest"
     mark = out / ".abtest"                      # of a folder the user names, only one this test made is emptied
@@ -596,19 +830,28 @@ def main():
     (out / "scripts").mkdir(parents=True)
     mark.write_text("made by src/units/test/ingame/abtest.py, which empties this folder at each run\n")
 
+    def ported(case):
+        """A case's .cob and the same script in Lua."""
+        if hasattr(case, "port"):                   # a script ported by hand, against the unit's own .cob
+            return types.stock(f"scripts/{case.base}.cob"), case.port
+        if case.stock:                              # the unit's own .cob, and that script read back and written in Lua
+            cob = types.stock(f"scripts/{case.base}.cob")
+            try:
+                return cob, decompile.read(cob).lua() + case.lua_more
+            except program.Refused as e:
+                die(f"case {case.name}: scripts/{case.base}.cob is not read back: {e}")
+        try:
+            script = script_of(case, types.pieces(case.base))
+            return script.cob(), script.lua() + case.lua_more
+        except program.Refused as e:
+            die(f"case {case.name}: {e}")
+
     pairs, singles = [], []
     for i, case in enumerate(all_cases):
-        if hasattr(case, "port"):                   # a script ported by hand, against the unit's own .cob
-            cob, lua = types.stock(f"scripts/{case.base}.cob"), case.port
-        else:
-            try:
-                script = script_of(case, types.pieces(case.base))
-                cob, lua = script.cob(), script.lua()
-            except program.Refused as e:
-                die(f"case {case.name}: {e}")
+        cob, lua = ported(case)
         on_cob, on_lua = f"ZA{i:02d}C", f"ZA{i:02d}L"
-        types.make(on_cob, case.base, cob, label=f"{case.name} COB")
-        types.make(on_lua, case.base, cob, lua, label=f"{case.name} Lua")
+        types.make(on_cob, case.base, cob, label=f"{case.name} COB", settings=case.settings)
+        types.make(on_lua, case.base, cob, None if a.cob_twins else lua, label=f"{case.name} Lua", settings=case.settings)
         (out / "scripts" / f"{case.name}.lua").write_text(lua)
         (out / "scripts" / f"{case.name}.cob").write_bytes(cob)
         pairs.append((case, on_cob, on_lua))
@@ -616,38 +859,60 @@ def main():
         (types.scripts / "zchecklib.lua").write_text((HERE / "checks" / "lib.lua").read_text(encoding="utf-8"), encoding="latin-1", newline="\n")
     for i, check in enumerate(checks):
         name = f"ZK{i:02d}"
-        types.make(name, check["carrier"], types.stock(f"scripts/{check['carrier']}.cob"), check["text"], label=check["name"])
+        if check["type"] != name:
+            die(f"checks/{check['name']}.lua was read as {check['type']} and is made as {name}")
+        types.make(name, check["carrier"], None if check["alone"] else types.stock(f"scripts/{check['carrier']}.cob"), check["text"],
+                   label=check["name"], settings=check["settings"], menus=check["menus"], builds=check["builds"], buttons=check["buttons"])
+        for part, base, lua, more in check["parts"]:
+            types.make(part, base, types.stock(f"scripts/{base}.cob"), lua, label=f"{check['name']} {part[-1]}", settings=more,
+                       builds=check["builds"])         # a part builds what the check's own unit builds
         singles.append((check, name))
     if reloads:
         pieces = types.pieces(steps_module.BASE)
         marked = program.Script(pieces)
         marked.function("Create", [], [("turn", pieces[2], "y", steps_module.COB_MARK, None)])
         types.make(steps_module.TYPE, steps_module.BASE, marked.cob(), steps_module.BROKEN_AT_START, label="reload")
-    net_case = None
-    if nets:                                    # the first case, under names of the step's own
-        net_case = cases_module.cases(types.pieces)[0]
-        script = script_of(net_case, types.pieces(net_case.base))
-        types.make(NET_COB, net_case.base, script.cob(), label="network COB")
-        types.make(NET_LUA, net_case.base, script.cob(), script.lua(), label="network Lua")
+    net_pairs = []
+    if nets:                                    # its own types, which it packs into an archive for both machines
+        every = {c.name: c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has)}
+        net_pairs = network.make(sys.modules[__name__], types, every, ported, out)
     ground = Ground(types.vfs, a.map)
     types.vfs.close()
+    wet = any(1 in row for row in ground.sea_rows)
+    dry = [case.name for case, _, _ in pairs if case.sea and not wet] + [check["name"] for check, _ in singles if check["sea"] and not wet]
+    if dry:                                     # before the units are placed: the map has no water for them
+        print(f"abtest: {a.map} has no deep water: left out, {', '.join(dry)}")
+        pairs = [pair for pair in pairs if not pair[0].sea]
+        singles = [single for single in singles if not single[0]["sea"]]
+    hilly = [check["name"] for check, _ in singles if check["stimulus"] == "sky"]
+    if hilly and not next(ground.plains(), None):
+        print(f"abtest: {a.map} has no wide level land: left out, {', '.join(hilly)}")
+        singles = [single for single in singles if single[0]["stimulus"] != "sky"]
     ticks = max([c.ticks for c, _, _ in pairs] + [c["ticks"] for c, _ in singles] + [60])
     print(f"abtest: {len(pairs)} cases, {len(singles)} checks{' and the reload steps' if reloads else ''}: "
           f"{len(types.made)} unit types made, {ticks} game ticks")
 
+    where, acts, last_acts = {}, [], []             # each unit's spot; (unit id, type, then) for the second orders, and the last
+
     def scenario(commanders):
         """Every unit's place, once the game says where the commanders stand."""
-        wanted = []                                 # (unit id, type, stimulus, fire, reach)
+        wanted = []                                 # (unit id, type, stimulus, fire, reach, sea)
         for i, (case, on_cob, on_lua) in enumerate(pairs):
-            wanted += [(f"c{i}", on_cob, case.stimulus, case.fire, case.reach), (f"l{i}", on_lua, case.stimulus, case.fire, case.reach)]
-        wanted += [(f"k{i}", name, check["stimulus"], "hold", 0) for i, (check, name) in enumerate(singles)]
+            wanted += [(f"c{i}", on_cob, case.stimulus, case.fire, case.reach, case.sea),
+                       (f"l{i}", on_lua, case.stimulus, case.fire, case.reach, case.sea)]
+            if case.then:
+                acts.extend([(f"c{i}", on_cob, case.then), (f"l{i}", on_lua, case.then)])
+        wanted += [(f"k{i}", name, check["stimulus"], check["fire"], check["reach"], check["sea"]) for i, (check, name) in enumerate(singles)]
+        acts.extend((f"k{i}", name, check["then"]) for i, (check, name) in enumerate(singles) if check["then"])
+        last_acts.extend((f"k{i}", name, check["last"]) for i, (check, name) in enumerate(singles) if check["last"])
         if reloads:
-            wanted.append(("r0", steps_module.TYPE, None, "hold", 0))
+            wanted.append(("r0", steps_module.TYPE, None, "hold", 0, False))
         # A unit that walks is kept as clear of the others as a tower's target: units give way to each other.
-        spots = Layout(ground, commanders).place([(stimulus, max(reach, TOWER_REACH if stimulus in ("hit", "die", "move") else 0))
-                                                  for _, _, stimulus, _, reach in wanted])
-        units = [entry for (unit_id, unit_type, stimulus, fire, _), (x, y) in zip(wanted, spots)
+        spots = Layout(ground, commanders).place([(stimulus, max(reach, TOWER_REACH if stimulus in ("hit", "die", "stun", "move", "room", "sky") else 0), sea)
+                                                  for _, _, stimulus, _, reach, sea in wanted])
+        units = [entry for (unit_id, unit_type, stimulus, fire, _, _), (x, y) in zip(wanted, spots)
                  for entry in placed(unit_id, unit_type, x, y, stimulus, fire)]
+        where.update({unit_id: spot for (unit_id, *_), spot in zip(wanted, spots)})
         (out / "scenario.json").write_text(json.dumps({
             "format": "ta-scenario/1", "description": "abtest: every case's COB unit and Lua twin, and the checks' units",
             "on_error": "abort", "units": units,
@@ -663,25 +928,50 @@ def main():
     trace_path = inst.gamedir / TRACE_FILE
     trace_path.unlink(missing_ok=True)
     solo = bool(pairs or singles or reloads or saves)       # the first game: everything but the network step
-    refused, traced, heights, stepped, logged = [], {}, {}, [], []
+    refused, traced, heights, stepped, logged, act_wrong, before_acts, plants, made = [], {}, {}, [], [], [], set(), [], {}
+
+    def built():
+        """Counts what the plants were told to build: each unit of such a type the game has since the click, for the
+        plant nearest to it when it is first seen (an aircraft flies off, and may be shot down)."""
+        for u in roster(a.instance):
+            key = (u["engine_index"], u["type"].upper())
+            far = lambda p: (where[p[0]][0] - u["world"][0]) ** 2 + (where[p[0]][1] - u["world"][1]) ** 2
+            makers = [p for p in plants if p[2] == key[1] and far(p) < NEAR_PLANT ** 2]    # not what a check's own unit builds elsewhere
+            if makers and key not in before_acts and key not in made:
+                made[key] = min(makers, key=far)[0]
+
     if solo:
         try:
-            cli("launch", a.instance, "--headless", "--res", "1024x768", "--map", a.map, "--speed", "10", "--dll", dll,
-                "--player", "0:1:0:0", "--player", "1:2:1:1")
-            cli("skirmish", a.instance, "--mapping", "mapped", "--los", "permanent")
+            start_game(a.instance, a.map, dll)
             refused = [line for line in log_lines(inst) if re.match(r"scripts.Z[AK]\d\d\w?\.lua failed", line)]
-            commanders = [tuple(u["world"]) for u in json.loads(cli("roster", a.instance, "--json"))["units"]]
+            (out / "roster-start.json").write_text(cli("roster", a.instance, "--json"))
+            commanders = [tuple(u["world"]) for u in json.loads((out / "roster-start.json").read_text())["units"]]
             cli("pipe", a.instance, "script_trace", "start", TRACE_FILE)
             applied = cli("scenario", "apply", a.instance, scenario(commanders))
             print("abtest: " + applied.strip().splitlines()[0])
             first = game_tick(a.instance)
             deadline = time.time() + 60 + ticks / 10
+            acted = not acts
             while game_tick(a.instance) < first + ticks:
                 if time.time() > deadline:
                     die(f"the game stands at tick {game_tick(a.instance)}, short of {first + ticks}: see tadr-cli crash {a.instance}")
-                time.sleep(1)
+                if not acted and game_tick(a.instance) >= first + SECOND_ACT:
+                    acted, deadline = True, deadline + 60
+                    plants = [(unit_id, unit_type, then[1]) for unit_id, unit_type, then in acts if then[0] == "build"]
+                    if plants:
+                        before_acts = {(u["engine_index"], u["type"].upper()) for u in roster(a.instance)}
+                    act_wrong = second_act(a.instance, acts, where)
+                    continue
+                if acted and last_acts and game_tick(a.instance) >= first + LAST_ACT:
+                    act_wrong += second_act(a.instance, last_acts, where)
+                    last_acts.clear()
+                    continue
+                if acted and plants:
+                    built()
+                time.sleep(0.2 if not acted or last_acts or plants else 1)
             cli("pipe", a.instance, "script_trace", "stop")
-            heights = {u["type"]: u["height"] for u in json.loads(cli("roster", a.instance, "--json"))["units"]}
+            (out / "roster-end.json").write_text(cli("roster", a.instance, "--json"))     # where everything stood, for a look afterwards
+            heights = {u["type"]: u["height"] for u in json.loads((out / "roster-end.json").read_text())["units"]}
             shutil.copy(trace_path, out / "trace.txt")
             traced = trace.read(out / "trace.txt")
             stepped = []
@@ -693,10 +983,15 @@ def main():
                 time.sleep(1)
                 if game_tick(a.instance) == alive:
                     stepped.append(("the game still runs after the reloads", False, [f"it stands at tick {alive}"]))
+            if plants:
+                built()
+                got = {unit_id: list(made.values()).count(unit_id) for unit_id, _, _ in plants}
+                none = [f"{unit_type} built {got[unit_id]} {what}" for unit_id, unit_type, what in plants if got[unit_id] != 1]
+                stepped.append((f"each of the {len(plants)} plants built the unit its menu was clicked for", not none, none))
             logged = log_lines(inst)                # before the saved step's new game starts the log over
             if saves:
                 stepped += saved_step(a, inst, dll, [on_lua for _, _, on_lua in pairs] + [name for _, name in singles],
-                                      next((name for check, name in singles if check["name"] == "saved"), None))
+                                      [(check, name) for check, name in singles if check["loaded"]])
         finally:
             if not a.keep:
                 cli("quit", a.instance, check=False, timeout=120)
@@ -704,7 +999,21 @@ def main():
     if nets and a.keep and solo:
         stepped.append(("the network game", False, ["not played: --keep left the first game running in the instance"]))
     elif nets:
-        stepped += network_step(a, dll, types, ground, net_case, out)
+        try:
+            live = {}
+            stepped += network.step(sys.modules[__name__], a, dll, types, ground, net_pairs, out, live)
+            if chosen("library"):
+                stepped += network.library(sys.modules[__name__], a, dll, out, live)
+            if not chosen("replay"):
+                pass
+            elif network.replayer_of(a):
+                stepped += network.replay(sys.modules[__name__], a, dll, net_pairs, out, live)
+            elif wanted and "replay" in wanted:
+                die("the replay step needs TA Forever's replayer.exe: name its folder with --replayer")
+            else:
+                print("abtest: the recording is not played: no replayer.exe of TA Forever's here (--replayer FOLDER)")
+        finally:
+            network.clean(sys.modules[__name__], a)
 
     failed, report = 0, []
     for case, on_cob, on_lua in pairs:
@@ -712,11 +1021,16 @@ def main():
         if on_cob not in traced or on_lua not in traced:
             verdict, why = "FAIL", ["a unit of the pair left no line in the trace"]
         else:
-            got = trace.compare(traced[on_cob], traced[on_lua], case.ticks)
+            got = trace.compare(traced[on_cob], traced[on_lua], case.ticks, case.by_start, case.loose, scanned=case.fire == "at_will",
+                                without=case.without, any_order=case.any_order)
+            never = [n for n in case.expect if any(n not in trace.asked(trace.relative(traced[t], case.ticks)) for t in (on_cob, on_lua))]
             why = []
-            if got["same"]:
+            if never:               # the two agree about nothing
+                verdict, why = "FAIL", [f"the engine never started or asked {', '.join(never)}: the case shows nothing"]
+            elif got["same"]:
                 verdict = "ok"
-                why = [f"{got['lines'][0]} lines the same"]
+                why = [f"{got['lines'][0]} lines the same" + (f", each within {trace.LOOSE} ticks (the pieces are not compared)" if case.loose else
+                                                             f", each within {trace.SCAN} ticks (the engine's weapon scan)" if case.fire == "at_will" else "")]
                 if case.differs:
                     verdict, why = "FAIL", [f"the same, where a difference is on record ({case.differs}): take the note off the case"]
             elif case.differs and not got["asked"]:
@@ -734,14 +1048,14 @@ def main():
         if said:
             verdict = "FAIL"
             why += [f"    the Lua unit logged: {line}" for line in said[:4]]
-        elif not any(line.startswith(f"scripts\\{on_lua}.lua loaded") for line in logged):
+        elif not a.cob_twins and not any(line.startswith(f"scripts\\{on_lua}.lua loaded") for line in logged):
             verdict = "FAIL"                        # or both units ran the .cob, and agree for nothing
             why.append("    the log does not say the Lua file was loaded")
         failed += verdict != "ok"
         report.append(f"{verdict:4} case  {case.name:18} {why[0]}")
         report += why[1:]
     for check, name in singles:
-        said = [line[len(name) + 2:] for line in logged if line.startswith(name + ":")]
+        said = [line.split(": ", 1)[1] for line in logged if re.match(rf"{name}[P-S]?: ", line)]     # its parts' lines with its own
         results = [line for line in said if line.startswith("CHECK ")]
         bad = [line for line in results if " FAILED" in line]
         errors = [line for line in said if not line.startswith("CHECK") and not any(re.search(e, line) for e in check["expect"])]
@@ -750,18 +1064,27 @@ def main():
         done = any(line.startswith("CHECKS DONE") for line in said)
         loaded = any(line.startswith(f"scripts\\{name}.lua loaded") for line in logged)
         ok = done and loaded and not bad and not errors and not missing and not load
+        if check["inert"]:      # a file that does not load, on a type with no .cob: its unit takes fire and dies, and the game goes on
+            ok = bool(load) and not results
+            report.append(f"{'ok' if ok else 'FAIL':4} check {check['name']:18} "
+                          + ("its Lua file failed to load, as it must" if ok else "its Lua file did not fail to load"))
+            failed += not ok
+            continue
         failed += not ok
         report.append(f"{'ok' if ok else 'FAIL':4} check {check['name']:18} {len(results) - len(bad)} of {len(results)} passed"
                       + ("" if done else ", and it never finished"))
         report += [f"    {line}" for line in bad + errors + load] + [f"    never logged: {e}" for e in missing]
+    if act_wrong:
+        stepped.insert(0, ("the second orders are given in one pause", False, act_wrong))
+    skipped = sum(passed is None for _, passed, _ in stepped)
     for name, passed, why in stepped:
-        failed += not passed
-        report.append(f"{'ok' if passed else 'FAIL':4} step  {name}")
+        failed += passed is False
+        report.append(f"{'skip' if passed is None else 'ok' if passed else 'FAIL':4} step  {name}")
         report += [f"    {line}" for line in why]
     for line in refused:
         if not re.match(rf"scripts.{steps_module.TYPE}\.lua failed", line):
             report.append(f"     at the start: {line}")
-    report.append(f"abtest: {len(pairs) + len(singles) + len(stepped) - failed} passed, {failed} failed, in {time.time() - started:.0f} s; "
+    report.append(f"abtest: {len(pairs) + len(singles) + len(stepped) - failed - skipped} passed, {failed} failed{f', {skipped} not run' if skipped else ''}, in {time.time() - started:.0f} s; "
                   f"the trace and the scripts are in {out}")
     (out / "report.txt").write_text("\n".join(report) + "\n")
     print("\n".join(report))

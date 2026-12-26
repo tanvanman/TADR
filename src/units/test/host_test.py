@@ -29,7 +29,7 @@ def build(folder):
         cl = os.path.join(env.get("MSVC_BIN") or os.path.expanduser("~/.local/opt/msvc/bin/x86"), "cl")
         env["WINEPREFIX"] = env.get("MSVC_WINEPREFIX") or os.path.expanduser("~/.local/opt/msvc-wineprefix")
         env["WINEDEBUG"] = "-all"
-    sources = [UNITS / "host.c", UNITS.parent / "lua" / "core.c", HERE / "host_test.c"]
+    sources = [UNITS / "host.c", UNITS.parent / "lua" / "core.c", UNITS.parent / "lua" / "facts.c", HERE / "host_test.c"]
     command = [cl, "/nologo", "/W3", "/O2", "/MT", "/Gd", "/TC", "/D_WIN32_WINNT=0x0601", "/DUG_STANDALONE", "/DLC_STANDALONE",
                f"/I{LUAJIT / 'src'}", f"/I{LUAJIT / 'out'}", *map(str, sources), "/Fe:host_test.exe",
                "/link", str(LUAJIT / "out" / "lua51.lib")]
@@ -50,7 +50,7 @@ def main():
         # the reference's first script is run too, so that the page cannot show one that fails
         example = re.search(r"^## A first script\n.*?^```lua\n(.*?)^```", REFERENCE.read_text(encoding="utf-8"), re.S | re.M)
         (scripts / "docexample.lua").write_text(example.group(1) if example else "error('the reference has no first script')", encoding="utf-8")
-        done = subprocess.run([*run, str(scripts)], cwd=work, env=env, capture_output=True, text=True, timeout=120)
+        done = subprocess.run([*run, str(scripts)], cwd=work, env=env, capture_output=True, text=True, errors="replace", timeout=120)
     lines = done.stdout.splitlines()
     for line in warnings:
         print("compiler:", line)

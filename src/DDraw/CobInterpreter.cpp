@@ -45,6 +45,9 @@ namespace
 	const DWORD VA_BY_INDEX_BARE = 0x004B0A10u; // thiscall(cob, idx, cb, now), ret 0xC; no caller in the exe
 	const DWORD VA_QUERY    = 0x004B0C40u;      // thiscall(cob, idx, p0..p3), ret 0x14
 	const DWORD VA_TICK     = 0x004B0D60u;      // thiscall(cob, dt), ret 4
+	const DWORD VA_WITH_WORDS  = 0x004B0A70u;   // thiscall(cob, name, cb, now, argc, a0..a3), ret 0x20: the name's index, then VA_BY_INDEX
+	const DWORD VA_QUERY_NAMED = 0x004B0BC0u;   // thiscall(cob, name, p0..p3), ret 0x14: the name's index, then VA_QUERY
+	const DWORD VA_NAME_TO_INDEX = 0x004B07C0u; // thiscall(cob, name), ret 4: the name's index among the file's scripts, or -1
 
 	const DWORD VA_SIZE      = 0x00485D74u;     // the object's size: the push at 0x485D73 for MEM_Alloc 0x4B4F10
 	const DWORD VA_CTOR_CALL = 0x00485D88u;     // the constructor 0x4B0610, its one caller
@@ -56,6 +59,11 @@ namespace
 	const DWORD VA_READ      = 0x004BBE50u;
 	const DWORD VA_FREE_CALL = 0x004B26D5u;     // the script's MEM_Free 0x4D85A0, the last call of its release 0x4B2540
 	const DWORD VA_FREE      = 0x004D85A0u;
+#if LUA_UNIT_SCRIPTS_ENABLE
+	const DWORD VA_ALLOC       = 0x004D83B0u;   // cdecl(name, bytes): the read's own allocation (0x4BBF37), freed by VA_FREE
+	const DWORD VA_LENGTH_CALL = 0x004B2470u;   // the file's length for its checksum, 0x4BBC40(path), in the load 0x4B2450
+	const DWORD VA_LENGTH      = 0x004BBC40u;   // stdcall(path), ret 4
+#endif
 	const DWORD VA_SAVE_CALL = 0x0048773Du;     // the saved game's save of the object 0x4B1EC0, its one caller
 	const DWORD VA_SAVE      = 0x004B1EC0u;
 	const DWORD VA_LOAD_CALL = 0x00487600u;     // and its load 0x4B2040
@@ -156,6 +164,43 @@ namespace
 		0xFE, 0x08, 0x7C, 0xF1, 0x5E, 0x53, 0x8B, 0xCF, 0xE8, 0x73, 0x0E, 0x00, 0x00, 0x5F, 0x5B, 0xC2,
 		0x04, 0x00,
 	};
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// The name's index among the file's scripts, -1 for a name it has not: whole, as the others. Not
+	// replaced: ours runs it and answers for the names of kEngineNames a Lua unit's file has not.
+	const BYTE kNameToIndex[] = {    // 0x4B07C0, 0x6B bytes
+		0x8B, 0x49, 0x08, 0x53, 0x55, 0x33, 0xED, 0x8B, 0x41, 0x04, 0x56, 0x85, 0xC0, 0x57, 0x7E, 0x51,
+		0x8B, 0x79, 0x1C, 0x8B, 0x37, 0x8B, 0x4C, 0x24, 0x14, 0x8A, 0x19, 0x8A, 0xD3, 0x3A, 0x1E, 0x75,
+		0x1C, 0x84, 0xD2, 0x74, 0x14, 0x8A, 0x59, 0x01, 0x8A, 0xD3, 0x3A, 0x5E, 0x01, 0x75, 0x0E, 0x83,
+		0xC1, 0x02, 0x83, 0xC6, 0x02, 0x84, 0xD2, 0x75, 0xE0, 0x33, 0xC9, 0xEB, 0x05, 0x1B, 0xC9, 0x83,
+		0xD9, 0xFF, 0x85, 0xC9, 0x74, 0x12, 0x45, 0x83, 0xC7, 0x04, 0x3B, 0xE8, 0x7C, 0xC5, 0x83, 0xC8,
+		0xFF, 0x5F, 0x5E, 0x5D, 0x5B, 0xC2, 0x04, 0x00, 0x8B, 0xC5, 0x5F, 0x5E, 0x5D, 0x5B, 0xC2, 0x04,
+		0x00, 0x5F, 0x5E, 0x5D, 0x83, 0xC8, 0xFF, 0x5B, 0xC2, 0x04, 0x00,
+	};
+	// The two helpers that look a name up in the script's file and call the entry by index with what
+	// they find, -1 for a name the file has not (0x4B0AC3, 0x4B0C13): whole, for the same reason. They
+	// are not replaced: ours note the name and run them (WithWords(), QueryNamed()).
+	const BYTE kByNameWords[] = {    // 0x4B0A70, 0x8F bytes: the start by name with words
+		0x51, 0x8B, 0x41, 0x08, 0x53, 0x55, 0x33, 0xED, 0x8B, 0x58, 0x04, 0x56, 0x85, 0xDB, 0x57, 0x89,
+		0x4C, 0x24, 0x10, 0x7E, 0x3E, 0x8B, 0x78, 0x1C, 0x8B, 0x37, 0x8B, 0x44, 0x24, 0x18, 0x8A, 0x08,
+		0x8A, 0xD1, 0x3A, 0x0E, 0x75, 0x1C, 0x84, 0xD2, 0x74, 0x14, 0x8A, 0x48, 0x01, 0x8A, 0xD1, 0x3A,
+		0x4E, 0x01, 0x75, 0x0E, 0x83, 0xC0, 0x02, 0x83, 0xC6, 0x02, 0x84, 0xD2, 0x75, 0xE0, 0x33, 0xC0,
+		0xEB, 0x05, 0x1B, 0xC0, 0x83, 0xD8, 0xFF, 0x85, 0xC0, 0x74, 0x40, 0x45, 0x83, 0xC7, 0x04, 0x3B,
+		0xEB, 0x7C, 0xC5, 0x83, 0xC8, 0xFF, 0x8B, 0x54, 0x24, 0x34, 0x8B, 0x4C, 0x24, 0x30, 0x52, 0x8B,
+		0x54, 0x24, 0x30, 0x51, 0x8B, 0x4C, 0x24, 0x30, 0x52, 0x8B, 0x54, 0x24, 0x30, 0x51, 0x8B, 0x4C,
+		0x24, 0x30, 0x52, 0x8B, 0x54, 0x24, 0x30, 0x51, 0x8B, 0x4C, 0x24, 0x28, 0x52, 0x50, 0xE8, 0x0D,
+		0x00, 0x00, 0x00, 0x5F, 0x5E, 0x5D, 0x5B, 0x59, 0xC2, 0x20, 0x00, 0x8B, 0xC5, 0xEB, 0xC7,
+	};
+	const BYTE kQueryByName[] = {    // 0x4B0BC0, 0x80 bytes: the query by name
+		0x51, 0x8B, 0x41, 0x08, 0x53, 0x55, 0x33, 0xED, 0x8B, 0x58, 0x04, 0x56, 0x85, 0xDB, 0x57, 0x89,
+		0x4C, 0x24, 0x10, 0x7E, 0x3E, 0x8B, 0x78, 0x1C, 0x8B, 0x37, 0x8B, 0x44, 0x24, 0x18, 0x8A, 0x08,
+		0x8A, 0xD1, 0x3A, 0x0E, 0x75, 0x1C, 0x84, 0xD2, 0x74, 0x14, 0x8A, 0x48, 0x01, 0x8A, 0xD1, 0x3A,
+		0x4E, 0x01, 0x75, 0x0E, 0x83, 0xC0, 0x02, 0x83, 0xC6, 0x02, 0x84, 0xD2, 0x75, 0xE0, 0x33, 0xC0,
+		0xEB, 0x05, 0x1B, 0xC0, 0x83, 0xD8, 0xFF, 0x85, 0xC0, 0x74, 0x31, 0x45, 0x83, 0xC7, 0x04, 0x3B,
+		0xEB, 0x7C, 0xC5, 0x83, 0xC8, 0xFF, 0x8B, 0x54, 0x24, 0x28, 0x8B, 0x4C, 0x24, 0x24, 0x52, 0x8B,
+		0x54, 0x24, 0x24, 0x51, 0x8B, 0x4C, 0x24, 0x24, 0x52, 0x51, 0x8B, 0x4C, 0x24, 0x20, 0x50, 0xE8,
+		0x0C, 0x00, 0x00, 0x00, 0x5F, 0x5E, 0x5D, 0x5B, 0x59, 0xC2, 0x14, 0x00, 0x8B, 0xC5, 0xEB, 0xD6,
+	};
+#endif
 
 	// The rest of the engine code CobVm.cpp follows or relies on, each range fingerprinted (FNV-1a) as
 	// the stock exe has it, through each function's last instruction. RAND's draw 0x4B15E0 and RETURN's first five
@@ -231,6 +276,24 @@ namespace
 	FunctionPatch g_byIndexBare("[CobInterpreter]", VA_BY_INDEX_BARE, kByIndexBare, sizeof kByIndexBare);
 	FunctionPatch g_query("[CobInterpreter]", VA_QUERY, kQuery, sizeof kQuery);
 	FunctionPatch g_tick("[CobInterpreter]", VA_TICK, kTick, sizeof kTick);
+#if LUA_UNIT_SCRIPTS_ENABLE
+	FunctionPatch g_withWords("[CobInterpreter]", VA_WITH_WORDS, kByNameWords, sizeof kByNameWords);
+	FunctionPatch g_queryNamed("[CobInterpreter]", VA_QUERY_NAMED, kQueryByName, sizeof kQueryByName);
+	FunctionPatch g_nameToIndex("[CobInterpreter]", VA_NAME_TO_INDEX, kNameToIndex, sizeof kNameToIndex);
+	// The names the engine turns into an index before it starts the script (0x4B07C0 at 0x4385A2,
+	// 0x43860F, 0x43A235 and in the start it tells the other machines of, 0x456213) and sends as
+	// that index (the 0x10 message, 0x456190, 0x456200, 0x456290). A Lua unit's file that has not
+	// the name gives it the index of the name here, after its own scripts: so the start reaches the
+	// Lua script on this machine and, through the engine's own message, on every other. The order
+	// is on the wire: add at the end only.
+	const char* const kEngineNames[] = { "StartBuilding", "StopBuilding", "BeginTransport", "AimPrimary", "AimSecondary", "AimTertiary",
+		// ExtraWeapons.cpp sends the aim of a weapon past the third by its name too
+		"AimWeapon4", "AimWeapon5", "AimWeapon6", "AimWeapon7", "AimWeapon8", "AimWeapon9", "AimWeapon10", "AimWeapon11", "AimWeapon12",
+		"AimWeapon13", "AimWeapon14", "AimWeapon15", "AimWeapon16" };
+	// The name the engine is looking up, until the entry by index that follows at once takes it: a
+	// name the .cob has not comes there as -1, and a Lua script may still have a function for it.
+	const char* s_asked;
+#endif
 
 	std::unique_ptr<SingleHook> s_size, s_ctor, s_dtor, s_read_call, s_free_call, s_save, s_load;
 	std::unique_ptr<InlineSingleHook> s_create_gate;
@@ -242,10 +305,16 @@ namespace
 	typedef int  (__thiscall *ByIndexBareFn)(void* cob, int idx, uint32_t cb, int now);
 	typedef int  (__thiscall *QueryFn)(void* cob, int idx, int32_t* p0, int32_t* p1, int32_t* p2, int32_t* p3);
 	typedef void (__thiscall *TickFn)(void* cob, int32_t dt);
+	typedef int  (__thiscall *WithWordsFn)(void* cob, const char* name, uint32_t cb, int now, int argc, int32_t a0, int32_t a1,
+		int32_t a2, int32_t a3);
+	typedef int  (__thiscall *QueryNamedFn)(void* cob, const char* name, int32_t* p0, int32_t* p1, int32_t* p2, int32_t* p3);
+	typedef int  (__thiscall *NameToIndexFn)(void* cob, const char* name);
 	typedef void* (__thiscall *CtorFn)(void* cob);
 	typedef void (__thiscall *DtorFn)(void* cob);
 	typedef void* (__stdcall *ReadFn)(const char* path, unsigned* size);
 	typedef void (__cdecl *FreeFn)(void* block);
+	typedef void* (__cdecl *AllocFn)(const char* name, unsigned bytes);
+	typedef unsigned (__stdcall *LengthFn)(const char* path);
 	typedef int  (__thiscall *StreamFn)(void* cob, void* stream);
 	typedef int32_t (__stdcall *RandFn)(int32_t n);
 
@@ -301,6 +370,16 @@ namespace
 		return ((uint32_t)id & 0xFFFFu) < ta->UnitArraySlots ? id : 0;
 	}
 
+	// YARD_OPEN is not set on a unit whose type has no yard map: the engine's refusal 0x47D970 reads
+	// the map through the type's pointer without a test (0x47DA47..0x47DA51), and a null one is a
+	// crash. A unit that is going has no unit any more, and nothing to open.
+	const int32_t SET_YARD_OPEN = 18;                   // 0x480BA8
+	bool HasYard(const void* cob)
+	{
+		const UnitStruct* unit = CobInterpreter::UnitOf(cob);
+		return unit && unit->UnitType && unit->UnitType->YardMap;
+	}
+
 	class GameHost : public Host
 	{
 	public:
@@ -324,8 +403,16 @@ namespace
 		{
 			if (slot == VT_ATTACH || slot == VT_DROP)
 				a = UnitId(a);
+			if (slot == VT_SET && a == SET_YARD_OPEN && !HasYard(m_cob))
+				return;
 			if (slot == VT_EMIT_SFX || slot == VT_EXPLODE)
 				SCRIPT_TRACE(Line(static_cast<unsigned char*>(m_cob), "%c %d %d", slot == VT_EMIT_SFX ? 'E' : 'X', a, b));
+			else if (slot == VT_SET)
+				SCRIPT_TRACE(Line(static_cast<unsigned char*>(m_cob), "S %d %d", a, b));
+			else if (slot == VT_ATTACH)             // not the unit's number: a twin carries another
+				SCRIPT_TRACE(Line(static_cast<unsigned char*>(m_cob), "A %d %d", a ? 1 : 0, b));
+			else if (slot == VT_DROP)
+				SCRIPT_TRACE(Line(static_cast<unsigned char*>(m_cob), "O %d", a ? 1 : 0));
 			Commit(Slot(m_cob, slot), m_cob, slot, a, b, c);
 		}
 		void Stopped(uint32_t pc) override { LogStopped(TailOf(static_cast<unsigned char*>(m_cob))->script, pc); }
@@ -518,6 +605,124 @@ namespace
 		}
 	}
 
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// ---- a unit type with a Lua script and no .cob ---------------------------------------------------
+	// A unit of a type without a script has no COB object, and the engine reads through that null at
+	// the unit's first weapon start and at its death (above). So a type with scripts\NAME.lua and no
+	// .cob is given a script made here, as a file of its own would be read: the model's pieces under
+	// their names, and one function, Killed, that leaves the first wreck (the engine stores no answer
+	// of its own for a script without it: 0x4865B5 reads back what its stack held). The type's Lua
+	// script is then loaded as any other's, and runs every unit; where it does not run (a file with a
+	// mistake, a network game) the units stand still, and die as other units do.
+	const unsigned kMadePieces = 1024;
+	unsigned s_madeBytes;                       // the made script's size, for the length the load asks next (0x4B2470)
+	std::unique_ptr<SingleHook> s_length;
+	BYTE s_length_rel[4];
+
+	uint32_t FileWord(const unsigned char* at) { uint32_t v; memcpy(&v, at, 4); return v; }
+
+	// The pieces of a model's file by where their names are in it: the tree from the file's first
+	// object, an object's name at +0x1C, its next at +0x2C and its first child at +0x30, each an
+	// offset in the file. 0 for a file that is not such a tree, or has more than `room` pieces.
+	unsigned ModelNames(const unsigned char* model, unsigned size, uint32_t* at, unsigned room)
+	{
+		uint32_t todo[64];
+		unsigned depth = 0, count = 0;
+		todo[depth++] = 0;
+		while (depth)
+		{
+			const uint32_t object = todo[--depth];
+			if (object > size || size - object < 0x34 || count == room)     // a loop in the file ends here too
+				return 0;
+			const uint32_t name = FileWord(model + object + 0x1C), next = FileWord(model + object + 0x2C),
+				child = FileWord(model + object + 0x30);
+			if (name >= size || !memchr(model + name, 0, size - name) || depth + 2 > _countof(todo))
+				return 0;
+			at[count++] = name;
+			if (next)
+				todo[depth++] = next;
+			if (child)
+				todo[depth++] = child;      // an object's pieces before its next
+		}
+		return count;
+	}
+
+	void* MakeScript(unsigned type, const char* path, unsigned* size)
+	{
+		static const uint32_t kKilled[] = {     // Killed(severity, corpsetype) { corpsetype = 1; }
+			0x10022000u, 0x10022000u, 0x10021001u, 1, 0x10023002u, 1, 0x10021001u, 0, 0x10065000u };
+		static const char kName[] = "Killed";
+		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		const char* dot = strrchr(path, '.');
+		char file[128];
+		if (type == kNoType || !dot || s_layout == LAYOUT_ENGINE || !s_length)
+			return nullptr;
+		if (_snprintf_s(file, _TRUNCATE, "%.*s.lua", (int)(dot - path), path) < 0)
+			return nullptr;
+		void* lua = LuaUnits::ReadScript(file, nullptr);
+		if (!lua)
+			return nullptr;
+		reinterpret_cast<FreeFn>(VA_FREE)(lua);
+		const UnitDefStruct& def = ta->UnitDef[type];
+		unsigned modelSize = 0;
+		_snprintf_s(file, _TRUNCATE, "objects3d\\%.*s.3do", (int)sizeof def.ObjectName, def.ObjectName);
+		unsigned char* model = static_cast<unsigned char*>(reinterpret_cast<ReadFn>(VA_READ)(file, &modelSize));
+		uint32_t* at = model ? new (std::nothrow) uint32_t[kMadePieces] : nullptr;
+		const unsigned pieces = at ? ModelNames(model, modelSize, at, kMadePieces) : 0;
+		unsigned char* blob = nullptr;
+		if (pieces)
+		{
+			// objects of a file can share one name, however long: a sum past 32 bits would make the block too small
+			const unsigned kMostText = 16u << 20;
+			unsigned text = sizeof kName;
+			for (unsigned i = 0; i < pieces && text <= kMostText; i++)
+				text += (unsigned)strlen(reinterpret_cast<const char*>(model + at[i])) + 1;
+			// Scriptor's order: the header, the code, the entries, the script names, the piece names, the texts
+			const unsigned code = sizeof(CobHeader), entries = code + sizeof kKilled, names = entries + 4, pieceNames = names + 4,
+				texts = pieceNames + 4 * pieces, bytes = (texts + text + 3) & ~3u;
+			blob = text <= kMostText ? static_cast<unsigned char*>(reinterpret_cast<AllocFn>(VA_ALLOC)(path, bytes)) : nullptr;
+			if (blob)
+			{
+				memset(blob, 0, bytes);
+				const uint32_t header[] = { 4, 1, pieces, _countof(kKilled), 0, 0, entries, names, pieceNames, code, texts };
+				static_assert(sizeof header == sizeof(CobHeader), "the made script's header is the file's");
+				memcpy(blob, header, sizeof header);
+				memcpy(blob + code, kKilled, sizeof kKilled);
+				uint32_t where = texts;
+				memcpy(blob + names, &where, 4);
+				memcpy(blob + where, kName, sizeof kName);
+				where += sizeof kName;
+				for (unsigned i = 0; i < pieces; i++)
+				{
+					const char* name = reinterpret_cast<const char*>(model + at[i]);
+					memcpy(blob + pieceNames + 4 * i, &where, 4);
+					memcpy(blob + where, name, strlen(name) + 1);
+					where += (unsigned)strlen(name) + 1;
+				}
+				*size = s_madeBytes = bytes;
+			}
+		}
+		delete[] at;
+		if (model)
+			reinterpret_cast<FreeFn>(VA_FREE)(model);
+		if (blob)
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: no such file, and the type has a Lua script: a script with the %u pieces of %s is made for it",
+				path, pieces, file);
+		else
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: no such file, and the type has a Lua script, but %s gives no pieces: the type has no script",
+				path, file);
+		return blob;
+	}
+
+	// The load's question after its read: the made script's length, which no file has.
+	unsigned __stdcall ScriptLength(const char* path)
+	{
+		const unsigned made = s_madeBytes;
+		s_madeBytes = 0;
+		return made ? made : reinterpret_cast<LengthFn>(VA_LENGTH)(path);
+	}
+#endif
+
 	// 0x4B2450's read, made with the size the engine reads past: the file is validated before the load
 	// relocates it.
 	void* __stdcall ReadScript(const char* path, unsigned* unused)
@@ -528,6 +733,11 @@ namespace
 			s_disabled[type] = 0;
 		unsigned size = 0;
 		void* blob = reinterpret_cast<ReadFn>(VA_READ)(path, &size);
+#if LUA_UNIT_SCRIPTS_ENABLE
+		s_madeBytes = 0;
+		if (!blob)
+			blob = MakeScript(type, path, &size);
+#endif
 		if (!blob)
 			return blob;
 		EnterCriticalSection(&s_lock);
@@ -666,6 +876,7 @@ namespace
 			if (t->lua)                     // before its script, whose last ref lets the Lua kind go
 				LuaUnits::Destroy(t->lua);
 			t->lua = nullptr;
+			LuaUnits::Gone(CobInterpreter::UnitOf(cob));
 #endif
 			if (t->script)
 			{
@@ -853,7 +1064,9 @@ namespace
 	int OnLua(unsigned char* cob, Tail* t, const Call& k)
 	{
 		const Program* p = t->script->program;
-		const char* name = k.kind == BY_NAME ? k.name : (uint32_t)k.idx < p->scripts ? p->names[k.idx] : nullptr;
+		// A name the .cob has not reaches the Lua script too, when the engine asked by name (s_asked).
+		const char* name = k.kind == BY_NAME ? k.name : (uint32_t)k.idx < p->scripts ? p->names[k.idx]
+			: (uint32_t)k.idx - p->scripts < _countof(kEngineNames) ? kEngineNames[(uint32_t)k.idx - p->scripts] : k.name;
 		if (k.kind == TICK)
 		{
 			LuaUnits::Tick(t->lua);
@@ -901,7 +1114,8 @@ namespace
 		if (!ScriptTrace::g_on || k.kind == TICK)
 			return;
 		const Program* p = t->script ? t->script->program : nullptr;
-		const char* name = k.kind == BY_NAME ? k.name : p && (uint32_t)k.idx < p->scripts ? p->names[k.idx] : "-";    // -: a script the file has not
+		const char* name = k.kind == BY_NAME ? k.name : p && (uint32_t)k.idx < p->scripts ? p->names[k.idx] :
+			k.name ? k.name : "-";              // a script the file has not: its name if the engine gave one, or -
 		if (k.kind == QUERY)
 			ScriptTrace::Line(cob, "Q %s %d %d %d %d", name, k.p[0] ? *k.p[0] : 0, k.p[1] ? *k.p[1] : 0, k.p[2] ? *k.p[2] : 0,
 				k.p[3] ? *k.p[3] : 0);
@@ -969,6 +1183,10 @@ namespace
 		Call k = {};
 		k.kind = BY_INDEX; k.idx = idx; k.cb = cb; k.now = now; k.argc = argc;
 		k.args[0] = a0; k.args[1] = a1; k.args[2] = a2; k.args[3] = a3;
+#if LUA_UNIT_SCRIPTS_ENABLE
+		k.name = s_asked;
+		s_asked = nullptr;
+#endif
 		return Dispatch(cob, k);
 	}
 
@@ -983,8 +1201,48 @@ namespace
 	{
 		Call k = {};
 		k.kind = QUERY; k.idx = idx; k.p[0] = p0; k.p[1] = p1; k.p[2] = p2; k.p[3] = p3;
+#if LUA_UNIT_SCRIPTS_ENABLE
+		k.name = s_asked;
+		s_asked = nullptr;
+#endif
 		return Dispatch(cob, k);
 	}
+
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// The engine's own answer, and for a unit on its Lua script an index past the file's for one of
+	// the engine's names the file has not (kEngineNames).
+	int __fastcall NameToIndex(unsigned char* cob, void*, const char* name)
+	{
+		const int idx = reinterpret_cast<NameToIndexFn>(g_nameToIndex.Engine())(cob, name);
+		if (idx >= 0 || s_layout != LAYOUT_OURS || !name)
+			return idx;
+		const Tail* t = TailOf(cob);
+		if (!t->lua || !t->script || !t->script->program)
+			return idx;
+		for (unsigned i = 0; i < _countof(kEngineNames); i++)
+			if (!strcmp(name, kEngineNames[i]))
+				return (int)(t->script->program->scripts + i);
+		return idx;
+	}
+
+	// The engine's two lookups by name, run as they are, with the name kept for the entry they call.
+	int __fastcall WithWords(unsigned char* cob, void*, const char* name, uint32_t cb, int now, int argc, int32_t a0, int32_t a1,
+		int32_t a2, int32_t a3)
+	{
+		s_asked = name;
+		const int r = reinterpret_cast<WithWordsFn>(g_withWords.Engine())(cob, name, cb, now, argc, a0, a1, a2, a3);
+		s_asked = nullptr;
+		return r;
+	}
+
+	int __fastcall QueryNamed(unsigned char* cob, void*, const char* name, int32_t* p0, int32_t* p1, int32_t* p2, int32_t* p3)
+	{
+		s_asked = name;
+		const int r = reinterpret_cast<QueryNamedFn>(g_queryNamed.Engine())(cob, name, p0, p1, p2, p3);
+		s_asked = nullptr;
+		return r;
+	}
+#endif
 
 	// The unit tick's entry, once a tick per unit: the release build skips building a Call for it.
 	void __fastcall TickScripts(unsigned char* cob, void*, int32_t dt)
@@ -1027,12 +1285,97 @@ namespace
 
 	// ---- the saved game ------------------------------------------------------------------------------
 
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// A Lua unit's own table in the saved game. The engine's load takes a unit's Script%i item at the
+	// one size its .cob gives and no other (0x4B2072..0x4B207F), so the table is an item of its own
+	// beside it: LuaSelf and the unit's number, which a load keeps (0x487080 makes each unit of a save
+	// at its saved number, and the items of its orders are found by it: u%04xm%04x, 0x487553). The
+	// engine asks for every item by its name, so a build without Lua units never meets this one.
+	const DWORD VA_ITEM       = 0x004B4A80u;    // thiscall(file; name, make): the item's index in the current section, -1 for none
+	const DWORD VA_ITEM_SEEK  = 0x004B4C10u;    // thiscall(file; position): in the current item
+	const DWORD VA_ITEM_WRITE = 0x004B4CF0u;    // thiscall(file; bytes, count): into it, which grows
+	typedef int  (__thiscall *ItemFn)(SavedGameReader* file, const char* name, int make);
+	typedef void (__thiscall *SeekFn)(SavedGameReader* file, int position);
+	typedef int  (__thiscall *WriteFn)(SavedGameReader* file, const void* bytes, int count);
+
+	SavedGameSection* SectionOf(SavedGameReader* file)
+	{
+		SavedGameBank* bank = file ? file->Bank : nullptr;
+		return bank && bank->Sections && bank->CurrentSection >= 0 ? &bank->Sections[bank->CurrentSection] : nullptr;
+	}
+
+	// LuaSelf: a unit's own table. LuaShar: what its player's units share, beside one unit of the player.
+	bool ItemName(const unsigned char* cob, const char* what, char (&name)[16])
+	{
+		const UnitStruct* unit = CobInterpreter::UnitOf(cob);
+		return unit && _snprintf_s(name, _TRUNCATE, "%s%04x", what, (unsigned)(unsigned short)unit->UnitInGameIndex) > 0;
+	}
+
+	// After the engine has written the unit's Script item, which stays the current one: the engine
+	// writes the unit's next items by their own names, and this is not to rely on it.
+	void KeepItem(unsigned char* cob, SavedGameReader* file, const char* what, const void* bytes, size_t size)
+	{
+		char name[16];
+		SavedGameSection* section = SectionOf(file);
+		if (!bytes || !section || !ItemName(cob, what, name))
+			return;
+		const int script = section->CurrentItem;
+		const int item = reinterpret_cast<ItemFn>(VA_ITEM)(file, name, 1);
+		if (item >= 0)
+		{
+			section->CurrentItem = item;
+			reinterpret_cast<SeekFn>(VA_ITEM_SEEK)(file, 0);
+			reinterpret_cast<WriteFn>(VA_ITEM_WRITE)(file, bytes, (int)size);
+		}
+		section->CurrentItem = script;
+	}
+
+	void KeepSelf(unsigned char* cob, SavedGameReader* file)
+	{
+		size_t size = 0;
+		if (LuaUnits::Unit* lua = TailOf(cob)->lua)
+		{
+			const void* bytes = LuaUnits::Keep(lua, &size);
+			KeepItem(cob, file, "LuaSelf", bytes, size);
+		}
+		const void* shared = LuaUnits::KeepShared(CobInterpreter::UnitOf(cob), &size);
+		KeepItem(cob, file, "LuaShar", shared, size);
+	}
+
+	// The item is read where the file holds it. Null: the file has none.
+	const SavedGameItem* KeptItem(unsigned char* cob, SavedGameReader* file, const char* what)
+	{
+		char name[16];
+		const SavedGameSection* section = SectionOf(file);
+		const int item = section && ItemName(cob, what, name) ? reinterpret_cast<ItemFn>(VA_ITEM)(file, name, 0) : -1;
+		const SavedGameItem* kept = item >= 0 && item < section->ItemCount ? &section->Items[item] : nullptr;
+		return kept && kept->Data && kept->Size > 0 ? kept : nullptr;
+	}
+
+	// After the engine's load of the unit's Script item.
+	void RestoreSelf(unsigned char* cob, SavedGameReader* file)
+	{
+		if (const SavedGameItem* shared = KeptItem(cob, file, "LuaShar"))
+			LuaUnits::RestoreShared(CobInterpreter::UnitOf(cob), shared->Data, (size_t)shared->Size);
+		if (LuaUnits::Unit* lua = TailOf(cob)->lua)
+		{
+			const SavedGameItem* kept = KeptItem(cob, file, "LuaSelf");
+			LuaUnits::Restore(lua, kept ? kept->Data : nullptr, kept ? (size_t)kept->Size : 0);
+		}
+	}
+#endif
+
 	// The saved game reads the records: the sleeps the skipped turns owe, taken off first.
 	int __fastcall SaveScripts(unsigned char* cob, void*, void* stream)
 	{
 		if (s_layout == LAYOUT_OURS)
 			Settle(cob, &TailOf(cob)->schedule);
-		return reinterpret_cast<StreamFn>(VA_SAVE)(cob, stream);
+		const int r = reinterpret_cast<StreamFn>(VA_SAVE)(cob, stream);
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (s_layout == LAYOUT_OURS)
+			KeepSelf(cob, static_cast<SavedGameReader*>(stream));
+#endif
+		return r;
 	}
 
 	// A saved game wrote the records: covered again at the next entry.
@@ -1044,6 +1387,9 @@ namespace
 			Tail* t = TailOf(cob);
 			t->schedule = Schedule();
 			t->cover = 1;
+#if LUA_UNIT_SCRIPTS_ENABLE
+			RestoreSelf(cob, static_cast<SavedGameReader*>(stream));
+#endif
 		}
 		return r;
 	}
@@ -1642,8 +1988,7 @@ namespace
 			if (s.reported < 40)
 			{
 				s.reported++;
-				const Object3doStruct* model = *reinterpret_cast<const Object3doStruct* const*>(cob + kModel);
-				const UnitStruct* unit = model ? model->ThisUnit : nullptr;
+				const UnitStruct* unit = CobInterpreter::UnitOf(cob);
 				const char* script = k.kind == TICK ? "a turn" : k.kind == BY_NAME ? k.name :
 					k.idx >= 0 && (unsigned)k.idx < p.scripts ? p.names[k.idx] : "no script";
 				char kinds[33];
@@ -1863,6 +2208,13 @@ namespace
 		g_byIndexBare.Remove();
 		g_query.Remove();
 		g_tick.Remove();
+#if LUA_UNIT_SCRIPTS_ENABLE
+		g_withWords.Remove();
+		g_queryNamed.Remove();
+		g_nameToIndex.Remove();
+		LuaUnits::Uninstall();
+		s_length.reset();
+#endif
 		s_save.reset();
 		s_load.reset();
 		s_ctor.reset();
@@ -1876,6 +2228,12 @@ namespace
 
 namespace CobInterpreter
 {
+	UnitStruct* UnitOf(const void* cob)
+	{
+		const Object3doStruct* model = *reinterpret_cast<Object3doStruct* const*>(static_cast<const unsigned char*>(cob) + kModel);
+		return model ? model->ThisUnit : nullptr;
+	}
+
 	void Install()
 	{
 		if (g_tick.Installed())
@@ -1949,12 +2307,31 @@ namespace CobInterpreter
 			""
 #endif
 			);
+#if LUA_UNIT_SCRIPTS_ENABLE
+		// Without these two a Lua script is still called, for the names its .cob has.
+		if (!g_withWords.Install(reinterpret_cast<const void*>(&WithWords), "start by name with words, for the names a .cob has not", 5) ||
+			!g_queryNamed.Install(reinterpret_cast<const void*>(&QueryNamed), "query by name, for the names a .cob has not", 5))
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] a Lua unit script is called only by the names its .cob has");
+		LuaUnits::Install();
+		if (!g_nameToIndex.Install(reinterpret_cast<const void*>(&NameToIndex), "name to index, for the names a .cob has not", 5))
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] a Lua unit script is started for building, carrying and aiming only where its .cob has the name");
+		if (!CallsTo(VA_LENGTH_CALL, VA_LENGTH) || !Redirect(s_length, s_length_rel, VA_LENGTH_CALL, reinterpret_cast<const void*>(&ScriptLength)))
+		{
+			s_length.reset();
+			IDDrawSurface::OutptFmtTxt("[CobInterpreter] a unit type with a Lua script and no .cob has no script, as in the engine");
+		}
+#endif
 	}
 
 #if LUA_UNIT_SCRIPTS_ENABLE
 	void* ReadFile(const char* path, unsigned* size) { return reinterpret_cast<ReadFn>(VA_READ)(path, size); }
 	void FreeFile(void* blob) { reinterpret_cast<FreeFn>(VA_FREE)(blob); }
 	int Random(int n) { return reinterpret_cast<int (__stdcall *)(int)>(VA_RAND)(n); }
+	int Get(void* cob, int id, int a, int b, int c, int d) { return GameHost(cob).Get(id, a, b, c, d); }
+	void Effect(void* cob, unsigned slot, int a, int b, int c) { GameHost(cob).Effect(slot, a, b, c); }
+	// Null too before the object's first entry, where its script is looked up (Bind), and where the
+	// objects have no tail of ours (Construct).
+	LuaUnits::Unit* LuaOf(void* cob) { return s_layout == LAYOUT_OURS && cob ? TailOf(static_cast<unsigned char*>(cob))->lua : nullptr; }
 
 	// On the game thread, in play, where no file is read or released (Script): the map does not change
 	// under the walk, and a script's own calls back into an entry take the lock again on this thread.

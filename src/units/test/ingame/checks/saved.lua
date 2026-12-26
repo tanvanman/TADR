@@ -1,4 +1,5 @@
 -- seconds: 4
+-- loaded: 4 the script starts again at Create, with an empty self, and its threads run
 -- A saved game. A loaded game starts each unit's script again at Create, with an empty self, and
 -- the script's threads run as in a new game. These checks pass in the game as it starts; abtest.py's
 -- `saved` step then saves the game, loads it in a game started afresh, and must read them a second time.

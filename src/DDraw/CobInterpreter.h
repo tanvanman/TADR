@@ -100,8 +100,16 @@
 // engine's own, so a script then runs on the engine's interpreter without this one's instruction
 // checks, its deep stack or its divide; the file's validation at its read (Loadable()) still applies.
 
+#if LUA_UNIT_SCRIPTS_ENABLE
+namespace LuaUnits { struct Unit; }
+#endif
+
+struct UnitStruct;
+
 namespace CobInterpreter
 {
+	// The unit a COB object is the script of; null for one that is going, or has no model yet.
+	UnitStruct* UnitOf(const void* cob);
 	// Checks every site and, only when all hold the stock code, installs. Idempotent.
 	void Install();
 
@@ -115,6 +123,13 @@ namespace CobInterpreter
 	void FreeFile(void* blob);
 	// The simulation's own draw, 0..n-1, as RAND takes it (0x4B6C30).
 	int Random(int n);
+	// What a unit's program reaches of the engine, reached the same way and under the same bound on
+	// a unit's number (CobInterpreter.cpp, THE UNIT BOUND): GET, and the effect at a vtable slot of
+	// the COB object (CobVm.h, VT_SET, VT_ATTACH, VT_DROP).
+	int Get(void* cob, int id, int a, int b, int c, int d);
+	void Effect(void* cob, unsigned slot, int a, int b, int c);
+	// The Lua unit on the COB object of a unit, null for a unit that runs its COB program or has no script.
+	LuaUnits::Unit* LuaOf(void* cob);
 	// +units reload: every unit type's Lua file read again, or NAME's alone, and a file added since
 	// the level's load read for the first time; how many now run, and how many failed. The units of a
 	// type whose Lua script begins to run here pass to it at their next tick.

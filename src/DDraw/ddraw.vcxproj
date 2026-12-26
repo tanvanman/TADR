@@ -362,6 +362,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="HudNotifications.cpp" />
     <ClCompile Include="LuaCommands.cpp" />
     <ClCompile Include="LuaUnits.cpp" />
+    <ClCompile Include="LuaFacts.cpp" />
     <ClCompile Include="ScriptTrace.cpp" />
     <ClCompile Include="..\units\host.c">
       <CallingConvention>Cdecl</CallingConvention>
@@ -369,6 +370,11 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
       <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="..\lua\core.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)lua_%(Filename).obj</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\lua\facts.c">
       <CallingConvention>Cdecl</CallingConvention>
       <ObjectFileName>$(IntDir)lua_%(Filename).obj</ObjectFileName>
       <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -729,9 +735,11 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="UnitLimit.h" />
     <ClInclude Include="LuaCommands.h" />
     <ClInclude Include="LuaUnits.h" />
+    <ClInclude Include="LuaFacts.h" />
     <ClInclude Include="ScriptTrace.h" />
     <ClInclude Include="..\units\host.h" />
     <ClInclude Include="..\lua\core.h" />
+    <ClInclude Include="..\lua\facts.h" />
     <ClInclude Include="UnitTypeLimit.h" />
     <ClInclude Include="OffMapAircraft.h" />
     <ClInclude Include="AlliedProjectileCollision.h" />

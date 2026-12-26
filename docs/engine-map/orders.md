@@ -14,6 +14,8 @@ The order module, order fallbacks, resurrect, the AI's order activity and resour
   - [The reclaim sweep's engine side: arming, the cursor chooser's calls, the reclaim click and its tail, the resolver's reclaim case [DISASSEMBLED 2026-10-26..28]](#the-reclaim-sweeps-engine-side-arming-the-cursor-choosers-calls-the-reclaim-click-and-its-tail-the-resolvers-reclaim-case-disassembled-2026-10-2628)
 - [Direct AI order activity observer](#direct-ai-order-activity-observer)
   - [Resource placement and contextual order contracts [DISASSEMBLED + MEASURED 2026-10-04]](#resource-placement-and-contextual-order-contracts-disassembled--measured-2026-10-04)
+  - [An aircraft's landing — `0x40F2A0`, its test `0x47E2D0`, the height over water `0x40F490`, and what an aircraft carries](#an-aircrafts-landing--0x40f2a0-its-test-0x47e2d0-the-height-over-water-0x40f490-and-what-an-aircraft-carries)
+  - [The mover's places a script's limits and steering come in — `0x43CCD3`, `0x43CFCD`, `0x43D014`, `0x43CF12`, `0x43D0BA`, `0x43D2FB`, `0x43D542`, `0x43DD2B`](#the-movers-places-a-scripts-limits-and-steering-come-in--0x43ccd3-0x43cfcd-0x43d014-0x43cf12-0x43d0ba-0x43d2fb-0x43d542-0x43dd2b)
 
 </details>
 <!-- /contents -->
@@ -699,6 +701,16 @@ Paralyze (`0x489E72..0x489E97`): `MEM_Alloc 0x4B4F10(0x56)` (cdecl), the constru
 `+0x42` from the descriptor, `+0x46` = GameTime, `+0x52` = 0), then the put-first; a failed allocation puts a NULL
 node (`0x489EA6`). Impure's worldq makes the same three calls for `WQ_CMD_FIRST` (`tagpu_worldq.c`), with a point
 and no target.
+
+**What paralysis is, and what looks at it** `[DISASSEMBLED + MEASURED 2026-12-26]`. A hit of kind 2 adds its
+damage, as ticks, to a Paralyze already in front (`0x489E69`), or puts one there with that count. The handler
+`0x402D10` cuts the count to 1800 (`0x402D33`), takes the three weapon slots from the weapon scan
+(`0x4898B0(unit, 3)`), clears each slot's target once (`0x48A0F0`, `0x402D56..0x402D5F`), sets bit `0x10` of
+`unit+0x10E` (`0x402D82`) and waits; at its end it clears the bit (`0x402D20..0x402D23`). The unit is silent only because its slots
+are empty and its other orders wait: the weapon loop does not read the bit. So code that gives a slot a target
+again makes a paralysed unit shoot: a Lua turret whose target TADR's `LuaUnits.cpp` held every tick fired 25
+shots without a pause under an ARMSPID, and none once `Hold` left a unit with the bit alone (`Paralysed`;
+the in-game check `checks/stun.lua`).
 
 **When the front node ends (result 5 or 8), the old head runs in the same tick** at its saved state, with its saved
 mask, deadline and accumulated `+0x4E` (the controller `0x43B7C0` loops back to the head at `0x43B99F`). What it
@@ -1569,6 +1581,15 @@ What that rests on:
   `0x406516`'s `je 0x406691` (the repair branch's failed allocation), returns 3 there without a move (a grep of every direct jump and call). Impure's guard seats hook it
   (`tagpu_guard.c`; [[Impure GitHub] hook map](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/hook-map.md)): the hook writes the node's offset and
   `+0x36` before the home move reads them, and skips the assist for a builder with no seat.
+- **The air assist, `0x40FEDC..0x41010E`** [DISASSEMBLED 2026-12-22], VTOL_Follow's copy of it, with
+  esi the guarder and ebx the guard node: the same gates (`0x40FEE4..0x40FF4C`, with both defs' `+0x241`
+  bit `0x40`, the head's `0x100000` and a head that does not target the guarder), failing to `0x41013B`.
+  The build heads are named by `0x5013FC`, `0x5011F0` and `0x501A40` (`0x40FF52..0x40FFAD`); the help it
+  gives is the action named by `0x501A30`, "VTOL_HelpBuild", and a copied action is compared with eight more names in pairs
+  (`0x40FFE7..0x410094`) [INFERRED: a ground action is given its air form]. It ends at `0x41010E`, where the ground one ends at
+  `0x40667F`. TADR's Lua units come in at `0x40654B` and `0x40FEDC`: a unit that builds on its pieces
+  has no build head, so the guard is given a HelpBuild on one of the frames it carries
+  (`LuaUnits.cpp`, `Assist`).
 - **The home move `0x4066AC..0x406702`** reads the target's position `+0x6A`/`+0x6E`/`+0x72` plus the node's
   offset `+0x22`/`+0x26`/`+0x2A` and passes `(+0x36) / 2` (`0x4066AC..0x4066D6`), calls `0x438930` (`0x4066E0`),
   sleeps 30 (`0x4066E5..0x4066E9`), sets the node's `+0x06` bits `0x18` and returns 2 (`0x4066EE..0x4066F6`).
@@ -1638,7 +1659,7 @@ of attack orders (`tools/tasim/duelgen.py` `queue_orders`; [[Impure GitHub] cali
 | `0x4061A0` | **Park** (action 28 in the retail vector) | state 0 (`0x4061FE`): a VTOL moves to its own point (`0x438760("VTOL_MOVE")`, `0x406240`); any other unit gets a move goal off the yard sized by its footprint (`+0x7E`, `0x406263..0x4062E1`, `0x438AD0`), `node+6 = 0xE0`, result 1. **The goal is a ring** [DISASSEMBLED 2026-11-18]: n is the footprint `+0x7E` for a def whose `minwaterdepth` `+0x1C0` is negative (every land unit) and `+0x7E` + 3 otherwise (`0x40625B..0x406269`); around the unit's own centre cell c (`+0x6A`, `+0x72` shifted by 20) the box has origin (cx − 4n, cz − 3n) and size (8n, 6n) cells (`0x4062A1..0x4062D4`), and `0x438AD0` builds `0x44D8A0` over it grown by the unit's footprint on the low sides, reached (`0x44DCB0`) when the unit's first cell lies on the rectangle's border. No random draw: the path search ends at the first border cell it pops [INFERRED: the cheapest]. For a 2 x 2 land unit the border is about 9 cells off in x and 7 in z. State 1 (`0x4061C3`): result 5, done, on the event bit `0x20` (`0x4061C3`) or when a node follows (`+0x4A` nonzero, `0x4061D7..0x4061DC`); otherwise it sleeps 30 ticks (`0x439E80(0x1E)`, `0x4061EB`) and answers 0, **so a Park that is the unit's only node never ends**. MEASURED 2026-11-13 (an instrumented build, games to GameTime 10 000): CORCVs out of their CORVP held it from the exit to the end on Lava Mania, Pincushion and Trout Farm. ImpAI's idle test counts a lone Park as idle (`impai_brain.c`, `idle_head`) |
 | `0x4034A0` | **Attack_Chase**, a mover's attack (action 6) | result 5 (`0x403853`) when the target `+0x16` is 0 (`0x4034BB..0x4034C0`), the events carry `0x800` or `0x10008` (`0x4034AF`, `0x4034C6`), or the unit is past its leash `+0x3E` (`0x4034D2..0x40351E`). The death walk `0x489740` posts 8 to every node targeting the dead unit and zeroes its `+0x16` (`0x489760..0x48978E`), so a dead target ends the order at the controller's next run and the next queued node starts. Each node starts at state 0 and takes the first armed slot `0x4897E0` (`0x403595..0x4035A1`); within `0x4034A0..0x403862` only `+0x110` bit 31 is read (`0x403557`), no move state. A unit without a mover gets result 7 (`0x403539..0x40353C`), which empties the main list (`0x43BA3D`) |
 | `0x402160` | **Attack_NoMove**, a structure's attack (action 8; the resolver gives it for `+0x110` bit 29, `0x43F367`) | result 5 when the target is 0 or the events carry `0x10808` (`0x402166..0x402175`); state 1 takes slot 0 from the weapon scan (`0x4898B0(unit, 0)`, slot byte `+0x1F` bit 4 cleared at `0x4898F4`), sets its target (`0x48A060`, `0x4021B3..0x4021BA`) and waits on `0x11808`; **a target out of reach ends it**: AutoAim raises `+0xBA \|= 0x1000` at reload 0 when can-aim `0x49AA80` fails (`0x49E53A`), state 2 (`0x402191..0x4021A3`) hands slots 0..2 back to the scan and returns 9, and result 9 (`0x43B8E5`) frees a node that has a successor (`0x43B8F8`, `0x43B928..0x43B949`) or puts the last one back to state 0 behind 30 + `0x4B6C30(30)` ticks (`0x43B94B..0x43B973`). So a structure's nearest-first queue drains one out-of-reach head a tick at reload 0 to its farthest target, retries that one every 30 to 59 ticks, and never reaches its standing Guard_NoMove; the calibration gives structures no orders |
-| `0x4021F0` | **Guard_NoMove** (action 22), a tower's standing order | read in outline only: state 1 (`0x402256`) adopts slot 0's unit target (`0x48A190`, `0x489690`) or re-checks every 30 ticks; state 2 (`0x4022DF`) keeps it while `0x49ABB0` engages, waiting on `0x7008`; state 3 (`0x402347`) picks a random candidate from `0x40AD80(owner, node+0x22, 0x280, …)` [INFERRED: within 640 of its post]; it draws the RNG (`0x402327`, `0x4023B2`). What `0x40AD80` returns for it, and so whether sight limits a tower, is not established |
+| `0x4021F0` | **Guard_NoMove** (action 22), a tower's standing order | [DISASSEMBLED 2026-12-22, the whole handler; its states by the table at `0x402414`] Events `0x10008` at the entry put it in state 3 with result 2 (`0x4021F7..0x402210`). **State 0** (`0x402233`): `0x489800(unit, 3)` gives every slot back to the weapon scan, a wait of 30 ticks (`0x439E80`), result 1. **State 1** (`0x402256`): the node's target (`+0x12`, through `0x489690`) becomes slot 0's unit target (`0x48A190(unit, 0)`); with one that is alive (`+0x110` bit 28) it copies the target's place into `node+0x22`, takes slot 0 from the scan (`0x4898B0(unit, 0)`, which also drops the slot's target and starts `TargetCleared`), sets the target again (`0x48A060` at `0x4022A3`), zeroes the count `node+0x36`, draws `0x4B6C30(3) + 3` into `node+0x3A` and gives result 1; with none it waits 30 ticks and stays (result 2). **State 2** (`0x4022DF`): the event `0x4000` zeroes the count and any other wake adds one; while the count is not over `node+0x3A` and `0x49ABB0(unit, target, 0)` passes, it waits on `0x7008` (result 2); otherwise `0x4B6C30(100)` under 80 goes on to state 3 (result 1) and the rest gives result 0. **State 3** (`0x402347`): `0x40AD80(seat, node+0x22, 0x280, 0, out)`, the seat's seen enemies within 640 of **the last target's place**, not of the tower; none gives result 0, else a random one of them (`0x4B6C30(count)` at `0x4023B2`) becomes the node's target and slot 0's (`0x48A060` at `0x4023C9`) and the state goes back to 1 (result 2). **It never looks at slot 0 again in state 2**: MEASURED 2026-12-22, a light laser tower at fire-at-will whose slot 0 was cleared from outside (`0x48A0F0`) while it stood in state 2 had no target for the 5.5 seconds watched after, with three enemy buildings in reach; with the slot's bit 4 set again after the clear (as `0x489844` sets it), the scan offered it a target at each pass, 0.97 and 1.0 seconds apart. `LuaUnits.cpp` sets the bit when a Lua unit script empties a slot. In the same game the tower's first target came 2.9 seconds after it was made, and `TargetCleared` started half a second later: state 1's drop and set |
 
 **Other idle paths.** The weapon scan `0x4089A0` gives an idle weapon a target its seat sees within
 that weapon's own range, at fire state 2 only (`0x408B5E..0x408B87`), and never moves the unit; it
@@ -1933,3 +1954,106 @@ DISASSEMBLED GUI stack removal: `GUI_Pop 0x4A9660` installs the previous active 
 `[gi+0x18] = [removed]` at `0x4A96A2` before freeing the removed GUIMEMSTRUCT through
 `MEM_Free 0x4D85A0` at `0x4A96AF`. Profile refresh uses that current link on the same
 GUI/input thread and retains no GUI pointer beyond the refresh call.
+
+### An aircraft's landing — `0x40F2A0`, its test `0x47E2D0`, the height over water `0x40F490`, and what an aircraft carries
+
+[DISASSEMBLED + MEASURED 2026-12-22, OTA 3.1, Red River, TADR's Lua unit tests `checks/flyer.lua` and `checks/carrier.lua`]
+
+**VTOL_LandIfCan `0x40F2A0`** (stdcall: unit, node, events; `ret 0xC`) answers 5 at once when its node
+has a successor (`+0x4A`, `0x40F2AB`) or the events carry `0x40` (`0x40F2C5`): it lands only as the
+last of a unit's orders. State 1 (`0x40F412`) asks the landing test for the unit's own place
+(`0x40F417`); on yes it starts COB `EndTransport` (`0x40F433`), sets a goal at the unit's place with a
+height (`0x40F455..0x40F4AD`, through `0x44E6C0`), switches the unit off (`0x48B090(unit; 1, 0)`,
+`0x40F4C7`: `Deactivate`) and waits on `0xE0`. On no it tries up to 12 places around it
+(`0x40F4DB..0x40F59D`, the test again at `0x40F57C`) and then circles. State 2 (`0x40F3E4`) takes the
+event `0x20` as landed, `0x43D210(unit, 1)`, and answers 5; any other event answers 8.
+
+**The height it comes down to** (`0x40F455..0x40F4AA`): 0 over land; over water the ground's height
+less the sea level (`0x40F490..0x40F4A6`), a negative number: the sea bed. A unit that floats (def
+`+0x241` bit 19, `Floater`) is put at the sea level less its waterline only by the altitude fit of a
+landed unit (`0x48A938..0x48A960`). MEASURED: an aircraft with `Floater=1 WaterLine=3` over 37 pixels
+of water came down to y = 13 and was at 47 a tick after it had landed. TADR's Lua units hook
+`0x40F490` and give the goal the waterline instead: 58, then 47.
+
+**The landing test `0x47E2D0(unit, place)`** (stdcall, `ret 8`; its only callers are the two above.
+[map](map.md) and [recorder](recorder.md) called it the transport's unload test, which those callers
+contradict). Over the unit's footprint (`+0x7E`, `+0x80`) at the place (`0x47E2F4..0x47E31A`):
+off the grid is no; a square the owner has not explored makes the whole answer yes (`0x47E37B..0x47E3A8`);
+then each square must hold no blocking feature (`0x47E43B..0x47E4BA`), have its `+0xC` bit 1 clear
+(`0x47E4C0`), **hold no other unit's number in either slot, `+0` and `+2`** (`0x47E4CA..0x47E4F3`),
+have its low height `+6` at or above sea level less the def's `maxwaterdepth` (`0x47E4F5..0x47E500`),
+its high height `+5` at or below sea level less `minwaterdepth` (`0x47E502..0x47E50B`), and the two
+no further apart than `maxslope` (`0x47E50D..0x47E51B`): **the slope is the sea bed's, under water too.**
+For a type that flies and is not amphibious (def `+0x241` bit 11 without bit 21) with a
+`maxwaterdepth` above 0, the floor is raised to the sea level (`0x47E3DB..0x47E3F9`): such an
+aircraft never lands on water. MEASURED: an ARMATLAS with `Amphibious=1 MaxWaterDepth=255` circled
+over the sea with its stock `MaxSlope=10` and landed with `MaxSlope=255`.
+
+**What a unit carries is filed in the map's squares.** The movement step `0x43D6D0` gives a carried unit
+(`+0x86`) its carrier's piece position (`0x43E060`), floored at the waterline for a floater
+(`0x43D71E..0x43D75A`), through `0x48A9F0` with **the carried unit's own mover's layer**
+(`0x43D75C..0x43D775`): a boat on an aircraft is filed as a ground unit, slot `+0`, in the squares
+beneath it, wherever no other unit holds them. Two tests then take those squares as taken:
+
+- the landing test above: **an aircraft with a unit aboard never lands**, and `VTOL_Standby 0x40F7D0`
+  agrees from its side, keeping a loaded aircraft adrift at `cruisealt` where an empty one is given
+  a LandIfCan (`0x40F823..0x40F8F9`);
+- the movement step's own test of the place it moves a unit to, `0x47DB70(def, own number, square,
+  layer)` at `0x43D912`, asked for an owner of type 1 or 2. A no sets the mover's `+0x2E` bit 2 and
+  the step writes the position without the new layer (`0x43D92F..0x43DA0B`; the layer is written
+  only on the other path, `0x43DA26..0x43DA32`). MEASURED: with the landing test passed, an aircraft
+  with a boat aboard came down to its goal, its LandIfCan ended, and its `+0x110` layer stayed 2.
+
+TADR's Lua units take what the unit itself carries out of the squares before each of the two tests
+(`LuaUnits.cpp`, `CanLand`, `CanStandAt`); the carried unit's next step files it again.
+
+**`0x48A9F0` files nothing for a unit that stays on its square**: with the same `+0x76`/`+0x78` and
+layer it writes the position alone (`0x48AA35..0x48AA68`). MEASURED: a 6×6 ship made by
+`UNITS_CreateUnit` where a 3×3 unit and its four passengers stood, then placed again by `0x48A9F0`
+once they had left, held too few of its squares; its passengers took the rest and the ship's move
+order ran without a step (the test at `0x43D912`). Clearing and filing it by `0x47D0E0` and
+`0x47CC30`, as `0x48AA6A..0x48AAA0` does for a unit that changes square, let it sail.
+
+**A helper's build power is a whole number a tick.** MEASURED: an ARMCV (`WorkerTime=100`) helping a
+frame of `BuildTime` 1515 added 3/1515 of it a tick, where a builder of `WorkerTime=60` gave 2/1515:
+`WorkerTime / 30`, cut down, as for a plant's own build (`0x4029D5..0x402A09`).
+
+**How long a helper takes** (MEASURED, ARMCV beside an ARMVP): HelpBuild's path is sought to one square
+due south of the frame ([units](units.md), the pathfinder's cells, `0x44D560`), which for a plant's
+pad is in its yard. From 96 pixels south of the plant the vehicle began to spray after 6 to 14 s by
+the ground around it; from the plant's side after 14 s. Within `rout` of the frame it does not spray
+until its path has ended.
+
+### The mover's places a script's limits and steering come in — `0x43CCD3`, `0x43CFCD`, `0x43D014`, `0x43CF12`, `0x43D0BA`, `0x43D2FB`, `0x43D542`, `0x43DD2B`
+
+[DISASSEMBLED + MEASURED 2026-12-22, TADR's `checks/limits.lua`, `checks/steer.lua`, `checks/flyer.lua`]
+
+| Place | What is there |
+|---|---|
+| `0x43CCD3` | The ground step's cap: `cmp [mover+0x20], eax; jle`, eax the speed the unit may have now (the unit file's top speed, by the slope, halved under water), esi the unit, ebp its mover. |
+| `0x43CF12` | The heading from the unit to its aim on the path is in ax (after `0x48A980`) and the unit's own `+0x66` is about to be taken off. edi the unit; the path's next point at `[esp+0x3C]`, `[esp+0x44]` and the one after it at `[esp+0x48]`, `[esp+0x50]`, 65536 a map pixel: the two are equal at the path's end. |
+| `0x43CF9D..0x43CFC9`, `0x43CFCD` | The turn of this tick is clamped to the unit file's turn rate into the mover's `+0x24` (a short) and read back at `0x43CFCD` to be added to the heading. edi the unit, the mover at `[esp+0x10]`. |
+| `0x43D014` | The turn rate (def `+0x1BA`) as a divisor: how far the unit runs while it turns, to brake in time. edi the unit, ebx its def. |
+| `0x43D0BA` | The step of speed for this tick is in eax: the unit file's acceleration, or its brake rate taken off. edi the unit. |
+| `0x43D2FB` | The air step reads the def's acceleration `+0x19E` and top speed `+0x192`. It never tests the speed against the top speed: it damps the velocity by 1 − acceleration / top speed each tick. The unit is at `[esp+0x5C]`. |
+| `0x43D542` | The air step's turn clamp, by def `+0x1BA`. ebx the unit. |
+| `0x43DD2B` | In the movement pass `0x43DD20`: the unit is at `[esp+0xC]`, esi its mover. |
+
+An aircraft's course is an object of 0x28 bytes (vtable `0x4FD9B0`, made at `0x4907E0`) at the
+mover's course pointer: `+4` its goal, `+8` the unit, `+0xC`, `+0x10`, `+0x14` the point the air step
+`0x43D290` steers to, written by the course step `0x490690` each tick the aircraft has a goal. Far
+from the goal its height `+0x10` is `cruisealt` over the highest ground of the unit's sort bucket and
+the eight around it, or over the sea level (`0x49074F`, `0x49076B`); the type-2 goal `0x44E3C0` uses
+the same sum.
+
+MEASURED on Red River, an ARMATLAS with `cruisealt=60 MaxVelocity=1 Acceleration=0.2`: it climbs and
+sinks at 30 pixels a second, one a tick; from a standing start it has 20 pixels a second at once and
+its top speed of 30 after about 10 s; with the acceleration and the top speed both halved it is at
+15 within a second; over level ground it holds 60 to a pixel, and a height set in place of
+`cruisealt` in the course's `+0x10` is held to a pixel up to the goal. The bucket a unit is filed in
+lags behind it, so over broken ground its height over the ground beneath differs by place and by
+the direction it flies in. A ground unit's top speed and sharpest turn of a tick are the unit
+file's (`MaxVelocity=1.5`: 45 pixels a second; `TurnRate=600`: 3.296 degrees), and with every hook in
+and no limit set they are the same to 0.01.
+
+A unit has no mover when its script's `Create` first runs (MEASURED: its `+0` read as NULL there by `LuaUnits.cpp`'s `Limit`).

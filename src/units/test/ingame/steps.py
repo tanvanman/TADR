@@ -86,6 +86,7 @@ end
 ''',
         "expect": [r"STEP four before$", r"attempt to index", r"STEP four beat 2$"],
         "forbid": [r"STEP four after", r"STEP three beat"],
+        "new_from": r"STEP four",
     },
     {
         "name": "a reload of a file that does not compile changes nothing: the units go on as they were",
@@ -107,6 +108,7 @@ end
 ''',
         "expect": [r"STEP six Create kept nil$"],
         "forbid": [r"STEP four beat"],
+        "new_from": r"STEP six",
         "settle": 1.5,
     },
 ]

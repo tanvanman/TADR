@@ -271,10 +271,10 @@
 // see CommanderInitialSync.h.
 #define COMMANDER_INITIAL_SYNC_ENABLE 1
 
-// Unit scripts in Lua (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua beside
-// its NAME.cob runs the Lua file, in skirmish and campaign games only. Off everywhere for now: this
-// is the first of several steps, and nothing of it is sent in a network game. 1 alone changes
-// nothing: a game with no .lua in its scripts folder runs as before. It runs on COB_INTERPRETER_ENABLE's
-// interpreter: where that is 0, or the recorder's IncScriptSlotsLimit has the engine's own run the
-// scripts, every unit runs its COB script.
-#define LUA_UNIT_SCRIPTS_ENABLE 0
+// Unit scripts in Lua (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua runs that
+// file in place of its NAME.cob. It decides what units do, so every player needs the same build, the
+// same switch and the same files. 1 alone changes nothing: a game with no .lua in its scripts folder
+// runs as before. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the recorder's
+// IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
+// On here: Total Mayhem is getting units that need it.
+#define LUA_UNIT_SCRIPTS_ENABLE 1

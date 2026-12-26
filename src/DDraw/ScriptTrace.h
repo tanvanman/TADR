@@ -12,6 +12,9 @@
 //   D where value         a started script's answer to the engine's waiter; where: the waiter's place in the unit's record, -1 outside it
 //   E piece type          a particle emitter (the object's entry 0x30)
 //   X piece flags         a piece thrown off (0x34)
+//   S id value            one of the unit's values set (0x40)
+//   A unit piece          a unit taken onto a piece (0x38); unit: 1, or 0 when the number named none
+//   O unit                a carried unit set down (0x3C); unit as above
 //   P piece x z y xt zt yt flags    a piece that is not as it was at the unit's last tick
 //   Z                     the unit's script object is gone
 #include "config.h"

@@ -1659,6 +1659,10 @@ byte), `0x486679`–`7D`, `0x486810`–`15`, `0x486F10`–`19` and `0x42B019`–
 - `0x48664B..0x48666D`: the send, `0x451DF0([player+4], rec, 0xB)`, only for a unit whose player
   record has a nonzero first dword and type 1 or 2 (`+0x73`) — a LOCAL player;
   `0x486672..0x486679`: the destructor on the same record, `0x4866D0(rec, 1)`.
+- `0x486460(unit)` (stdcall, `ret 4`) answers 1 for a unit that is its player's commander: its def's `+0x20`
+  (UnitName) is compared without regard to case (`0x4F8A70`) with the commander's name of the side the
+  owner's `PlayerInfo +0x95` gives (`main+0x37F5F`, 0x232 a side). TADR's `LuaUnits.cpp` asks it before
+  `self:Become`. `[DISASSEMBLED 2026-12-26]`
 - `0x48667E..0x4866B3`: a commander's death (`edi`) with `ActiveCommanderDeath` (`main+0x37EF6`)
   set, for a local player, calls `0x491D70(1)` (deselect everything) and kill-all for `unit+0xFF`.
 

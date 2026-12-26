@@ -507,6 +507,18 @@ when `main+0x37EBE` bit 4 asks. A selection sets that bit (`0x41C110`).
   bit 1 at `0x41A31B`, …), which the router packs from the selection's `def+0x245` bits
   (`0x41B44E..0x41B524`) [INFERRED: one FBI ability key a bit, as bit 3 is `canstop`]. Bit 9 is
   set by no key of its own: the FBI reader copies bit 10 into it (`0x42CA3B..0x42CA4F`).
+- **ATTACK can say otherwise for one unit.** The flags are the type's. TADR's `LuaUnits.cpp` stands at
+  the load of `def+0x245` in the router (`0x41B3F6`, `edi` the flags, `ecx` the unit, `esi` its def), and
+  at the five other places that read `canattack` (bit 4) for a player's unit: the pointer's `0x43E512`
+  (no order picked) and `0x43E545` (Attack picked), with the unit at `[esp+0x1C]`; the resolver's mode 3
+  `0x43F154` (the unit in `ebp`) and its mode 1 `0x43FA00` and `0x43FE39`, one for each mouse setting
+  (`main+0x37EFA`), with the unit at `[esp+0x1C]`. A Lua unit whose guns are all extensions reads as a
+  type without `canattack` while it has none. The sixth reader of the bit, `0x401F98`, is the AI's
+  seek-and-attack order and is left alone [DISASSEMBLED 2026-12-23; MEASURED in Total Mayhem: grey
+  without a gun, lit when one is finished].
+- **The flags are read when the selection changes, not each frame.** A unit that stays selected keeps
+  its grey button until the router runs over the whole selection again: `main+0x37EBE` bit 4 set and the
+  shown unit `main+0x37E9C` 0 (`UpdateSelectUnitEffect`) [MEASURED 2026-12-23].
 - **The tabs.** BUILD and ORDERS take their state from bit 22 (`0x4A11C0`) when a unit with pages is shown,
   and are greyed otherwise.
 - **Nothing here un-greys.** `0x41A120` never clears the greyed bit. That a re-route un-greys STOP
