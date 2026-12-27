@@ -325,7 +325,21 @@ namespace
 		return (*(SetPointerFn*)SET_POINTER_IMPORT)(x, y);
 	}
 
-	const PointerFn s_polledSlot = PolledPointer, s_drawnSlot = DrawnPointer;
+	// TA's mouse thread (0x4C25E0) stores what 0x4C2610 answers as its record of the pointer, which the
+	// game acts on, and draws the pointer there between flips. In the classic layout those are two points
+	// over an area that moves it: this stores the record, in place of 0x4C2624, and answers the one to draw at.
+	BOOL WINAPI ThreadPointer(POINT* p)
+	{
+		const BOOL ok = ReadPointer(p, false);
+		Locked lock;
+		POINT& record = (*TAProgramStruct_PtrPtr)->CursorPos_Buf[0];
+		if (ok)
+			record = *p;
+		*p = s_active ? record : s_pointer;
+		return ok;
+	}
+
+	const PointerFn s_polledSlot = PolledPointer, s_drawnSlot = DrawnPointer, s_threadSlot = ThreadPointer;
 	const SetPointerFn s_setSlot = SetPointer;
 
 	BOOL ReadPointer(POINT* p, bool drawing)
@@ -343,13 +357,26 @@ namespace
 		{
 			s_drawnAt = *p;
 			s_drawn = true;
-			// The frame is the screen: TA draws it where the mouse is. It also keeps this point as its
+			// The frame is the screen: TA draws it where the mouse is, as ThreadPointer and
+			// DrawFlipPointer have it do with its mouse thread running. It also keeps this point as its
 			// record of the pointer, which Present puts right after the frame when an area moves it.
 			if (!s_active)
 				return ok;
 		}
 		*p = ToFrame(p->x, p->y);
 		return ok;
+	}
+
+	// The flip draws the pointer too (0x4C67C0), at TA's record of it. Its four reads of that are pointed
+	// at this one, which in the classic layout is where the mouse is, whatever area moves it for the game.
+	POINT s_flipAt;
+	void __stdcall DrawFlipPointer(TAProgramStruct* program, void* surface)
+	{
+		{
+			Locked lock;
+			s_flipAt = !s_active && s_areaCount ? s_pointer : program->CursorPos_Buf[0];
+		}
+		((void(__stdcall*)(TAProgramStruct*, void*))0x4C67C0)(program, surface);
 	}
 
 	// The scroll poll 0x41CE90 scrolls while the pointer is on the frame's outermost pixels, which
@@ -440,16 +467,45 @@ namespace
 	bool RedirectPointer()
 	{
 		static const struct { DWORD at; const PointerFn* slot; } calls[] = {
-			{ 0x4C2318, &s_polledSlot }, { 0x4C24DE, &s_polledSlot }, { 0x4C2610, &s_polledSlot }, { 0x4C28AA, &s_drawnSlot } };
+			{ 0x4C2318, &s_polledSlot }, { 0x4C24DE, &s_polledSlot }, { 0x4C2610, &s_threadSlot }, { 0x4C28AA, &s_drawnSlot } };
 		static const BYTE was[] = { 0xFF,0x15,0xE4,0xC2,0x4F,0x00 };    // call ds:[0x4FC2E4]
 		static const BYTE set[] = { 0xFF,0x15,0x54,0xC3,0x4F,0x00 };    // call ds:[0x4FC354]
-		if (!Same(0x4C22FA, set, sizeof set))
+		// mov [esi+196h],edi; mov [esi+19Ah],ebx: ThreadPointer has stored the record
+		static const BYTE store[] = { 0x89,0xBE,0x96,0x01,0x00,0x00, 0x89,0x9E,0x9A,0x01,0x00,0x00 };
+		// The flip's reads of the record: mov reg,[esi+196h] or [esi+19Ah], and mov reg,[s_flipAt] as long
+		static const struct { DWORD at; BYTE was[6], now; const LONG* from; } reads[] = {
+			{ 0x4C6830, { 0x8B,0x96,0x96,0x01,0x00,0x00 }, 0x15, &s_flipAt.x }, { 0x4C6846, { 0x8B,0x86,0x9A,0x01,0x00,0x00 }, 0x05, &s_flipAt.y },
+			{ 0x4C6867, { 0x8B,0x8E,0x9A,0x01,0x00,0x00 }, 0x0D, &s_flipAt.y }, { 0x4C686D, { 0x8B,0x96,0x96,0x01,0x00,0x00 }, 0x15, &s_flipAt.x } };
+		static const DWORD flips[] = { 0x4C641B, 0x4C6544 };            // the two calls of 0x4C67C0
+		if (!Same(0x4C22FA, set, sizeof set) || !Same(0x4C2624, store, sizeof store))
 			return false;
 		for (int i = 0; i < 4; i++)
-			if (!Same(calls[i].at, was, sizeof was))
+			if (!Same(calls[i].at, was, sizeof was) || !Same(reads[i].at, reads[i].was, 6))
 				return false;
+		BYTE call[5];
+		for (const DWORD at : flips)
+		{
+			CallBytes(call, at, 0x4C67C0);
+			if (!Same(at, call, 5))
+				return false;
+		}
+		// the calls first: from then on s_flipAt is set before it is read
+		for (const DWORD at : flips)
+		{
+			CallBytes(call, at, (DWORD)(void*)DrawFlipPointer);
+			Put(at, call, 5);
+		}
+		for (const auto& read : reads)
+		{
+			BYTE now[6] = { 0x8B, read.now };
+			memcpy(now + 2, &read.from, 4);
+			Put(read.at, now, 6);
+		}
 		for (int i = 0; i < 4; i++)
 			Put(calls[i].at + 2, &calls[i].slot, 4);
+		BYTE none[sizeof store];
+		memset(none, 0x90, sizeof none);
+		Put(0x4C2624, none, sizeof none);
 		const SetPointerFn* const slot = &s_setSlot;
 		Put(0x4C22FA + 2, &slot, 4);
 		return true;
@@ -598,7 +654,9 @@ namespace
 		{
 			Locked lock;
 			const POINT f = ToFrame(s_pointer.x, s_pointer.y), at = program->CursorPos_Buf[0];
-			if (byFlip && f.x == at.x && f.y == at.y)
+			if (byFlip && !s_active)
+				s_drawnAt = s_flipAt;
+			else if (byFlip && f.x == at.x && f.y == at.y)
 				s_drawnAt = s_pointer;              // else it has moved since, and was drawn at the last place
 			p = s_drawnAt;
 			const RECT around = Rect(p.x - 48, p.y - 48, 96, 96);
@@ -740,12 +798,6 @@ namespace
 		s_idle.clear();
 		s_margins = CameraBounds::Margins();
 	}
-
-	bool PointerCovered()
-	{
-		Locked lock;
-		return Covered();
-	}
 }
 
 bool FloatingHud::EnterMode(DWORD* width, DWORD* height)
@@ -850,8 +902,8 @@ void FloatingHud::Present(LPDIRECTDRAWSURFACE back)
 			s_realBack->Blt(&dst, back, &src, DDBLT_WAIT, NULL);
 		}
 	}
-	else if (inGame && (HudSettings::Open() || late || PointerCovered()))
-	{   // covered: where TA has the pointer, nothing of it shows
+	else if (inGame && (HudSettings::Open() || late))
+	{
 		Pixels to(back);
 		if (to.bits)
 		{

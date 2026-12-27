@@ -440,6 +440,13 @@ and only its exit has this frame's position. An observer that needs the drawn re
 the return (`after`), not read at entry. The other three draw paths (`0x4C2870`, `0x4C24B0`,
 `0x4C25E0`) write the same pair, from their own poll's answer rather than from `+0x196`.
 
+**Its four reads of the record** are `0x4C6830` (x, for the drawn origin), `0x4C6846` (y, likewise),
+`0x4C6867` (y) and `0x4C686D` (x), the last two for the blit; each is a 6-byte `mov reg,[esi+disp32]`
+[DISASSEMBLED 2026-12-27]. TADR's `FloatingHud.cpp` points all four at a place of its own, and has
+the mouse thread's poll at `0x4C2610` answer that place while it stores the record itself (the two
+stores at `0x4C2624` are then `nop`s). So the pointer is drawn where the mouse is while the record,
+which the game acts on, can be a point elsewhere: that of the button a widget has moved.
+
 **`+0x1B6/+0x1BA` MEANS THE SAME THING ON EVERY PATH: the drawn origin, i.e. the mouse record
 MINUS the sprite's hotspot.** *[CORRECTED 2026-09-14. A revision of 2026-09-13 claimed the
 opposite — that `0x4C25E0` stored the poll's raw answer where the flip's draw subtracted the
