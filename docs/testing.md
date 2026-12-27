@@ -46,6 +46,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
 | `tdf-parse-exe` | `TdfParse.h`, `OtaFile.h` | MSVC, TotalA.exe | 15 s | The same texts through the exe's own parser: the same trees, or both refuse |
 | `word-wrap` | `WordWrap.h` | g++ | 5 s | The word wrap of briefings and message boxes, against the engine's own steps |
+| `megamap-features` | `MegamapFeatureFilter.h`, `UnitMinimap.cpp`, `MappedMAP.cpp`, `mappedmap.h`, `fullscreenminimap.cpp` | g++ | 5 s | Which map features are baked onto the megamap, excluding battle smudges |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |

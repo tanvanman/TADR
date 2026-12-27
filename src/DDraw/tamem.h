@@ -841,12 +841,11 @@ struct FeatureStruct{
 	unsigned short FeatureDefIndex;
 	unsigned char FeatureDefDy;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
 	unsigned char FeatureDefDx;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
-	unsigned char field_0c;
+	unsigned char field_0c;      // bit 0: wreck record, bit 1: yard mark, bit 2: draw mark, bits 3..6: owner nibble (0..9 player, 10 neutral)
 }; //0xD
 
 struct FeatureDefStruct {
-	char Name[0x20];
-	char data1[0x60];
+	char Name[0x80];
 	char Description[20];
 	short FootprintX;
 	short FootprintZ;
@@ -2294,6 +2293,7 @@ static_assert(offsetof(GameingState, TNTFileSize)             == 0xA04,  "Gamein
 static_assert(offsetof(GameingState, surfaceMetal)            == 0xD30,  "GameingState.surfaceMetal");
 static_assert(offsetof(GameingState, mapStartPosAry_)         == 0xDB4,  "GameingState.mapStartPosAry_");
 static_assert(offsetof(GameingState, mapFeatures)             == 0xDBC,  "GameingState.mapFeatures");
+static_assert(offsetof(GameingState, mapFeatureCount)         == 0xDC0,  "GameingState.mapFeatureCount");
 static_assert(sizeof(MapFeatureStruct)                        == 0x88,   "MapFeatureStruct stride");
 static_assert(offsetof(GUI6IDControl, picture)                == 0xC2,   "GUI6IDControl.picture");
 
@@ -2303,6 +2303,8 @@ static_assert(sizeof(SortGridBucket)                          == 0x0A,   "SortGr
 static_assert(offsetof(SortGridBucket, pUnitListHead)         == 0x06,   "SortGridBucket list head");
 static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map tile stride");
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
+static_assert(offsetof(FeatureStruct, FeatureDefIndex)        == 0x08,   "FeatureStruct.FeatureDefIndex");
+static_assert(offsetof(FeatureStruct, field_0c)               == 0x0C,   "FeatureStruct.field_0c");
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
 static_assert(offsetof(PlayerStruct, PlayerActive)            == 0x00,   "PlayerStruct.PlayerActive");
@@ -2416,6 +2418,11 @@ static_assert(offsetof(TAdynmemStruct, UNITINFOCount)         == 0x1438F,"TAdynm
 static_assert(offsetof(TAdynmemStruct, UnitDef)               == 0x1439B,"TAdynmemStruct.UnitDef");
 static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynmemStruct.State_GUI_CallBack");
 static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
+static_assert(sizeof(FeatureDefStruct::Name)                  == 0x80,   "FeatureDefStruct.Name");
+static_assert(offsetof(FeatureDefStruct, Description)         == 0x80,   "FeatureDefStruct.Description");
+static_assert(offsetof(FeatureDefStruct, FootprintX)          == 0x94,   "FeatureDefStruct.FootprintX");
+static_assert(offsetof(FeatureDefStruct, FootprintZ)          == 0x96,   "FeatureDefStruct.FootprintZ");
+static_assert(offsetof(FeatureDefStruct, Metal)               == 0xF0,   "FeatureDefStruct.Metal");
 static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");
 static_assert(offsetof(FeatureDefStruct, FeatureMask)         == 0xFE,   "FeatureDefStruct.FeatureMask");
 static_assert(offsetof(TAdynmemStruct, desktopGUI)            == 0x519,  "TAdynmemStruct.desktopGUI");

@@ -653,6 +653,9 @@
     <ClInclude Include="mappedmap.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="MegamapFeatureFilter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="maprect.h">
       <Filter>Header Files</Filter>
     </ClInclude>
