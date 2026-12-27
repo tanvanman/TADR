@@ -420,7 +420,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
-		Pathfinder::Install();
+#endif
+#if FAST_PATHFINDER_ENABLE
+		Pathfinder::Install();    // after ExactFpu::Install, which moves the process's affinity: this one makes threads
 #endif
 #if EXTRA_WEAPONS_ENABLE
 		// Function entries: 0x49E070, 0x49E1A0, 0x43E2E0, 0x43E240, 0x43E1E0, 0x406F80, 0x4897E0, 0x4898B0, 0x489800, 0x48A060, 0x48A0A0, 0x48A0F0, 0x49ADF0, 0x48A190.
@@ -636,10 +638,12 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if EXTRA_WEAPONS_ENABLE
 		ExtraWeapons::Shutdown();
 #endif
+#if FAST_PATHFINDER_ENABLE
+		Pathfinder::Shutdown();
+#endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Shutdown();
 		ParticleWalk::Shutdown();
-		Pathfinder::Shutdown();
 		ExactFpu::Shutdown();
 #endif
 #if COB_INTERPRETER_ENABLE

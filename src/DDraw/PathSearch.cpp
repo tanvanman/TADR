@@ -1,6 +1,6 @@
 #include "config.h"
 
-#if FAST_SIMULATION_ENABLE
+#if FAST_PATHFINDER_ENABLE
 
 #include "PathSearch.h"
 
