@@ -233,18 +233,35 @@
 //
 // FAST_PATHFINDER_ENABLE -- Pathfinder.h: the ground units' pathfinder. Each path is the engine's own search, but
 // searches are scheduled without the engine's budget and made on helper threads, so units are searched sooner
-// than the engine would. A tick's paths are searched at the base weight while up to 200 units want one, and at
-// 4 times it above: a higher weight makes a search cheaper and its path worse, and at 3 times units of a group
-// of 5 or more on open ground swing left and right on the way. It changes when a unit is searched and at which
-// weight, so it changes unit paths; each machine searches only for its own players' units and sends their moves,
-// so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE. Every config_*.h must define
-// it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+// than the engine would. A tick's paths are searched at the base weight while few units want one, and at a higher
+// one above (PATHFIND_STRAIGHT_ENABLE): a higher weight makes a search cheaper and its path worse. It changes when
+// a unit is searched and at which weight, so it changes unit paths; each machine searches only for its own players'
+// units and sends their moves, so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE. Every
+// config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
 #ifndef FAST_PATHFINDER_ENABLE
 #error "config_*.h must define FAST_PATHFINDER_ENABLE"
 #endif
 #if FAST_PATHFINDER_ENABLE != 0 && FAST_PATHFINDER_ENABLE != 1
 #error "FAST_PATHFINDER_ENABLE must be 0 or 1"
+#endif
+
+//
+// PATHFIND_STRAIGHT_ENABLE -- PathWeight.h: ground units take straighter paths, a lone unit and a big army alike. The
+// turns of a path that go round nothing are taken out, and the weight of a tick in which many units want a path stays
+// near the base; without it that weight is one at which paths weave. Such a search costs more, so the helper threads
+// go on searching between the ticks. It changes unit paths, so it is a switch; it desyncs no peer without it, for
+// FAST_PATHFINDER_ENABLE's reason. Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback
+// here).
+//
+#ifndef PATHFIND_STRAIGHT_ENABLE
+#error "config_*.h must define PATHFIND_STRAIGHT_ENABLE"
+#endif
+#if PATHFIND_STRAIGHT_ENABLE != 0 && PATHFIND_STRAIGHT_ENABLE != 1
+#error "PATHFIND_STRAIGHT_ENABLE must be 0 or 1"
+#endif
+#if PATHFIND_STRAIGHT_ENABLE && !FAST_PATHFINDER_ENABLE
+#error "PATHFIND_STRAIGHT_ENABLE requires FAST_PATHFINDER_ENABLE 1 -- it is a rule of the pathfinder that switch installs."
 #endif
 
 //

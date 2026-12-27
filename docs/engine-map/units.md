@@ -419,9 +419,10 @@ at most 25, `0x44F205`), the waypoints shift down by one, and a count that falls
 2026-11-20], after it abandons the course's search and flags the old goal's order `0x80`: bit 0 is
 cleared and bit 1 set (`0x44F2D2..0x44F2EA`); a path of 3 waypoints or more whose last one is in the
 new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`); else,
-when the goal's `+0x20` gives a point: a path of 3 or more is kept by a comparison of two angles, the
-unit's to that point and the path's end's (`0x44F347..0x44F3D4`, two `0x4FB440` calls) [INFERRED:
-the path's end lies nearly the same way]; and with no path kept, when the unit's `+0x5C` object has
+when the goal's `+0x20` gives a point: a path of 3 or more is kept, bit 0 set, when its end is less than
+half as far from that point as the unit is (`0x44F347..0x44F3D4`: two `_hypot` `0x4FB440` calls, the
+end's doubled at `0x44F3CE`, which wraps for an end 16 384 px away or more: kept too)
+[DISASSEMBLED 2026-12-26]; and with no path kept, when the unit's `+0x5C` object has
 bit 23 of its `+0x42` clear, the path becomes two points, the unit and the goal's point, with bit 0
 set and bit 1 left set (`0x44F3DF..0x44F41D`) — the unit starts straight for the goal while it waits
 for its search; then the 10-tick rule. MEASURED 2026-11-20 on a battle of 13 500 units, 3600 ticks,

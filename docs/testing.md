@@ -48,6 +48,8 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `tdf-parse-exe` | `TdfParse.h`, `OtaFile.h` | MSVC, TotalA.exe | 15 s | The same texts through the exe's own parser: the same trees, or both refuse |
 | `word-wrap` | `WordWrap.h` | g++ | 5 s | The word wrap of briefings and message boxes, against the engine's own steps |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
+| `path-shape` | `PathSearch.*`, `PathWeight.h`, `config*.h` | g++ | 10 s | The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and wander no more than at the engine's, and none made straight is longer or worse |
+| `path-weave` | `PathSearch.*`, `PathWeight.h`, `Pathfinder.*`, `config*.h` | 1 game | 45 min | Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |
 | `prequeue` | `FactoryPrequeue.*` | g++ | 5 s | Selecting an unfinished factory: eligibility, the gates, rollback |
@@ -86,7 +88,7 @@ They test the DLL you built last, not your sources, and tell you when a source i
 
 | Test | Linux | Windows |
 |---|---|---|
-| `vote`, `net-play` | `tadr-cli build --config ota` | the same |
+| `vote`, `net-play`, `path-weave` | `tadr-cli build --config ota` | the same |
 | `extra-weapons` | builds its own, with the feature on | the same, not tried |
 | `net-fuzz` | `.agents/skills/tadr-drive/scripts/build-linux.sh . ota -DTADR_DEBUG_PIPE -DTADR_NET_FUZZ` | the `msbuild` line in [building.md](../.agents/skills/tadr-drive/references/building.md), with `%3BTADR_NET_FUZZ` added to `TDRAW_CONFIG` and `-tadr_net_fuzz` to both folders |
 

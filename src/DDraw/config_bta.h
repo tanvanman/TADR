@@ -80,6 +80,10 @@
 // units' paths change. Independent of FAST_SIMULATION_ENABLE. See config.h.
 #define FAST_PATHFINDER_ENABLE 1
 
+// Straighter paths for ground units, big armies' most of all: turns that go round nothing are taken out; only this
+// machine's own units' paths change. See config.h.
+#define PATHFIND_STRAIGHT_ENABLE 1
+
 // Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
 // it touches memory its thread does not own or ends the game, so every player needs the same build.
 #define COB_INTERPRETER_ENABLE 1
