@@ -48,7 +48,7 @@ GROUNDS = [            # of path_shape_test.cpp, with one of its classes
 ]
 ARMIES = [('flat-rocks', 'small'), ('rough', 'climber')]        # the grounds that armies cross too
 SIZES = '8,30,60,100'
-ARMY = '600,500'        # in each other's way for most of the walk; above 200 units ready in a tick, TADR's higher weight without PATHFIND_STRAIGHT_ENABLE
+ARMY = '600,500'        # in each other's way for most of the walk
 UNIT_OF = {'small': 'ARMPW', 'large': 'CORMIST', 'climber': 'ARMFLEA'}
 LEVEL = 'TADR paths'
 MARGIN = 3.0            # paths in 100 that may weave beyond the engine's

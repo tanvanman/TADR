@@ -37,17 +37,16 @@
 //      nothing shared. Up to three helper threads search while the game thread goes on.
 //   4. THE JOIN, at the step's call 0x4955E5, waits for nothing: an ended search's result goes through
 //      the engine's own set path and flag call, in the order chosen; one not begun is put back; one
-//      still running is carried to a later join. With PATHFIND_STRAIGHT_ENABLE the helpers search on until
-//      the next tick's scheduler, which puts back what is not begun by then, and go on to its searches by
-//      themselves (RunNext). A set goal 0x44F2A0 on a course with a search due meets it first, so a result
-//      never lands on a goal it was not found for.
-//   The weight goes by the tick's load: the engine's base, or a multiple of it (PathWeight.h). With
-//   PATHFIND_STRAIGHT_ENABLE a path found is then made straight where nothing is in the way (PathSearch.cpp,
-//   Straighten).
+//      still running is carried to a later join. The helpers search on until the next tick's scheduler, which
+//      puts back what is not begun by then, and go on to its searches by themselves (RunNext). A set goal
+//      0x44F2A0 on a course with a search due meets it first, so a result never lands on a goal it was not
+//      found for.
+//   The weight goes by the tick's load: the engine's base, or 1.25 times it (PathWeight.h). A path found is
+//   then made straight where nothing is in the way (PathSearch.cpp, Straighten).
 //
 // WHAT CHANGES, and what does not. Each search is exactly the engine's on that tick's maps (the check
-// build compares them search by search), and so is each path without PATHFIND_STRAIGHT_ENABLE. What
-// differs otherwise is WHEN a unit is searched and at which weight: no budget, so about 30 searches a
+// build compares them search by search), before its path is made straight. What differs otherwise is
+// WHEN a unit is searched and at which weight: no budget, so about 30 searches a
 // tick against 23 and a unit waits about 20 ticks against 48 (measured with 3 times the base weight
 // above 4 units ready and 6 times above 64; searches at the base weight cost more, so fewer fit a tick);
 // and a long search's path may arrive a tick or more after the tick that chose it, which depends on the

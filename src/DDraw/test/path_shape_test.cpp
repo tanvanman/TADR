@@ -950,7 +950,7 @@ int Test(const std::vector<const Scenario*>& chosen, int trips)
 		for (unsigned n : { 1u, PathWeight::kQuiet, PathWeight::kQuiet + 1, 5000u })
 		{
 			const Rule rule = { (double)PathWeight::Weight(kBase, n) / kBase, straighten };
-			if ((straighten && !PathWeight::kStraighten) || (rule.times == rules.back().times && rule.straighten == rules.back().straighten))
+			if (rule.times == rules.back().times && rule.straighten == rules.back().straighten)
 				continue;
 			rules.push_back(rule);
 			ready.push_back(n);

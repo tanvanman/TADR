@@ -533,11 +533,10 @@ namespace
 	//                ordering rests on (RunSend, HelperMain).
 	//   sync         the handing-out the scheduler's thread waits for inside the scheduler.
 	//   bg           the searches' handing-outs: one a tick, taken where no helper is in it.
-	//   tick         the tick's searches, not yet joined: in play they wait for the step's join, or
-	//                with PathWeight::kSearchOn for the next tick's scheduler, and the
-	//                loader's call joins its own before it returns.
+	//   tick         the tick's searches, not yet joined: in play they wait for the next tick's scheduler,
+	//                and the loader's call joins its own before it returns.
 	//   open         the tick's searches again while helpers may go on to them by themselves (RunNext):
-	//                until the next tick's scheduler, with PathWeight::kSearchOn; else always null.
+	//                in play, until the next tick's scheduler; else null.
 	//   job, free    the jobs, taken and given back on the scheduler's thread.
 	//   carry        THE SEARCHES CARRIED: begun in an earlier tick and not ended when that tick was
 	//                joined, in the order chosen; a helper is inside each, so kHelpers at most.
@@ -992,7 +991,7 @@ namespace
 		{
 		case QUERY_MADE:
 			// here and not in MakeQuery: the check build holds that one's path to the engine's own
-			j->q.straighten = PathWeight::kStraighten;
+			j->q.straighten = true;
 			j->ready = true;
 			break;
 		case QUERY_OTHER_GOAL:
@@ -1031,8 +1030,8 @@ namespace
 	//     setting the helper's event; helper k puts null back as the last thing it does (HelperMain), and
 	//     no other thread does but the giver itself, for a helper whose event could not be set. So between
 	//     a helper's null and the next exchange it touches nothing of ours, and a handing-out no helper's
-	//     word names has no helper in it. With PathWeight::kSearchOn a helper also goes on by itself from
-	//     one handing-out to the tick's searches, s_m->open (RunNext);
+	//     word names has no helper in it. A helper also goes on by itself from one handing-out to the
+	//     tick's searches, s_m->open (RunNext);
 	//   - the scheduler's thread writes a handing-out's record before it gives it, and rewrites one only
 	//     where no word names it: sync after RunWait, which returns only once none does, and a bg record
 	//     where it finds none (BgTake).
@@ -1092,8 +1091,7 @@ namespace
 			{
 				RunTake(r, &s_pf[1 + k]);
 				// a carried search may have ended, though this helper goes on
-				if (PathWeight::kSearchOn)
-					SetEvent(s_done);
+				SetEvent(s_done);
 			}
 			InterlockedExchangePointer(HelpWord(k), nullptr);
 			SetEvent(s_done);
@@ -1114,14 +1112,6 @@ namespace
 			else
 				InterlockedExchangePointer(HelpWord(k), nullptr);
 		}
-	}
-
-	bool RunIdle()
-	{
-		for (unsigned k = 0; k < s_helpers; k++)
-			if (!s_m->help[k])
-				return true;
-		return false;
 	}
 
 	bool RunNamed(const Run* r)
@@ -1327,9 +1317,9 @@ namespace
 		s_m->ncarry = k;
 	}
 
-	// THE STEP'S JOIN where the claiming goes on past it (PathWeight::kSearchOn), WITH NO WAIT: the searches that have
-	// ended give their results. A job stays the tick's until TickEnd, which the next tick's scheduler calls: its unit may
-	// die or be sent elsewhere before that, which JobStands and GoalTouch see to as they do for a carried job.
+	// THE STEP'S JOIN, WITH NO WAIT: the searches that have ended give their results, and the claiming goes on. A job
+	// stays the tick's until TickEnd, which the next tick's scheduler calls: its unit may die or be sent elsewhere before
+	// that, which JobStands and GoalTouch see to as they do for a carried job.
 	void StepReap()
 	{
 		CarriedReap();
@@ -1481,12 +1471,11 @@ namespace
 		// clears until the game thread zeroes the word at its entry into play (0x498480), after it has read
 		// the loader's last store. So in the loader's call the word is not 0, and where it is 0 no loader
 		// lives. In that call every task runs on the loader's own thread, as the engine's searches did.
-		// IN PLAY WITH EVERY HELPER'S WORD SET -- each inside a carried search, or not yet out of a record the
-		// join has closed -- no helper could take a search, so the tick chooses none and the walk is not made:
-		// the units stay ready. (With PathWeight::kSearchOn one comes for them when it is done: RunNext.) A record
-		// found free stays free, as s_m->open names none now: a helper may name one for a moment, and leaves it.
+		// A tick whose helpers are all still inside carried searches chooses its units too: a helper comes for them
+		// when it is done (RunNext). A record found free stays free, as s_m->open names none now: a helper may name
+		// one for a moment, and leaves it.
 		const unsigned helpers = e.play && s_helpers && s_pf[s_helpers].pool ? s_helpers : 0;
-		Run* t = !PathWeight::kSearchOn && helpers && !RunIdle() ? nullptr : BgTake();
+		Run* t = BgTake();
 		if (!t)
 			return true;
 		unsigned n[2], at[2], taken[2] = { 0, 0 }, nj = 0;
@@ -1543,14 +1532,13 @@ namespace
 		t->e = nullptr;
 		t->n = nj;
 		// helpers that search on until the next tick need no cap where each has a core beside the game's two threads
-		t->cap = PathWeight::kSearchOn && e.late && s_cores >= 2 + s_helpers ? 0 : kCapPops;
+		t->cap = e.late && s_cores >= 2 + s_helpers ? 0 : kCapPops;
 		t->pops = 0;
 		t->next = 0;
 		s_m->tick = t;
 		if (e.late)
 		{
-			if (PathWeight::kSearchOn)
-				InterlockedExchangePointer(OpenWord(), t);
+			InterlockedExchangePointer(OpenWord(), t);
 			RunSend(t, helpers < nj ? helpers : nj);
 #if TDRAW_PATHFIND_VERIFY
 			CheckOnLiveMaps(e);
@@ -1605,7 +1593,9 @@ namespace
 	// THE STEP'S JOIN, in place of the step's call of 0x466580 (0x4955E5), which it then makes. The step
 	// runs from the players phase's return to this call in a straight line (0x495564..0x4955E5), so a tick
 	// whose scheduler handed searches out reaches it. It waits for nothing. Closed here, the claiming would last only for
-	// the part of the step in between, a small part of the tick: helpers then idle while an army's units wait.
+	// the part of the step in between, a small part of the tick: helpers then idle while an army's units wait. MEASURED
+	// 2026-12-27, groups of 600 and 500 sent to one point each, at least four games each: 89 to 97 of 100 units arrive in
+	// 2400 ticks, 73 to 93 with the claiming closed here, 83 to 95 with the engine's scheduler.
 	void __cdecl TickJoin()
 	{
 		if (s_ours && (s_m->tick || s_m->ncarry))
@@ -1613,10 +1603,7 @@ namespace
 #if TDRAW_PATHFIND_VERIFY
 			const double t0 = NowUs();
 #endif
-			if (PathWeight::kSearchOn)
-				StepReap();
-			else
-				TickEnd();
+			StepReap();
 #if TDRAW_PATHFIND_VERIFY
 			s_block.us += NowUs() - t0;
 #endif
