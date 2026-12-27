@@ -1,4 +1,5 @@
 #pragma once
+#include "config.h"
 
 #define MAXCURSORWIDTH (0x30)
 #define MAXCURSORHEIGHT (0x30)
@@ -14,6 +15,7 @@ class MappedMap;
 class ProjectileMap;
 class MegaMapControl;
 class MegamapTAStuff;
+struct WidgetLayers;
 
 struct tagInlineX86StackBuffer;
 typedef struct tagInlineX86StackBuffer * PInlineX86StackBuffer;
@@ -41,6 +43,11 @@ public:
 	~FullScreenMinimap (void);
 
 	void InitMinimap (tagTNTHeaderStruct * TNTPtr, RECT *  GameScreen= NULL);
+#if LUA_WIDGETS_ENABLE
+	// The megamap's picture at another size, for the Lua widgets: the map's proportions inside
+	// Width by Height. Valid until the next call; false while there is no megamap.
+	bool WidgetPicture (int Width, int Height, const BYTE ** Bits, int * Pitch, int * PicWidth, int * PicHeight);
+#endif
 	void RefreshBuiltInMinimap ();
 
 	void Blit(LPDIRECTDRAWSURFACE DestSurf);
@@ -68,6 +75,11 @@ public:
 	void DischargeGUIState ( );
 	void BlockGUIState ( );
 private:
+	UnitsMinimap * NewUnitsMap (int Width, int Height);
+#if LUA_WIDGETS_ENABLE
+	void FreeWidgetPicture ();
+#endif
+	WidgetLayers * Widget_p;                    // the layout stays the same without LUA_WIDGETS_ENABLE: always NULL there
 	InlineSingleHook * LoadMap_hook;
 	InlineSingleHook * BuiltInMinimapReady_hook;
 	BOOL Blit_b;

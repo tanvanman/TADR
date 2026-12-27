@@ -54,6 +54,7 @@
     {"label": "Guard retaliation respects fire and movement orders", "macros": ["GUARD_STANDING_ORDERS_ENABLE"], "kind": "bool"},
     {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"},
     {"label": "Clear stale attacker pointers; guards ignore dead attack", "macros": ["STALE_ATTACKER_GUARD_ENABLE"], "kind": "bool"},
+    {"label": "New HUD: Lua widgets, Minimalistic Left Sidebar and their settings (Ctrl+F3)", "macros": ["LUA_WIDGETS_ENABLE"], "kind": "bool"},
     {"label": "Unit scripts in Lua beside COB", "macros": ["LUA_UNIT_SCRIPTS_ENABLE"], "kind": "bool"}
   ],
   "ignore": {

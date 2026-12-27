@@ -21,7 +21,8 @@
 // taesc.ini [Preferences]: ChatAnchor = topleft | topcenter | bottomcenter,
 // ChatPosX / ChatPosY = signed offset. Defaults (topleft / 0 / 0) resolve to
 // exactly (138, 52); an absent or unparseable ChatAnchor leaves the engine
-// unpatched.
+// unpatched, except in a game with the floating HUD, whose parts the list is
+// moved clear of.
 #include "config.h"
 
 namespace ChatPosition

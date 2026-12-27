@@ -1,8 +1,14 @@
 //---------------------------------------------------------------------------
 #pragma hdrstop
 
+#include "config.h"
 #include "iddraw.h"           
 #include "iddrawsurface.h"
+#if LUA_WIDGETS_ENABLE
+#include "tamem.h"
+#include "tafunctions.h"
+#include "FloatingHud.h"
+#endif
 #ifdef TADR_DEBUG_PIPE
 #include "PipeIsolation.h"
 #endif
@@ -201,7 +207,16 @@ HRESULT __stdcall IDDraw::SetDisplayMode(DWORD arg1, DWORD arg2,DWORD arg3)
 	LocalShare->ScreenWidth = ScreenWidth;
 	LocalShare->ScreenHeight = ScreenHeight;
 
+#if LUA_WIDGETS_ENABLE
+	// TA may ask for its enlarged frame; the display keeps the player's mode.
+	const bool floating = FloatingHud::EnterMode(&arg1, &arg2);
+	const HRESULT result = lpDD->SetDisplayMode(arg1, arg2, arg3);
+	if (floating)
+		SetWindowPos((*TAProgramStruct_PtrPtr)->TAClass_Hwnd, NULL, 0, 0, arg1, arg2, SWP_NOZORDER);
+	return result;
+#else
 	return lpDD->SetDisplayMode(arg1, arg2, arg3);
+#endif
 
 }
 

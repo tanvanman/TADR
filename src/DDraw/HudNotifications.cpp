@@ -1,4 +1,8 @@
+#include "config.h"
 #include "HudNotifications.h"
+#if LUA_WIDGETS_ENABLE
+#include "FloatingHud.h"
+#endif
 #include "iddrawsurface.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -103,8 +107,10 @@ void HudNotifications::Blit(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, int 
 		int yOff = dwHeight - fontHeight * (n - 1) - 64;
 		if (clockMode)
 			yOff -= fontHeight;
-		DrawTextInScreen(&offscreen,
-			const_cast<char*>(sorted[n].second->c_str()),
-			129, yOff, -1);
+		int xOff = 129;
+#if LUA_WIDGETS_ENABLE
+		FloatingHud::ClearBottomLeft(&xOff, &yOff);
+#endif
+		DrawTextInScreen(&offscreen, const_cast<char*>(sorted[n].second->c_str()), xOff, yOff, -1);
 	}
 }

@@ -45,16 +45,21 @@
 #error "FACTORY_PREQUEUE_ENABLE must be 0 or 1"
 #endif
 
+#ifndef LUA_WIDGETS_ENABLE
+#error "Each mod config must define LUA_WIDGETS_ENABLE"
+#elif LUA_WIDGETS_ENABLE != 0 && LUA_WIDGETS_ENABLE != 1
+#error "LUA_WIDGETS_ENABLE must be 0 or 1"
+#endif
+
 #ifndef LUA_UNIT_SCRIPTS_ENABLE
 #error "Each mod config must define LUA_UNIT_SCRIPTS_ENABLE"
 #elif LUA_UNIT_SCRIPTS_ENABLE != 0 && LUA_UNIT_SCRIPTS_ENABLE != 1
 #error "LUA_UNIT_SCRIPTS_ENABLE must be 0 or 1"
 #endif
 
-// What runs Lua runs on this: the vendored LuaJIT, the guards on every script (src/lua/core.h) and
-// the chat commands (LuaCommands.h). Not a switch: it is in the build exactly when something that
-// runs Lua is.
-#define LUA_CORE LUA_UNIT_SCRIPTS_ENABLE
+// What both of them run on: the vendored LuaJIT, the guards on every script (src/lua/core.h) and
+// their chat commands (LuaCommands.h). Not a switch: it is in the build exactly when one of the two is.
+#define LUA_CORE (LUA_WIDGETS_ENABLE || LUA_UNIT_SCRIPTS_ENABLE)
 
 // Each mod explicitly opts in or out of automated extractor upgrades.
 #ifndef MEX_UPGRADE_ENABLE
