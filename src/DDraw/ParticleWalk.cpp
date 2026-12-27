@@ -9,6 +9,9 @@
 #if FAST_SIMULATION_ENABLE
 
 #include "ParticleWalk.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "FastParticles.h"
+#endif
 
 #include "FunctionPatch.h"
 #include "iddrawsurface.h"
@@ -247,6 +250,9 @@ namespace
 	// One tick: the engine's walker, this one, this one checked, this one, 64 ticks each in turn.
 	void __cdecl WalkAndMeasure()
 	{
+#if HARDWARE_RENDERER_ENABLE
+		FastParticles::Tick();
+#endif
 		const Phase phase = static_cast<Phase>((g_ticks / kBlock) % 4);
 		++g_ticks;
 		const unsigned objects = Count();
@@ -290,6 +296,9 @@ namespace ParticleWalk
 	// The release walk. External linkage so that the link map lists it.
 	void __cdecl WalkLayers()
 	{
+#if HARDWARE_RENDERER_ENABLE
+		FastParticles::Tick();
+#endif
 		NoCheck none;
 		Walk(none);
 	}
@@ -304,6 +313,11 @@ namespace ParticleWalk
 #else
 		g_patch.Install(&WalkLayers, "installed: particle layers' tick at 0x471EB0");
 #endif
+	}
+
+	bool IsInstalled()
+	{
+		return g_patch.Installed();
 	}
 
 	void Shutdown()

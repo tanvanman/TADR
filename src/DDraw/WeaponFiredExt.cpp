@@ -28,7 +28,7 @@ thread_local uint16_t t_pendingFullId = 0;
 thread_local bool t_inBroadcastHook = false;
 
 #if EXTRA_WEAPONS_ENABLE
-unsigned g_extraSent, g_extraDropped, g_extraReceived;   // WeaponFiredExt::ExtraShots()
+unsigned g_extraSent, g_extraDropped, g_extraReceived, g_extraRefused, g_stones;   // WeaponFiredExt::ExtraShots()
 #endif
 
 // ---- hook objects ----------------------------------------------------------
@@ -62,6 +62,8 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 
     TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
     if (!taPtr || !taPtr->BeginUnitsArray_p) return nullptr;
+    // A map's weapon has no shooter: its senders 0x499BA0 and 0x49DF10 leave the field unset.
+    if (shooterIdx >= taPtr->UnitArraySlots) return nullptr;
 
     UnitStruct* shooter = (UnitStruct*)((char*)taPtr->BeginUnitsArray_p
                                         + (size_t)shooterIdx * sizeof(UnitStruct));
@@ -77,13 +79,7 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 #endif
     if (!shooter || shooter->IsUnit == 0) return nullptr;
 
-    // UnitStruct embeds three UnitWeapon-shaped sub-records starting at
-    // offset 0x10 (Weapon1 ptr), stride 0x1C. Match Ghidra's layout used by
-    // the engine's ReceiveWeaponFired (UnitWeapons + slot * sizeof(UnitWeapon)).
-    constexpr size_t kUnitWeaponStride = 0x1C;
-    constexpr size_t kFirstWeaponPtrOffset = 0x10;
-    const size_t off = kFirstWeaponPtrOffset + (size_t)weaponSlot * kUnitWeaponStride;
-    return *(WeaponStruct**)((char*)shooter + off);
+    return shooter->WeaponSlots[weaponSlot].Weapon;
 }
 
 // ---- send-side: HAPI_BroadcastMessage entry hook ---------------------------
@@ -103,12 +99,21 @@ WeaponStruct* WeaponFromPacket0D(const uint8_t* buf)
 // Behaviour:
 //   * Re-entrance guard ON              -> pass through (we are emitting an ext packet)
 //   * Not a WEAPON_FIRED_0D packet      -> pass through
+//   * A stone of the map's meteors       -> pass through (EXTRA_WEAPONS_ENABLE)
 //   * Firing weapon resolves to id<256  -> pass through (legacy 0x0D unchanged)
 //   * Firing weapon resolves to id>=256 -> emit WeaponFiredExt instead, suppress original
 //   * Slot number at +0x23 is 3 or more  -> emit ExtraWeaponFired instead, suppress original
 //     (EXTRA_WEAPONS_ENABLE; whatever the weapon's id, which the message carries too)
 constexpr DWORD kBroadcastHookAddr = 0x00451DF0u;
 constexpr DWORD kBroadcastHookLen  = 6u;
+
+#if EXTRA_WEAPONS_ENABLE
+// Where the broadcast of a meteor shower's stone returns to. Its sender 0x49DF10 fills the message up to
+// the weapon's id at +0x19 and leaves the rest as its stack was: a slot number of 0 and a random shooter
+// from 0 to 255 (bytes of the stone's angle, which 0x4B7123 saved there), nobody's shot. The other
+// sender without a shooter, 0x499BA0, is never called.
+constexpr DWORD kStoneSentRet = 0x0049DFFBu;
+#endif
 
 // Naked epilogue used to short-circuit HAPI_BroadcastMessage when we have
 // suppressed it. EAX = 0 (success), pops 12 bytes of __stdcall args.
@@ -134,6 +139,13 @@ int __stdcall BroadcastEntryHook(PInlineX86StackBuffer pBuf)
     if (size != 0x24 || !buffer || buffer[0] != 0x0D)
         return 0;
 
+#if EXTRA_WEAPONS_ENABLE
+    if (args[0] == kStoneSentRet)
+    {
+        ++g_stones;
+        return 0;
+    }
+#endif
     WeaponStruct* w = WeaponFromPacket0D(buffer);
 #if EXTRA_WEAPONS_ENABLE
     // A slot number past 2 never leaves as a 0x0D: a game without ExtraWeapons would take it
@@ -205,13 +217,37 @@ void HandleWeaponFiredExt(unsigned /*fromDpid*/, const void* buf)
 }
 
 #if EXTRA_WEAPONS_ENABLE
-// The same for a shot of a weapon past the third. Without ExtraWeapons in place the engine's
-// receiver would read past the unit for its slot, so the shot is dropped.
+// Whether a shot can be handed to the engine's receiver. It must be of a slot past the third, and of
+// that slot's own weapon: the engine picks the kind of shot from the message's weapon and its speed
+// and range from the slot's. It reads an id below 256 from the payload's own byte at +0x19, so that has
+// to be the same. The engine takes a 0x0D only while a game is in play (state 6: its table
+// at 0x512BC0, tested at 0x45473F), but the chat this one travels in at any time, and there is no unit
+// array before a game or after it. The receiver goes by the numbers of the shooter and the target (+0x1F,
+// 0 for none) as they are. UnitMessageGuard tests those of every shot at its entry, but stays out
+// where that does not hold the stock bytes, so they are tested here too.
+bool ShotFits(const uint8_t* packet0D, unsigned weaponId)
+{
+    TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
+    if (!ta || ta->State_GUI_CallBack != 6 || !ta->Projectiles
+        || *(const uint16_t*)(packet0D + 0x1F) >= ta->UnitArraySlots || packet0D[0x23] < 3
+        || (weaponId < 256 && packet0D[0x19] != weaponId))
+        return false;
+    WeaponStruct* const w = WeaponFromPacket0D(packet0D);
+    return w && WeaponIdOverflow::GetId(w) == static_cast<int>(weaponId);
+}
+
+// The same for a shot of a weapon past the third. Where ExtraWeapons is not installed no unit has such
+// a slot, and the shot is refused.
 void HandleExtraWeaponFired(unsigned /*fromDpid*/, const void* buf)
 {
     const WeaponFiredExtMessage* m = (const WeaponFiredExtMessage*)buf;
-    if (!m || !IsWeaponFiredExtMessage(*m, ChatHijackId::ExtraWeaponFired) || !ExtraWeapons::Installed())
+    if (!m || !IsWeaponFiredExtMessage(*m, ChatHijackId::ExtraWeaponFired))
         return;
+    if (!ShotFits(m->packet0D, m->fullWeaponId))
+    {
+        ++g_extraRefused;
+        return;
+    }
     // An id of 256 or more needs the read hook below, which only TDRAW_EXTENDED_WEAPON_IDS
     // installs; a smaller one is the byte the payload already carries at +0x19.
     t_pendingFullId = m->fullWeaponId;
@@ -303,14 +339,44 @@ void Install()
 #endif
 }
 
+bool Installed() { return g_broadcastHook != nullptr; }
+
 #if EXTRA_WEAPONS_ENABLE
-void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received)
+void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused, unsigned* stones)
 {
+    *stones = g_stones;
+    *refused = g_extraRefused;
     *sent = g_extraSent;
     *dropped = g_extraDropped;
     *received = g_extraReceived;
 }
+
+#ifdef TADR_DEBUG_PIPE
+bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId, unsigned payloadId)
+{
+    TAdynmemStruct* const ta = *(TAdynmemStruct**)0x00511de8;
+    if (!ta || (unsigned)ta->LocalHumanPlayer_PlayerID >= 10)
+        return false;
+    WeaponFiredExtMessage ext;
+    std::memset(&ext, 0, sizeof(ext));
+    ext.chatByte     = 0x05;
+    ext.msgId        = (char)ChatHijackId::ExtraWeaponFired;
+    ext.size         = sizeof(ext);
+    ext.fullWeaponId = (uint16_t)weaponId;
+    ext.packet0D[0]    = 0x0D;
+    ext.packet0D[0x19] = (uint8_t)payloadId;
+    *(uint16_t*)(ext.packet0D + 0x1F) = (uint16_t)target;
+    *(uint16_t*)(ext.packet0D + 0x21) = (uint16_t)shooter;
+    ext.packet0D[0x23] = (uint8_t)slot;
+    return HAPI_BroadcastMessage(ta->Players[ta->LocalHumanPlayer_PlayerID].DirectPlayID, (const char*)&ext, sizeof(ext)) != 0;
+}
 #endif
+#endif
+
+WeaponStruct* PendingWeapon()
+{
+    return t_pendingFullId != 0 ? WeaponIdOverflow::GetDef(t_pendingFullId) : nullptr;
+}
 
 void Shutdown()
 {

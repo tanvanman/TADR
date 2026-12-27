@@ -1502,6 +1502,47 @@ namespace RepairHealthSync
 	{
 		BeginNanoframeDrawImpl(unit);
 	}
+
+	float DisplayNanoframe(const UnitStruct* unit)
+	{
+		if (!unit)
+			return 0.0f;
+		const float raw = unit->Nanoframe;
+		if (!g_installed || raw <= 0.0f)
+			return raw;
+
+		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		if (!ta || !ta->BeginUnitsArray_p
+			|| g_cachedUnitBase != ta->BeginUnitsArray_p
+			|| g_cachedUnitCount != g_corrections.size())
+		{
+			return raw;
+		}
+
+		const int unitIndex = static_cast<unsigned short>(unit->UnitInGameIndex);
+		if (unitIndex <= 0 || static_cast<size_t>(unitIndex) >= g_corrections.size()
+			|| unit != &ta->BeginUnitsArray_p[unitIndex])
+		{
+			return raw;
+		}
+
+		const HealthCorrection& correction = g_corrections[unitIndex];
+		const int viewSlot = ViewPlayerSlot(ta);
+		if (!correction.hasNanoframeCorrection
+			|| viewSlot < 0
+			|| !IsDisplayableUnitSlot(unit, static_cast<size_t>(unitIndex))
+			|| correction.identity != unit->Object3do
+			|| correction.ownerSlot != unit->cOwnerID
+			|| correction.unitType != static_cast<unsigned short>(unit->UnitID)
+			|| correction.displayNanoframe < 0.0f
+			|| correction.displayNanoframe >= raw
+			|| !PositionInPlayerLos(unit, ta->Players[viewSlot]))
+		{
+			return raw;
+		}
+
+		return correction.displayNanoframe;
+	}
 }
 
 #endif // REPAIR_HEALTH_SYNC_ENABLE

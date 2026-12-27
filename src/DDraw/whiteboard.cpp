@@ -1,4 +1,8 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #include "oddraw.h"
 
 #include "iddrawsurface.h"
@@ -9,6 +13,7 @@
 #include "tafunctions.h"
 #include "dialog.h"
 #include "PlayerMute.h"
+#include "PeerMessageChecks.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
 
@@ -315,7 +320,7 @@ bool AlliesWhiteboard::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM 
 			Move= false;
 			Paint= false;
 			InputShown = false;
-			if((GetAsyncKeyState ( VirtualKeyCode)&0x8000)>0)
+			if((DisplayFrontend::GetAsyncKeyState ( VirtualKeyCode)&0x8000)>0)
 			{
 				WBKeyDown = true;
 			}
@@ -471,7 +476,7 @@ bool AlliesWhiteboard::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM 
 		{
 
 			WBKeyDown= true;
-			if((GetAsyncKeyState(17)&0x8000)>0) //ctrl
+			if((DisplayFrontend::GetAsyncKeyState(17)&0x8000)>0) //ctrl
 				ScrollToCenter(LastMarkerX, LastMarkerY);
 			Rtn_Bool= true;
 			break;
@@ -812,22 +817,25 @@ void AlliesWhiteboard::ReceiveMarkers()
     if (DataShare->FromAlliesLength == 0)
         return;
 
-	char *NumPackets = DataShare->FromAllies;
-	char *Data = DataShare->FromAllies + 1;
+	static_assert(sizeof(DataShare->FromAllies) == PeerMessage::MarkerReader::kCapacity, "FromAllies resized");
+	PeerMessage::MarkerReader reader(DataShare->FromAllies, DataShare->FromAlliesLength);
+	const int count = reader.Count();
 
-	if(*NumPackets == 100) //reserved for feature use
+	if(count == 100) //reserved for feature use
 	{
 		DataShare->FromAlliesLength = 0;
 		return;
 	}
 
-	for(int i=0; i<*NumPackets; i++)
+	// Each record is taken whole or not at all: a message that ends inside one ends the walk.
+	for(int i=0; i<count; i++)
 	{
-		char *Type = Data;
-		if(*Type == PacketGraphicText)
+		const char Type = reader.Type();
+		if(Type == PacketGraphicText)
 		{
-			PtC *ptc = (PtC*)Data;
-			Data += sizeof(PtC);
+			PtC *ptc = (PtC*)reader.Take(sizeof(PtC));
+			if(!ptc) break;
+			char *Data = reader.Text();
 
 			// Muting pings drops the marker, its minimap flash and its chat
 			// echo together. Data is already advanced, so the walk stays in
@@ -843,48 +851,49 @@ void AlliesWhiteboard::ReceiveMarkers()
 				MinimapMarkerHandler.push_front(mmhs);
 			}
 		}
-		else if(*Type == PacketGraphicLine)
+		else if(Type == PacketGraphicLine)
 		{
-			PtL *ptl = (PtL*)Data;
+			PtL *ptl = (PtL*)reader.Take(sizeof(PtL));
+			if(!ptl) break;
 			if (!IsSenderMuted(ptl->Color, PlayerMute::CatDraw))
 			{
 				ElementHandler.AddElement(new GraphicLine(ptl->x, ptl->y, ptl->x2, ptl->y2, ptl->Color));
 			}
-			Data += sizeof(PtL);
 		}
-		else if(*Type == PacketDeleteOn)
+		else if(Type == PacketDeleteOn)
 		{
-			Pts *pts = (Pts*)Data;
+			Pts *pts = (Pts*)reader.Take(sizeof(Pts));
+			if(!pts) break;
 			ElementHandler.DeleteOn(pts->x, pts->y);
-			Data += sizeof(Pts);
 		}
-		else if(*Type == PacketDeleteArea)
+		else if(Type == PacketDeleteArea)
 		{
-			Pts *pts = (Pts*)Data;
+			Pts *pts = (Pts*)reader.Take(sizeof(Pts));
+			if(!pts) break;
 			ElementHandler.DeleteBetween(pts->x-50, pts->y-50, pts->x+50, pts->y+50);
-			Data += sizeof(Pts);
 		}
-		else if(*Type == PacketTextChanged)
+		else if(Type == PacketTextChanged)
 		{
-			Pts *pts = (Pts*)Data;
-			Data += sizeof(Pts);
+			Pts *pts = (Pts*)reader.Take(sizeof(Pts));
+			if(!pts) break;
+			char *Data = reader.Text();
 
 			GraphicText *GT = (GraphicText*)GetTextElementAt(pts->x, pts->y, 1);
 			if(ElementHandler.IsElement(GT))
 			{
-				delete GT->text;
+				delete[] GT->text;
 				GT->text = new char[strlen(Data)+1];
 				lstrcpyA(GT->text, Data);
 			}
 		}
-		else if(*Type == PacketTextMoved)
+		else if(Type == PacketTextMoved)
 		{
-			PtL *ptl = (PtL*)Data;
+			PtL *ptl = (PtL*)reader.Take(sizeof(PtL));
+			if(!ptl) break;
 			GraphicText *GT = (GraphicText*)GetTextElementAt(ptl->x, ptl->y, 1);
             if (ElementHandler.IsElement(GT)) {
                 GT = (GraphicText*)ElementHandler.MoveTextElement(GT, ptl->x2, ptl->y2);
             }
-			Data += sizeof(PtL);
 		}
 		else //unknown type skip packet
 		{
@@ -1014,7 +1023,9 @@ void AlliesWhiteboard::SendMarkers()
 
 void AlliesWhiteboard::DrawLine(int x1, int y1, int x2, int y2, char C, char *VidBuf, int Pitch)
 {
-	C = DataShare->PlayerDotColors[C];
+	// a line's colour comes from its sender, and a player can have none (0xFF)
+	const unsigned Colour = (unsigned char)C;
+	C = Colour < _countof(DataShare->PlayerDotColors) ? DataShare->PlayerDotColors[Colour] : 0;
 
 	x1 = x1 - *MapX;
 	y1 = y1 - *MapY;
@@ -1022,7 +1033,18 @@ void AlliesWhiteboard::DrawLine(int x1, int y1, int x2, int y2, char C, char *Vi
 	y2 = y2 - *MapY;
 
 	if(Clip_Line(x1, y1, x2, y2))
+	{
+#if HARDWARE_RENDERER_ENABLE
+		const RECT clip={min_clip_x,min_clip_y,max_clip_x+1,max_clip_y+1};
+		if(!HardwareFrameBridge::CaptureDisplayLine(VidBuf,Pitch,clip,x1,y1,x2,y2,static_cast<BYTE>(C),false))
+		{
+			HardwareFrameBridge::ObserveLineWrite(VidBuf,Pitch,x1,y1,x2,y2);
+			Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+		}
+#else
 		Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+#endif
+	}
 
 	//Line(x1-*MapX, y1-*MapY, x2-*MapX, y2-*MapY, C, VidBuf, Pitch);
 }
@@ -1030,7 +1052,18 @@ void AlliesWhiteboard::DrawLine(int x1, int y1, int x2, int y2, char C, char *Vi
 void AlliesWhiteboard::DrawFreeLine(int x1, int y1, int x2, int y2, char C, char *VidBuf, int Pitch)
 {
 	if(Clip_Line(x1, y1, x2, y2))
+	{
+#if HARDWARE_RENDERER_ENABLE
+		const RECT clip={min_clip_x,min_clip_y,max_clip_x+1,max_clip_y+1};
+		if(!HardwareFrameBridge::CaptureDisplayLine(VidBuf,Pitch,clip,x1,y1,x2,y2,static_cast<BYTE>(C),true))
+		{
+			HardwareFrameBridge::ObserveLineWrite(VidBuf,Pitch,x1,y1,x2,y2);
+			Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+		}
+#else
 		Draw_Line(x1, y1, x2, y2, C, (UCHAR*)VidBuf, Pitch);
+#endif
+	}
 }
 
 void AlliesWhiteboard::EchoMarker(char *cText, char color)

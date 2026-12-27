@@ -10,7 +10,7 @@ class Button : public Widget
 {
 public:
 	Button(int x, int y, LPDIRECTDRAWSURFACE skin, int initialState, int numStates, bool depressable,
-		const std::vector<std::string>& stateLabels, const std::string& registryKey, std::function<void(int)> onStateChange = std::function<void(int)>());
+		const std::vector<std::string>& stateLabels, const std::string& registryKey, std::function<void(int)> onStateChange = std::function<void(int)>(), int skinStates = 0);
 	virtual ~Button() { }
 
 	virtual bool DoMessage(DialogBase* dialog, HWND winProchWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -26,6 +26,7 @@ public:
 private:
 	std::vector<std::string> m_stateLabels;
 	int m_numStates;
+	int m_skinStates;
 	int m_state;
 	int m_depressed;
 	std::function<void(int)> m_onStateChange;

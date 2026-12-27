@@ -31,9 +31,7 @@
 #include "TenPlayerReplay.h"
 #include "hook/hook.h"
 #include "StockCode.h"
-#if EXTRA_WEAPONS_ENABLE
 #include "ExtraWeapons.h"
-#endif
 #include <math.h>
 #include <algorithm>
 #include <memory>
@@ -223,7 +221,7 @@ namespace
 		if (i < 3)
 			weapon = i == 0 ? def->weapon1 : i == 1 ? def->weapon2 : def->weapon3;
 #if EXTRA_WEAPONS_ENABLE
-		else if (ExtraWeapons::Installed())
+		else
 			weapon = ExtraWeapons::TypeWeaponOf(unit, i);
 #endif
 		return weapon && weapon->ID ? weapon : NULL;
@@ -727,11 +725,7 @@ namespace
 	// Slot `i` of the unit, from 0; null past the unit's last.
 	UnitWeaponSlot* SlotAt(UnitStruct* unit, int i)
 	{
-#if EXTRA_WEAPONS_ENABLE
-		if (ExtraWeapons::Installed())
-			return ExtraWeapons::Slot(unit, i);
-#endif
-		return unit && i >= 0 && i < 3 ? &unit->WeaponSlots[i] : NULL;
+		return unit ? ExtraWeapons::Slot(unit, i) : NULL;
 	}
 
 	// The slot's weapon; null for an empty slot, which holds the engine's empty weapon type, the one of

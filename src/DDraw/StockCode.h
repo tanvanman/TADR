@@ -1,6 +1,6 @@
 #pragma once
 
-// What the FAST_SIMULATION modules check before they place a byte: that a call they follow or
+// What a module checks before and after it places a byte: that a call they follow or
 // redirect still goes where the stock exe sends it, and that each write took. The fingerprints of
 // the code they mirror are FunctionPatch.h's StockRange.
 
@@ -30,6 +30,14 @@ namespace StockCode
 		hook.reset(new SingleHook(site + 1, 4, INLINE_UNPROTECTEVINMENT, rel));
 		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(site), 5);
 		return Placed(hook.get(), 4);
+	}
+
+	// The whole instructions in the `len` bytes at `site` replaced by a jump to `stub`, and nops.
+	inline bool Jump(std::unique_ptr<SingleHook>& hook, DWORD site, DWORD len, void (*stub)())
+	{
+		hook.reset(new SingleHook(site, len, INLINE_SINGLEJMP, reinterpret_cast<LPBYTE>(stub)));
+		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(site), len);
+		return Placed(hook.get(), len);
 	}
 
 	// An observer at `site`, whose first `len` bytes are whole instructions.

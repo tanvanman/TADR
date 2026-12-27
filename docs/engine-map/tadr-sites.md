@@ -97,6 +97,8 @@ The handler in the command table's record at `0x5020A8` (name, handler, level 4)
 
 Splits at white space, stops at `#`, keeps at most 20 words: the pointers first, the text buffer at `+0x50`, the count at `+0xD0`. TADR: the limit in `GiveCommands.cpp`.
 
+`0x4B74F0(of)`, `thiscall` on the words, `ret 4`, replaces each word `%n` with word n of `of`, when n is from 0 to `of`'s count − 1 (`atoi` `0x4E4F70`). One caller, `0x4B7A88` in `0x4B7A30`, which splits each line of a text (`0x4B7A77`) and passes its own third argument, the `scratch` of [units](units.md), as `of` [DISASSEMBLED 2026-12-21]. TADR: `AiProfileGuard.cpp`, which splits the lines itself and then calls it.
+
 **A long line breaks it.** When the text reaches `+0xCE`, after about 126 characters, the loop no longer moves through the input but goes on writing zeros past the buffer (`0x4B74C9..0x4B74D9`), so the game would hang or crash [INFERRED from the code; not run, and whether a chat line can be that long wasn't checked].
 
 #### `0x4B73C0` — a word of the command line
@@ -150,13 +152,13 @@ The same, up by one.
 | `0x4FC3D8` | import slot of `mciSendStringA`, from `WIN32.dll`, which this exe imports in place of WINMM | `HardCodeFunctions.cpp` |
 | `0x4FC4A5` | last pointer of the first order template (`0x4FC490`): its type name `Stop` | `ta info.txt` |
 | `0x4FC5D5` | order template `GetBuilt`, status `Under construction`, handler `0x402DA0` | `factory_prequeue_test.py` |
-| `0x4FC5EE` | order template `BeCarried`, status `Being transported`, handler `0x402FC0` | `factory_prequeue_orders_native_test.py` |
-| `0x4FC71A` | order template `Move_Ground`, status `Moving`, handler `0x4031D0` | `factory_prequeue_orders_native_test.py` |
-| `0x4FC7C9` | order template `Patrol`, status `Patrolling`, handler `0x4033A0` | `factory_prequeue_orders_native_test.py` |
-| `0x4FC82D` | order template `MobileBuild`, status `Nanolathing`, handler `0x403A20` | `factory_prequeue_orders_native_test.py` |
-| `0x4FC846` | order template `HelpBuild`, status `Nanolathing`, handler `0x403F70` | `factory_prequeue_orders_native_test.py` |
-| `0x4FC8C3` | order template `Reclaim`, status `Reclaiming`, handler `0x404AD0` | `factory_prequeue_orders_native_test.py` |
-| `0x4FC6D0` | float 0.0, what the order handlers `SelfRepair` (`0x4025FB`), `BuildingBuild` (`0x402ACB`) and `GetBuilt` (`0x402DB1`) compare the build work left (`unit+0x104`) with | `factory_prequeue_orders_native_test.py` |
+| `0x4FC5EE` | order template `BeCarried`, status `Being transported`, handler `0x402FC0` | none since 2026-12-24 |
+| `0x4FC71A` | order template `Move_Ground`, status `Moving`, handler `0x4031D0` | none since 2026-12-24 |
+| `0x4FC7C9` | order template `Patrol`, status `Patrolling`, handler `0x4033A0` | none since 2026-12-24 |
+| `0x4FC82D` | order template `MobileBuild`, status `Nanolathing`, handler `0x403A20` | none since 2026-12-24 |
+| `0x4FC846` | order template `HelpBuild`, status `Nanolathing`, handler `0x403F70` | none since 2026-12-24 |
+| `0x4FC8C3` | order template `Reclaim`, status `Reclaiming`, handler `0x404AD0` | none since 2026-12-24 |
+| `0x4FC6D0` | float 0.0, what the order handlers `SelfRepair` (`0x4025FB`), `BuildingBuild` (`0x402ACB`) and `GetBuilt` (`0x402DB1`) compare the build work left (`unit+0x104`) with | none since 2026-12-24 |
 | `0x4FC950`, `0x4FCC58` | double 0.2, the reclaim threshold of the ground (`0x405980`) and air (`0x4152F0`) repair patrol | `PatrolReclaimThreshold.h` |
 | `0x4FC960` | one-slot vtable `{0x405D90}` of the unit search at `0x405A47`, in the ground repair patrol | `UnitSearchHandlers.pas` |
 | `0x4FCC60` | one-slot vtable `{0x410C70}` of the unit search at `0x410A92`, in `VTOL_SeekGuard` (`0x410850`) | `UnitSearchHandlers.pas` |
@@ -205,7 +207,7 @@ An order template is 25 bytes: the status text, the handler, the target marker's
 | `0x409557`, `0x409590` | `0x409520`, which rates a unit's three weapons: the path for a weapon whose ID (`+0x10A`) isn't 0, and the next slot | `WeaponsExpand.pas` |
 | `0x40968C`, `0x4096C9` | the same two places in `0x4095D0` | `WeaponsExpand.pas` |
 | `0x439251` | range circles (`0x4390A0`): after the minimum cloak circle | `GUIEnhancements.pas` |
-| `0x48DD56`, `0x48DD64`, `0x48DD69` | the selection filter `0x48DD10`, which nothing in the exe calls: the unit is finished (`+0x104` is 0) and `+0xFB` is 0 | `FactoryPrequeue.cpp`, `factory_prequeue_test.py` |
+| `0x48DD56`, `0x48DD64`, `0x48DD69` | the selection filter `0x48DD10`, which nothing in the exe calls: the unit is finished (`+0x104` is 0) and `+0xFB` is 0 | none since 2026-12-24 |
 | `0x4942E0`, `0x49437B` | picks the unit the info panel shows: the build button under the mouse (`main+0x581`), else the unit under it (`main+0x2CBA`) | `LOS refs.txt` |
 
 #### Screens, sessions and start-up
@@ -338,8 +340,10 @@ The pages explain these without naming where the function starts, or the Impure 
 | `0x4BED70`<br>`DrawAlpha` | [[Impure GitHub] shadows-cloak](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/shadows-cloak.md) |
 | `0x4CE910`<br>`TAPauseMusic` | [[Impure GitHub] sim-fixes-evidence](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/tadr-port/sim-fixes-evidence.md) |
 | `0x4D8E60`<br>`CrashReport_Writer` | [survey: The recorder's patch sites — tplayx.dll 3.9.2.416](survey.md#the-recorders-patch-sites--tplayxdll-392416-disassembled-2026-09-25) |
+| `0x4FB92A` | the end of the exe's code section [MEASURED 2026-12-22, the PE header] |
 | `0x4FDB98` | [process: The six sites](process.md#the-six-sites) |
 | `0x4FF9E4` | [[Impure GitHub] deep-plugin-abi-and-corpus](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/deep-plugin-abi-and-corpus.md) |
+| `0x501310` | the text "Unable to create any more units", pushed at `0x4028FF`, `0x403D70`, `0x405119` and `0x4140B0` [DISASSEMBLED 2026-12-22] |
 | `0x5050E8` | [cob: COB on a puppet: getter 75, the writers COB reaches, fresh COB](cob.md#cob-on-a-puppet-getter-75-the-writers-cob-reaches-fresh-cob-disassembled--source-2026-09-29) |
 | `0x51F51A` | [orders: GUI-only writes found by the resource replay fixtures](orders.md#gui-only-writes-found-by-the-resource-replay-fixtures) |
 | `0x51F51E` | [orders: GUI-only writes found by the resource replay fixtures](orders.md#gui-only-writes-found-by-the-resource-replay-fixtures) |
@@ -348,12 +352,14 @@ The pages explain these without naming where the function starts, or the Impure 
 
 `python3 docs/engine-map/engine_map.py find 0x…` shows where TADR's source names an address, and every other place in the same function that it names. It reads the source each time, so it can't go out of date.
 
-> **The recorder in `src/Recorder/dist` is not built from the Pascal files here.** The seven shipped DLLs contain the addresses of only some of them [MEASURED 2026-12-18, recorder 2026.11.4]:
+> **No shipped recorder is built from `src/Recorder`.** Release zips have two builds: `prebuilt/recorder`, with encryption and from private source, and `src/Recorder416/dist`, from `src/Recorder416`. The seven DLLs in `prebuilt/recorder` contain the addresses of only some of them [MEASURED 2026-12-18, recorder 2026.11.4]:
 >
 > - **all or most of** `TAMemManipulations`, `InitCode_CoreExePatching`, `TA_MemoryLocations`, `InputHook`, `LOS_AllyPlayer`, `LOS_GUIText`, `LOS_MiniMapUnits`, `LOS_Radar`, `LOS_UpdateTables`, `MultiAILimit`, `PauseLock`, `SpeedHack`, `UnitLimit`, `Colors` and `ErrorLog_ExtraData`;
 > - **some of** `LOS_PlayerSeeUnit`, `LOS_extensions`, `COB_extensions`, `TAExceptionsLog`, `TA_FunctionsU` and `TA_MemoryConstants`.
 >
-> A site listed for another `.pas` file exists in the source only. To be sure of one, look for its address, as four little-endian bytes, in `src/Recorder/dist`.
+> `src/Recorder416` is the source of the feature set the mods use. DLLs built from it contain the same 146 of the addresses named in the two source trees as the shipped ones do [MEASURED 2026-12-25 in the OTA and Escalation DLLs, shipped 2026.12.26]. Units it leaves out with `FeatureSet416`, such as `Builders` and `HealthBarMod`, are in its source only. In its `TA_MemoryConstants.pas`, `0x525BE8` is a comment: the place in the Boneyards exe of the pointer that is at `0x511DE8` in this one [SOURCE].
+>
+> A site listed for another `.pas` file exists in the source only. To be sure of one, look for its address, as four little-endian bytes, in `prebuilt/recorder` or `src/Recorder416/dist`.
 
 ### Bytes the recorder checks for cheats
 

@@ -3,7 +3,7 @@
 An instance runs `tdraw.dll` built with `TADR_DEBUG_PIPE`, for the mod's config (`references/mods.md`).
 The build sits beside the plain one, in `src/DDraw/Public/<config>-tadr_debug_pipe/tdraw.dll`,
 which is where `tadr-cli create` looks. The recorder is the committed one,
-`src/Recorder/dist/<config>/`.
+`prebuilt/recorder/<config>/`.
 
 ```
 tadr-cli build --config prota      # one config; --config all builds the seven

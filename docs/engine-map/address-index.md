@@ -12,7 +12,7 @@
 | [`0x410000`](index/41.md) | [input](input.md), [ui](ui.md), [orders](orders.md) |
 | [`0x420000`](index/42.md) | [map](map.md), [weapons](weapons.md), [process](process.md) |
 | [`0x430000`](index/43.md) | [orders](orders.md), [recorder](recorder.md), [units](units.md) |
-| [`0x440000`](index/44.md) | [units](units.md), [network](network.md), [ui](ui.md) |
+| [`0x440000`](index/44.md) | [network](network.md), [units](units.md), [ui](ui.md) |
 | [`0x450000`](index/45.md) | [render](render.md), [network](network.md), [ui](ui.md) |
 | [`0x460000`](index/46.md) | [recorder](recorder.md), [ui](ui.md), [render](render.md) |
 | [`0x470000`](index/47.md) | [weapons](weapons.md), [map](map.md), [orders](orders.md) |
@@ -144,6 +144,8 @@ The best explained ones: these are named in a heading.
 | `0x469F23` | [`0x469DB4..0x469F23` — the post-fog build cursor and band box, and why no capture can reach them](render.md#0x469db40x469f23--the-post-fog-build-cursor-and-band-box-and-why-no-capture-can-reach-them) |
 | `0x46D6C0` | [The unit sync's keys, and the join's pace — `0x4B6BA0`, def `+0x13E`, `0x46D6C0..0x46DEC8` [DISASSEMBLED + MEASURED 2026-09-24]](network.md#the-unit-syncs-keys-and-the-joins-pace--0x4b6ba0-def-0x13e-0x46d6c00x46dec8-disassembled--measured-2026-09-24) |
 | `0x46DEC8` | [The unit sync's keys, and the join's pace — `0x4B6BA0`, def `+0x13E`, `0x46D6C0..0x46DEC8` [DISASSEMBLED + MEASURED 2026-09-24]](network.md#the-unit-syncs-keys-and-the-joins-pace--0x4b6ba0-def-0x13e-0x46d6c00x46dec8-disassembled--measured-2026-09-24) |
+| `0x476A60` | [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](ui.md#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60) |
+| `0x476EF0` | [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](ui.md#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60) |
 | `0x4797E0` | [The SKIRMISH screen's handler `0x47AE60`: the seat button `Player<N>`, its cycle `0x4797E0` and the Difficulty gadget [DISASSEMBLED 2026-11-11]](ui.md#the-skirmish-screens-handler-0x47ae60-the-seat-button-playern-its-cycle-0x4797e0-and-the-difficulty-gadget-disassembled-2026-11-11) |
 | `0x47AE60` | [The SKIRMISH screen's handler `0x47AE60`: the seat button `Player<N>`, its cycle `0x4797E0` and the Difficulty gadget [DISASSEMBLED 2026-11-11]](ui.md#the-skirmish-screens-handler-0x47ae60-the-seat-button-playern-its-cycle-0x4797e0-and-the-difficulty-gadget-disassembled-2026-11-11) |
 | `0x47C856` | [The footprint contest's rule — `0x47C856`, `0x47C95F`, `0x47CA3B`, `0x47CDD9`, `0x47CF0F`, `0x47CFE9` [DISASSEMBLED + MEASURED 2026-10-12]](map.md#the-footprint-contests-rule--0x47c856-0x47c95f-0x47ca3b-0x47cdd9-0x47cf0f-0x47cfe9-disassembled--measured-2026-10-12) |
@@ -229,11 +231,16 @@ The best explained ones: these are named in a heading.
 | `0x49E8AB` | [TA's single-instance test — `0x49E877..0x49E8AB` [DISASSEMBLED + MEASURED 2026-09-27]](process.md#tas-single-instance-test--0x49e8770x49e8ab-disassembled--measured-2026-09-27) |
 | `0x49E977` | [WinMain's exit with code 0 before a window — `0x49E977..0x49E98C`, `0x4B5BDA..0x4B5CA2` [DISASSEMBLED + MEASURED 2026-11-12]](process.md#winmains-exit-with-code-0-before-a-window--0x49e9770x49e98c-0x4b5bda0x4b5ca2-disassembled--measured-2026-11-12) |
 | `0x49E98C` | [WinMain's exit with code 0 before a window — `0x49E977..0x49E98C`, `0x4B5BDA..0x4B5CA2` [DISASSEMBLED + MEASURED 2026-11-12]](process.md#winmains-exit-with-code-0-before-a-window--0x49e9770x49e98c-0x4b5bda0x4b5ca2-disassembled--measured-2026-11-12) |
+| `0x4A08F0` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
+| `0x4A0D00` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
 | `0x4A16F0` | [`0x4A16F0` draws SIX rectangles, not one: the focus glow [DISASSEMBLED 2026-09-21]](render.md#0x4a16f0-draws-six-rectangles-not-one-the-focus-glow-disassembled-2026-09-21) |
+| `0x4A5D50` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
+| `0x4A7960` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
 | `0x4A81E0` | [The GUI is retained: `GUI_StageUpdateDraw 0x4A81E0` builds, `0x4AB0B0` blits [VERIFIED]](ui.md#the-gui-is-retained-gui_stageupdatedraw-0x4a81e0-builds-0x4ab0b0-blits-verified) |
 | `0x4A96D0` | [`0x4A96D0` — slider back one step](tadr-sites.md#0x4a96d0--slider-back-one-step) |
 | `0x4A9780` | [`0x4A9780` — slider forward one step](tadr-sites.md#0x4a9780--slider-forward-one-step) |
 | `0x4AB0B0` | [The GUI is retained: `GUI_StageUpdateDraw 0x4A81E0` builds, `0x4AB0B0` blits [VERIFIED]](ui.md#the-gui-is-retained-gui_stageupdatedraw-0x4a81e0-builds-0x4ab0b0-blits-verified) |
+| `0x4AC4C0` | [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](ui.md#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60) |
 | `0x4B0B86` | [What a Lua port of the stock scripts showed — `0x4B0B86`, `0x4B191D`, `0x4B0DEF`, `0x4069A3`, `0x47DA51`](cob.md#what-a-lua-port-of-the-stock-scripts-showed--0x4b0b86-0x4b191d-0x4b0def-0x4069a3-0x47da51) |
 | `0x4B0DA0` | [The runner `0x4B0DA0` and the opcode handlers](cob.md#the-runner-0x4b0da0-and-the-opcode-handlers) |
 | `0x4B0DEF` | [What a Lua port of the stock scripts showed — `0x4B0B86`, `0x4B191D`, `0x4B0DEF`, `0x4069A3`, `0x47DA51`](cob.md#what-a-lua-port-of-the-stock-scripts-showed--0x4b0b86-0x4b191d-0x4b0def-0x4069a3-0x47da51) |

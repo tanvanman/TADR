@@ -17,6 +17,11 @@ exe. Its [engine pages](https://github.com/Code-Herder/ta-impure-patch/tree/main
 parallel map that is updated often, so they may explain addresses this one doesn't. Check what they say against the exe,
 which has the last word.
 
+## Guides for mod authors
+
+- [More than three weapons a unit](docs/extra-weapons.md): up to sixteen, in the unit's FBI and script. Off in every mod
+  until its `config_<mod>.h` sets `EXTRA_WEAPONS_ENABLE` to 1.
+
 ## Agent skills
 
 TADR skills follow the Agent Skills format (https://agentskills.io) and thus are stored under

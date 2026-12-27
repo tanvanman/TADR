@@ -1,3 +1,5 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "TransportQueueCapacity.h"
 
 #if TRANSPORT_QUEUE_CAPACITY_ENABLE
@@ -101,7 +103,7 @@ namespace
 		if (localPlayer.PlayerInfo != nullptr && (localPlayer.PlayerInfo->PropertyMask & WATCH) != 0)
 			return false;
 
-		return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+		return (DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 	}
 
 	int __stdcall CanTransportCapacityProc(PInlineX86StackBuffer buf)

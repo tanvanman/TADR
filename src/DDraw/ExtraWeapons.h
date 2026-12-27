@@ -29,17 +29,24 @@
 // the engine computed.
 //
 // A UNIT WITH MORE THAN THREE has all its slots run by the C loop, the first three too. A unit's
-// script has eight threads, and the engine's loop never asks again for an aim script that could
-// not start; with eight weapons that leaves weapons waiting for good. The C loop asks again at
-// the next tick, and lets a different slot go first each tick.
+// script gets two threads more for each weapon past the third (CobInterpreter.h, MORE THREADS), but
+// one can use them all, and the engine's loop never asks again for an aim script that could not
+// start: that leaves weapons waiting for good. The C loop asks again at the next tick, and lets a
+// different slot go first each tick.
 //
 // ALL OR NOTHING. Install() compares every site with the bytes of the stock TotalA.exe and builds
 // every stub before it writes anything. If a site differs (another exe, or another patch already
 // there), or a write does not read back, nothing stays patched and one log line says which site.
-// It needs TABugFix's interceptor search (0x49D120) and TargetCandidates' scan calls in place,
-// and it stays out as well where another DLL has patched code its C stands in for or calls (the
-// aim loop, the lob solver, the interceptor search's call, the slot setup's calls): the
-// recorder's source has plugins that would, the recorder DLLs TADR ships do not.
+// It needs TABugFix's interceptor search (0x49D120), TargetCandidates' scan calls and
+// WeaponFiredExt's message in place.
+//
+// ANOTHER DLL'S PATCHES. The recorder patches after every DllMain, so after Install(). Before the
+// checksum of a type with a fourth weapon is made, and each time a game loads its unit types, the
+// sites are compared again, and with them the code this module's C stands in for or calls (the aim
+// loop, the lob solver, the interceptor search's call, the slot setup's calls). If any has changed,
+// no type gets a fourth weapon or the checksum of one until the game is closed, and one log line
+// says why. The recorders' sources have plugins that would change them (g_watched names them), the
+// recorder DLLs TADR ships do not.
 //
 // The tables are pages allocated as types and units come. A page that cannot be had is this
 // machine's alone: the type then keeps three weapons here (logged), or the unit's extra slots
@@ -81,9 +88,11 @@ namespace ExtraWeapons
 	// Compares every site, then patches all of them or none. Logs one line either way.
 	void Install();
 
-	// Puts the engine's bytes back and frees the tables. Safe when nothing was installed.
+	// Puts the engine's bytes back, but where another DLL has patched since, and frees the tables.
+	// Safe when nothing was installed.
 	void Shutdown();
 
+	// Whether its patches are in place: it then stands at the engine's target setter 0x48A060.
 	bool Installed();
 
 	// How many weapon slots `unit` has: 3 for a stock type.
@@ -110,7 +119,22 @@ namespace ExtraWeapons
 	// ("all", or unit indices separated by spaces; none without either), as one line of JSON.
 	// Game thread only.
 	std::string Describe(const std::string& which);
+
+	// For the pipe's `fake_patch` command: changes the aim loop as another DLL's patch would, to the
+	// same instruction in its other encoding.
+	bool PatchAsAnotherDll();
 #endif
+}
+
+#else
+
+#include "tamem.h"
+
+// Without the module every unit has the engine's three slots.
+namespace ExtraWeapons
+{
+	inline int Count(const UnitStruct*) { return 3; }
+	inline UnitWeaponSlot* Slot(UnitStruct* unit, int index) { return static_cast<unsigned>(index) < 3u ? &unit->WeaponSlots[index] : nullptr; }
 }
 
 #endif

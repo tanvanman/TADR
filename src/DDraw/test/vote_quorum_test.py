@@ -32,7 +32,15 @@ catches an over-broad fix that would let a still-connected ally be ignored.
 Q4 also fails with CanCastVote/ComputeTally in place but Tick()'s once-per-second
 re-evaluation removed, so it pins that half of the fix specifically.
 
-  python test/vote_quorum_test.py --yes-destroy-my-game
+  python test/vote_quorum_test.py [--game FOLDER]                  Windows or Linux
+      a tadr-cli instance (.agents/skills/tadr-drive) of this checkout's TADR_DEBUG_PIPE
+      build: made the first time from FOLDER, the one you play from, launched for the test
+      and stopped after it.  --instance NAME takes one you have, launched or not
+  python test/vote_quorum_test.py --yes-destroy-my-game            Windows
+      the TA you started yourself, over its tadr-debug pipe
+
+Run it by hand; it is not part of CI.  Exit code: 0 all pass, 1 a scenario failed,
+2 could not run.
 
 HOW THIS RUNS -- and why it does NOT enter a game (all of this cost real time
 to rediscover, so please leave it alone):
@@ -51,11 +59,14 @@ to rediscover, so please leave it alone):
     second script can never attach to the same TA instance.  One connection,
     one process, then relaunch.
 """
+import argparse
 import json
 import re
 import subprocess
 import sys
 import time
+
+from game_instances import HEADLESS, CannotRun, Games, add_arguments, names
 
 PIPE = '\\\\.\\pipe\\tadr-debug'
 
@@ -94,6 +105,18 @@ class Pipe:
         if not m:
             raise RuntimeError(f'get_game_time -> {r}')
         return int(m.group(1))
+
+
+class InstancePipe(Pipe):
+    """The pipe of a tadr-cli instance."""
+    def __init__(self, games, name):
+        self.games, self.name = games, name
+
+    def cmd(self, line):
+        reply = self.games.cli('pipe', self.name, *line.split(), check=False)
+        if not reply.startswith(('OK', '{')):       # dump_votes answers with bare JSON
+            raise RuntimeError(f'{line} -> {reply}')
+        return reply
 
 
 def ta_running():
@@ -222,15 +245,42 @@ def q4_ally_drops_after_voting(p):
 
 
 def main():
-    if '--yes-destroy-my-game' not in sys.argv:
-        print(__doc__)
-        print("Refusing to run: this test overwrites player slots 2-9.")
-        sys.exit(2)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_arguments(ap)
+    ap.add_argument('--instance', help="the tadr-cli instance to test in (default: this checkout's own)")
+    ap.add_argument('--yes-destroy-my-game', action='store_true')
+    a = ap.parse_args()
+
+    if not a.yes_destroy_my_game:
+        games = Games(a.cli, a.game)
+        name, launched = a.instance or names(1)[0], False
+        try:
+            if not a.instance:
+                games.ready([name])
+            if '"running": true' not in games.cli('status', name):
+                launched = True
+                games.cli('launch', name, *HEADLESS)
+        except (CannotRun, RuntimeError) as e:
+            print(f'could not run: {e}')
+            if launched:
+                games.stop([name])
+            sys.exit(2)
+        try:
+            sys.exit(run(InstancePipe(games, name)))
+        except RuntimeError as e:                       # the game crashed or stopped answering
+            print(f'FAIL: {e}')
+            sys.exit(1)
+        finally:
+            if launched:
+                games.stop([name])
+
     if not ta_running():
         print("FAIL: TotalA.exe not running")
         sys.exit(2)
+    sys.exit(run(Pipe()))
 
-    p = Pipe()
+
+def run(p):
     p.cmd('suppress_broadcast 1')            # nothing reaches the wire
     try:
         results = [
@@ -247,7 +297,7 @@ def main():
         print(f"  [{'PASS' if ok else 'FAIL'}] {name} -- {detail}")
     print(f"\n{'ALL PASS' if allok else 'SOME FAILED'} "
           f"({sum(ok for _, (ok, _) in results)}/{len(results)})")
-    sys.exit(0 if allok else 1)
+    return 0 if allok else 1
 
 
 if __name__ == '__main__':

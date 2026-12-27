@@ -133,6 +133,7 @@ public:
     struct NanoframeSprite3D
     {
         GhostGAFFrame frame;                    // for the filled silhouette
+        std::shared_ptr<const void> gpuMesh;    // opaque GpuModels::Mesh when HARDWARE_RENDERER_ENABLE
         std::vector<unsigned char> pixels;      // fill pixel buffer
         std::vector<unsigned char> depth;       // per-pixel depth (world-y → 1..255)
         std::vector<unsigned char> zCoord;      // per-pixel local-z (front/back) → 1..255

@@ -273,7 +273,7 @@ void DialogBase::BlitCursor(LPDIRECTDRAWSURFACE destSurf, int x, int y)
 
     lpCursor->GetSurfaceDesc(&ddsc);
     ddbltfx.ddckSrcColorkey.dwColorSpaceLowValue  = CursorBackground & 0xffff;
-    ddbltfx.ddckSrcColorkey.dwColorSpaceHighValue = CursorBackground >> 16;
+    ddbltfx.ddckSrcColorkey.dwColorSpaceHighValue = ddbltfx.ddckSrcColorkey.dwColorSpaceLowValue;
 
     RECT Dest = { x, y, (LONG)(x + ddsc.dwWidth), (LONG)(y + ddsc.dwHeight) };
     RECT Src  = { 0, 0, (LONG)ddsc.dwWidth,        (LONG)ddsc.dwHeight       };

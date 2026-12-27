@@ -1,6 +1,7 @@
 //扩展的快捷键
 
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -177,7 +178,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 				}
 			}
 #endif
-			if ((GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
+			if ((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
 			{// don't catch the msg when whiteboard key down.
 				int xPos;
 				xPos= LOWORD(lParam);
@@ -189,6 +190,12 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 					{
 						if (TAMainStruct_Ptr->Players[TAMainStruct_Ptr->LocalHumanPlayer_PlayerID].PlayerAryIndex==(TAMainStruct_Ptr->BeginUnitsArray_p [TAMainStruct_Ptr->MouseOverUnit].Owner_PlayerPtr0->PlayerAryIndex))
 						{
+							// TA ignores this press, so the first click on an unfinished factory
+							// stands. The group selection would drop it and close its build menu.
+							if (FactoryPrequeue::CanSelect(&TAMainStruct_Ptr->BeginUnitsArray_p [TAMainStruct_Ptr->MouseOverUnit]))
+							{
+								break;
+							}
 							SelectOnlyInScreenSameTypeUnit ( FALSE);
 							UpdateSelectUnitEffect ( ) ;
 							ApplySelectUnitMenu_Wapper ( false);
@@ -208,7 +215,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 
 			if (0x53==(int)wParam)
 			{//ctrl+s
-				if ((GetAsyncKeyState(VK_CONTROL)&0x8000)>0 && (GetAsyncKeyState(VK_SHIFT)&0x8000)==0)
+				if ((DisplayFrontend::GetAsyncKeyState(VK_CONTROL)&0x8000)>0 && (DisplayFrontend::GetAsyncKeyState(VK_SHIFT)&0x8000)==0)
 				{
 
 					SelectOnlyInScreenWeaponUnit ( MOVEUNITSELECTABLE);
@@ -217,7 +224,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 					return true;
 				}
 			}
-			if(wParam == 66 && (GetAsyncKeyState(17)&0x8000)>0 && (GetAsyncKeyState(16)&0x8000)==0) 
+			if(wParam == 66 && (DisplayFrontend::GetAsyncKeyState(17)&0x8000)>0 && (DisplayFrontend::GetAsyncKeyState(16)&0x8000)==0) 
 			{// ctrl + b
 				DeselectUnits ();
 				FindIdleConst();
@@ -230,7 +237,7 @@ bool ExternQuickKey::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lP
 				ApplySelectUnitMenu_Wapper ( false);
 				return true;
 			}
-			if(wParam == 70  && (GetAsyncKeyState(17)&0x8000)>0 && (GetAsyncKeyState(16)&0x8000)==0) 
+			if(wParam == 70  && (DisplayFrontend::GetAsyncKeyState(17)&0x8000)>0 && (DisplayFrontend::GetAsyncKeyState(16)&0x8000)==0) 
 			{// ctrl + f
 				DeselectUnits ();
 				FindIdelFactory ();
@@ -506,7 +513,7 @@ int ExternQuickKey::SelectOnlyInScreenSameTypeUnit (BOOL FirstSelect_Flag)
 
 		if (0!=(0x20& Current->UnitSelected))
 		{
-			if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
+			if (0.0F==(Current->Nanoframe))
 			{
 				//ID= ;
 				if (MatchInTypeAry ( Current->UnitID, SelectedUnitTypeIDAry_Dw))
@@ -559,7 +566,7 @@ int ExternQuickKey::SelectOnlyInScreenWeaponUnit (unsigned int SelectWay_Mask)
 
 			if (0!=(UnitValid2_State& Current->UnitSelected))
 			{
-				if (0.0F==(Current->Nanoframe) || FactoryPrequeue::CanSelect(Current))
+				if (0.0F==(Current->Nanoframe))
 				{
 					if ((NULL!=Current->Owner_PlayerPtr1))
 					{
@@ -623,6 +630,13 @@ int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool s
 					{
 						DoSelect_b= true;
 					}
+					// Like the main-view box, never add an unfinished factory. One that
+					// was clicked before a Shift box keeps the normal Shift toggle.
+					if (DoSelect_b && 0.0F!=(Current->Nanoframe)
+						&& !(shift && (Current->UnitSelected& UnitSelected_State)))
+					{
+						DoSelect_b= false;
+					}
 					if (shift)
 					{
 						if (DoSelect_b)
@@ -670,15 +684,15 @@ int ExternQuickKey::SelectUnitInRect (TAUnitType NeededType, RECT * rect, bool s
 
 int ExternQuickKey::FilterSelectedUnit (void)
 {
-	if (0<(0x8000&GetKeyState ( 0x57)))
+	if (0<(0x8000&DisplayFrontend::GetKeyState ( 0x57)))
 	{
 		return FilterSelectedUnitProc ( WEAPONUNITS);
 	}
-	else if (0<(0x8000&GetKeyState ( 0x42)))
+	else if (0<(0x8000&DisplayFrontend::GetKeyState ( 0x42)))
 	{
 		return FilterSelectedUnitProc ( ENGINEER);
 	}
-	else if (0<(0x8000&GetKeyState ( 0x59)))
+	else if (0<(0x8000&DisplayFrontend::GetKeyState ( 0x59)))
 	{
 		return FilterSelectedUnitProc ( FACTORYS);
 	}
@@ -737,6 +751,12 @@ int ExternQuickKey::FilterSelectedUnitProc (TAUnitType NeededType) //只会在�
 						&&MatchInTypeAry ( Current->UnitID, FactoryMask))
 					{
 						DoSelect_b= true;
+					}
+
+					// An unfinished factory never joins a filtered group.
+					if (0.0F!=(Current->Nanoframe))
+					{
+						DoSelect_b= false;
 					}
 
 					if (DoSelect_b)

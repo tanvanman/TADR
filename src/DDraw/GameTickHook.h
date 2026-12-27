@@ -10,6 +10,8 @@ class GameTickHook
 public:
 	// Create and Get the instance
 	static GameTickHook* GetInstance();
+	static GameTickHook* GetExistingInstance() { return m_instance.get(); }
+	const SingleHook* Hook() const { return m_hooks.empty() ? nullptr : m_hooks[0].get(); }
 	~GameTickHook();
 
 	void addCallback(void (*)(int));

@@ -10,10 +10,31 @@ and later support was provided by Rime.
 The present release includes contributions from Axle, FunkyFresh, tagROCK and TAG_Venom, and owes a debt to TAG_Venom for extensive testing and critical feeback, and to Gamma and Wotan for further testing and feature suggestions.
 
 
+RECORDER BUILDS
+
+Each release .zip has two builds of the recorder DLL under the same file name.  They have the same features and
+fixes, and differ only in encryption:
+
+  beside tdraw.dll                  With encryption, to make cheating harder.  In games played on TAF, other
+                                    programs can't read enemy positions from the network traffic, and a
+                                    recording is encrypted until the game closes normally.  After a crash
+                                    it stays encrypted: open it on the TAF client's TADA page, then again
+                                    after the waiting period it gives.  The TAF server holds the key.
+                                    The TAF server also gets the key to the network traffic, to make the
+                                    replay.
+                                    Built from private source.
+  recorder-without-encryption\      Without it.  Built from the public source in src/Recorder416.
+
+The mod's maintainer chooses which one to distribute.  Give every player of a mod the same one: VerCheck
+reports a difference between the two, and players without encryption weaken it for others in their game.
+If you are a player, keep the one your mod came with.
+
+
 CONFIGURATIONS
 
 The release .zip files are annotated with a build configuration tag: "tdraw-<config>.zip".  Each zip
-carries tdraw.dll together with that mod's recorder DLL.  The configurations are:
+carries tdraw.dll together with that mod's recorder DLL, in two builds (see RECORDER BUILDS above).
+The configurations are:
 
   tdraw-prota.zip        ProTA.  The mainline build
   tdraw-escalation.zip   TA:Escalation
@@ -80,7 +101,8 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Remote transport animations and cargo unload placement      y     n     n      n     y      n      n
   Coordinated multi-transport Load/Unload                     y     n     n      n     y      n      n
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
-  Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     n      n      n
+  Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     y      n      n
+  built-in display backend and Vulkan hardware renderer       y     n     n      n     y      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -134,6 +156,60 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.27.3
+- Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (thanks tanvanman)
+- PATHFIND_QUIET_200_ENABLE is retired (it was 1 in Escalation and 0 in the other six); its rule is now always part of
+  FAST_PATHFINDER_ENABLE, which is 1 in all seven.
+
+*2026.12.27.2
+- A unit can have up to sixteen weapons, for mods that turn it on (thanks Code-Herder; see NEW FEATURES IN DETAIL)
+
+*2026.12.27
+- Built-in display backend and Vulkan hardware renderer, set from the Display tab in the Ctrl+F2 options; guarding units
+  no longer chase an unrelated unit after an attacker dies (thanks tanvanman)
+- STALE_ATTACKER_GUARD_ENABLE: 0 to 1 for tazero
+- HARDWARE_RENDERER_ENABLE: 0 to 1 for tazero
+
+*2026.12.26.4
+- Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (escalation; thanks RDKL)
+
+*2026.12.26.3
+- Built-in display backend and Vulkan hardware renderer for units, effects and shadows, with smoother animation, model
+  antialiasing and scaling filters, set from a new Display tab in the Ctrl+F2 options (prota; thanks TAG_Venom; see NEW
+  FEATURES IN DETAIL)
+
+*2026.12.26.2
+- Damaged or malicious maps, units, weapons, menus, briefings and other text files no longer crash the game or take
+  control of it. A map that cannot be played is shown grey, with the reason (thanks Code-Herder)
+
+*2026.12.26
+- Each .zip now has two builds of the recorder, with and without encryption, and the mod's maintainer chooses which one to
+  distribute (see RECORDER BUILDS)
+- Recorder update to 2026.12.28: units handed over by .take keep their real health, instead of many of them blowing up at
+  the first hit
+- Replays are no longer lost when the host waited alone in the battleroom for a long time
+- Recordings of games that aren't played on TAF, such as LAN games, are no longer encrypted
+- The recorder sets up encryption reliably when players leave or rejoin the battleroom
+- Fixed .crcreport showing no recorder, and false "fails dll/exe verification" messages, when TA runs from a subst drive
+
+*2026.12.25.2
+- Unfinished labs are now selected only by clicking them, and a unit being built inside a lab can no longer be selected.
+  Dragging a box over a producing lab shows its build menu again (thanks RDKL; see NEW FEATURES IN DETAIL)
+
+*2026.12.25
+- New units no longer appear facing the wrong way for a moment when a factory starts building them (thanks Code-Herder)
+
+*2026.12.24.2
+- Broken or malicious network messages from other players no longer crash the game or freeze it for good (thanks
+  Code-Herder)
+
+*2026.12.24
+- Developer tooling only (tadr-cli test tool fixes); nothing changes for players (thanks Code-Herder)
+
+*2026.12.23
+- Units with NanoframeSight=1 in their FBI keep their sight while under construction, so mods can bring back units such as
+  Commander Hack and Maximum Intel (thanks RDKL; see NEW FEATURES IN DETAIL)
 
 *2026.12.22
 - Remote commanders now appear immediately at their true starting positions, with no nanoframe flashing or movement
@@ -603,6 +679,87 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- More than three weapons a unit
+
+For mod authors. With EXTRA_WEAPONS_ENABLE set to 1 in the mod's config, a
+unit's FBI may name Weapon4= to Weapon16= besides the usual three, each with its
+own wN_badTargetCategory= (for example w5_badTargetCategory=VTOL).
+
+The unit's script answers AimWeaponN, FireWeaponN, QueryWeaponN and
+AimFromWeaponN for weapon N, from 4 on, as it does AimPrimary, FirePrimary,
+QueryPrimary and AimFromPrimary. Letter case matters. Every script also gets ten
+threads instead of eight, and two more for each weapon past the third.
+
+The extra weapons pick their own targets, and obey hold fire, return fire and
+stop. The HUD shows the first three only. A stockpile or commandfire weapon
+belongs in the first three slots, and a bomb in the first.
+
+Every player needs the same build with the switch on. The full guide is
+docs/extra-weapons.md in the source.
+
+- Built-in display backend and hardware renderer
+  tdraw.dll now contains its own display backend, so an external ddraw.dll and
+  ddraw.ini are no longer used. Units, effects and shadows can be drawn by the
+  graphics card through Vulkan. If Vulkan cannot start, the game falls back to
+  OpenGL.
+
+  The Ctrl+F2 options have a new Display tab:
+    Renderer            Vulkan or OpenGL. Takes effect after restarting TA.
+    Output mode         Windowed, Borderless, Exclusive or Native.
+    Image scaling       Stretch, Aspect or Integer.
+    Scaling filter      Catmull, Nearest, Sharp, Lanczos2, Dedither or
+                        Bilinear.
+    Model antialiasing  Off, 2x, 4x, 8x or 16x.
+    Hardware models     Off returns to the original CPU renderer.
+    Interpolation       Smooths animation and movement between game ticks.
+    VSync, window border and window size.
+  "Lock cursor to window" and "Scale mouse speed" are on the Controls tab.
+  Press Apply or OK to use new display and window settings.
+
+  Hotkeys:
+    Alt+Enter                  switch between fullscreen and windowed
+    Alt+Page Down              maximise or restore the window
+    Ctrl+Tab                   release the mouse cursor
+    Right Alt+Right Ctrl       release the mouse cursor
+
+  Display settings are saved in the [TDrawDisplay] section of the game's ini
+  file. This changes only what is drawn. It does not affect the simulation,
+  replays or players on other releases.
+
+- Unfinished labs are selected only by clicking
+
+  Click an unfinished lab, with nothing else selected, to queue production
+  before it completes. This works in the main view and on the megamap. Boxes,
+  hotkeys, squads and filters no longer pick up an unfinished lab, and a hotkey
+  or squad selection drops one that was clicked before.
+
+  A unit being built inside a lab can no longer be selected or given orders. It
+  takes the lab's rally orders and settings when it is finished. A box over a
+  producing lab selects the lab alone and shows its build menu.
+
+  Buildings that stockpile missiles or can cloak, such as nuclear silos,
+  anti-nukes and cloakable reactors, can't be selected until they are finished.
+
+- Units that keep their sight while under construction (NanoframeSight)
+
+  Where units under construction give no sight, a unit type can opt out with a
+  key in the [UNITINFO] section of its FBI:
+
+    NanoframeSight=1;
+
+  Any value other than 0 lets that unit type see, map and leave a death eye
+  while it is under construction, as in the original game.  The default is 0,
+  and units without the key are unaffected.  The key does nothing in builds
+  where units under construction already give sight.
+
+  It is meant for units that are never finished on purpose and exist to give
+  sight, such as Escalation's Commander Hack (XHACK) and Maximum Intel (XOMNI).
+  The mod's own FBI files must set the key; until they do, nothing changes.
+
+  Each player's game works out sight for itself, so a player on an older
+  release gets no sight from these units.  For fair play, everyone in a game
+  should use the same release.
 
 - COB script interpreter
   Every unit's COB scripts run on TADR's own interpreter. Results are the

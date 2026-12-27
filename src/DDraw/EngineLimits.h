@@ -11,4 +11,5 @@ namespace EngineLimits
 	void Uninstall();
 	void AbortIfInstallFailed();
 	bool IsInstalled();
+	const void* ExplosionPool();
 }

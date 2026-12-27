@@ -7,6 +7,7 @@
 #include "ChatHijackIds.h"
 #include "GameTickHook.h"
 #include "PacketChatRouter.h"
+#include "PeerMessageChecks.h"
 #include "ShareGuard.h"
 #include "VoteReject.h"
 #include "hook/hook.h"
@@ -134,6 +135,8 @@ struct Election {
     int      lastChange  = 0;
     int      nextSample  = 0;
     std::set<unsigned> excluded;   // won, then went silent
+    std::set<unsigned> announcers; // peers whose '.take' of this target was seen
+    bool     targetWasSilent = false; // this machine, too, had stopped hearing the target
 };
 
 std::map<unsigned, Election> g_elections;      // keyed by target dpid
@@ -256,6 +259,16 @@ bool AlliedForTake(TAdynmemStruct* ta, PlayerStruct* me, PlayerStruct* other)
     return me->AllyFlagAry[theirs] != 0 && other->AllyFlagAry[mine] != 0;
 }
 
+// How long ago a player was last heard. WallTick, not SimTick: LastMsgTimeStamp is written in
+// GameRunSec units. Same shape as VoteReject::CanCastVote / TA's CheckForDroppedPlayers, including
+// the max() against GameTimeSec so a timestamp left over from before the game started cannot read
+// as "silent for hours".
+int QuietTicks(const PlayerStruct* p)
+{
+    const int gameTimeSec = *(int*)0x00512c7c;
+    return WallTick() - (p->LastMsgTimeStamp < gameTimeSec ? gameTimeSec : p->LastMsgTimeStamp);
+}
+
 // The precondition that matters is not "silent for a while" but "TA is about to
 // destroy these units" — a pending or completed timeout reject. Silence is the
 // fallback for paths that never raise a vote.
@@ -272,14 +285,15 @@ bool IsPendingRejection(PlayerStruct* target)
             if (v.targetDpid == (unsigned)target->DirectPlayID && v.rejectMask == 6)
                 return true;
     }
-    // WallTick, not SimTick: LastMsgTimeStamp is written in GameRunSec units.
-    // Same shape as VoteReject::CanCastVote / TA's CheckForDroppedPlayers,
-    // including the max() against GameTimeSec so a timestamp left over from
-    // before the game started cannot read as "silent for hours".
-    int ts = target->LastMsgTimeStamp;
-    const int gameTimeSec = *(int*)0x00512c7c;
-    if (ts < gameTimeSec) ts = gameTimeSec;
-    return (WallTick() - ts) > kSilenceTicks;
+    return QuietTicks(target) > kSilenceTicks;
+}
+
+// Whether this machine has stopped hearing the target. Asked when a peer first claims or takes him:
+// later the take's own gives, which carry the target's dpid, make him look alive again. The bound is
+// the longest gap of a healthy connection (kQuietTicks), well under the 30 s that a claimant waits.
+bool IsSilentHere(PlayerStruct* target)
+{
+    return target && target != LocalPlayer() && QuietTicks(target) >= kQuietTicks;
 }
 
 // Full verdict for one candidate target. reason[] is filled on refusal.
@@ -303,11 +317,7 @@ bool MayTake(PlayerStruct* target, char* reason, size_t reasonSize)
 
     if (!IsPendingRejection(target))
     {
-        int quietFrom = target->LastMsgTimeStamp;
-        const int gameTimeSec = *(int*)0x00512c7c;
-        if (quietFrom < gameTimeSec) quietFrom = gameTimeSec;
-        const int quiet = WallTick() - quietFrom;      // wall: see IsPendingRejection
-        const int left  = (kSilenceTicks - quiet + kTicksPerSecond - 1) / kTicksPerSecond;
+        const int left = (kSilenceTicks - QuietTicks(target) + kTicksPerSecond - 1) / kTicksPerSecond;
         _snprintf(reason, reasonSize - 1,
                   "Cannot take %s: still connected%s.", who,
                   left > 0 && left <= 60 ? " (wait a little longer)" : "");
@@ -463,10 +473,7 @@ bool ClaimantIsGone(unsigned dpid)
     if (!ta) return false;
     if (!p || !p->PlayerActive || p->DirectPlayID == 0) return true;
 
-    int ts = p->LastMsgTimeStamp;
-    const int gameTimeSec = *(int*)0x00512c7c;
-    if (ts < gameTimeSec) ts = gameTimeSec;
-    return (WallTick() - ts) > (int)(ta->NetworkDropoutTimeoutSec * 30);
+    return QuietTicks(p) > (int)(ta->NetworkDropoutTimeoutSec * 30);
 }
 
 // The walk has finished once the target's block stops changing. Watch the
@@ -615,6 +622,9 @@ void ResolveElections()
             {
                 // Still connected, just slow. Keep waiting rather than guessing.
                 e.graceTick = now + kGraceTicks;
+                // The target talks again and nobody has taken him: a Complete about him needs a new claim.
+                PlayerStruct* target = FindPlayerByDPID(targetDpid);
+                if (target && !IsSilentHere(target)) e.targetWasSilent = false;
                 if (!e.graceLogged)
                 {
                     e.graceLogged = true;
@@ -784,9 +794,47 @@ void OnClaimPacket(unsigned fromDpid, const void* buf)
     const TakeClaimMessage* msg = reinterpret_cast<const TakeClaimMessage*>(buf);
     if (!msg || msg->size != sizeof(TakeClaimMessage)) return;
 
+    // Clients claim for their human only, and never his own units (MayTake). The target may be gone by
+    // the time the take is complete; his vote row still has to close.
+    PlayerStruct* sender = FindPlayerByDPID(fromDpid);
+    PlayerStruct* target = FindPlayerByDPID(msg->targetDpid);
+    if (!sender || sender == target || !sender->PlayerInfo
+        || GetInferredPlayerType(sender) == Player_RemoteAI
+        || (!target && msg->command != TakeClaimCommand::Complete))
+    {
+        static bool logged = false;
+        if (!logged)
+            IDDrawSurface::OutptFmtTxt("[TakeClaim] ignoring command %d from %08x for %08x (said once)",
+                                       (int)msg->command, fromDpid, msg->targetDpid);
+        logged = true;
+        return;
+    }
+
     if (msg->command == TakeClaimCommand::Complete)
     {
-        Election& e  = g_elections[msg->targetDpid];
+        auto it = g_elections.find(msg->targetDpid);
+        bool announced = false;
+        if (it != g_elections.end())
+        {
+            announced = it->second.announcers.count(fromDpid) != 0;
+            for (const auto& c : it->second.claims)
+                announced = announced || c.dpid == fromDpid;
+        }
+        if (!PeerMessage::MayRejectAfterTake(target == LocalPlayer(), announced,
+                                             it != g_elections.end() && it->second.targetWasSilent))
+        {
+            // The taker rejects the target himself, and that reaches every client; a target that is
+            // really gone also still has his timeout vote here. So nothing is lost by not joining in.
+            static bool logged = false;
+            if (!logged)
+                IDDrawSurface::OutptFmtTxt(
+                    "[TakeClaim] %08x says it finished taking %08x, which nothing here bears out;"
+                    " not rejecting (said once)", fromDpid, msg->targetDpid);
+            logged = true;
+            return;
+        }
+
+        Election& e  = it->second;
         e.resolved   = true;
         e.executed   = true;
         e.awaitDrain = false;
@@ -833,7 +881,33 @@ void OnClaimPacket(unsigned fromDpid, const void* buf)
 
     IDDrawSurface::OutptFmtTxt("[TakeClaim] claim received from %08x for %08x at tick %d",
                                fromDpid, msg->targetDpid, tick);
+    if (IsSilentHere(target)) g_elections[msg->targetDpid].targetWasSilent = true;
     RecordClaim(msg->targetDpid, fromDpid, tick, msg->includeCom != 0);
+}
+
+// A peer said in chat that it takes this target's units. Standing down is always right, since taking
+// them twice cannot be undone; holding the target's timeout vote open is only right if he is gone.
+void NoteRemoteTake(unsigned fromDpid, PlayerStruct* target, const char* how)
+{
+    const unsigned targetDpid = (unsigned)target->DirectPlayID;
+    Election& e  = g_elections[targetDpid];
+    const bool wasOpen = !e.executed;
+    e.resolved   = true;
+    e.executed   = true;
+    // Longer than the taker's kCompleteBackstop, so that his Complete still finds the election.
+    e.retireTick = SimTick() + kElectionKeepTicks + kGraceTicks;
+    e.announcers.insert(fromDpid);
+    if (IsSilentHere(target)) e.targetWasSilent = true;
+    if (wasOpen)
+        IDDrawSurface::OutptFmtTxt("[TakeClaim] %08x %s %s; standing down",
+                                   fromDpid, how, target->Name[0] ? target->Name : "?");
+    // NOT CancelTimeoutVote: cancelling here is what made the taker's dialog vanish while the player
+    // stayed unrejected. Hold the row open until the taker's Complete arrives.
+    if (e.targetWasSilent)
+    {
+        PlayerStruct* taker = FindPlayerByDPID(fromDpid);
+        NoteTake(targetDpid, taker ? taker->Name : "An ally");
+    }
 }
 
 // Watch chat for the winner's '.take <name>' and for '.give <me>' grants.
@@ -855,23 +929,7 @@ void OnIncomingChat(unsigned fromDpid, const char* text)
         PlayerStruct* target = nullptr;
         bool ambiguous = false;
         if (!arg.empty()) target = ResolvePlayerByName(arg.c_str(), &ambiguous);
-        if (target)
-        {
-            Election& e  = g_elections[(unsigned)target->DirectPlayID];
-            const bool wasOpen = !e.executed;
-            e.resolved   = true;
-            e.executed   = true;
-            e.retireTick = SimTick() + kElectionKeepTicks;
-            if (wasOpen)
-                IDDrawSurface::OutptFmtTxt(
-                    "[TakeClaim] %08x executed a take of %s; standing down",
-                    fromDpid, target->Name[0] ? target->Name : "?");
-            // NOT CancelTimeoutVote: cancelling here is what made the taker's
-            // dialog vanish while the player stayed unrejected. Hold the row
-            // open until the taker's Complete arrives.
-            PlayerStruct* taker = FindPlayerByDPID(fromDpid);
-            NoteTake((unsigned)target->DirectPlayID, taker ? taker->Name : "An ally");
-        }
+        if (target) NoteRemoteTake(fromDpid, target, "executed a take of");
         return;
     }
 
@@ -888,21 +946,7 @@ void OnIncomingChat(unsigned fromDpid, const char* text)
             std::string victim(tk + 8, text + len - 7);
             bool amb = false;
             PlayerStruct* target = ResolvePlayerByName(victim.c_str(), &amb);
-            if (target)
-            {
-                Election& e  = g_elections[(unsigned)target->DirectPlayID];
-                const bool wasOpen = !e.executed;
-                e.resolved   = true;
-                e.executed   = true;
-                e.retireTick = SimTick() + kElectionKeepTicks;
-                if (wasOpen)
-                {
-                    IDDrawSurface::OutptFmtTxt(
-                        "[TakeClaim] accept seen for %s; standing down", target->Name);
-                    PlayerStruct* taker = FindPlayerByDPID(fromDpid);
-                    NoteTake((unsigned)target->DirectPlayID, taker ? taker->Name : "An ally");
-                }
-            }
+            if (target) NoteRemoteTake(fromDpid, target, "is taking the units of");
             return;
         }
     }

@@ -158,7 +158,8 @@ private:
 	bool DisableDeInterlace;
 	LPDIRECTDRAWPALETTE Palette;
 	void DeInterlace();
-	void CreateFileName(char *Buff, int Num);
+	void CreateFileName(char *Buff, size_t BuffSize, int Num);
+	void SaveScreenShotNow(bool waitUnlock);
 
 	void AddtionInit (void);
 	void AddtionRelease (void);

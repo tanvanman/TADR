@@ -171,6 +171,8 @@ int __stdcall LogGamePathProc2(PInlineX86StackBuffer X86StrackBuffer)
 }
 #pragma code_seg(pop)
 
+static const int REPLY_UNTIL = 15 * 30;		// no reply is sent from this game time on
+
 unsigned int ChallengeResponseUpdateAddr = 0x4954b7;
 #pragma code_seg(push, CONCAT(".text$", STRINGIFY(RANDOM_CODE_SEG_NEXT)))
 int __stdcall ChallengeResponseUpdateProc(PInlineX86StackBuffer X86StrackBuffer)
@@ -185,6 +187,8 @@ int __stdcall ChallengeResponseUpdateProc(PInlineX86StackBuffer X86StrackBuffer)
 	}
 
 	auto *cr = ChallengeResponse::GetInstance();
+	cr->StartRequestedReplies(taPtr->GameTime);
+
 	if (!cr->HasFeatureMapSnapshot()) {
 		PROFILE_SCOPE("CR.SnapshotFeatureMap");
 		cr->SnapshotFeatureMap();
@@ -210,7 +214,7 @@ int __stdcall ChallengeResponseUpdateProc(PInlineX86StackBuffer X86StrackBuffer)
 		}
 	}
 
-	else if (taPtr->GameTime < 15 * 30)		// until 15 sec
+	else if (taPtr->GameTime < REPLY_UNTIL)		// until 15 sec
 	{
 		PROFILE_SCOPE("CR.SendReplies");
 		// attend to m_challengeResponseReplyQueue
@@ -266,43 +270,14 @@ static void HandleChallengeResponsePacket(unsigned replyDpid, const void* buf)
 	if (!IsChallengeResponseMessage(*msg))
 		return;
 
-	TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
-	IDDrawSurface::OutptFmtTxt("[ChallengeResponse] received msg=%d from dpid=%u(%x) ...", int(msg->command), replyDpid, replyDpid);
+	if (!ChallengeResponse::GetInstance()->AllowVersionReport(msg->command))
+		return;
+	if (msg->command != ChallengeResponseCommand::ChallengeRequest)		// logged when answered
+		IDDrawSurface::OutptFmtTxt("[ChallengeResponse] received msg=%d from dpid=%u(%x) ...", int(msg->command), replyDpid, replyDpid);
 
 	switch (msg->command) {
 	case ChallengeResponseCommand::ChallengeRequest: {
-		unsigned fromDpid = taPtr->Players[taPtr->LocalHumanPlayer_PlayerID].DirectPlayID;
-		ChallengeResponse::GetInstance()->m_challengeResponseReplyQueue.push_back(
-			std::make_shared<ChallengeResponse::ComputeChallengeResponseResult>(fromDpid, replyDpid, msg->data, sizeof(msg->data)));
-		auto reply = ChallengeResponse::GetInstance()->m_challengeResponseReplyQueue.back();
-		InitChallengeResponseMessage(reply->results[0], ChallengeResponseCommand::ChallengeHashReplyModules);
-		InitChallengeResponseMessage(reply->results[1], ChallengeResponseCommand::ChallengeHashReplyGameData);
-
-		// Snapshot UnitDef on the main thread BEFORE detaching so the hash
-		// thread reads pristine values regardless of any rotation swap that
-		// happens to be in flight. Captured under shared_ptr so the lambda
-		// keeps the buffer alive until the hash completes.
-		auto unitDefSnapshot = std::make_shared<std::vector<UnitDefStruct>>();
-		{
-			PROFILE_SCOPE("CR.CaptureUnitDefSnapshot");
-			if (CUnitRotate* rot = CUnitRotate::GetInstance())
-				rot->CaptureUnitDefSnapshot(*unitDefSnapshot);
-		}
-
-#ifdef MULTITHREADED
-		ChallengeResponse::GetInstance()->EnqueueJob([reply, unitDefSnapshot]() {
-#endif
-			ChallengeResponse::GetInstance()->ComputeChallengeResponse(
-				reply->nonse,
-				reply->results[0].data,
-				reply->results[1].data,
-				&reply->ready,
-				&reply->completionMessage,
-				unitDefSnapshot
-			);
-#ifdef MULTITHREADED
-		});
-#endif
+		ChallengeResponse::GetInstance()->RequestReply(replyDpid, msg->data);
 		break;
 	}
 
@@ -607,6 +582,77 @@ void ChallengeResponse::ComputeChallengeResponse(const char* _nonse, char* modul
 }
 #pragma code_seg(pop)
 
+void ChallengeResponse::RequestReply(unsigned dpid, const char* nonce)
+{
+	if (!FindPlayerByDPID(dpid))
+		return;		// nobody to reply to
+	m_requests.DropIf([](unsigned waiting) { return !FindPlayerByDPID(waiting); });
+	m_requests.Request(dpid, nonce);
+}
+
+// Runs on the main thread at every tick, so requests that arrive while this machine still loads wait
+// until there is a game to hash.
+void ChallengeResponse::StartRequestedReplies(int gameTime)
+{
+	if (m_requests.Tick(gameTime))
+		m_challengeResponseReplyQueue.clear();	// the previous game's; a running job keeps its own reference
+	if (gameTime >= REPLY_UNTIL)
+	{
+		m_requests.DropAll();
+		return;
+	}
+	if (!HasFeatureMapSnapshot())
+		return;
+
+	TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
+	const unsigned fromDpid = taPtr->Players[taPtr->LocalHumanPlayer_PlayerID].DirectPlayID;
+	unsigned toDpid;
+	PeerMessage::ChallengeBook::Nonce nonce;
+	std::shared_ptr<std::vector<UnitDefStruct>> unitDefSnapshot;		// one for all: the jobs only read it
+	while (m_requests.Next(toDpid, nonce))
+	{
+		IDDrawSurface::OutptFmtTxt("[ChallengeResponse] answering the request of dpid=%u(%x)", toDpid, toDpid);
+		auto reply = std::make_shared<ComputeChallengeResponseResult>(fromDpid, toDpid, nonce.data(), unsigned(nonce.size()));
+		InitChallengeResponseMessage(reply->results[0], ChallengeResponseCommand::ChallengeHashReplyModules);
+		InitChallengeResponseMessage(reply->results[1], ChallengeResponseCommand::ChallengeHashReplyGameData);
+		m_challengeResponseReplyQueue.push_back(reply);
+
+		// Snapshot UnitDef on the main thread BEFORE detaching so the hash
+		// thread reads pristine values regardless of any rotation swap that
+		// happens to be in flight. Captured under shared_ptr so the lambda
+		// keeps the buffer alive until the hash completes.
+		if (!unitDefSnapshot)
+		{
+			unitDefSnapshot = std::make_shared<std::vector<UnitDefStruct>>();
+			PROFILE_SCOPE("CR.CaptureUnitDefSnapshot");
+			if (CUnitRotate* rot = CUnitRotate::GetInstance())
+				rot->CaptureUnitDefSnapshot(*unitDefSnapshot);
+		}
+
+#ifdef MULTITHREADED
+		EnqueueJob([reply, unitDefSnapshot]() {
+#endif
+			ChallengeResponse::GetInstance()->ComputeChallengeResponse(
+				reply->nonse,
+				reply->results[0].data,
+				reply->results[1].data,
+				&reply->ready,
+				&reply->completionMessage,
+				unitDefSnapshot
+			);
+#ifdef MULTITHREADED
+		});
+#endif
+	}
+}
+
+bool ChallengeResponse::AllowVersionReport(ChallengeResponseCommand command)
+{
+	if (command < ChallengeResponseCommand::TDrawVersionRequest || command > ChallengeResponseCommand::AllVersionRequest)
+		return true;
+	return m_versionReports[int(command)].Allow(GetTickCount(), 1000);
+}
+
 #pragma code_seg(push, CONCAT(".text$", STRINGIFY(RANDOM_CODE_SEG_NEXT)))
 void ChallengeResponse::InitPlayerResponse(unsigned dpid, char *nonse, int len)
 {
@@ -643,6 +689,7 @@ void ChallengeResponse::SetPlayerModulesResponse(unsigned dpid, const char* hash
 	if (m_responses.count(dpid) == 0u)
 	{
 		IDDrawSurface::OutptFmtTxt("[SetPlayerModulesResponse] response not initialised for dpid=%u(%x)!", dpid, dpid);
+		return;		// we asked him nothing, so there is nothing to compare it with
 	}
 	auto& r = m_responses[dpid];
 	r.modulesResponseReceived = true;
@@ -656,6 +703,7 @@ void ChallengeResponse::SetPlayerGameDataResponse(unsigned dpid, const char* has
 	if (m_responses.count(dpid) == 0u)
 	{
 		IDDrawSurface::OutptFmtTxt("[SetPlayerGameDataResponse] response not initialised for dpid=%u(%x)!", dpid, dpid);
+		return;		// we asked him nothing, so there is nothing to compare it with
 	}
 	auto& r = m_responses[dpid];
 	r.gameDataResponseReceived = true;
@@ -906,7 +954,9 @@ std::vector<std::string> ChallengeResponse::GetModulePaths()
 		DWORD needed;
 		if (EnumProcessModules(processHandle, modules, sizeof(modules), &needed)) {
 			TCHAR processPath[MAX_PATH];
-			if (GetModuleFileNameEx(processHandle, nullptr, processPath, MAX_PATH)) {
+			// Ask for the exe by its module handle, not nullptr: nullptr yields the resolved path
+			// (subst drives, links), which then matches none of the dll paths below.
+			if (GetModuleFileNameEx(processHandle, GetModuleHandle(NULL), processPath, MAX_PATH)) {
 				std::string currentProcessPath(processPath);
 				std::string currentProcessDirectory = currentProcessPath.substr(0, currentProcessPath.find_last_of("\\"));
 				for (DWORD i = 0; i < (needed / sizeof(HMODULE)); i++) {
@@ -1449,6 +1499,16 @@ std::pair<unsigned, std::string> ChallengeResponse::GetGp3Crc()
 		std::sprintf(buf, format, version);
 		filename = buf;
 
+		// Peers ask for this too: read the whole file again only when it has changed.
+		static WIN32_FILE_ATTRIBUTE_DATA lastRead = {};
+		static unsigned lastCrc = 0;
+		WIN32_FILE_ATTRIBUTE_DATA now = {};
+		const bool known = GetFileAttributesExA(buf, GetFileExInfoStandard, &now) != 0;
+		if (known && lastRead.nFileSizeLow == now.nFileSizeLow && lastRead.nFileSizeHigh == now.nFileSizeHigh &&
+			CompareFileTime(&lastRead.ftLastWriteTime, &now.ftLastWriteTime) == 0) {
+			return std::make_pair(lastCrc, filename);
+		}
+
 		std::ifstream file(buf, std::ios::binary);
 		if (file.is_open()) {
 			file.seekg(0, std::ios::end);
@@ -1458,6 +1518,10 @@ std::pair<unsigned, std::string> ChallengeResponse::GetGp3Crc()
 			std::vector<unsigned char> bytes(fileSize);
 			if (file.read(reinterpret_cast<char*>(bytes.data()), fileSize)) {
 				crc = m_crc.FullCRC(bytes.data(), fileSize);
+				if (known) {
+					lastRead = now;
+					lastCrc = crc;
+				}
 			}
 		}
 	}

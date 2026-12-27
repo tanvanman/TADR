@@ -306,16 +306,19 @@ static void write_items(JOUT* out, const GUI2IDControl* g)
 
    GUIGADGET_SetListText takes a fifth argument — a u8 array, one byte per item,
    stored at +0xD6 with attribs bit 0x800 set (0x4A33A8). The restriction screen
-   stores its own block there without that bit (0x44C899, 0x44C8B7). It writes
-   a row's byte, 0 or 1 (0x44BF79, 0x44C076, 0x44C2D0), then ORs 2 into it
-   (0x44BFB8, 0x44C30A). The drawing path writes the rows it shows (top +0xBC
-   plus the row, 0x44BF4C..0x44BFB8), and 0x44C220 every row whose unit it
-   matches, so a row neither shown nor matched holds what the allocator left
-   there (MEASURED, OTA on Windows). No reader tests 0x800: a list of text reads the
-   pointer when it is non-NULL and draws a row grey when its byte is exactly 1
-   (0x4A1DFF); a list of pictures reads it without a test and draws a row grey
-   when bit 0 is set (0x4A21F4, 0x4A21FD). A grey row can be selected all the
-   same: the list box reads the flags nowhere but in its drawing. */
+   stores its own block there without that bit (0x44C899, 0x44C8B7), a byte per
+   row, from the row's 0x62-byte record in the table at 0x5129B4. Its drawing
+   path writes the rows it shows (top +0xBC plus the row, 0x44BF4C): bit 0 when
+   the record holds 0 at +0x5E (0x44BF79), then bit 1 when it holds 0 at +0x5A
+   (0x44BFB8). 0x44BFD0 writes rows from the top with bit 0 alone, set as well
+   when 0x457A50 returns 0 (0x44C076). 0x44C220 stores the values it is given
+   at +0x5E and +0x5A of every row whose unit matches, and sets both bits from
+   them (0x44C2D0, 0x44C30A). A row none of them wrote holds what the allocator
+   left there (MEASURED, OTA on Windows). No reader tests 0x800: a list of text
+   reads the pointer when it is non-NULL and draws a row grey when its byte is
+   exactly 1 (0x4A1DFF); a list of pictures reads it without a test and draws a
+   row grey when bit 0 is set (0x4A21F4, 0x4A21FD). A grey row can be selected
+   all the same: the list box reads the flags nowhere but in its drawing. */
 static void write_itemflags(JOUT* out, const GUI2IDControl* g)
 {
     const unsigned char* flags = g->itemflags;

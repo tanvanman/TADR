@@ -2,6 +2,7 @@
 #include "VoteDialog.h"
 #include "ChatHijackIds.h"
 #include "PacketChatRouter.h"
+#include "PeerMessageChecks.h"
 #include "HudNotifications.h"
 #include "iddrawsurface.h"
 #include "tafunctions.h"
@@ -96,6 +97,23 @@ void VoteReject::HandleVoteRejectPacket(unsigned fromDpid, const void* buf)
 	const VoteRejectMessage* msg = (const VoteRejectMessage*)buf;
 	if (!msg || !IsVoteRejectMessage(*msg))
 		return;
+
+	// Clients vote for their human only (BroadcastMsg), propose to reject players in the game, and give
+	// one of two reasons. A computer player's ID is as good a source to the network, but has no vote.
+	// Votes about a player who has just left still count: they close his row.
+	PlayerStruct* voter = FindPlayerByDPID(fromDpid);
+	if (!voter || !voter->PlayerInfo || GetInferredPlayerType(voter) == Player_RemoteAI
+		|| (msg->command == VoteRejectCommand::ProposeVote
+			&& FindSlotByDpid(*(TAdynmemStruct**)0x00511de8, msg->targetDpid) < 0)
+		|| !PeerMessage::IsRejectReason(msg->rejectMask))
+	{
+		static bool logged = false;
+		if (!logged)
+			IDDrawSurface::OutptFmtTxt("[VoteReject] ignoring command %d from dpid=%u for dpid=%u mask=%d (said once)",
+				(int)msg->command, fromDpid, msg->targetDpid, (int)msg->rejectMask);
+		logged = true;
+		return;
+	}
 	VoteReject::GetInstance()->OnReceive(fromDpid, *msg);
 }
 

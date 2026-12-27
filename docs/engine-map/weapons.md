@@ -1620,7 +1620,7 @@ fire state, `+0x110` bits 20–21: at reload 0 its gates are `0x49AA80` and, for
   `Weapons\*.tdf` (`0x42E371`), and gives every section of every file to `0x42E440`, which takes
   the slot from the section's `ID` (`0x42E463`, default −1), copies the section's name into the
   slot's first bytes with no bound (`0x42E490..0x42E4A9`) and its `name` into `+0x20`
-  (`0x42E4B1`, 0x40 bytes). A later section with the same `ID` overwrites an earlier one. Nothing
+  (`0x42E4B1`, 0x40 bytes, `""` when the key is missing, `0x5119B8`). So a name of exactly 32 characters keeps its terminator only when there is no `name` key, and a longer one runs on into the description, past it from 96 characters and past the `0x115`-byte slot from 277; `WEAPONS_Name2Ptr 0x49E5B0` compares a unit's name with each slot's whole string (`0x4F8A70`, every `0x115` bytes from `main+0x2CF3`), so only those up to 32 characters, with an empty description for 32, are ever found [DISASSEMBLED 2026-12-22; MEASURED 2026-12-22, OTA: a 32-character weapon with no `name` was the Peewee's `weapon1`, and `NOWEAPON` when cut to 31]. A later section with the same `ID` overwrites an earlier one. Nothing
   else fills the table, so the shell holds none until a level has loaded: **MEASURED
   2026-10-02** on retail, at the main menu of a fresh start, every one of the 256 names at
   `main+0x2CF3` was empty.
@@ -1640,8 +1640,20 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   pointer is at hand). The aim script's name is `[n*4+0x509688]` (`0x49E370`). The query names are
   the strings at `0x505284`, `0x505274`, `0x505264` (`QueryPrimary`, `QuerySecondary`,
   `QueryTertiary`) and the aim-from names those at `0x5052B8`, `0x5052A4`, `0x505294`
-  (`AimFromPrimary`, `AimFromSecondary`, `AimFromTertiary`). The setup scales the height of the
-  muzzle over the aim-from piece by the double at `0x4FDA98`, 1.25, into slot `+0x10`.
+  (`AimFromPrimary`, `AimFromSecondary`, `AimFromTertiary`). The setup scales how far the
+  muzzle lies from the aim-from piece along the map's z (`0x49E0FB..0x49E105`, the third dword of
+  each point) by the double at `0x4FDA98`, 1.25, into slot `+0x10`.
+- **A `dropped` weapon has no launcher and starts no fire script.** Its fire function `0x49DD60` and the
+  receiver's branch for it (`0x49D49D..0x49D544`) make the projectile themselves, by calls of
+  `0x49C740` at `0x49DDE0` and `0x49D4FC`; the other kinds go through `0x49C9C0`, `0x49CC20` or
+  `0x49CDE0`. In all of them `0x49C740` finds the slot by the weapon, among slots 0 to 2
+  (`0x49C801..0x49C826`), and when none has it asks for the muzzle piece of index 3. So a fourth
+  slot's own piece has to be put into the projectile (`+0x62`) after the call, and in the dropped
+  kind's two places too [DISASSEMBLED 2026-12-25; the bytes there are the same in the exes of OTA, ProTA,
+  Escalation, Total Mayhem, TA Zero and Twilight]. None of OTA's four dropped weapons is a burst.
+  Both places read the shooter's speed through its mover (`0x49DDF3..0x49DDF5`, `0x49D50F..0x49D512`)
+  without a test, and a building has none: one that drops a weapon crashes the game, from any slot
+  [MEASURED 2026-12-25, a light laser tower with one in `Weapon5`, OTA under Wine].
 - **Reach `0x49AA80` and can-engage `0x49ABB0` use the slot's number once**, to fetch the weapon
   (`0x49AAA8 mov ebx,[edx+ecx*4+0x10]`; `0x49ABC6 shl ecx,3; sub ecx,eax; mov edi,[esi+ecx*4+0x10]`),
   and so does the target finder `0x40B7B0` (`0x40B965..0x40B96E`), which also takes the type's
@@ -1716,6 +1728,35 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   will at a fusion plant, saved and loaded in a game started afresh: all six came back
   "aiming, not aimed" and none fired in the 200 ticks watched, the targets' health unchanged; the
   same with a DLL that has no `ExtraWeapons`. A new order to another point starts them again.
+- **Orders that take targets away count to three by hand** [DISASSEMBLED 2026-12-23], through
+  `0x48A0F0(unit, k)` for k = 0, 1, 2: the fire order `0x403100` for hold and return fire, only of a
+  slot with state bit 4 (`0x403135..0x403150`); Stop `0x401C20` (`0x401C2C..0x401C43`); paralysis,
+  after its `0x4898B0(unit, 3)` (`0x402D4F..0x402D5F`); the order controller on event `0x10000`
+  (`0x43B84B..0x43B85D`). **MEASURED**: a tower with eight lasers and only these loops, told to hold
+  its fire, went on with weapons 4 to 8.
+- **A guard's own weapons answer only when it takes no attack order** [DISASSEMBLED + MEASURED
+  2026-12-23]. Follow_Ground and VTOL_Follow first ask the reaction attack `0x43B1F0` with its third
+  argument 1, which passes over the hold-position and hold-fire tests (`0x43B211..0x43B235`); it
+  refuses when the resolver has no attack for the type. Only then do the loops at `0x406424` and
+  `0x40FDCA` give slots 0 to 2 the attacker, unless a slot is held, waits for its order
+  (`commandfire`), or has a target it can engage and that is not in its bad-target mask. A Peewee on
+  return fire took the order, with weapon 1 alone; one made with `canattack=0` took the loop.
+- **One slot out of reach ends an attack on ground for the unit.** AutoAim posts event `0x1000` for
+  any slot that is loaded and cannot reach its point; the order waits on `0x1C00` (`0x4039C7`) and its
+  step 2 frees every slot (`0x4038E2`), then ends for a unit without a mover (`0x4038FF..0x403960`).
+  Event `0x800`, a `commandfire` shot, ends it at once (`0x4038A7`).
+- **A burst's rounds leave from the piece at projectile `+0x62`** (`0x49B7D6..0x49B7E1`, through
+  `0x43E240`). `0x49C740` sets it when the projectile is made: it looks for the weapon record among the
+  unit's slots 0 to 2 by pointer (`0x49C801..0x49C826`) and asks `0x43E1E0` for that slot's Query piece,
+  so two slots with the same weapon give the first one's, and none of the three gives index 3.
+  At the launchers' fire-script site the projectile is in `esi` (`0x49CB86`, `0x49CD41`) or `edi` (`0x49CF65`).
+- **A Query script needs a free thread too.** `0x4B0BC0` returns 1 when it ran and 0 when it did not,
+  its outputs untouched: no such name, or none of the eight records at script `+0x1C`, `0xA4` apart, has a
+  first dword of 0 (`0x4B08D2..0x4B08E8`). The engine's callers drop the answer, so the piece stays
+  the 0 they put there, the unit's first piece. **MEASURED**: a tower with sixteen lasers was refused
+  1776 times in one scene.
+- **A bad target is a second choice, not a refusal**: the finder keeps the best of each kind and
+  returns the other only when there is no better (`0x40BA0E..0x40BA2D`, `0x40BA4D..0x40BA6F`).
 - **A type needs one of its three weapons to attack.** The FBI loader clears bit 16 of the type's
   `+0x241` when `weapon1`, `weapon2` and `weapon3` (`+0x1EE`, `+0x1F2`, `+0x1F6`) are all the
   null record (`0x42CEF2..0x42CF12`).
@@ -1764,6 +1805,14 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   (`u16 main+0x2CBA`, `0x495780`, gated on `main+0x3923B` bit 1, which also sets `+0x110` bit 14
   and zeroes `+0xF0`); a fresh unit reads 10 there, so its first hit already alerts, attacker or
   not. The call is `0x47F850(victim, 2, 0)` at `0x4071D8`.
+  **Retaliation puts every idle slot on the one attacker** (the loop `0x407110..0x4071AA`,
+  DISASSEMBLED 2026-12-23): slots 0 to 2 in turn, a slot with state bits 1 and 4 (`0x407112`,
+  `0x407116`) that can engage the attacker (`0x407125`), whose weapon lacks flag bit 26
+  (`0x407137`), and which has no target it can engage outside its bad-target mask
+  (`0x407141..0x407186`), is given the attacker (`0x48A060`). MEASURED: a unit with eight lasers in
+  slots 1 and 3 to 9 that did the same, under the fire of 500 Fleas, held one target in all eight
+  at every sample and killed 44; with the slots from 3 on asking the finder `0x40B7B0` first, 7 to 9
+  targets and 142 killed.
 - **`0x47F850(unit, index, text)`**, `ret 0xC`: requires the unit off screen (`0x48BCB0` over the
   on-screen list `main+0x1435F`, count `+0x14367`), owned by `main+0x2A43`, `+0x110` bit 28 set and
   bit 14 clear; then `0x47FAD0` on the queue `[0x51E68C]`. The queue: 8 entries of 17 bytes

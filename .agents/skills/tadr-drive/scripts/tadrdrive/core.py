@@ -94,7 +94,7 @@ TA_KEY = r"Software\Cavedog Entertainment\Total Annihilation"
 # from it, under the name the exe reads (ini_name); `options` the file whose [Preferences]
 # UnitLimit the game reads; `archive` the archive a mod's Patch Loader mounts ahead of the exe's
 # own patterns; `dll` and `recorder` the names the exe imports TADR's two DLLs by, `recorder_src`
-# the recorder's name in the checkout's src/Recorder/dist/<config>/ where it differs;
+# the recorder's name in the checkout's prebuilt/recorder/<config>/ where it differs;
 # `packed_maps` a game that lists only the maps in its archives, so a scenario's map goes into an
 # archive of its own; `units_section` the map section its parser (0x436C30) reads
 # a map's units from, which is its unit folder's name; `marker` a file whose presence names the mod.
@@ -167,7 +167,7 @@ def build_paths(checkout: Path, config: str, mod: dict) -> dict:
     dd = checkout / "src" / "DDraw"
     return {"dll": dd / "Public" / f"{config}-tadr_debug_pipe" / "tdraw.dll",
             "relay": dd / "Release" / "tadrpipe" / "tadrpipe.exe",
-            "recorder": checkout / "src" / "Recorder" / "dist" / config / mod.get("recorder_src", mod["recorder"]),
+            "recorder": checkout / "prebuilt" / "recorder" / config / mod.get("recorder_src", mod["recorder"]),
             "ini": dd / "totala.ini"}
 
 
