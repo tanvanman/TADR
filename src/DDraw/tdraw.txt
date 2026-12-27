@@ -103,7 +103,6 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     y      n      n
   built-in display backend and Vulkan hardware renderer       y     n     n      n     y      n      n
-  Straighter paths for groups (up to 200 units at once)       n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -157,6 +156,11 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.27.3
+- Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (thanks tanvanman)
+- PATHFIND_QUIET_200_ENABLE is retired (it was 1 in Escalation and 0 in the other six); its rule is now always part of
+  FAST_PATHFINDER_ENABLE, which is 1 in all seven.
 
 *2026.12.27.2
 - A unit can have up to sixteen weapons, for mods that turn it on (thanks Code-Herder; see NEW FEATURES IN DETAIL)
