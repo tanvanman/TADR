@@ -38,6 +38,7 @@ struct UnitStruct;
 struct UnitWeaponSlot;
 struct WeaponStruct;
 struct UgUnit;
+struct UgMenuValue;
 
 namespace LuaUnits
 {
@@ -102,6 +103,9 @@ namespace LuaUnits
 	enum { EXTENSION_PART = 1, EXTENSION_TARGETABLE = 2 };
 	int Extension(const UnitStruct* unit);
 	int AimsAt(UnitStruct* unit, const WeaponStruct* weapon);
+
+	// The player's press in the unit's menu: script:Menu is told at the unit's next tick.
+	bool MenuPress(UnitStruct* unit, const UgMenuValue& pressed);
 
 	// For LuaDrones:
 	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua

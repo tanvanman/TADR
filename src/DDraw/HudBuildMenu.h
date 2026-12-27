@@ -31,6 +31,9 @@ namespace HudBuildMenu
 	// something, or there is no such choice.
 	bool HasOrdersPage();
 	void KeepOrders(bool on);
+	// What a Lua unit script shows of its unit there (self:SetMenu), and the player's press (script:Menu).
+	int UnitMenu(WgUnitValue* out, int max);
+	int UnitMenuPress(const WgUnitValue* pressed);
 	void GameEnded();
 }
 #endif

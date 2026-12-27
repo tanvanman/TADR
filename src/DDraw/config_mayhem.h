@@ -275,7 +275,8 @@
 // and, in single-player games, a panel to change and debug them (Ctrl+F3). 1 alone changes nothing on
 // the screen: the widgets are files from the mod's archives, or the player's own in single-player
 // games, and the sidebar is off until the mod's .ini or the player turns it on.
-#define LUA_WIDGETS_ENABLE 0
+// On here: Total Mayhem is getting units with a menu that a widget draws.
+#define LUA_WIDGETS_ENABLE 1
 
 // Unit scripts in Lua (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua runs that
 // file in place of its NAME.cob. It decides what units do, so every player needs the same build, the

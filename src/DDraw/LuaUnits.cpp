@@ -516,10 +516,13 @@ namespace
 	// again before that is not sent late over the newer one.
 	struct Held { const Unit* unit; int player; std::vector<unsigned char> bytes; };
 	std::vector<Held> s_held;
+	struct Press { Unit* unit; UgMenuValue value; };
+	std::vector<Press> s_presses;      // of the units' menus, each until its unit's next tick
 
 	void Unhold(const Unit* u)
 	{
 		s_held.erase(std::remove_if(s_held.begin(), s_held.end(), [u](const Held& h) { return h.unit == u; }), s_held.end());
+		s_presses.erase(std::remove_if(s_presses.begin(), s_presses.end(), [u](const Press& p) { return p.unit == u; }), s_presses.end());
 	}
 
 	void UG Send(void* u, const unsigned char* bytes, int size)
@@ -3297,6 +3300,14 @@ UgUnit* LuaUnits::HostOf(const UnitStruct* unit)
 	const Unit* u = LuaOf(unit);
 	return u ? u->host : NULL;
 }
+bool LuaUnits::MenuPress(UnitStruct* unit, const UgMenuValue& pressed)
+{
+	Unit* u = LuaOf(unit);
+	if (!u || !Mine(u) || s_presses.size() >= 64)
+		return false;
+	s_presses.push_back({ u, pressed });
+	return true;
+}
 int LuaUnits::BuiltBy(int unit) { return s_builtBy[(uint16_t)unit]; }
 int LuaUnits::SetDown(UnitStruct* unit, int other, const double* xz, char* why)
 {
@@ -3312,6 +3323,18 @@ int LuaUnits::Step(const UnitStruct* unit, int axis)
 
 void LuaUnits::Tick(Unit* u)
 {
+	for (size_t i = 0; i < s_presses.size(); )
+	{
+		if (s_presses[i].unit != u)
+		{
+			i++;
+			continue;
+		}
+		const UgMenuValue v = s_presses[i].value;
+		s_presses.erase(s_presses.begin() + i);
+		if (UnitOf(u))
+			UgHostMenuPress(u->host, &v);
+	}
 	if (!u->ticked)
 	{
 		u->ticked = true;

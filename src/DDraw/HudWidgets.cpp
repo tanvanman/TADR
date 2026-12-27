@@ -740,10 +740,13 @@ namespace
 			HudBuildMenu::KeepOrders(on != 0);
 	}
 
+	int WG UnitMenu(WgUnitValue* out, int max_) { return Panel() ? HudBuildMenu::UnitMenu(out, max_) : 0; }
+	int WG UnitMenuPress(const WgUnitValue* v) { return Panel() ? HudBuildMenu::UnitMenuPress(v) : 0; }
+
 	const WgGame GAME = { Log, ReadFileOf, ReleaseFile, LoadedGaf, ListWidgets, LoadSaved, SaveValue, GameTime, Paused, Resources, Players,
 		UnitUnderMouse, FeatureUnderMouse, UnitArea, SelectedUnits, UnitInfoOf, InfoCount, InfoAt, TypeBuilds, UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton,
 		MinimapPixels, MegamapPixels, CameraBox, MousePosition, OriginalArea,
-		BuildMenu, PressMenu, HasOrders, KeepOrders };
+		BuildMenu, PressMenu, HasOrders, KeepOrders, UnitMenu, UnitMenuPress };
 
 	// ------------------------------------------------------------------------ keys
 

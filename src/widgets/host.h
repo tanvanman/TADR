@@ -77,6 +77,11 @@ typedef struct WgButton
 	char name[20], text[64], help[128], unit[32];
 } WgButton;
 
+/* A value of the selected unit's menu, which its Lua script set (self:SetMenu). */
+enum { WG_UNIT_MENU = 64 };
+enum { WG_VALUE_FALSE, WG_VALUE_TRUE, WG_VALUE_NUMBER, WG_VALUE_TEXT };
+typedef struct WgUnitValue { char name[32]; int is; double number; char text[33]; } WgUnitValue;
+
 typedef struct WgPixels { const unsigned char *bits; int pitch, w, h; } WgPixels;
 
 typedef struct WgRect { int x, y, w, h; } WgRect;
@@ -127,6 +132,9 @@ typedef struct WgGame
 	void (WG *pressMenu)(int id, int right);                        /* as pressButton */
 	int (WG *hasOrders)(void);                                      /* TA's panel can stay on the orders */
 	void (WG *keepOrders)(int on);                                  /* with every frame */
+	/* the menu of the one selected unit, the player's own; how many values, 0 also when it has none */
+	int (WG *unitMenu)(WgUnitValue *out, int max);
+	int (WG *unitMenuPress)(const WgUnitValue *pressed);            /* only ever under a real key or click. 1: the unit's script is told */
 } WgGame;
 
 /* An area a widget has given to one of the game's own controls: the pointer there acts on the

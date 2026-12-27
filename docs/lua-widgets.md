@@ -47,6 +47,7 @@ New to this? Start with [the guide and the example widgets](../src/widgets/examp
 | show what a wreck or tree is worth | [`TA.FeatureUnderMouse`](#tafeatureundermouse) |
 | stop clicks from going through to the map | [`TA.CoverArea`](#tacoverarea) |
 | show everything a builder can make, on one page | [`TA.BuildMenu`](#tabuildmenu) |
+| draw a menu for one unit type, which the unit's Lua script answers | [`TA.UnitMenu`](#taunitmenu) and [`TA.UnitMenuPress`](#taunitmenupress) |
 | know who plays, and who is you, an ally or an enemy | [`TA.Players`](#taplayers) |
 | use the art of the player's own side | `prefix` of [`TA.Me`](#tame) |
 | show how the allies' metal and energy are doing | [`TA.Players`](#taplayers) |
@@ -109,6 +110,8 @@ New to this? Start with [the guide and the example widgets](../src/widgets/examp
 | [`TA.UnitArea`](#taunitarea) | where a unit is on the screen |
 | [`TA.UnitImage`](#taunitimage) | a unit's build picture |
 | [`TA.UnitInfo`](#taunitinfo) | what a unit costs and does, by name; or all units that fit a filter |
+| [`TA.UnitMenu`](#taunitmenu) | the values the selected unit's Lua script has set for its menu |
+| [`TA.UnitMenuPress`](#taunitmenupress) | tells that script what the player chose |
 | [`TA.UnitUnderMouse`](#taunitundermouse) | the unit the pointer is on |
 | [`TA.Widget`](#tawidget) | describes the widget, once in every file |
 
@@ -941,6 +944,43 @@ TA.KeepOrders()  --> true or false
 
 **In `Draw` only.** TA's panel stays on its orders page while your widget shows the builds, so `TA.PanelButtons` has the orders. `false` if this unit's panel has no such choice; then nothing changes. Call it in every `Draw` that needs it.
 
+### TA.UnitMenu
+
+```lua
+TA.UnitMenu()  --> { name = value, ... }
+```
+
+The menu of the selected unit, as its [Lua unit script](lua-unit-scripts.md#a-menu-for-the-unit) has set it with `self:SetMenu`: `true`, `false`, numbers and texts by name. TA draws none of it; your widget does. **Nothing** when the unit's script has set no value, for a unit without a Lua script, for another player's unit, when more than one unit is selected or none, and in a build without Lua unit scripts.
+
+### TA.UnitMenuPress
+
+```lua
+TA.UnitMenuPress(name, value)  --> true or false
+```
+
+Tells the selected unit's script that the player chose `value`, which is `true`, `false`, a number or a text of up to 32 bytes. Its `script:Menu(name, value)` runs at the unit's next tick and decides what comes of it. `false` when there is no such unit to tell.
+
+- **Only in `KeyDown`, `MouseDown` and `MouseUp`, and once for each key or click.** Anything else is an error: widgets cannot give orders by themselves.
+- `MouseUp` is for a slider: draw it where the pointer is while it is dragged, and send the number when it is let go.
+- **Show what the script answers.** Draw the value `TA.UnitMenu` gives, not the one you sent: the script can refuse it or change it.
+
+```lua
+function widget:Draw()
+	local menu = TA.UnitMenu()
+	self.rebuild = menu and menu.rebuild
+	if self.rebuild == nil then return end
+	TA.DrawBox(8, 300, 112, 20, 0x202020)
+	TA.DrawText(self.rebuild and "REBUILD: ON" or "REBUILD: OFF", 14, 303)
+end
+
+function widget:MouseDown(x, y, button)
+	if self.rebuild ~= nil and TA.Inside(x, y, 8, 300, 112, 20) then
+		TA.UnitMenuPress("rebuild", not self.rebuild)
+		return true
+	end
+end
+```
+
 ## The minimap
 
 ### TA.MinimapImage
@@ -1135,6 +1175,7 @@ The guards on what a script may do (memory, time, depth, lines, the libraries it
 | `TA.PanelButtons`, `TA.ButtonUnderMouse` | `buttons`, `hoveredButton` | the gadgets of TA's side panel |
 | `TA.ButtonImage` | `buttonPixels` | the panel's own surface |
 | `TA.PressButton`, `TA.ButtonArea` | `pressButton`, `pressMenu` | a click on TA's button; for the build menu what that does (`0x41AA00`) |
+| `TA.UnitMenu`, `TA.UnitMenuPress` | `unitMenu`, `unitMenuPress` | the unit's script, by `LuaUnits::HostOf` and `LuaUnits::MenuPress` in [LuaUnits.cpp](../src/DDraw/LuaUnits.cpp). A press waits there for the unit's next tick |
 | `TA.KeepOrders` | `hasOrders`, `keepOrders` | bit 22 of `UnitStruct::UnitSelected`, the page TA shows |
 | sprites of a `.gaf` | `loadedGaf` | the list of banks at `0x147AB` (`0x429700`), `commongui_GAF`, `textures\logos.GAF` at `0x148D7`. See below |
 | `TA.UnitImage` | `unitPicture` | the `.PCX` in the folder named at `0x505FE4` |

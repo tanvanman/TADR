@@ -29,6 +29,7 @@ RUNNING, FAILED = 2, 3
 EXPECTED = {
     "ok.lua": (RUNNING, ""),
     "menu.lua": (RUNNING, ""),
+    "unitmenu.lua": (RUNNING, ""),
     "info.lua": (RUNNING, ""),
     "players.lua": (RUNNING, ""),
     "sandbox.lua": (RUNNING, ""),
@@ -200,7 +201,7 @@ def main():
         run, env = build(work)
         check = len(sys.argv) == 1
         folder = HERE / "widgets" if check else Path(sys.argv[1]).resolve()
-        args = [f"on={f}" for f in EXPECTED] + ["key=x", "down=20,20", "key=F9", "down=710,510"] if check else sys.argv[3:]
+        args = [f"on={f}" for f in EXPECTED] + ["key=x", "down=20,20", "key=F9", "down=710,510", "key=F8", "down=720,420"] if check else sys.argv[3:]
         done = subprocess.run([*run, str(folder), "60", "out.ppm", *args], cwd=work, env=env,
                               capture_output=True, text=True, timeout=120)
         if not check:
@@ -243,6 +244,9 @@ def main():
     pressed = [line for line in done.stdout.splitlines() if line.startswith("pressed ")]
     if pressed != ["pressed menu 3", "pressed menu 4"]:     # the key and the click that asked for it
         bad.append(f"pressed without the player, or not at all: {pressed}")
+    told = [line for line in done.stdout.splitlines() if line.startswith("unit menu ")]
+    if [t.split() for t in told] != [["unit", "menu", "aa", "2", "7.5"], ["unit", "menu", "nobody", "1", "0"], ["unit", "menu", "flames", "3", "0", "both"]]:
+        bad.append(f"the unit's menu: {told}")
     if "orders kept 1" not in done.stdout:
         bad.append("TA's panel was not kept on its orders")
     seen = {}

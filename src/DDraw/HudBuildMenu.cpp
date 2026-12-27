@@ -17,6 +17,8 @@
 #include "Gaf.h"
 #include "../widgets/gaf.h"
 #include "../widgets/menu.h"
+#include "LuaUnits.h"
+#include "../units/host.h"
 
 namespace
 {
@@ -350,6 +352,42 @@ void HudBuildMenu::Press(int id, bool right)
 	memcpy(name, def->UnitName, sizeof def->UnitName);
 	((QueueFn)0x419B00)(name, u, amount);
 	((RelabelFn)0x41C150)(u);                       // the numbers on TA's own buttons
+}
+
+int HudBuildMenu::UnitMenu(WgUnitValue* out, int max_)
+{
+	int n = 0;
+#if LUA_UNIT_SCRIPTS_ENABLE
+	static_assert((int)WG_VALUE_TEXT == (int)UG_MENU_WORD && (int)WG_VALUE_NUMBER == (int)UG_MENU_NUMBER && (int)WG_VALUE_TRUE == (int)UG_MENU_TRUE, "one set of kinds");
+	const UnitStruct* u = Shown();
+	const UgUnit* host = u ? LuaUnits::HostOf(u) : NULL;
+	UgMenuValue v;
+	for (; host && n < max_ && UgHostMenuValue(host, n, &v); n++)
+	{
+		WgUnitValue* o = &out[n];
+		memset(o, 0, sizeof *o);
+		strncpy_s(o->name, v.name, _TRUNCATE);
+		o->is = v.is;
+		o->number = v.number;
+		strncpy_s(o->text, v.text, _TRUNCATE);
+	}
+#endif
+	return n;
+}
+
+int HudBuildMenu::UnitMenuPress(const WgUnitValue* pressed)
+{
+#if LUA_UNIT_SCRIPTS_ENABLE
+	UnitStruct* u = Shown();
+	UgMenuValue v = {};
+	strncpy_s(v.name, pressed->name, _TRUNCATE);
+	v.is = pressed->is;
+	v.number = pressed->number;
+	strncpy_s(v.text, pressed->text, _TRUNCATE);
+	return u && LuaUnits::MenuPress(u, v);
+#else
+	return 0;
+#endif
 }
 
 bool HudBuildMenu::HasOrdersPage()

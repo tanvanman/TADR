@@ -85,6 +85,7 @@ static double s_now, s_frameRate;
 static double s_scale = 1;                      /* screen pixels to one of a widget's */
 static Widget *s_capture;                       /* got the MouseDown, so gets what follows */
 static int s_mayPress;                          /* one press of a game button for one real press */
+static int s_mayMenu;                           /* one press of the unit's menu, likewise */
 static int s_menuPress, s_menuRight;            /* a press on the build menu, for after the call into Lua */
 static int s_menuHeld;                          /* the mouse button that made one is still down */
 static int s_drawing, s_running;                /* depth of calls into Lua */
@@ -1294,6 +1295,56 @@ static int T_BuildMenu(lua_State *L)
 	return 2;
 }
 
+/* TA.UnitMenu() --> { name = value, ... }, or nothing when the selected unit has no menu */
+static int T_UnitMenu(lua_State *L)
+{
+	static WgUnitValue values[WG_UNIT_MENU];
+	const int n = G->unitMenu ? G->unitMenu(values, WG_UNIT_MENU) : 0;
+	int i;
+	if (n <= 0) return 0;
+	lua_createtable(L, 0, n);
+	for (i = 0; i < n; i++)
+	{
+		const WgUnitValue *v = &values[i];
+		if (v->is == WG_VALUE_NUMBER) lua_pushnumber(L, v->number);
+		else if (v->is == WG_VALUE_TEXT) lua_pushstring(L, v->text);
+		else lua_pushboolean(L, v->is == WG_VALUE_TRUE);
+		lua_setfield(L, -2, v->name);
+	}
+	return 1;
+}
+
+/* TA.UnitMenuPress(name, value) --> true when the selected unit's script is told (script:Menu) */
+static int T_UnitMenuPress(lua_State *L)
+{
+	WgUnitValue v;
+	size_t n;
+	const char *name = luaL_checklstring(L, 1, &n);
+	const int type = lua_type(L, 2);
+	luaL_argcheck(L, n >= 1 && n < sizeof v.name && !memchr(name, 0, n), 1, "a name of 1 to 31 bytes is expected");
+	luaL_argcheck(L, type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING, 2, "true, false, a number or a text is expected");
+	memset(&v, 0, sizeof v);
+	Copy(v.name, sizeof v.name, name);
+	if (type == LUA_TBOOLEAN) v.is = lua_toboolean(L, 2) ? WG_VALUE_TRUE : WG_VALUE_FALSE;
+	else if (type == LUA_TNUMBER)
+	{
+		v.is = WG_VALUE_NUMBER;
+		v.number = lua_tonumber(L, 2);
+		luaL_argcheck(L, v.number > -1e15 && v.number < 1e15, 2, "a number is expected");
+	}
+	else
+	{
+		const char *text = lua_tolstring(L, 2, &n);
+		luaL_argcheck(L, n < sizeof v.text && !memchr(text, 0, n), 2, "a text of up to 32 bytes is expected");
+		v.is = WG_VALUE_TEXT;
+		Copy(v.text, sizeof v.text, text);
+	}
+	if (!s_mayMenu) return luaL_error(L, "a unit's menu can be pressed once for one key or click of the player, inside KeyDown, MouseDown or MouseUp");
+	s_mayMenu = 0;
+	lua_pushboolean(L, G->unitMenuPress && G->unitMenuPress(&v));
+	return 1;
+}
+
 static int T_KeepOrders(lua_State *L)
 {
 	if (!s_drawing) return luaL_error(L, "TA.KeepOrders belongs in Draw");
@@ -1617,6 +1668,7 @@ static const luaL_Reg LIBRARY[] = {
 	{ "UnitArea", T_UnitArea }, { "FeatureUnderMouse", T_FeatureUnderMouse },
 	{ "SelectedUnits", T_SelectedUnits }, { "UnitInfo", T_UnitInfo }, { "PanelButtons", T_PanelButtons },
 	{ "ButtonUnderMouse", T_ButtonUnderMouse }, { "PressButton", T_PressButton }, { "BuildMenu", T_BuildMenu }, { "KeepOrders", T_KeepOrders },
+	{ "UnitMenu", T_UnitMenu }, { "UnitMenuPress", T_UnitMenuPress },
 	{ NULL, NULL } };
 
 /* ---------------------------------------------------------------------------------- loading */
@@ -2000,7 +2052,9 @@ int WG WgHostMouse(int what, int x, int y, int button)
 	if (s_capture && what != WG_DOWN && what != WG_WHEEL)
 	{
 		Widget *w = s_capture;
+		s_mayMenu = what == WG_UP;                  /* a slider is set where it is let go */
 		MouseTo(w, what == WG_UP ? F_UP : F_MOVE, x, y, button);
+		s_mayMenu = 0;
 		if (what == WG_UP) s_capture = NULL;
 		return 1;
 	}
@@ -2018,10 +2072,10 @@ int WG WgHostMouse(int what, int x, int y, int button)
 			if (button < 2) G->pressMenu(c->n, button);
 			return 1;
 		}
-		s_mayPress = may;
+		s_mayPress = s_mayMenu = may;
 		taken = MouseTo(w, what == WG_DOWN ? F_DOWN : F_WHEEL, x, y, button);
-		may = s_mayPress;
-		s_mayPress = 0;
+		may = s_mayPress && s_mayMenu;
+		s_mayPress = s_mayMenu = 0;
 		PressMenu();
 		if (taken && what == WG_DOWN && w->state == WG_RUNNING) s_capture = w;
 	}
@@ -2041,10 +2095,10 @@ int WG WgHostKey(int down, const char *key, int shift, int ctrl, int alt)
 		lua_pushboolean(w->L, shift);
 		lua_pushboolean(w->L, ctrl);
 		lua_pushboolean(w->L, alt);
-		s_mayPress = may;
+		s_mayPress = s_mayMenu = may;
 		if (Run(w, f, 4, 1)) { taken = lua_toboolean(w->L, -1); lua_settop(w->L, 0); }
-		may = s_mayPress;
-		s_mayPress = 0;
+		may = s_mayPress && s_mayMenu;
+		s_mayPress = s_mayMenu = 0;
 		PressMenu();
 	}
 	return taken;

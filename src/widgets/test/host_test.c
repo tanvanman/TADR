@@ -289,13 +289,25 @@ static int WG BuildMenu(WgButton *b, int max, int *whole)
 static void WG PressMenu(int id, int right) { s_presses++; printf("pressed menu %d%s\n", id - WG_MENU_ID, right ? " right" : ""); }
 static int s_kept;
 static int WG HasOrders(void) { return 1; }
+static int WG UnitMenu(WgUnitValue *out, int max)
+{
+	static const WgUnitValue values[] = { { "rebuild", WG_VALUE_TRUE }, { "away", WG_VALUE_FALSE }, { "aa", WG_VALUE_NUMBER, 12.5 }, { "flames", WG_VALUE_TEXT, 0, "shapes" } };
+	int i;
+	for (i = 0; i < 4 && i < max; i++) out[i] = values[i];
+	return i;
+}
+static int WG UnitMenuPress(const WgUnitValue *v)
+{
+	printf("unit menu %s %d %g %s\n", v->name, v->is, v->number, v->text);
+	return strcmp(v->name, "nobody") != 0;
+}
 static void WG KeepOrders(int on) { s_kept = on; }
 
 int main(int argc, char **argv)
 {
 	static const WgGame game = { LogLine, Read, Release, LoadedGaf, List, Load, Save, GameTime, Paused, Resources, Players, UnitUnderMouse, FeatureUnderMouse, UnitArea, SelectedUnits,
 		UnitInfo, InfoCount, InfoAt, TypeBuilds, UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton, MinimapPixels, MegamapPixels, CameraBox, MousePosition, OriginalArea,
-		BuildMenu, PressMenu, HasOrders, KeepOrders };
+		BuildMenu, PressMenu, HasOrders, KeepOrders, UnitMenu, UnitMenuPress };
 	const WgSurface s = { s_screen, W, 0, 0, W, H, 0, 0 };
 	const int frames = atoi(argv[2]);
 	int i, x, y, parts = WG_ALLPARTS;
