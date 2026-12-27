@@ -324,6 +324,12 @@
     <ClCompile Include="..\lua\facts.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="LuaDrones.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="LuaExtensions.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="LuaFacts.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -879,6 +885,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\lua\facts.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="LuaDrones.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="LuaExtensions.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="LuaFacts.h">

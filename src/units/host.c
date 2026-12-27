@@ -53,9 +53,15 @@ enum { EASE_LINEAR, EASE_IN, EASE_OUT, EASE_INOUT, EASE_FUNCTION };
 typedef struct Tween { int piece, axis, turn, from, start, ticks, ease, fn; double delta; } Tween;
 
 enum { K_FAILED, K_RUNS, K_STOPPED };           /* failed: or not run yet. stopped: it ran, and is off until its file is loaded again */
-/* A piece that takes extensions: the name the script gave it and the unit types it takes. */
-typedef struct Hardpoint { int piece, acceptCount; char name[32]; char accepts[UG_ACCEPTS][32]; } Hardpoint;
+/* What a hardpoint says of the extension on it: 1 yes, 0 no, -1 nothing. */
+enum { HARD_TARGETABLE, HARD_BAR, HARD_SETTINGS };
+/* A piece that takes extensions: the name the script gave it, the unit types it takes and its settings. */
+typedef struct Hardpoint { int piece, acceptCount; char name[32]; char accepts[UG_ACCEPTS][32]; signed char says[HARD_SETTINGS]; } Hardpoint;
 typedef struct Mounted { int id; char name[32]; } Mounted;      /* the finished extension on a hardpoint, and its type */
+
+/* script.drones: the types, how far from the unit they go (-1: as far as their own weapon reaches) and
+   whether they live on without it; and script.repairPads: UG_REPAIRS_* of each of the first 127 pieces. */
+typedef struct Drones { char types[UG_ACCEPTS][32]; int count, range, stay; unsigned char repairs[127]; } Drones;
 
 /* Beside UG_ASKS_*, for the host alone: the script has a callback for the aircraft on its units, for
    their builds, or for their orders, which are then watched each tick. */
@@ -72,6 +78,7 @@ typedef struct Kind
 	int asks;                                   /* UG_ASKS_* and HAS_*: what of them the script has */
 	struct Hardpoint *hard;                     /* script.hardpoints, in the order of the model's pieces */
 	int hardCount;
+	Drones drones;                              /* script.drones and script.repairPads */
 	char **pieceNames;
 	void *data;                                 /* its file, until it is run */
 	size_t size;
@@ -98,8 +105,12 @@ struct UgUnit
 	int builds;                                 /* a script of it asked for its builds: they are watched from then on */
 	Mounted *mounted;                           /* a slot a hardpoint of its kind, at its last tick; NULL before the first */
 	int mountedQuiet;                           /* out of a saved game: what it finds on its hardpoints first is told to no one */
+	signed char hardSays[UG_HARDPOINTS][HARD_SETTINGS];     /* its hardpoints' settings: the file's, until self:SetExtension */
+	int hardHas[UG_HARDPOINTS];                 /* what was on each at its last tick, finished or not */
 	UgOrder order;                              /* its order at its last tick, for OrderChanged */
 	int hasOrder, orderSeen;                    /* it had one; the first look tells no one */
+	UgMenuValue *menu;                          /* what self:SetMenu set; UG_MENU of them, NULL before the first */
+	int menuCount;
 	int sendFrom, sends;                        /* messages and shared values sent since that tick of its own */
 	Thread threads[UG_THREADS];
 	int threadCount, threadTop;                 /* no slot from threadTop on was ever used */
@@ -1180,7 +1191,7 @@ static int U_SetHealthBar(lua_State *L)
 	luaL_checktype(L, 2, LUA_TBOOLEAN);
 	shown = lua_toboolean(L, 2);
 	why[0] = 0;
-	GAME(done = G->healthBar(u->unit, shown, why));
+	GAME(done = G->healthBar(u->id, shown, why));
 	return Done(L, done, why, "the game did not set it");
 }
 
@@ -1206,6 +1217,227 @@ static int U_GoTo(lua_State *L) { return Moves(L, UG_MOVE_GOTO); }
 static int U_Halt(lua_State *L) { return Moves(L, UG_MOVE_HALT); }
 static int U_Land(lua_State *L) { return Moves(L, UG_MOVE_LAND); }
 static int U_TakeOff(lua_State *L) { return Moves(L, UG_MOVE_TAKEOFF); }
+
+/* ---------------------------------------------------------------------------------- drones, and tasks */
+
+/* Drones are told what to do in their mothership's script, on their unit values; the same words on
+   self are for the unit itself. at: the first argument's place. */
+static void PointGiven(lua_State *L, int i, double xz[2])
+{
+	xz[0] = luaL_checknumber(L, i);
+	xz[1] = luaL_checknumber(L, i + 1);
+	luaL_argcheck(L, xz[0] >= 0 && xz[0] <= 1e6 && xz[1] >= 0 && xz[1] <= 1e6, i, "a point of the map is expected, in map pixels");
+}
+
+static int UnitGiven(lua_State *L, int i, const UgUnit *u);
+
+/* what: UG_TASK_GOTO, ATTACK (a unit or a point), GUARD or PATROL, its arguments from the second on. */
+static void TaskGiven(lua_State *L, int what, UgTask *t, const UgUnit *u)
+{
+	int i;
+	memset(t, 0, sizeof *t);
+	t->what = what;
+	t->piece = -1;
+	if (what == UG_TASK_ATTACK && lua_type(L, 2) == LUA_TNUMBER) t->what = UG_TASK_STRIKE;
+	switch (t->what)
+	{
+	case UG_TASK_GOTO: case UG_TASK_STRIKE:
+		PointGiven(L, 2, t->points[0]);
+		t->count = 1;
+		break;
+	case UG_TASK_ATTACK: case UG_TASK_GUARD:
+		t->target = UnitGiven(L, 2, u);
+		luaL_argcheck(L, t->target, 2, what == UG_TASK_ATTACK ? "a unit, or the x and z of a point, is expected" : "a unit is expected");
+		break;
+	case UG_TASK_PATROL:
+		luaL_checktype(L, 2, LUA_TTABLE);
+		t->count = (int)lua_objlen(L, 2);
+		luaL_argcheck(L, t->count >= 1 && t->count <= UG_PATROL, 2, "a list of 1 to 16 points is expected: { {x, z}, ... }");
+		for (i = 0; i < t->count; i++)
+		{
+			lua_rawgeti(L, 2, i + 1);
+			luaL_argcheck(L, lua_istable(L, -1), 2, "a list of points is expected: { {x, z}, ... }");
+			lua_rawgeti(L, -1, 1);
+			lua_rawgeti(L, -2, 2);
+			luaL_argcheck(L, lua_type(L, -1) == LUA_TNUMBER && lua_type(L, -2) == LUA_TNUMBER, 2, "a point is { x, z }, in map pixels");
+			t->points[i][0] = lua_tonumber(L, -2);
+			t->points[i][1] = lua_tonumber(L, -1);
+			luaL_argcheck(L, t->points[i][0] >= 0 && t->points[i][0] <= 1e6 && t->points[i][1] >= 0 && t->points[i][1] <= 1e6, 2, "a point of the map is expected, in map pixels");
+			lua_pop(L, 3);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+static int Tasked(lua_State *L, UgUnit *u, int drone, const UgTask *t)
+{
+	char why[UG_WHY];
+	int done;
+	if (!u->mine) return No(L, NOT_MINE);
+	why[0] = 0;
+	GAME(done = G->task(u->unit, drone, t, why));
+	return Done(L, done, why, "the game did not do it");
+}
+
+/* self:Attack(unit), self:Attack(x, z), self:Guard(unit), self:Patrol(points) --> true, or false and why */
+static int OwnTask(lua_State *L, int what)
+{
+	UgUnit *u = Self(L);
+	UgTask t;
+	TaskGiven(L, what, &t, u);
+	return Tasked(L, u, 0, &t);
+}
+static int U_Attack(lua_State *L) { return OwnTask(L, UG_TASK_ATTACK); }
+static int U_Guard(lua_State *L) { return OwnTask(L, UG_TASK_GUARD); }
+static int U_Patrol(lua_State *L) { return OwnTask(L, UG_TASK_PATROL); }
+
+/* drone:GoTo(x, z), drone:Attack(unit), drone:Attack(x, z), drone:Guard(unit), drone:Patrol(points),
+   drone:Halt(), drone:Dock(piece), drone:Repair(), drone:Reclaim([yes]) --> true, or false and why */
+static int DroneOf(lua_State *L)
+{
+	if (!IsOther(L, 1)) luaL_error(L, "call it on the drone, as drone:Name(...)");
+	if (!s_unit || s_unit->gone) luaL_error(L, "a script commands drones in its unit's calls and threads");
+	return ((const Other *)lua_touserdata(L, 1))->id;
+}
+
+static int DroneTask(lua_State *L, int what)
+{
+	const int id = DroneOf(L);
+	UgUnit *u = s_unit;
+	UgTask t;
+	TaskGiven(L, what, &t, u);
+	if (what == UG_TASK_DOCK) t.piece = PieceOf(L, 2, u);
+	if (what == UG_TASK_RECLAIM && !lua_isnoneornil(L, 2) && !lua_toboolean(L, 2)) t.what = UG_TASK_KEEP;
+	return Tasked(L, u, id, &t);
+}
+static int D_GoTo(lua_State *L) { return DroneTask(L, UG_TASK_GOTO); }
+static int D_Attack(lua_State *L) { return DroneTask(L, UG_TASK_ATTACK); }
+static int D_Guard(lua_State *L) { return DroneTask(L, UG_TASK_GUARD); }
+static int D_Patrol(lua_State *L) { return DroneTask(L, UG_TASK_PATROL); }
+static int D_Halt(lua_State *L) { return DroneTask(L, UG_TASK_HALT); }
+static int D_Dock(lua_State *L) { return DroneTask(L, UG_TASK_DOCK); }
+static int D_Repair(lua_State *L) { return DroneTask(L, UG_TASK_REPAIR); }
+static int D_Reclaim(lua_State *L) { return DroneTask(L, UG_TASK_RECLAIM); }
+
+static int IsMine(int id)
+{
+	int mother;
+	GAME(mother = G->motherOf(id));
+	return s_unit && mother == s_unit->id;
+}
+
+/* drone:Layer(), drone:Order() --> what self:Layer() and self:Order() give, for a drone of the unit; nothing for any other */
+static int D_Layer(lua_State *L)
+{
+	const int id = DroneOf(L);
+	int layer;
+	if (!IsMine(id)) return 0;
+	GAME(layer = G->layerOf(id));
+	lua_pushstring(L, layer == UG_LAYER_AIR ? "air" : layer == UG_LAYER_CARRIED ? "carried" : "ground");
+	return 1;
+}
+
+static int D_Order(lua_State *L)
+{
+	const int id = DroneOf(L);
+	UgOrder o;
+	int has;
+	if (!IsMine(id)) return 0;
+	memset(&o, 0, sizeof o);
+	GAME(has = G->orderOf(id, &o));
+	if (!has) return 0;
+	o.kind[sizeof o.kind - 1] = 0;
+	PushOrder(L, &o);
+	return 1;
+}
+
+static const luaL_Reg DRONE[] = {
+	{ "GoTo", D_GoTo }, { "Attack", D_Attack }, { "Guard", D_Guard }, { "Patrol", D_Patrol }, { "Halt", D_Halt }, { "Dock", D_Dock },
+	{ "Repair", D_Repair }, { "Reclaim", D_Reclaim }, { "Layer", D_Layer }, { "Order", D_Order }, { NULL, NULL } };
+
+static int NamesDrone(const Kind *k, const char *name)
+{
+	int i;
+	for (i = 0; name && i < k->drones.count; i++)
+		if (!_stricmp(k->drones.types[i], name)) return 1;
+	return 0;
+}
+
+/* self:Drones([name]) --> { unit, ... }: the unit's drones, frames too, of one type or all */
+static int U_Drones(lua_State *L)
+{
+	UgUnit *u = Self(L);
+	UgFilter f;
+	int ids[512], count, i, n = 0;
+	memset(&f, 0, sizeof f);
+	f.within = -1;
+	f.builtBy = u->id;
+	if (!lua_isnoneornil(L, 2)) Copy(f.name, sizeof f.name, luaL_checkstring(L, 2));
+	GAME(count = G->units(u->id, &f, ids, 512));
+	if (count > 512) count = 512;
+	for (i = 0; i < count; i++)
+	{
+		int mother;
+		GAME(mother = G->motherOf(ids[i]));
+		if (mother == u->id) ids[n++] = ids[i];
+	}
+	PushUnits(L, ids, n);
+	return 1;
+}
+
+/* self:Mothership() --> in a drone's script, the unit whose drone it is; nothing in any other's */
+static int U_Mothership(lua_State *L)
+{
+	UgUnit *u = Self(L);
+	int mother;
+	GAME(mother = G->motherOf(u->id));
+	if (!mother) return 0;
+	PushOther(L, mother);
+	return 1;
+}
+
+/* self:SetMenu(name, value) --> true, or false and why. What the unit's menu in the game's HUD shows
+   under the name; nil takes it away. The player's own machine draws it, so it is told no other. */
+static int U_SetMenu(lua_State *L)
+{
+	UgUnit *u = Self(L);
+	size_t n, length = 0;
+	const char *name = luaL_checklstring(L, 2, &n), *text = NULL;
+	const int type = lua_type(L, 3);
+	UgMenuValue *v;
+	int i;
+	luaL_argcheck(L, n >= 1 && n < UG_MENU_TEXT && !memchr(name, 0, n), 2, "a name of 1 to 31 bytes is expected");
+	luaL_argcheck(L, type == LUA_TNIL || type == LUA_TNONE || type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING, 3, "true, false, a number, a text or nothing is expected");
+	if (type == LUA_TSTRING)
+	{
+		text = lua_tolstring(L, 3, &length);
+		luaL_argcheck(L, length <= UG_MENU_TEXT && !memchr(text, 0, length), 3, "a text of up to 32 bytes is expected");
+	}
+	for (i = 0; i < u->menuCount && strcmp(u->menu[i].name, name); i++) {}
+	if (type == LUA_TNIL || type == LUA_TNONE)
+	{
+		if (i < u->menuCount) memmove(u->menu + i, u->menu + i + 1, (size_t)(--u->menuCount - i) * sizeof *u->menu);
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	if (i == u->menuCount)
+	{
+		if (i == UG_MENU) return No(L, "a unit's menu has 64 values");
+		if (!u->menu) u->menu = (UgMenuValue *)calloc(UG_MENU, sizeof *u->menu);
+		if (!u->menu) return No(L, "no memory for it");
+		u->menuCount++;
+	}
+	v = &u->menu[i];
+	memset(v, 0, sizeof *v);
+	Copy(v->name, sizeof v->name, name);
+	v->is = type == LUA_TBOOLEAN ? (lua_toboolean(L, 3) ? UG_MENU_TRUE : UG_MENU_FALSE) : type == LUA_TNUMBER ? UG_MENU_NUMBER : UG_MENU_WORD;
+	if (type == LUA_TNUMBER) v->number = Number(L, 3);
+	if (text) Copy(v->text, sizeof v->text, text);
+	lua_pushboolean(L, 1);
+	return 1;
+}
 
 /* ---------------------------------------------------------------------------------- self: threads */
 
@@ -1379,12 +1611,15 @@ static int U_Call(lua_State *L)
                       nothing (the builder is the sender)
      a unit in another's place   M_BECAME, the new unit's number (2 bytes), the number of the unit it
                       replaced (2 bytes), its health (2 bytes), the count, the values
+     a unit begun on a piece   M_BUILDS, the number of the unit that builds it (2 bytes), its own (2 bytes)
+     a hardpoint's settings   M_HARD, the host's number (2 bytes), which hardpoint of its script (a
+       byte), each setting as a byte: 0 no, 1 yes, 2 left as it is
      a shared value   M_SHARED, the number of the unit that set it (2 bytes), the name, the value
      a text           its length in a byte, and its bytes
      a value          one byte for what it is, and W_INT 4 bytes, W_NUMBER 8, W_TEXT a text,
                       W_UNIT and W_PIECE 2 bytes */
 enum { MSG_VALUES = 8, MSG_TEXT = 32, MSG_NAME = 31, MSG_LIST = 32, SHARED_NAMES = 256, SENDS_A_SECOND = 10, SECOND = 30 };
-enum { M_MESSAGE = 1, M_SHARED = 2, M_BECAME = 3 };
+enum { M_MESSAGE = 1, M_SHARED = 2, M_BECAME = 3, M_HARD = 4, M_BUILDS = 5 };
 enum { TO_UNIT, TO_LIST, TO_FILTER };
 enum { F_NAME = 1, F_CATEGORY = 2, F_NEAR = 4, F_BUILT = 8 };
 enum { W_NIL, W_FALSE, W_TRUE, W_INT, W_NUMBER, W_TEXT, W_UNIT, W_PIECE };
@@ -1672,6 +1907,7 @@ static void Told(lua_State *L, UgUnit *to, const char *callback, int count)
 }
 
 static UgUnit *ById(int id) { return Named(id) ? s_byId[id] : NULL; }
+static void HardBar(const UgUnit *u, int h);
 
 /* The message's name, its sender and its values, read again from `values` for each unit: a piece
    is the receiver's own. */
@@ -1767,6 +2003,23 @@ static void Arrive(lua_State *L, const unsigned char *bytes, int size)
 		PushOther(L, old);
 		for (i = 0; i < count; i++) TakeValue(L, &r, u);
 		Told(L, u, "Became", count + 1);
+		return;
+	}
+	if (what == M_BUILDS)
+	{
+		const int begun = TakeWord(&r);
+		if (!r.bad && r.at == r.end && Named(begun)) GAME(G->begun(from, begun));
+		return;
+	}
+	if (what == M_HARD)
+	{
+		const int h = TakeByte(&r);
+		int says[HARD_SETTINGS];
+		for (i = 0; i < HARD_SETTINGS; i++) says[i] = TakeByte(&r);
+		u = ById(from);
+		if (r.bad || r.at != r.end || !u || h >= u->kind->hardCount) return;
+		for (i = 0; i < HARD_SETTINGS; i++) if (says[i] < 2) u->hardSays[h][i] = (signed char)says[i];
+		if (says[HARD_BAR] < 2) GAME(HardBar(u, h));
 		return;
 	}
 	if (what != M_MESSAGE) return;
@@ -2225,7 +2478,7 @@ static int Takes(const Hardpoint *h, const char *name)
 }
 
 /* Whether nothing is built or carried on the piece. */
-static int PieceIsFree(const UgUnit *u, int piece) { return !G->onPiece(u->unit, piece, 0); }
+static int PieceIsFree(const UgUnit *u, int piece) { return !G->onPiece(u->unit, piece, 0) && !G->reserved(u->unit, piece); }
 
 /* What the unit built and carries on the hardpoint: its number, finished or not; 0: nothing. */
 static int OnHardpoint(const UgUnit *u, int h) { return G->onPiece(u->unit, u->kind->hard[h].piece, 1); }
@@ -2330,6 +2583,65 @@ static int U_BuildExtension(lua_State *L)
 	const char *name = luaL_checklstring(L, 2, &n);
 	const Hardpoint *h = &u->kind->hard[HardpointOf(L, 3, u)];
 	return StartBuild(L, u, name, n, h->piece, h);
+}
+
+/* The hardpoint's say over the health bar of what is on it now, if it has one. */
+static void HardBar(const UgUnit *u, int h)
+{
+	char why[UG_WHY];
+	const int id = u->hardSays[h][HARD_BAR] >= 0 ? OnHardpoint(u, h) : 0;
+	why[0] = 0;
+	if (id) G->healthBar(id, u->hardSays[h][HARD_BAR], why);
+}
+
+static void HardSettings(UgUnit *u)
+{
+	int h;
+	memset(u->hardHas, 0, sizeof u->hardHas);
+	for (h = 0; h < u->kind->hardCount; h++) memcpy(u->hardSays[h], u->kind->hard[h].says, sizeof u->hardSays[h]);
+}
+
+/* The settings by name in the table at i, which may also be a list; `of` begins the error. */
+static void HardSays(lua_State *L, int i, signed char says[HARD_SETTINGS], const char *of)
+{
+	static const char *const NAMES[HARD_SETTINGS] = { "targetable", "healthBar" };
+	lua_pushnil(L);
+	while (lua_next(L, i))
+	{
+		if (lua_type(L, -2) != LUA_TNUMBER)
+		{
+			const char *name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+			int k = 0;
+			while (k < HARD_SETTINGS && strcmp(name, NAMES[k])) k++;
+			if (k == HARD_SETTINGS) luaL_error(L, "%s has the settings targetable and healthBar, and no %s", of, *name ? name : luaL_typename(L, -2));
+			if (lua_type(L, -1) != LUA_TBOOLEAN) luaL_error(L, "%s: %s is true or false", of, NAMES[k]);
+			says[k] = (signed char)lua_toboolean(L, -1);
+		}
+		lua_pop(L, 1);
+	}
+}
+
+/* self:SetExtension(hardpoint, { targetable = , healthBar = }) --> true, or false and why. Kept by the
+   hardpoint, so the next extension on it has them too; sent, since the machine of whoever shoots
+   decides what a shot hurts. */
+static int U_SetExtension(lua_State *L)
+{
+	UgUnit *u = Self(L);
+	const int h = HardpointOf(L, 2, u);
+	signed char says[HARD_SETTINGS];
+	Wire w;
+	int i;
+	luaL_checktype(L, 3, LUA_TTABLE);
+	if (lua_objlen(L, 3)) luaL_argerror(L, 3, "a table of settings is expected, not a list");
+	memset(says, -1, sizeof says);
+	HardSays(L, 3, says, "an extension");
+	if (!u->mine) return No(L, NOT_MINE);
+	w.size = w.over = 0;
+	PutByte(&w, M_HARD);
+	PutWord(&w, u->id);
+	PutByte(&w, h);
+	for (i = 0; i < HARD_SETTINGS; i++) PutByte(&w, says[i] < 0 ? 2 : says[i]);
+	return Sent(L, u, &w);
 }
 
 /* self:RemoveExtension(hardpoint) --> true, or false and why. What is on it leaves the game. */
@@ -2576,10 +2888,11 @@ static const luaL_Reg METHODS[] = {
 	{ "Attach", U_Attach }, { "Detach", U_Detach }, { "Carried", U_Carried },
 	{ "Build", U_Build }, { "Jobs", U_Jobs }, { "Queue", U_Queue }, { "Release", U_Release }, { "PieceFree", U_PieceFree },
 	{ "Extension", U_Extension }, { "Extensions", U_Extensions }, { "BuildExtension", U_BuildExtension },
-	{ "RemoveExtension", U_RemoveExtension }, { "Host", U_Host },
+	{ "RemoveExtension", U_RemoveExtension }, { "SetExtension", U_SetExtension }, { "Host", U_Host },
 	{ "Player", U_Player }, { "Position", U_Position }, { "Heading", U_Heading }, { "Velocity", U_Velocity }, { "Order", U_Order },
 	{ "Layer", U_Layer }, { "Flying", U_Flying }, { "SetSpeedLimit", U_SetSpeedLimit }, { "SetTurnLimit", U_SetTurnLimit },
 	{ "SetAltitude", U_SetAltitude }, { "SetHealthBar", U_SetHealthBar }, { "GoTo", U_GoTo }, { "Halt", U_Halt }, { "Land", U_Land }, { "TakeOff", U_TakeOff },
+	{ "Attack", U_Attack }, { "Guard", U_Guard }, { "Patrol", U_Patrol }, { "Drones", U_Drones }, { "Mothership", U_Mothership }, { "SetMenu", U_SetMenu },
 	{ "Become", U_Become },
 	{ "Start", U_Start }, { "Signal", U_Signal }, { "Listen", U_Listen }, { "Unlisten", U_Unlisten }, { "Restart", U_Restart },
 	{ "Stop", U_Stop }, { "Running", U_Running }, { "Call", U_Call },
@@ -2851,6 +3164,11 @@ static int OtherIndex(lua_State *L)
 	if (key && !strcmp(key, "id")) { lua_pushinteger(L, id); return 1; }
 	if (key && !strcmp(key, "Position")) { lua_pushcfunction(L, OtherPosition); return 1; }
 	if (!key || !s_unit) return 0;
+	{
+		int i;
+		for (i = 0; DRONE[i].name; i++)
+			if (!strcmp(key, DRONE[i].name)) { lua_pushcfunction(L, DRONE[i].func); return 1; }
+	}
 	if (!strcmp(key, "piece") || !strcmp(key, "role"))
 	{   /* of a unit this one carries: where it is, and as what */
 		int piece = -1, flies = 0, on;
@@ -3040,9 +3358,83 @@ typedef struct Loading
 {
 	Kind *k; const void *data; size_t size; int env, script, meta, asks;
 	Hardpoint hard[UG_HARDPOINTS]; int hardCount;
+	Drones drones;
 } Loading;
 
-/* script.hardpoints of the file just run: { name = type or { types } }, a name being a piece's
+/* script.drones of the file just run: { type, ..., range = , orphans = "die" or "stay" }; and
+   script.repairPads: { piece's name = "drones", "aircraft" or "both" }. */
+static void ReadDrones(lua_State *L, Loading *l, int script)
+{
+	Drones *d = &l->drones;
+	int i;
+	memset(d, 0, sizeof *d);
+	d->range = -1;
+	lua_getfield(L, script, "drones");
+	if (!lua_isnil(L, -1))
+	{
+		if (!lua_istable(L, -1)) luaL_error(L, "script.drones is a table: { unit types, range = , orphans = }");
+		lua_pushnil(L);
+		while (lua_next(L, -2))
+		{
+			if (lua_type(L, -2) != LUA_TNUMBER)
+			{
+				const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+				if (!strcmp(key, "range"))
+				{
+					if (lua_type(L, -1) != LUA_TNUMBER || !(lua_tonumber(L, -1) >= 1 && lua_tonumber(L, -1) <= 65535)) luaL_error(L, "script.drones: range is a number of map pixels, 1 to 65535");
+					d->range = (int)lua_tonumber(L, -1);
+				}
+				else if (!strcmp(key, "orphans"))
+				{
+					const char *say = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+					if (strcmp(say, "die") && strcmp(say, "stay")) luaL_error(L, "script.drones: orphans is \"die\" or \"stay\"");
+					d->stay = *say == 's';
+				}
+				else luaL_error(L, "script.drones has the settings range and orphans, and no %s", *key ? key : luaL_typename(L, -2));
+			}
+			lua_pop(L, 1);
+		}
+		d->count = (int)lua_objlen(L, -1);
+		if (d->count < 1 || d->count > UG_ACCEPTS) luaL_error(L, "script.drones takes 1 to %d unit types", UG_ACCEPTS);
+		for (i = 0; i < d->count; i++)
+		{
+			size_t n = 0;
+			const char *type;
+			lua_rawgeti(L, -1, i + 1);
+			type = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &n) : NULL;
+			if (!type || n < 1 || n >= sizeof d->types[0] || memchr(type, 0, n)) luaL_error(L, "script.drones: a unit type's name is expected");
+			Copy(d->types[i], sizeof d->types[0], type);
+			lua_pop(L, 1);
+		}
+	}
+	lua_pop(L, 1);
+	lua_getfield(L, script, "repairPads");
+	if (!lua_isnil(L, -1))
+	{
+		if (!lua_istable(L, -1)) luaL_error(L, "script.repairPads is a table: { piece's name = \"drones\", \"aircraft\" or \"both\" }");
+		lua_pushnil(L);
+		while (lua_next(L, -2))
+		{
+			const char *say = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+			int piece;
+			if (lua_type(L, -2) == LUA_TSTRING)
+			{
+				PushPiece(L, l->k, lua_tostring(L, -2));
+				piece = ((const Piece *)lua_touserdata(L, -1))->index;
+				lua_pop(L, 1);
+			}
+			else piece = OwnPiece(L, -2, l->k);
+			if (piece < 0) luaL_error(L, "script.repairPads: a key is a piece's name, or a piece");
+			if (piece >= 127) luaL_error(L, "script.repairPads: a pad is one of the model's first 127 pieces");
+			if (strcmp(say, "drones") && strcmp(say, "aircraft") && strcmp(say, "both")) luaL_error(L, "script.repairPads: a pad takes \"drones\", \"aircraft\" or \"both\"");
+			d->repairs[piece] = *say == 'd' ? UG_REPAIRS_DRONES : *say == 'a' ? UG_REPAIRS_AIRCRAFT : UG_REPAIRS_DRONES | UG_REPAIRS_AIRCRAFT;
+			lua_pop(L, 1);
+		}
+	}
+	lua_pop(L, 1);
+}
+
+/* script.hardpoints of the file just run: { name = type or { types, and settings } }, a name being a piece's
    name, or a piece itself as the key. Kept in the order of the model's pieces. */
 static void ReadHardpoints(lua_State *L, Loading *l, int script)
 {
@@ -3076,12 +3468,19 @@ static void ReadHardpoints(lua_State *L, Loading *l, int script)
 		h = &l->hard[i];
 		memset(h, 0, sizeof *h);
 		h->piece = piece;
+		memset(h->says, -1, sizeof h->says);
 		Copy(h->name, sizeof h->name, name);
 		l->hardCount++;
 		count = lua_istable(L, -1) ? (int)lua_objlen(L, -1) : 1;
 		if (lua_istable(L, -1) ? count < 1 : lua_type(L, -1) != LUA_TSTRING)
 			luaL_error(L, "script.hardpoints: %s takes a unit type's name, or a list of them", name);
 		if (count > UG_ACCEPTS) luaL_error(L, "script.hardpoints: %s takes %d unit types at most", name, UG_ACCEPTS);
+		if (lua_istable(L, -1))
+		{
+			lua_pushfstring(L, "script.hardpoints: %s", name);
+			HardSays(L, lua_gettop(L) - 1, h->says, lua_tostring(L, -1));
+			lua_pop(L, 1);
+		}
 		for (j = 0; j < count; j++)
 		{
 			const char *type;
@@ -3163,6 +3562,7 @@ static int LoadBody(lua_State *L)
 		if (Has(L, aim)) l->asks |= UG_ASKS_AIM;
 	}
 	ReadHardpoints(L, l, lua_gettop(L));
+	ReadDrones(L, l, lua_gettop(L));
 	if (l->hardCount) l->asks |= UG_ASKS_HARD;
 	lua_newtable(L);
 	lua_rawgeti(L, LUA_REGISTRYINDEX, s_methods);
@@ -3221,6 +3621,7 @@ static void Adopt(Kind *k, const Loading *l)
 	k->script = l->script;
 	k->meta = l->meta;
 	k->asks = l->asks;
+	k->drones = l->drones;
 	free(k->hard);
 	k->hardCount = 0;
 	k->hard = l->hardCount ? (Hardpoint *)malloc((size_t)l->hardCount * sizeof *k->hard) : NULL;
@@ -3421,6 +3822,7 @@ UgUnit *UG UgHostCreate(int kind, void *unit, int id)
 	if (k->units) k->units->prev = u;
 	k->units = u;
 	s_unitCount++;
+	HardSettings(u);
 	if ((unsigned)id < UG_UNIT_IDS) s_byId[id] = u;
 	Protected(ArmBody, u, k);
 	return u;
@@ -3451,6 +3853,9 @@ static void Release(UgUnit *u)
 	u->tweenCount = u->tweenRoom = 0;
 	free(u->mounted);
 	u->mounted = NULL;
+	free(u->menu);
+	u->menu = NULL;
+	u->menuCount = 0;
 	s_unitCount--;
 	if (!u->entered) free(u);
 	else u->gone = 1;                           /* a call of it runs still: freed when that returns */
@@ -4118,6 +4523,12 @@ int UG UgHostHardpointAt(const UgUnit *u, int piece)
 
 static int HardCount(const UgUnit *u) { return Runs(u) ? u->kind->hardCount : 0; }
 
+int UG UgHostTargetable(const UgUnit *u, int piece)
+{
+	const int h = HardCount(u) ? HardAt(u->kind, piece) : -1;
+	return h >= 0 && u->hardSays[h][HARD_TARGETABLE] > 0;
+}
+
 int UG UgHostHardpointPiece(const UgUnit *u, int h) { return h >= 0 && h < HardCount(u) ? u->kind->hard[h].piece : -1; }
 
 int UG UgHostExtension(const UgUnit *u, const char *name)
@@ -4278,6 +4689,75 @@ static void Pads(UgUnit *u)
 	}
 }
 
+/* script:DroneIdle(drone), script:DroneDocked(drone, piece), script:DroneLost(drone, name) and
+   script:DroneRepaired(drone, piece), started as a call of the game is. */
+typedef struct DroneEvent { UgUnit *u; int what, id, piece; const char *name; } DroneEvent;
+static int DroneBody(lua_State *L)
+{
+	static const char *const NAMES[] = { "DroneIdle", "DroneDocked", "DroneLost", "DroneRepaired" };
+	const DroneEvent *e = (const DroneEvent *)lua_touserdata(L, 1);
+	int n = 2;
+	lua_settop(L, 0);
+	if (!PushCallback(L, e->u->kind, NAMES[e->what])) return 0;
+	PushSelf(L, e->u);
+	PushOther(L, e->id);
+	if (e->what == UG_DRONE_LOST) { lua_pushstring(L, e->name ? e->name : ""); n = 3; }
+	else if (e->what != UG_DRONE_IDLE) { PushPieceAt(L, e->u->kind, e->piece); n = 3; }
+	if (NewThread(L, e->u, n)) Slice(e->u);
+	return 0;
+}
+
+void UG UgHostDrone(UgUnit *u, int what, int drone, int piece, const char *name)
+{
+	DroneEvent e;
+	if (!Runs(u) || what < UG_DRONE_IDLE || what > UG_DRONE_REPAIRED) return;
+	e.u = u; e.what = what; e.id = drone; e.piece = piece; e.name = name;
+	Enter(u, DroneBody, &e);
+	Left(u);
+}
+
+int UG UgHostDroneType(const UgUnit *u, const char *name) { return Runs(u) && NamesDrone(u->kind, name); }
+int UG UgHostDroneRange(const UgUnit *u) { return Runs(u) ? u->kind->drones.range : -1; }
+int UG UgHostDronesStay(const UgUnit *u) { return u && u->kind->drones.stay; }
+int UG UgHostRepairs(const UgUnit *u, int piece) { return Runs(u) && piece >= 0 && piece < 127 ? u->kind->drones.repairs[piece] : 0; }
+
+int UG UgHostMenuValue(const UgUnit *u, int i, UgMenuValue *out)
+{
+	if (!Runs(u) || i < 0 || i >= u->menuCount) return 0;
+	*out = u->menu[i];
+	return 1;
+}
+
+/* script:Menu(name, value): the player used the unit's menu. */
+typedef struct MenuEvent { UgUnit *u; const UgMenuValue *v; int has; } MenuEvent;
+static int MenuBody(lua_State *L)
+{
+	MenuEvent *e = (MenuEvent *)lua_touserdata(L, 1);
+	lua_settop(L, 0);
+	if (!PushCallback(L, e->u->kind, "Menu")) return 0;
+	e->has = 1;
+	PushSelf(L, e->u);
+	lua_pushstring(L, e->v->name);
+	switch (e->v->is)
+	{
+	case UG_MENU_NUMBER: lua_pushnumber(L, e->v->number); break;
+	case UG_MENU_WORD: lua_pushstring(L, e->v->text); break;
+	default: lua_pushboolean(L, e->v->is == UG_MENU_TRUE); break;
+	}
+	if (NewThread(L, e->u, 3)) Slice(e->u);
+	return 0;
+}
+
+int UG UgHostMenuPress(UgUnit *u, const UgMenuValue *pressed)
+{
+	MenuEvent e;
+	if (!Runs(u) || !u->mine || !pressed) return 0;
+	e.u = u; e.v = pressed; e.has = 0;
+	Enter(u, MenuBody, &e);
+	Left(u);
+	return e.has;
+}
+
 /* script:ExtensionBuilt(hardpoint, extension), script:ExtensionLost(hardpoint, name) and, in the
    extension's own script, script:Mounted(host, hardpoint): each started as a call of the game is. */
 typedef struct HardEvent { UgUnit *u; const char *call, *hardpoint, *name; int id, first; } HardEvent;
@@ -4323,6 +4803,11 @@ static void Extensions(UgUnit *u)
 	{
 		int now = OnHardpoint(u, h);
 		char hardpoint[32];
+		if (now != u->hardHas[h])
+		{   /* after its own Create, which may have set its bar too: the later of the two counts */
+			u->hardHas[h] = now;
+			if (now) HardBar(u, h);
+		}
 		if (now && !G->built(now)) now = 0;
 		if (now == u->mounted[h].id) continue;
 		Copy(hardpoint, sizeof hardpoint, k->hard[h].name);
@@ -4499,7 +4984,7 @@ void UG UgHostTick(UgUnit *u)
 
 /* ---------------------------------------------------------------------------------- saved games */
 
-/* A unit's table as bytes: a mark, the table, and the aircraft on the unit (KEEP_LANDED). A value
+/* A unit's table as bytes: a mark, the table, the aircraft on the unit (KEEP_LANDED) and its hardpoints' settings (KEEP_HARD). A value
    is one byte for what it is, and
      V_NUMBER  the eight bytes of the number
      V_STRING  its length in four bytes, and its bytes
@@ -4511,7 +4996,7 @@ void UG UgHostTick(UgUnit *u)
    a number, a string or a piece. A function, a thread or anything else is left out with its key. */
 enum { V_FALSE = 1, V_TRUE, V_NUMBER, V_STRING, V_TABLE, V_SEEN, V_PIECE, V_UNIT };
 #define KEEP_MARK "TLS1"
-enum { KEEP_LANDED = 0x4C };
+enum { KEEP_LANDED = 0x4C, KEEP_HARD = 0x48 };
 #define KEEP_MOST (256u * 1024u)                /* a unit's table in a saved game, in bytes */
 #define KEEP_DEEP 48                            /* tables inside tables */
 
@@ -4637,6 +5122,9 @@ static int KeepBody(lua_State *L)
 		KeepCount(&s_kept, (unsigned)u->landedAt[i]);
 		KeepByte(&s_kept, u->landedMade[i]);
 	}
+	KeepByte(&s_kept, KEEP_HARD);               /* and its hardpoints' settings */
+	KeepCount(&s_kept, (unsigned)u->kind->hardCount);
+	for (i = 0; i < u->kind->hardCount; i++) KeepBytes(&s_kept, u->hardSays[i], sizeof u->hardSays[i]);
 	return 0;
 }
 
@@ -4869,11 +5357,21 @@ static int GotWhole(Got *g, const void *from, size_t size)
 }
 
 /* What follows the table: all of it is put in the unit, or, cut short or spoiled, none. */
-static int GotLanded(Got g, UgUnit *u)
+static int GotRest(Got g, UgUnit *u)
 {
-	unsigned count, id, piece;
+	unsigned count, hard, id, piece, i;
+	const unsigned char *landed;
 	g.at = g.past;
-	if (g.at >= g.end || *g.at++ != KEEP_LANDED || !GotCount(&g, &count) || count > UG_LANDED || (size_t)(g.end - g.at) != count * 9) return 0;
+	if (g.at >= g.end || *g.at++ != KEEP_LANDED || !GotCount(&g, &count) || count > UG_LANDED || (size_t)(g.end - g.at) < count * 9) return 0;
+	landed = g.at;
+	g.at += count * 9;
+	if (g.at >= g.end || *g.at++ != KEEP_HARD || !GotCount(&g, &hard) || hard > UG_HARDPOINTS || (size_t)(g.end - g.at) != hard * HARD_SETTINGS) return 0;
+	for (i = 0; hard == (unsigned)u->kind->hardCount && i < hard * HARD_SETTINGS; i++)
+	{   /* a script with other hardpoints than the save's keeps its own */
+		const signed char v = (signed char)g.at[i];
+		u->hardSays[i / HARD_SETTINGS][i % HARD_SETTINGS] = v > 0 ? 1 : v < 0 ? -1 : 0;
+	}
+	g.at = landed;
 	for (u->landedCount = 0; (unsigned)u->landedCount < count; u->landedCount++)
 	{
 		GotCount(&g, &id);
@@ -4893,7 +5391,7 @@ void UG UgHostRestore(UgUnit *u, const void *from, size_t size)
 	u->mountedQuiet = 1;
 	u->orderSeen = 0;
 	if (!from || !size) return;
-	if (!GotWhole(&g, from, size) || !GotLanded(g, u))
+	if (!GotWhole(&g, from, size) || !GotRest(g, u))
 	{
 		Report(u->kind, "the saved game's copy of the unit's table is not whole: the unit starts without it");
 		return;
@@ -4990,6 +5488,7 @@ int UG UgHostReloadKind(int kind)
 		free(u->mounted);
 		u->mounted = NULL;
 		u->mountedQuiet = 1;
+		HardSettings(u);
 		u->orderSeen = 0;
 	}
 	k->errors = 0;
@@ -5071,6 +5570,17 @@ int UG UgHostSender(const unsigned char *bytes, size_t size)
 	if (!bytes || size < 3) return 0;
 	memcpy(&from, bytes + 1, 2);
 	return from;
+}
+
+int UG UgHostBegun(const UgUnit *u, int id, unsigned char out[UG_BEGUN])
+{
+	Wire w;
+	w.size = w.over = 0;
+	PutByte(&w, M_BUILDS);
+	PutWord(&w, u->id);
+	PutWord(&w, id);
+	memcpy(out, w.bytes, UG_BEGUN);
+	return w.size;
 }
 
 int UG UgHostReplaces(const unsigned char *later, size_t laterSize, const unsigned char *earlier, size_t earlierSize)

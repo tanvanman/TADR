@@ -185,6 +185,9 @@ function script:Create()
 	check.ok("is taken off as a cancelled build", ok == true and #stopped == stops + 1 and stopped[#stopped] == job, whyNot)
 	check.eq("and was never an extension to lose", #lost, losses)
 	check.eq("two turrets are left", count(self:Extensions()), 2)
+	-- In a long run the fight would go on until a reactor blows up, and the hull with it.
+	self:RemoveExtension("turret2")
+	self:RemoveExtension("link")
 	check.done()
 end
 

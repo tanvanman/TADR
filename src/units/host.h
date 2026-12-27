@@ -18,7 +18,7 @@ enum { UG_THREADS = 64 };                                       /* of one unit *
 enum { UG_WEAPONS = 16 };                                       /* a unit's weapon slots at most: the engine's three, and what the game adds */
 enum { UG_TARGETS = 64 };                                       /* units a script is given to choose from, or told of as enemies */
 enum { UG_JOBS = 32 };                                          /* units one unit builds on its pieces at once, and queued types a script is told of */
-enum { UG_MESSAGE = 200 };                                      /* what one unit sends at once, in bytes */
+enum { UG_MESSAGE = 200, UG_BEGUN = 5 };                        /* what one unit sends at once, in bytes; what it says of a unit it begins (UgHostBegun) */
 enum { UG_UNIT_IDS = 65536 };                                   /* a unit's number in the game is under it */
 
 /* A unit's current order: the engine's name for it, the unit it is about (0: none) and its point. */
@@ -35,6 +35,12 @@ typedef struct UgJob { int id, piece; double left; } UgJob;
 typedef struct UgQueued { char name[32]; int count; } UgQueued;
 enum { UG_JOB_SPEED, UG_JOB_PAUSE, UG_JOB_CANCEL };
 enum { UG_FOLDERS = 4 };                                        /* how deep under scripts/ a file that is included can lie: the game's unit check looks no deeper */
+/* What a mothership tells a drone of hers, or a script its own unit: a point is map pixels, x and z.
+   UG_TASK_HALT: no task any more. UG_TASK_KEEP: an end to UG_TASK_RECLAIM. */
+enum { UG_TASK_NONE, UG_TASK_GOTO, UG_TASK_ATTACK, UG_TASK_STRIKE, UG_TASK_GUARD, UG_TASK_PATROL, UG_TASK_HALT,
+       UG_TASK_DOCK, UG_TASK_REPAIR, UG_TASK_RECLAIM, UG_TASK_KEEP };
+enum { UG_PATROL = 16 };                                        /* points of a patrol at most */
+typedef struct UgTask { int what, target, piece, count; double points[UG_PATROL][2]; } UgTask;
 enum { UG_WHY = 160 };                                          /* room for the reason a call gives when it does nothing */
 
 typedef struct UgGame
@@ -156,9 +162,22 @@ typedef struct UgGame
 	   have a script, has taken the place of the one numbered `old`, and what that one built is known
 	   as built by it. */
 	void (UG *became)(int id, int old, int health);
-	/* Whether the game draws the unit's health bar, on this machine: SHOWN 0 hides it. Drawing
-	   only. 1: done; 0 and why. */
-	int (UG *healthBar)(void *unit, int shown, char *why);
+	/* On the other machines: the unit numbered `id` is one that unit `from` builds on a piece of its. */
+	void (UG *begun)(int from, int id);
+	/* Whether the game draws the health bar of the unit numbered `id`, on this machine: SHOWN 0
+	   hides it. Drawing only. 1: done; 0 and why. */
+	int (UG *healthBar)(int id, int shown, char *why);
+	/* Drones: units of the types a script names in script.drones, built on its unit's pieces and told
+	   what to do by it alone.
+	   task: what the drone numbered `drone`, one of the unit's, does from now on; 0: the unit itself,
+	   which attacks, guards or patrols. 1: done; 0 and why.
+	   motherOf: the unit whose drone that one is; 0: it is no drone.
+	   layerOf, orderOf: of another unit, as layer and order of the unit itself. */
+	int (UG *task)(void *unit, int drone, const UgTask *t, char *why);
+	int (UG *motherOf)(int other);
+	int (UG *layerOf)(int other);
+	int (UG *orderOf)(int other, UgOrder *out);
+	int (UG *reserved)(void *unit, int piece);                  /* a drone is on its way to the piece */
 } UgGame;
 
 typedef struct UgUnit UgUnit;
@@ -247,18 +266,46 @@ int UG UgHostCallIn(UgUnit *u, int other);
    Extension: 1 when a hardpoint of the unit's script takes the type NAME.
    Hardpoint: the piece an extension of the type is to be built on: script:ChooseHardpoint's, or
    the first free one that takes it. -1: none now.
-   HardpointAt: 1 when the piece is a hardpoint of the unit's script. */
+   HardpointAt: 1 when the piece is a hardpoint of the unit's script.
+   Targetable: 1 when what is on the hardpoint of that piece is hit and hurt by itself. */
 enum { UG_HARDPOINTS = 32, UG_ACCEPTS = 16 };
 int UG UgHostExtension(const UgUnit *u, const char *name);
 int UG UgHostHardpoint(UgUnit *u, const char *name);
 int UG UgHostHardpointAt(const UgUnit *u, int piece);
+int UG UgHostTargetable(const UgUnit *u, int piece);
 /* The piece of the script's hardpoint h, from 0, in the order of the model's pieces; -1: past the last. */
 int UG UgHostHardpointPiece(const UgUnit *u, int h);
+
+/* Drones (UgGame's task).
+   DroneType: 1 when the unit's script names the type in script.drones.
+   DroneRange: how far from the unit its drones go, in map pixels; -1: as far as the drone's own weapon reaches.
+   DronesStay: 1 when they live on without the unit, as units of the player's.
+   Repairs: UG_REPAIRS_* of the piece, by script.repairPads.
+   Drone: tells the script what became of a drone, started as a call of the game is; name: its type. */
+enum { UG_REPAIRS_DRONES = 1, UG_REPAIRS_AIRCRAFT = 2 };
+enum { UG_DRONE_IDLE, UG_DRONE_DOCKED, UG_DRONE_LOST, UG_DRONE_REPAIRED };
+int UG UgHostDroneType(const UgUnit *u, const char *name);
+int UG UgHostDroneRange(const UgUnit *u);
+int UG UgHostDronesStay(const UgUnit *u);
+int UG UgHostRepairs(const UgUnit *u, int piece);
+void UG UgHostDrone(UgUnit *u, int what, int drone, int piece, const char *name);
+
+/* A menu for the unit, drawn by the game's HUD: the values its script has set with self:SetMenu, in
+   the order they were first set, and what the player did there, which script:Menu is told.
+   MenuValue: the i-th from 0; 0: past the last. */
+enum { UG_MENU = 64, UG_MENU_TEXT = 32 };
+enum { UG_MENU_FALSE, UG_MENU_TRUE, UG_MENU_NUMBER, UG_MENU_WORD };
+typedef struct UgMenuValue { char name[UG_MENU_TEXT]; int is; double number; char text[UG_MENU_TEXT + 1]; } UgMenuValue;
+int UG UgHostMenuValue(const UgUnit *u, int i, UgMenuValue *out);
+int UG UgHostMenuPress(UgUnit *u, const UgMenuValue *pressed);  /* 1: the script has a Menu, which is called */
 
 /* What a unit of another machine sent (UgGame's send), once the game knows that machine decides for
    the unit UgHostSender names: 0 for bytes too short to name one. Bytes that are not whole do nothing. */
 void UG UgHostReceive(const unsigned char *bytes, size_t size);
 int UG UgHostSender(const unsigned char *bytes, size_t size);
+/* What tells the other machines that the unit builds the unit numbered `id` on a piece of its, for
+   the game to send: its size. */
+int UG UgHostBegun(const UgUnit *u, int id, unsigned char out[UG_BEGUN]);
 /* Of two messages of one player's units: both set the same shared value, so the later alone counts. */
 int UG UgHostReplaces(const unsigned char *later, size_t laterSize, const unsigned char *earlier, size_t earlierSize);
 /* A saved game. Keep: the unit's table as bytes, the host's until its next call; NULL when there is

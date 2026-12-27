@@ -25,6 +25,8 @@ A unit can run a Lua file in place of its COB script. This page lists every func
 - [Carrying other units](#carrying-other-units)
 - [Building on the unit's pieces](#building-on-the-units-pieces)
 - [Hardpoints](#hardpoints)
+- [Drones](#drones)
+- [A menu for the unit](#a-menu-for-the-unit)
 - [Movement](#movement)
 - [Messages and shared values](#messages-and-shared-values)
 - [Network games](#network-games)
@@ -103,6 +105,9 @@ end
 | repair aircraft on the unit | [`script:LandingPads`](#callbacks-that-answer-at-once) and [`script:CallIn`](#carrying-other-units) |
 | build several units at once, also on the move | [`script:ChooseBay`](#the-players-queue) or [`self:Build`](#building-on-the-units-pieces) |
 | put turrets or other extensions on a unit | [`script.hardpoints`](#hardpoints) |
+| give a unit drones that it builds and commands | [`script.drones`](#drones) |
+| repair drones on the unit | [`script.repairPads`](#repair-pads) |
+| give the unit a menu of its own | [`self:SetMenu`](#a-menu-for-the-unit) |
 | slow a unit, steer it or send it somewhere | [`self:SetSpeedLimit`](#limits), [`script:Steer`](#steering), [`self:GoTo`](#sending-the-unit) |
 | turn a unit into another type | [`self:Become`](#one-unit-two-types) |
 | tell other units something | [`self:Send`](#sending) and [`script:Message`](#sending) |
@@ -139,6 +144,7 @@ end
 |---|---|
 | [`self:Armored`](#the-units-state) | whether the unit is armoured |
 | [`self:Attach`](#carrying-other-units) | takes a unit onto a piece |
+| [`self:Attack`](#orders-for-a-drone) | attacks a unit, or the ground at a point |
 | [`self:Become`](#one-unit-two-types) | puts a unit of another type in this one's place |
 | [`self:BuggerOff`](#the-units-state) | whether units in the way are asked to leave |
 | [`self:Build`](#building-on-the-units-pieces) | starts a build on a piece |
@@ -152,6 +158,7 @@ end
 | [`self:Detach`](#carrying-other-units) | sets a carried unit down |
 | [`self:DontCache`](#looks) | COB's `dont-cache` of a piece |
 | [`self:DontShade`](#looks) | COB's `dont-shade` of a piece |
+| [`self:Drones`](#orders-for-a-drone) | the unit's drones |
 | [`self:Emit`](#selfemit) | smoke, wakes and bubbles from a piece |
 | [`self:Enemies`](#what-a-weapon-offers) | the enemies in sight, nearest first |
 | [`self:Explode`](#selfexplode) | breaks a piece off or apart |
@@ -161,6 +168,7 @@ end
 | [`self:Flying`](#where-the-unit-is-and-what-it-does) | whether the unit is in the air |
 | [`self:Get`](#selfget-and-selfset) | COB's `get`, by number |
 | [`self:GoTo`](#sending-the-unit) | sends the unit to a point |
+| [`self:Guard`](#orders-for-a-drone) | guards a unit |
 | [`self:Halt`](#sending-the-unit) | ends the script's own `GoTo` or `TakeOff` |
 | [`self:Heading`](#where-the-unit-is-and-what-it-does) | where the unit faces |
 | [`self:Health`](#the-units-state) | the unit's health, 0 to 1 |
@@ -170,11 +178,13 @@ end
 | [`self:Land`](#sending-the-unit) | sets an aircraft down |
 | [`self:Layer`](#where-the-unit-is-and-what-it-does) | on the ground, in the air or carried |
 | [`self:Listen`](#tags) | the thread ends when a tag is signalled |
+| [`self:Mothership`](#orders-for-a-drone) | in a drone's script: its mothership |
 | [`self:Move`](#selfturn-and-selfmove) | moves a piece |
 | [`self:MoveState`](#the-units-state) | the standing move order |
 | [`self:Moving`](#selfturning-and-selfmoving) | whether a piece is still moving |
 | [`self:On`](#the-units-state) | whether the unit is switched on |
 | [`self:Order`](#where-the-unit-is-and-what-it-does) | the order the unit has |
+| [`self:Patrol`](#orders-for-a-drone) | goes round some points without end |
 | [`self:PieceAngle`](#where-a-piece-is) | a piece's turn about an axis |
 | [`self:PieceFree`](#building-on-the-units-pieces) | whether nothing is on a piece |
 | [`self:PieceOffset`](#where-a-piece-is) | how far a piece has moved |
@@ -193,7 +203,9 @@ end
 | [`self:SetBuggerOff`](#the-units-state) | asks units in the way to leave |
 | [`self:SetBuildStance`](#the-units-state) | says that a builder stands ready |
 | [`self:SetBusy`](#the-units-state) | says that the unit is in the middle of something |
+| [`self:SetExtension`](#shot-at-by-itself) | makes a hardpoint's extension a target of its own or not, and hides or shows its health bar |
 | [`self:SetHealthBar`](#the-health-bar) | hides or shows the unit's health bar |
+| [`self:SetMenu`](#a-menu-for-the-unit) | a value for the unit's menu |
 | [`self:SetOn`](#the-units-state) | switches the unit on or off |
 | [`self:SetShared`](#shared-values) | sets a value for all of the player's units |
 | [`self:SetSpeedLimit`](#limits) | holds the speed to a part of the unit file's |
@@ -224,6 +236,16 @@ end
 
 | Method | What it does |
 |---|---|
+| [`drone:Attack`](#orders-for-a-drone) | attacks a unit, or the ground at a point |
+| [`drone:Dock`](#orders-for-a-drone) | comes back onto a piece |
+| [`drone:GoTo`](#orders-for-a-drone) | goes to a point |
+| [`drone:Guard`](#orders-for-a-drone) | guards a unit |
+| [`drone:Halt`](#orders-for-a-drone) | stops, with nothing to do |
+| [`drone:Layer`](#orders-for-a-drone) | in the air, on the ground or carried |
+| [`drone:Order`](#orders-for-a-drone) | what the drone does |
+| [`drone:Patrol`](#orders-for-a-drone) | goes round some points without end |
+| [`drone:Reclaim`](#orders-for-a-drone) | is taken apart, for its metal |
+| [`drone:Repair`](#orders-for-a-drone) | goes to a repair pad |
 | [`weapon:CanHit`](#what-a-weapon-offers) | whether it may shoot at a unit or point and reaches it |
 | [`weapon:ClearTarget`](#what-a-weapon-offers) | leaves the weapon no target |
 | [`weapon:Loaded`](#what-a-weapon-offers) | whether it has reloaded |
@@ -260,6 +282,10 @@ A script may also define a callback under [COB's own name](#cobs-own-names).
 | [`script:Create`](#what-the-game-calls) | the unit is made |
 | [`script:Damaged`](#what-the-game-calls) | a shot hit the unit: the health it has left |
 | [`script:Deactivate`](#what-the-game-calls) | the unit is turned off |
+| [`script:DroneDocked`](#orders-for-a-drone) | a drone is back on a piece |
+| [`script:DroneIdle`](#orders-for-a-drone) | a drone has nothing left to do |
+| [`script:DroneLost`](#orders-for-a-drone) | a drone is gone |
+| [`script:DroneRepaired`](#orders-for-a-drone) | a drone is whole again, on a pad |
 | [`script:Drop`](#carrying-other-units) | a transport is to set a unit down |
 | [`script:EndTransport`](#what-the-game-calls) | an air transport has set its unit down |
 | [`script:ExtensionBuilt`](#hardpoints) | an extension on a hardpoint is finished |
@@ -271,6 +297,7 @@ A script may also define a callback under [COB's own name](#cobs-own-names).
 | [`script:Landed`](#carrying-other-units) | an aircraft has set down on the unit |
 | [`script:LandingPads`](#callbacks-that-answer-at-once) | the pieces an aircraft may set down on |
 | [`script:Loaded`](#saved-games) | the unit came out of a saved game |
+| [`script:Menu`](#a-menu-for-the-unit) | what the player did in the unit's menu |
 | [`script:Message`](#sending) | another unit sent something |
 | [`script:Metal`](#what-the-game-calls) | the metal under an extractor |
 | [`script:Mounted`](#hardpoints) | the unit itself was finished on a hardpoint |
@@ -314,7 +341,7 @@ A script may also define a callback under [COB's own name](#cobs-own-names).
 - **Three weapons a unit**, as the engine has, unless the build also has `EXTRA_WEAPONS_ENABLE`, which is 0 in every mod for now: then a unit file may give up to 16, and a Lua script runs them all.
 - **The game aims and fires.** A script says which target a weapon takes and may hold a shot back ([Weapons](#weapons)). It has no call that fires a weapon or turns it.
 - **The AI builds as before.** A player's unit can build several units at once on its pieces ([Building on the unit's pieces](#building-on-the-units-pieces)). The game's own AI gives its build orders to the engine, which builds one unit at a time and only in a building.
-- **An extension is not a target of its own.** A shot at a unit on a [hardpoint](#hardpoints) hurts the unit that carries it.
+- **An extension is a part of its host, unless its hardpoint says otherwise.** A shot at a unit on a [hardpoint](#hardpoints) hurts the unit that carries it. With [`targetable = true`](#shot-at-by-itself) it is hit and hurt by itself.
 - **The game moves the unit.** A script limits its speed, steers it along the game's path and sends it somewhere ([Movement](#movement)). It does not put the unit at a place itself, and it steers no aircraft.
 - **A unit type moves one way.** The engine takes air or surface movement from the unit file, for good. A unit that flies and sails is two types, one put in the other's place with [`self:Become`](#one-unit-two-types).
 - **It runs on TADR's COB interpreter.** A build without it, or a game where the recorder's `IncScriptSlotsLimit` option is on, runs every unit's COB script.
@@ -553,7 +580,7 @@ After `self:Move(gun, "y", 6)`, `PieceOffset` gives 6 and `PiecePosition`'s heig
 `self:SetHealthBar(false)` hides the unit's health bar, and `self:SetHealthBar(true)` shows it again. It is the bar the game draws under each of the player's own units when the player has damage bars on.
 
 - It changes what is drawn and nothing else: the unit's health, and what `unit.health` gives, stay as they are. It works on every machine, whichever decides for the unit.
-- It is for a unit whose health the player has no use for, such as an [extension](#hardpoints) that cannot be hit apart from its host: its script says `self:SetHealthBar(false)` in `Create`. The bar also shows how a build goes: to keep it until the unit is finished, wait first, with `while self:BuildLeft() > 0 do TA.Sleep(0.1) end`.
+- It is for a unit whose health the player has no use for, such as an [extension](#hardpoints) that is hit as a part of its host. A hardpoint can hide it with [`healthBar = false`](#shot-at-by-itself), or the unit's own script says `self:SetHealthBar(false)` in `Create`. The bar also shows how a build goes: to keep it until the unit is finished, wait first, with `while self:BuildLeft() > 0 do TA.Sleep(0.1) end`.
 - The bar is shown again in a loaded game until the script hides it again. `Create` runs in a loaded game too, so a call there holds.
 - `shown` is `true` or `false`: anything else is an error. `false, "the game's code for the health bars is not the stock one: none is hidden"` when TADR could not put its call in.
 
@@ -1084,7 +1111,7 @@ return script
 
 | Function or callback | Gives or does |
 |---|---|
-| `script.hardpoints = { piece = "TYPE" or { "TYPE", ... } }` | The unit's hardpoints, read once when the file loads. A hardpoint has its piece's name. The table can also be given in `TA.UnitScript{ hardpoints = ... }`. |
+| `script.hardpoints = { piece = "TYPE" or { "TYPE", ..., targetable = , healthBar = } }` | The unit's hardpoints, read once when the file loads. A hardpoint has its piece's name. The two settings are [below](#shot-at-by-itself). The table can also be given in `TA.UnitScript{ hardpoints = ... }`. |
 | `script:ChooseHardpoint(name)` | The player's queue has an extension of that type next. Answer a hardpoint, at once, or nothing to let it wait. Without this callback: the first free hardpoint that takes the type, in the order of the model's pieces. |
 | `script:ExtensionBuilt(hardpoint, unit)` | The extension on that hardpoint is finished. `BuildStarted` and `BuildDone` come for an extension too. |
 | `script:ExtensionLost(hardpoint, name)` | A finished extension is gone: taken off, or destroyed. `name` is its type. |
@@ -1092,6 +1119,7 @@ return script
 | `self:Extensions() --> { hardpoint = unit }` | All of them, by their hardpoints' names. |
 | `self:BuildExtension(name, hardpoint) --> job`, or nothing and why | Starts one without the queue. The [job](#building-on-the-units-pieces) is a build's, with `job.hardpoint` beside `job.piece`. |
 | `self:RemoveExtension(hardpoint) --> true`, or `false` and why | Takes it out of the game. |
+| `self:SetExtension(hardpoint, { targetable = , healthBar = }) --> true`, or `false` and why | Changes a hardpoint's settings. See [Shot at by itself](#shot-at-by-itself). |
 | `self:Host() --> unit, hardpoint` | In an extension's script: the unit it sits on, and the hardpoint's name. Nothing for a unit that stands free. |
 | `script:Mounted(host, hardpoint)` | In an extension's script: it is finished and in place. |
 
@@ -1111,11 +1139,40 @@ return script
 - **It has no orders, and is not selected.** A click on it selects the host, and a box drawn over both takes the host alone.
 - **Its ranges show with its host's.** With `+showranges` on and Shift held, the game draws the weapon ranges of a selected unit's finished extensions, each named after the extension. The game itself would not: an extension is never selected, and it draws no ranges at all for an aircraft. The game's big map does not show them.
 - **It is in its host's shadow.** The shadow of a unit that moves has the shape of the unit and of the finished units on it. The game draws no shadow for a unit that moves and whose file says `Floater=1` or `canhover=1`, so neither for what it carries.
-- **It cannot be hit apart from its host.** A shot aimed at an extension hurts the host, and a blast spares what a unit carries. So an extension's own health only matters once its host dies.
+- **It is a part of its host, or a target of its own**, as its [hardpoint says](#shot-at-by-itself).
 - **It dies with its host.** The host's `Killed` runs first, and still finds its extensions with `self:Extension`; then each extension's own `Killed` runs. The engine kills what a dying unit carries with 30,000 damage: an extension with more health than that comes down alive.
 - **Host and extension talk through [messages](#sending)**, as any two units of a player: `self:Send(host, "ready")`.
 - **The same type can stand free.** Built by a plant, it is an ordinary unit and `self:Host()` gives nothing.
 - An extension builds nothing on itself, and no building is an extension: the engine carries no building, and what is carried carries nothing.
+
+### Shot at by itself
+
+```lua
+script.hardpoints = {
+	turret1 = { "HULLGUN", "HULLAA", targetable = true },
+	mast    = { "HULLRADAR", healthBar = false },
+}
+```
+
+| Setting | `true` | `false` |
+|---|---|---|
+| `targetable` | A shot that reaches the extension hurts the extension, and not its host. A blast hurts both, each by its own distance from it. | **The default.** The extension is a part of its host: the host takes the shot, and a blast hurts the host alone. |
+| `healthBar` | **The default.** The game draws its health bar, as it does for any unit of the player's. | No bar. |
+
+`self:SetExtension(hardpoint, settings) --> true, or false and why`
+
+Changes the settings while the unit lives: `self:SetExtension("turret1", { targetable = false })`, for a turret that folds into its hull. A setting the table leaves out stays as it is.
+
+- **The settings are the hardpoint's.** They hold for the next extension on it too, and `SetExtension` works on an empty hardpoint.
+- **A targetable extension is one from the moment its frame is begun**, so it can be shot off before it is finished.
+- **A shot fired at a targetable extension passes over its host** and is stopped by the extension. One fired at the host can still hit an extension that is in its way.
+- **Destroyed by itself**, the extension runs its own `Killed`, the host gets `ExtensionLost`, and the hardpoint is free. It blows up as its unit file's `ExplodeAs` says, and that blast hurts the host as any other: give a turret a small one, or none.
+- **A builder can repair a targetable extension**: with one selected, the pointer finds the hurt extension and not its host. For the enemy the pointer always finds it.
+- **Enemies aim at extensions either way.** The game picks its targets among all units it sees, those a unit carries too. What the setting decides is who is hurt.
+- **An extension takes no squares of the map**, so what drives by goes under a turret that stands out from its hull.
+- `self:SetHealthBar` in the extension's own script changes the same bar. The later of the two calls counts.
+- The settings are the same on every machine and are kept in a [saved game](#saved-games). `SetExtension` counts as one of the unit's ten [sends](#sending) a second.
+- `SetExtension` refuses with `another machine decides for this unit` on another player's machine, and with `a unit sends ten times a second`. A name that is no hardpoint, a setting of another name and a value that is not `true` or `false` are errors.
 
 ### Taking one off
 
@@ -1137,6 +1194,146 @@ return script
 A name or a piece that is no hardpoint of the unit is an error, not a refusal: `"the unit's script names no such hardpoint in script.hardpoints"`.
 
 **A file is refused** when `script.hardpoints` is no table, a key is no piece of the model or one past its first 127, a piece is named twice, a hardpoint has no type or more than 16, or the unit has more than 32 hardpoints.
+
+## Drones
+
+A **mothership** is a unit whose script names drone types. A unit of one of them that she builds on a piece of hers is a **drone** of hers from then on: a whole unit with its own health and weapons, which enemies aim at and destroy like any other, and which only her script gives orders.
+
+```lua
+local script = TA.UnitScript{}
+script.drones = { "HULLBUG", range = 600 }
+script.repairPads = { deck = "drones" }
+local deck = TA.Pieces("deck")
+
+function script:Create()
+	while self:BuildLeft() > 0 do TA.Sleep(0.5) end
+	self:Build("HULLBUG", deck)
+end
+
+function script:BuildDone(job)                      -- it stays on its piece until it is told something
+	job.unit:Guard(self)
+end
+
+function script:DroneIdle(drone)                    -- it has nothing left to do
+	if drone.health < drone.maxHealth / 2 then drone:Repair() else drone:Dock(deck) end
+end
+
+function script:DroneLost(drone, name)
+	self:Build(name, deck)
+end
+
+return script
+```
+
+| In the script | What it says |
+|---|---|
+| `script.drones = { "TYPE", ..., range = , orphans = }` | The drone types, 1 to 16, read once when the file loads. |
+| `range` | How far from her place on the map her drones go, 1 to 65535 map pixels. Without it, a drone goes as far as its own longest weapon reaches. |
+| `orphans` | What becomes of the drones that are out when she is gone: `"die"`, **the default**, or `"stay"`: they become ordinary units of the player's. |
+| `script.repairPads = { piece = "drones", "aircraft" or "both" }` | Which pieces repair whom. See [Repair pads](#repair-pads). |
+
+**The unit file** makes her a builder, as for [building on pieces](#building-on-the-units-pieces). A drone costs what its unit file says, and it counts toward the player's unit limit.
+
+### Orders for a drone
+
+Each gives `true`, or `false` and why. A new order takes the place of the last one, and a docked drone leaves its piece for it.
+
+| Order | What the drone does |
+|---|---|
+| `drone:GoTo(x, z)` | Goes there. |
+| `drone:Attack(unit)`, `drone:Attack(x, z)` | Attacks a unit it can see, or the ground at a point. |
+| `drone:Guard(unit)` | Stays with a unit that is no enemy, its mothership too, and defends it. |
+| `drone:Patrol({ {x, z}, ... })` | Goes round 1 to 16 points without end. With one point: between it and where the drone is. |
+| `drone:Halt()` | Stops, and has nothing to do. |
+| `drone:Dock(piece)` | Comes back onto a free piece, also while she moves. The piece is kept for it meanwhile. |
+| `drone:Repair()` | Goes to a repair pad for drones; while none is free it waits in line, near her. |
+| `drone:Reclaim()`, `drone:Reclaim(false)` | Takes a docked drone apart, in the time an engine's builder with her `WorkerTime` takes, and gives its metal back. `false` stops that; the drone lives on with the health it has left. |
+
+| It tells | What |
+|---|---|
+| `self:Drones() --> { unit, ... }`, `self:Drones(name)` | Her drones, all or of one type. One under construction is among them. |
+| `drone:Layer() --> "air"`, `"ground"` or `"carried"` | Where a drone of hers is. |
+| `drone:Order() --> { kind, x, z, target }`, or nothing | What a drone of hers does, as [`self:Order`](#sending-the-unit). |
+| `self:Mothership() --> unit`, or nothing | In a drone's own script: its mothership. |
+| `script:DroneIdle(drone)` | It has done what it was told, or can no longer: its target is gone or out of reach. A patrol and a guard have no end. |
+| `script:DroneDocked(drone, piece)` | It is back on a piece of hers. A new drone gets [`BuildDone`](#building-on-the-units-pieces) instead. |
+| `script:DroneRepaired(drone, piece)` | It is whole again, on a pad. |
+| `script:DroneLost(drone, name)` | It is gone: destroyed, captured or given away. `name` is its type. One she reclaimed was not lost, and gets no call. |
+
+- **`self:Attack`, `self:Guard` and `self:Patrol`** give the unit itself the same three orders.
+- **The player cannot reach a drone.** The pointer passes through it to what is under it, and no click, box, group or select-all takes it. The enemy's pointer finds it.
+- **Her fire state and move state are her drones' too.** Told to hold her fire, she has drones that hold theirs.
+- **No drone goes to an air base by itself.** The game sends a damaged aircraft on a patrol or an attack to any pad of its player's; a drone is mended where its mothership says.
+- **She may be an aircraft, and her drones may be ground units.** Those are set down beside her, where they can stand.
+
+### The area
+
+A drone stays within `range` of its mothership. At the edge it turns back.
+
+- **It may pass the edge a little**: by the way it needs to turn, or when she moves off. Then it comes back inside before it does anything else, and goes on with its order.
+- **An order to a place outside is refused**: `"out of the drones' range"`. Attack takes a target as far outside as the drone's weapon reaches, because the drone need not go there.
+- **When she moves**, an order whose place is no longer inside is over, and `DroneIdle` comes. A patrol goes on between the points that are still inside. A guard waits at the edge until what it guards is back.
+- **With `+showranges` on and Shift held**, a selected mothership shows her area, and the weapon ranges of her drones that are out.
+
+### Repair pads
+
+`script.repairPads` names pieces: `"drones"` for her drones, `"aircraft"` for the player's damaged aircraft, `"both"`.
+
+- **A docked drone on a pad for drones is repaired at once**, with no order, at the speed of her `WorkerTime` and for the energy the game takes for a repair. A piece that is no pad for drones repairs none, also on a unit with `IsAirBase=1`.
+- **`drone:Repair()` waits its turn**: the first in line gets the first pad that is free. A drone that sits on a pad, whole and with nothing to do, makes room.
+- **Pads for aircraft** are what `script:LandingPads` answers when the script has none of its own. The unit file still needs `IsAirBase=1`.
+
+### When she is gone
+
+| What happens to her | Drones on her pieces | Drones that are out |
+|---|---|---|
+| She is destroyed | They die with her. | `"die"`: they are destroyed. `"stay"`: they live on, and the player can select them. |
+| She is captured or given away | They are no one's drones any more. | They stay with their player, as ordinary units. |
+| [`self:Become`](#one-unit-two-types) | They are the new unit's drones when its script names their type. | The same. |
+
+A [saved game](#saved-games) keeps every drone, its mothership and its order.
+
+| An order is refused with | When |
+|---|---|
+| `the unit is not a drone of this unit` | |
+| `the drone is not finished` | It is under construction. |
+| `out of the drones' range` | The place, or the unit, lies outside the area. |
+| `the unit is gone, or out of sight` | `Attack`, `Guard` |
+| `it is no enemy`, `it is an enemy` | `Attack`, `Guard` |
+| `the drone has no weapon for it` | `Attack`: for example, a gun against aircraft and a tank. |
+| `the piece is taken` | `Dock`: also when another drone is on its way to it. |
+| `the unit has no repair pad for drones`, `the drone is not damaged` | `Repair` |
+| `the drone is not docked` | `Reclaim` |
+
+A point off the map, a patrol of no points or of more than 16, and a piece that does not come from `TA.Pieces` are errors.
+
+## A menu for the unit
+
+A script gives values to a menu that a mod's widget draws for the unit while it is selected, and is told what the player did there.
+
+`self:SetMenu(name, value) --> true`, or `false` and why
+
+Sets one: `value` is `true`, `false`, a number or a text of up to 32 bytes; nothing takes the value away. A name has 1 to 31 bytes, and a unit has 64 values: `"a unit's menu has 64 values"`.
+
+`script:Menu(name, value)`
+
+The player did something: `value` is `true`, `false`, a number or a text. The script decides what it means, and sets the value the menu is to show.
+
+```lua
+function script:Create()
+	self:SetMenu("rebuild", true)
+end
+
+function script:Menu(name, value)
+	if name == "rebuild" then
+		self.rebuild = value
+		self:SetMenu("rebuild", value)
+	end
+end
+```
+
+- The values are for the machine that owns the unit: a menu shows for no other player.
+- **Check what comes.** The widget is another file, and it can send any name and value.
 
 ## Movement
 
@@ -1353,6 +1550,7 @@ TA's machines do not compute the same game side by side. Each one decides for th
 | `self:Send`, `self:Tell`, `self:SetShared`, `self:Attach`, `self:Detach`, `weapon:SetTarget`, `weapon:ClearTarget` | work | do nothing: `false, "another machine decides for this unit"` |
 | `self:Build`, `job:Speed`, `job:Pause`, `job:Cancel`, `self:Release` | work | do nothing, with the same reason; `self:Build` gives nothing and the reason |
 | `self:BuildExtension`, `self:RemoveExtension` | work | do nothing, with the same reason |
+| `self:SetExtension` | works, and tells the others | does nothing, with the same reason |
 | `self:SetSpeedLimit`, `self:SetTurnLimit`, `self:SetAltitude`, `self:GoTo`, `self:Halt`, `self:Land`, `self:TakeOff` | work | do nothing, with the same reason |
 | `self:SetHealthBar` | works | works: it changes the drawing on that machine only |
 | `self:Become` | works, and tells the others | gives nothing and the same reason |
@@ -1485,7 +1683,7 @@ end
 - **The [limits](#limits) a script set are in force again**: speed, turn and altitude.
 - **What `self:GoTo` or `self:TakeOff` began goes on**, and `self:Halt` still ends it.
 - **Aircraft on the unit** are not told of again: no `Landed` comes for one that was there.
-- **Extensions are on their [hardpoints](#hardpoints) again**, and no `ExtensionBuilt` or `Mounted` comes for them a second time. A script reads them in `Loaded`, with `self:Extensions()` or `self:Host()`.
+- **Extensions are on their [hardpoints](#hardpoints) again**, and no `ExtensionBuilt` or `Mounted` comes for them a second time. A script reads them in `Loaded`, with `self:Extensions()` or `self:Host()`. What `self:SetExtension` changed is in force, as long as the script has as many hardpoints as when the game was saved.
 
 The engine puts a loaded unit's pieces back as the save had them, after `Create` has started. So what `Create` does to a piece before its first wait is replaced, and what it does after one stays. A timed move that was under way does not go on: its piece stays where the save had it.
 
@@ -1582,6 +1780,7 @@ All unit scripts share one Lua state, but each file has its own globals: a globa
 - **A script's say over its weapons** is two calls out of the engine's aim loop and one at its target setter (`LuaUnits::MayFire`, `LuaUnits::Target`). `CanFire` is asked at `0x49E419`, where a slot has passed every test and is about to be fired, and from `ExtraWeapons.cpp`'s own loop for a unit with more than three weapons. `ChooseTarget` and a target the script set stand at the setter `0x48A060`, which every order and the weapon scan go through: `ExtraWeapons.cpp`'s wrapper asks when that module is installed, and a hook of `LuaUnits.cpp`'s own when it is not. A slot the script leaves empty is given back to the weapon scan, because an order that holds a slot (a tower's standing guard does) waits for its own target and would never fill it again. The engine map has the sites in `weapons.md`.
 - **Building on pieces** is TADR's own queue and the engine's own functions: `LuaUnits.cpp` keeps each unit's builds and queue, and every tick, on the owner's machine, does for each build what the factory's order `0x402640` does for its one: makes the unit, puts it on the piece, gives it `GETBUILT`, and calls the build step `0x41BA60`, which charges, raises and finishes it and sends the other machines what they need. Five calls of the engine are pointed at this module, each checked against the stock bytes first: the finish's detach at `0x41B9A1` (a unit stays on its piece), the build menu's click at `0x41AC3C` and its two counts at `0x419A14` and `0x419A39` (the queue), and the pointer's unit at `0x499278` (a click finds the carrier). With one of the first four not stock, nothing is built on pieces and the log says so. The engine map has the order and the step in [orders.md](engine-map/orders.md).
 - **A hardpoint** is a build on a piece that is never set down, and two things more. The engine keeps a carried unit from fighting by its BeCarried order alone, whose first step takes the unit's weapon slots off the target scan (`0x4898B0`); its aim function runs for a carried unit like any other (`0x48ADDA`). So `LuaUnits.cpp` gives a finished extension's slots back each tick (`0x489800`) and copies the host's move and fire states to it, on the owner's machine; nothing of TADR's aims or fires. `RemoveExtension` deals a finished extension the damage a plant deals a cancelled frame (30,000 of kind 9). See `docs/engine-map/cob.md`.
+- **What hits an extension** is `src/DDraw/LuaExtensions.cpp`'s. The engine finds what a shot or a blast hits by the map's squares, and a carried unit takes the free ones under it, so by itself it hurts an extension only where that one stands out from its host. An extension therefore takes no squares (the stamp, at `0x47CD31`), and each shot is tried against the extensions' boxes along its last step before the engine's own test (the call at `0x49BD88`, which goes on to where `OffMapAircraft.cpp` sends it). What is not targetable gives the hit to its host. A shot fired at a targetable extension passes the host's squares until it is past the extension. A blast reaches the targetable ones after the engine's walk (`0x49A664`), by the engine's own falloff. All of it runs on the machine of whoever fired, as the engine's does, so `SetExtension` is sent; and so is the number of each unit begun on a piece, because a quick build is finished before the other machines see its frame.
 - **Movement** is the engine's own, with a script's limits put in where the mover reads the unit file: the ground step's top speed (`0x43CCD3`) and turn (`0x43CFCD`, `0x43D014`), the air step's speed and turn (`0x43D2FB`, `0x43D542`), and `Steer`'s heading and speed at `0x43CF12` and `0x43D0BA`. Each hook leaves a unit with no Lua script, and a Lua unit with no limit, what the engine computed: `movecmp` in the test's README compares ten stock units' moves with and without them, tick for tick. `GoTo` and `TakeOff` are a move order put first, `Land` the engine's own landing order. Three more places serve a unit that carries others: the landing test (`0x47E2D0`, at its two calls) and the movement step's test of the square a unit moves to (`0x47DB70` at `0x43D912`) leave out of the map's squares what the unit itself carries, for a Lua unit only, because the engine files a carried unit in the squares under it and both tests then find the place taken; and the landing order's height over water (`0x40F490`) is a floating Lua unit's waterline, not the sea bed. `Become` is `UNITS_CreateUnit`, the engine's attach for each carried unit, and the damage that removes a unit with no wreck. The engine map has each under [orders](engine-map/orders.md), *An aircraft's landing* and *The mover's places*.
 - **A builder that guards** a unit which builds on its pieces finds no build order at the head of that unit's orders, which is what the engine's guard looks for (`0x40654B`, and `0x40FEDC` for an aircraft). There `LuaUnits.cpp`'s `Assist` gives the guard the engine's own HelpBuild on one of the unit's frames: one that is not paused, chosen by the guard's own number so that several guards spread over several builds.
 - The feature is on only where a mod's `config_*.h` says so: Total Mayhem's alone. The test above builds from a copy of the sources in which it sets the switch to 1, so no config in the repository changes for it.

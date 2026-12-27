@@ -494,7 +494,12 @@ else 4 for a def with `+0x241` bit 6 (`builder`), else 8 with bit 11
 at `0x4088E9`: `minwaterdepth`, so a ship), else 3 with `+0x110` bit 31, else
 none (`0x408894..0x4088FA`, each through `0x480250(unit, group)`). The def
 bits' keys are the FBI loader's ([data keys](keys.md)). Groups 2, 6 and 9
-are filled only by the planners' rebalancing (`0x407560` → `0x480250`, below).
+are filled only by the planners' rebalancing (`0x407560` → `0x480250`, below). **So a unit
+without bit 5, the bit a selection asks for too, stays out of every group and of the planners'
+hands.** `[MEASURED 2026-12-26]`: of two ARMBRAWL of a type-2 seat, the one whose bit was cleared
+still had group 0 and the order it was made with after 12 s at speed 10; the other had group 8 and
+an order of the aircraft planner's. Of two of the player's, a box and select-all took the one with
+the bit alone.
 **`+0xAC` is also the player's numbered group** (Ctrl+digit): the selection by
 group reads it (`0x48D975..0x48DD85`), so an AI seat's group numbers and a
 human's Ctrl groups are the same field [the selection code read only for that

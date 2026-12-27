@@ -240,7 +240,7 @@ static int LC WeaponInfoOf(const char* name, LcWeaponInfo* out)
 	if (!ta || !name || !*name)
 		return 0;
 	const WeaponStruct* w = reinterpret_cast<WeaponByNameFn>(0x0049E5B0u)(name);
-	if (!w || w == &ta->Weapons[0])
+	if (!w || !w->ID)                       // the empty weapon, for a name no weapon has
 		return 0;
 	const unsigned mask = w->WeaponTypeMask;
 	strncpy_s(out->name, w->WeaponName, _TRUNCATE);

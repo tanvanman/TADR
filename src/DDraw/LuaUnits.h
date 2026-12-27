@@ -36,6 +36,8 @@
 
 struct UnitStruct;
 struct UnitWeaponSlot;
+struct WeaponStruct;
+struct UgUnit;
 
 namespace LuaUnits
 {
@@ -94,6 +96,19 @@ namespace LuaUnits
 	// Errors the player has not been shown: said in the chat, from the game thread, in play.
 	extern volatile long g_news;
 	void Announce();
+
+	// For LuaExtensions: whether `unit` is an extension, finished or not, and is hit by itself; and the
+	// number of the unit a slot of `unit` with that weapon aims at, 0 for none.
+	enum { EXTENSION_PART = 1, EXTENSION_TARGETABLE = 2 };
+	int Extension(const UnitStruct* unit);
+	int AimsAt(UnitStruct* unit, const WeaponStruct* weapon);
+
+	// For LuaDrones:
+	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua
+	int BuiltBy(int unit);                      // the number of the Lua unit it was built on a piece of, 0 for none
+	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Release does
+	void Spray(UnitStruct* unit, const UnitStruct* on);     // the nano spray of one step of its work
+	int Step(const UnitStruct* unit, int axis);     // how far it came in the last tick, 65536 a map pixel: 0 x, 1 up, 2 z
 
 	void __stdcall Command(char* argv[]);   // +units
 }

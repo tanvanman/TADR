@@ -12,6 +12,10 @@ files from archives alone. Each machine owns the same set of units, far from the
             lines, which are the ones the units' numbers and places call for.
   aim       an armed unit with no .cob (net/aim.lua) and an enemy building of the other machine
             in its reach: the copy on the other machine must aim too.
+  shot      a hull with a turret (net/shot.lua) and a laser tower of the other machine, told to
+            shoot the turret: the hull is hurt, then, once its script has said so, the turret.
+  mother    a mothership (net/mother.lua) and her drone: built, sent out, docked and taken apart, and
+            after each step the other machine has the drone where hers has it.
   files     net/plain.lua under three names. SAME is the same file on both machines. DIFFERS has
             a byte more on the joiner: the game leaves that type out on both. LOOSE is the same
             in both archives, and another file, loose, on the host: both run the archive's.
@@ -42,7 +46,9 @@ HERE = Path(__file__).resolve().parent
 ARCHIVE = "zzabtest.ufo"
 RECORDER = r"Software\TA Patch\TA Demo\Options"       # src/Recorder/idplay.pas: autorec, defdir
 TRACE = "abtrace-net.txt"
-TALK, AIM, YARD, HULL, HEIR, SAME, DIFFERS, LOOSE = "ZN80", "ZN81", "ZN82", "ZN83", "ZN84", "ZN90", "ZN91", "ZN92"
+TALK, AIM, YARD, HULL, HEIR, SHOT, SHOTAT, SAME, DIFFERS, LOOSE = "ZN80", "ZN81", "ZN82", "ZN83", "ZN84", "ZN85", "ZN86", "ZN90", "ZN91", "ZN92"
+MOTHER, DRONE, MOTHERSHIP = "ZN87", "ZN88", "ZN89"
+TURRET = "ARMSTUMP"                     # what stands on the hull that is shot at (net/shot.lua)
 BUILT = "ARMFAV"                        # what the unit that builds on a piece builds (net/yard.lua)
 INCLUDE = "zninclude.lua"
 TALKERS = 3
@@ -91,6 +97,14 @@ def _make(types, cases, lua_of, pairs):
                settings={"Builder": "1", "WorkerTime": "600", "BuildDistance": "120"})
     for name in (HULL, HEIR):                   # one script: the first becomes the second
         types.make(name, "ARMSTUMP", stump, read("hull.lua"), label="net hull", builds=(BUILT,), settings={"Builder": "1", "WorkerTime": "600"})
+    for name in (SHOT, SHOTAT):                 # the first becomes the second
+        types.make(name, "ARMTHOVR", types.stock("scripts/ARMTHOVR.cob"), read("shot.lua"), label="net shot", builds=(TURRET,),
+                   settings={"Builder": "1", "WorkerTime": "30000", "MaxDamage": "20000"})
+    for name in (MOTHER, MOTHERSHIP):           # the first becomes the second
+        types.make(name, "ARMTHOVR", types.stock("scripts/ARMTHOVR.cob"), read("mother.lua"), label="net mother", builds=(DRONE,),
+                   settings={"Builder": "1", "WorkerTime": "3000"})
+    types.make(DRONE, "ARMBRAWL", types.stock("scripts/ARMBRAWL.cob"), None, label="net drone",
+               settings={"BuildTime": "3000", "BuildCostEnergy": "100"})
     for name in (SAME, DIFFERS, LOOSE):
         types.make(name, "ARMSTUMP", stump, read("plain.lua"), label="net file")
     (types.scripts / INCLUDE).write_text('return { mark = "the included file" }\n', encoding="latin-1", newline="\n")
@@ -116,7 +130,7 @@ def _archive(t, files: dict) -> bytes:
 
 def _spots(t, ground, commanders, host_count, join_count):
     """Flat ground for both machines' units: the host's from the map's top, the joiner's from its
-    bottom, and one spot for each machine's armed unit, away from everything."""
+    bottom, and one spot for each machine's armed unit and its hull under fire, away from everything."""
     grid = [(x, y) for y in range(192, ground.h * 16 - 192, t.ROOM) for x in range(192, ground.w * 16 - 192, t.ROOM)
             if ground.flat(x - 64, y - 160, x + 256, y + 160)
             and all((x - cx) ** 2 + (y - cy) ** 2 >= (t.CLEAR + 200) ** 2 for cx, cy in commanders)]
@@ -128,14 +142,14 @@ def _spots(t, ground, commanders, host_count, join_count):
     for spot in sorted(grid[host_count:len(grid) - join_count], key=lambda s: abs(s[1] - ground.h * 8)):
         if all(far(spot, other, 800) for other in host + join + aims):
             aims.append(spot)
-            if len(aims) == 2:
+            if len(aims) == 4:
                 break
-    if len(aims) < 2 or not all(far(a, b, APART) for a in host for b in join):
+    if len(aims) < 4 or not all(far(a, b, APART) for a in host for b in join):
         t.die("the map is too small to keep the two machines' units out of each other's reach: name a larger one with --map")
     return host, join, aims
 
 
-def _half(t, pairs, spots, aim, target, order) -> dict:
+def _half(t, pairs, spots, aim, target, order, hull, tower) -> dict:
     """One machine's scenario: its pairs, its talkers, its file units, its armed unit, and the
     building the other machine's armed unit shoots at."""
     units, at = [], iter(spots)
@@ -148,16 +162,18 @@ def _half(t, pairs, spots, aim, target, order) -> dict:
             units.append(unit)
     for i in range(TALKERS):
         units.append({"id": f"{order}talk{i}", "type": TALK, "owner": 0, "pos": list(next(at))})
-    for unit_type in (SAME, LOOSE, YARD, HULL):
+    for unit_type in (SAME, LOOSE, YARD, HULL, MOTHER):
         units.append({"id": f"{order}{unit_type}", "type": unit_type, "owner": 0, "pos": list(next(at))})
     units.append({"id": f"{order}aim", "type": AIM, "owner": 0, "pos": list(aim)})
     units.append({"id": f"{order}target", "type": t.STURDY, "owner": 0, "pos": [target[0] + t.ENEMY[0], target[1] + t.ENEMY[1]]})
+    units.append({"id": f"{order}shot", "type": SHOT, "owner": 0, "pos": list(hull)})
+    units.append({"id": f"{order}tower", "type": t.TOWER, "owner": 0, "pos": [tower[0] + t.ENEMY[0], tower[1] + t.ENEMY[1]]})
     return {"format": "ta-scenario/1", "description": f"abtest: the network game, the {order}'s half", "on_error": "abort",
             "units": units, "setup": {"clear_existing": False, "switches": {"noshake": True}}}
 
 
 def unit_count(pairs) -> int:
-    return 2 * len(pairs) + TALKERS + 4
+    return 2 * len(pairs) + TALKERS + 5
 
 
 def _units(path) -> dict:
@@ -262,6 +278,26 @@ def _expected(talkers, places, name, category) -> list:
     return lines
 
 
+def _shoot(t, machines, spots, deadline) -> list:
+    """Each machine's laser tower is told to shoot the turret of the other's hull, as soon as that is
+    built. The two hulls' numbers: the host's, the joiner's."""
+    hulls = []
+    for (name, _, _), spot in zip(reversed(machines), spots):       # the host's hull is the joiner's target
+        while True:
+            seen = t.roster(name)
+            near = lambda kind: min((u for u in seen if u["type"].upper() == kind and (u["world"][0] - spot[0]) ** 2 + (u["world"][1] - spot[1]) ** 2 < 300 ** 2),
+                                    key=lambda u: (u["world"][0] - spot[0]) ** 2 + (u["world"][1] - spot[1]) ** 2, default=None)
+            hull, turret, tower = near(SHOTAT), near(TURRET), near(t.TOWER)
+            if hull and turret and tower and not turret["nano"]:
+                t.cli("order", name, "--unit", tower["engine_index"], "--expect", t.TOWER, "attack", "unit", turret["engine_index"])
+                break
+            if time.time() > deadline:
+                break
+            time.sleep(0.2)
+        hulls.append(hull and hull["engine_index"])
+    return hulls
+
+
 def step(t, a, dll, types, ground, pairs, out, live) -> list:
     """[(name, passed, [why])]. live: filled with what replay() needs of the game that was played."""
     from tadrdrive import core, plat
@@ -297,8 +333,8 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
 
         commanders = [tuple(u["world"]) for u in t.roster(a.instance)]
         spots = _spots(t, ground, commanders, unit_count(pairs), unit_count(pairs))
-        halves = {"host": _half(t, pairs, spots[0], spots[2][0], spots[2][1], "host"),
-                  "joiner": _half(t, pairs, spots[1], spots[2][1], spots[2][0], "joiner")}
+        halves = {"host": _half(t, pairs, spots[0], spots[2][0], spots[2][1], "host", spots[2][2], spots[2][3]),
+                  "joiner": _half(t, pairs, spots[1], spots[2][1], spots[2][0], "joiner", spots[2][3], spots[2][2])}
         for name, inst, who in machines:
             (out / f"network-{who}.json").write_text(json.dumps(halves[who], indent=1))
             t.cli("pipe", name, "script_trace", "start", TRACE)
@@ -308,7 +344,10 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
         t.chat(a.instance, "+units reload")
         ticks = max([case.ticks for case, _, _ in pairs] + [900])
         deadline = time.time() + 90 + ticks / 10
-        done = lambda: all(sum(line.endswith("TALK DONE") for line in t.log_lines(inst)) >= 2 * TALKERS for _, inst, _ in machines)
+        gone = re.compile(rf"{MOTHERSHIP}: gone at ")        # the last word of a mothership, on each machine
+        done = lambda: all(sum(line.endswith("TALK DONE") for line in lines) >= 2 * TALKERS and sum(bool(gone.match(line)) for line in lines) >= 2
+                           for lines in [t.log_lines(inst) for _, inst, _ in machines])
+        aimed = _shoot(t, machines, spots[2][2:], deadline)
         while (t.game_tick(a.instance) < first + ticks + 60 or not done()) and time.time() < deadline:
             time.sleep(1)
         logs = {}
@@ -334,7 +373,7 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
                 results.append(_twins(pairs, mine, out / f"trace-net-{where}.txt", who, f"on the {where}", where != who))
         for _, _, who in machines:
             loaded = {m.group(1).upper() for line in logs[who] for m in [re.match(r"scripts.(\S+)\.lua loaded", line)] if m}
-            missing = sorted(({on_lua for _, _, on_lua in pairs} | {TALK, AIM, YARD, HULL, HEIR, SAME, LOOSE}) - loaded)
+            missing = sorted(({on_lua for _, _, on_lua in pairs} | {TALK, AIM, YARD, HULL, HEIR, SHOT, SHOTAT, MOTHER, MOTHERSHIP, SAME, LOOSE}) - loaded)
             results.append((f"the {who} reads the units' Lua files", not missing, [f"not loaded: {', '.join(missing[:8])}"] if missing else []))
 
         # ---- the talkers
@@ -392,6 +431,50 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
                         why.append(f"the {where} did not log `{word} at {unit}, mine {mine}: {said}`")
             results.append((f"ChooseTarget and CanFire are asked for the {who}'s armed unit on the {who} alone, and SetTarget and ClearTarget "
                             f"do nothing on the {other}'s copy", not why, why and why[:8] + [f"    {line}" for line in asked[who] + asked[other]][:8]))
+        # ---- the hull and its turret under fire
+        for owner, (who, other) in enumerate((("host", "joiner"), ("joiner", "host"))):
+            unit, why = aimed[owner], []
+            left = {}                           # {(machine, when): (turret, of, hull, of)}
+            for where in (who, other):
+                for line in logs[where]:
+                    m = re.match(rf"{SHOTAT}: (\w+) at {unit}, mine \w+: turret (\d+) of (\d+), hull (\d+) of (\d+)$", line)
+                    if m:
+                        left[where, m.group(1)] = tuple(map(int, m.groups()[1:]))
+            if f"{SHOTAT}: copy at {unit}: another machine decides for this unit" not in logs[other]:
+                why.append(f"the {other}'s copy did not refuse SetExtension")
+            for where in (who, other):
+                part, was, on = (left.get((where, when)) for when in ("part", "set", "targetable"))
+                if not (part and was and on):
+                    why.append(f"the {where} logged {sorted(when for at, when in left if at == where)} of the three reports")
+                    continue
+                # A copy of a unit built this fast has no health yet: the game makes it with none, and the
+                # message that finishes it says nothing of it. The turret's is read where it is known.
+                mine = where == who
+                if (mine and part[0] != part[1]) or part[2] >= part[3]:
+                    why.append(f"on the {where}, before SetExtension, the turret has {part[0]} of {part[1]} and the hull {part[2]} of {part[3]}")
+                if (mine and on[0] >= was[0]) or on[2] < was[2]:
+                    why.append(f"on the {where}, after it, the turret went from {was[0]} to {on[0]} and the hull from {was[2]} to {on[2]}")
+            results.append((f"the {other}'s tower shoots the turret of the {who}'s hull: the hull is hurt, and once SetExtension says so the turret "
+                            f"alone, and the hull is as whole on both machines", not why, why))
+        # ---- the mothership and her drone
+        for who, other in (("host", "joiner"), ("joiner", "host")):
+            why, at = [], {}
+            seen = {where: [m.groups() for m in (re.match(rf"{MOTHERSHIP}: (\w+) at (\d+), mine (\w+): (.*)$", line) for line in logs[where]) if m]
+                    for where in (who, other)}
+            mine = [unit for what, unit, own, said in seen[who] if what == "builds" and own == "true" and said == "true"]
+            if len(mine) != 1:
+                why.append(f"the {who} logged {len(mine)} motherships that begin a drone")
+            for where in (who, other) if mine else ():
+                said = {what: text for what, unit, own, text in seen[where] if unit == mine[0]}
+                for when, nearest, farthest, carried in (("built", 0, 40, 1), ("out", 160, 240, 0), ("docked", 0, 40, 1)):
+                    m = re.match(r"drone \d+ is (\d+) away, carried (\d+)$", said.get(when, ""))
+                    if not m or not (nearest <= int(m[1]) <= farthest and int(m[2]) == carried):
+                        why.append(f"on the {where}, {when}: {said.get(when, 'nothing')}")
+                if said.get("gone") != "no drone":
+                    why.append(f"on the {where}, taken apart: {said.get('gone', 'nothing')}")
+                if where == other and said.get("copy") != "another machine decides for this unit":
+                    why.append(f"the {other}'s copy gave the drone an order: {said.get('copy', 'nothing')}")
+            results.append((f"the {who}'s mothership builds a drone, sends it out, docks it and takes it apart, and the {other} has it in the same places", not why, why))
         # ---- the unit that builds on a piece
         refusal = "another machine decides for this unit"
         for owner, (who, other) in enumerate((("host", "joiner"), ("joiner", "host"))):

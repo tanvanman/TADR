@@ -51,6 +51,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -85,6 +86,7 @@ LAST_ACT = 600                           # and the last ones, in another
 ORDER_BUTTONS, ATTACK_LIT = "*0x511DE8+0x37EC1:1", 2     # which order buttons the selection lights (docs/engine-map/ui.md)
 VIEW = (128, 32, 1024, 736)              # the map's part of a 1024x768 screen
 LOG_TAG = "[Units] "
+BAR, BAR_DOWN = (83, 223, 79), 10        # a whole unit's health bar: its colour, and how far under the unit's middle it is
 
 # Where things stand: on flat ground, so a COB unit and its Lua twin are asked the same things.
 ENEMY = (160, -96)          # a unit's target or attacker, from the unit
@@ -106,6 +108,39 @@ FRIEND = (112, 0)           # where that one stands, from the unit
 HELPER_AT = (0, 64)         # and a builder that guards the unit: just down the map from it, where the game sends one that helps
                             # a build (its path is sought to a point due south of the frame), and facing it
                             # [MEASURED 2026-12-22, checks/guard.lua]
+
+# What a shot at an extension hurts: a check for each host with each weapon, made from the files of
+# matrix/. (the host's stock unit, its header lines, in the air?, the pieces of its five hardpoints,
+# how far from its middle a shell falls beside it)
+MATRIX_HOSTS = {
+    "ground": ("ARMTHOVR", "", False, ("turret1", "turret2", "link", "base2", "boom1"), 46),
+    "ship": ("ARMROY", "-- sea: yes\n", False, ("turret", "base", "flare3", "barrel1", "barrel2"), 46),
+    "air": ("ARMATLAS", "", True, ("link", "arm1", "arm2", "arm3", "base"), 38),
+    "building": ("ARMSOLAR", "", False, ("base", "dish1", "dish2", "dish3", "dish4"), 54),
+}
+MATRIX_WEAPONS = {"laser": "CORE_LIGHTLASER", "shell": "ARM_MEDIUMCANNON", "beside": "CORTOAST_GUN", "missile": "CORRL_MISSILE", "paralyser": "ARM_PARALYZER"}
+
+
+def bars() -> list:
+    """[(name, text, its words)] of the checks of a turret's health bar: said by the table or the call, shown or hidden."""
+    text = (HERE / "matrix" / "bar.lua").read_text(encoding="utf-8")
+    return [(f"bar-{by}-{'on' if shown else 'off'}", text,
+             {"SHOWN": "on" if shown else "off", "TABLE": str(shown if by == "table" else not shown).lower(), "CALL": str(shown).lower() if by == "call" else "nil"})
+            for by in ("table", "call") for shown in (True, False)]
+
+
+def matrix() -> list:
+    """[(name, text, its words)] of the matrix's checks."""
+    text = (HERE / "matrix" / "hull.lua").read_text(encoding="utf-8")
+    made = []
+    for host, (carrier, lines, air, pieces, off) in MATRIX_HOSTS.items():
+        for what, weapon in MATRIX_WEAPONS.items():
+            flies = air and what not in ("shell", "beside")         # a shell is not for what flies: that host is on the ground
+            head = (f"-- carrier: {carrier}\n-- stimulus: foe:@FOE@\n-- set: Builder=1 WorkerTime=30000 MaxDamage=30000\n-- builds: @GUN@\n{lines}"
+                    f"-- part: GUN ARMSTUMP ../../matrix/gun.lua MaxDamage=5000\n-- part: FOE ARMANAC ../../matrix/foe.lua Weapon1={weapon}\n-- seconds: 260\n")
+            words = {"WHAT": what, "AIR": str(flies).lower(), "PLAIN": pieces[4], "PIECES": ", ".join(f'"{piece}"' for piece in pieces[:4]), "OFF": str(off)}
+            made.append((f"matrix-{host}-{what}", head + text, words))
+    return made
 
 
 def die(text):
@@ -134,7 +169,8 @@ def start_game(name, map_name, dll):
     """The skirmish these tests are played in, its toggles set, with the DLL."""
     cli("launch", name, "--headless", "--res", "1024x768", "--map", map_name, "--speed", "10", "--dll", dll,
         "--player", "0:1:0:0", "--player", "1:2:1:1")
-    cli("skirmish", name, "--mapping", "mapped", "--los", "permanent")
+    # The computer's commander walks where it likes, now and then into a test, and dies there.
+    cli("skirmish", name, "--mapping", "mapped", "--los", "permanent", "--commander", "continues")
 
 
 def dll_of(copy: Path, mod) -> Path:
@@ -311,6 +347,11 @@ def placed(unit_id, unit_type, x, y, stimulus, fire="hold"):
         if foe in (TOWER, STUNNER):             # ordered, so every one opens fire at the same tick
             enemy["orders"] = [{"cmd": "attack", "target": unit_id}]
         out.append(enemy)
+    if stimulus and stimulus.startswith("foe:"):    # an enemy that holds its fire, until `-- then: shoot` tells it at what
+        foe, _, helper = stimulus[4:].partition("+")        # and `+ARMCV` a unit of its own side beside it, with no order
+        if helper:
+            out.append({"id": "f" + unit_id, "type": helper, "owner": 0, "pos": [x + HELPER_AT[0], y + HELPER_AT[1] + 32], "facing": 0, "fire": "hold", "stance": "hold"})
+        out.append({"id": "t" + unit_id, "type": foe, "owner": 1, "pos": [x + ENEMY[0], y + ENEMY[1]], "facing": 0, "fire": "hold", "stance": "hold"})
     if stimulus == "die":
         unit["health"] = 5
     if stimulus == "hurt":
@@ -454,6 +495,20 @@ class Layout:
         return spots
 
 
+def picture(path):
+    """The colour at (x, y) of a picture of tadr-cli's, whose rows are all stored as they are (tadrdrive/png.py)."""
+    data, at, packed, wide = Path(path).read_bytes(), 8, b"", 0
+    while at < len(data):
+        size, kind = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8]
+        if kind == b"IHDR":
+            wide = int.from_bytes(data[at + 8:at + 12], "big")
+        if kind == b"IDAT":
+            packed += data[at + 8:at + 8 + size]
+        at += 12 + size
+    rows = zlib.decompress(packed)
+    return lambda x, y: tuple(rows[y * (3 * wide + 1) + 1 + 3 * x:][:3])
+
+
 def game_tick(name) -> int:
     return int(json.loads(cli("peek", name, "--json", GAME_TICK))["peeks"][0]["value"].split()[0])
 
@@ -534,6 +589,38 @@ def second_act(name, acts, where) -> list:
                 if lit != (then[0] == "armed"):
                     wrong.append(f"{unit_type}: its Attack button is {'lit' if lit else 'grey'} while it is {then[0]}")
                 cli("order", name, "--unit", me["engine_index"], "--expect", unit_type, "attack", "pos", x + 200, y, check=False)
+            elif then[0] == "shoot":            # the enemy beside the unit is ordered to attack a type, such as what is on it
+                near = lambda of, px, py: min(of, key=lambda u: (u["world"][0] - px) ** 2 + (u["world"][1] - py) ** 2, default=None)
+                seen = roster(name)
+                foe = near([u for u in seen if u["owner"] == 1], x + ENEMY[0], y + ENEMY[1])
+                target = near([u for u in seen if u["type"].upper() == then[1]], x, y)
+                if not foe or not target:
+                    wrong.append(f"{unit_type}: there is no {'enemy to shoot' if not foe else then[1] + ' to shoot at'}")
+                    continue
+                cli("order", name, "--unit", foe["engine_index"], "--expect", foe["type"], "attack", "unit", target["engine_index"])
+            elif then[0] == "mend":             # the builder beside the unit is selected with a click, and what is on the unit right-clicked
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                seen = roster(name)
+                near = lambda kind: min((u for u in seen if u["type"].upper() == kind and u["owner"] == 0),
+                                        key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2, default=None)
+                builder, target = near(then[1]), near(then[2])
+                if not builder or not target:
+                    wrong.append(f"{unit_type}: there is no {then[1] if not builder else then[2]} beside it")
+                    continue
+                cli("keys", name, "pclick:%d,%d" % tuple(builder["screen"]))
+                time.sleep(0.3)
+                cli("keys", name, "prclick:%d,%d" % tuple(target["screen"]))
+            elif then[0] == "bar":              # is a health bar drawn under what stands on the unit?
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                target = min((u for u in roster(name) if u["type"].upper() == then[2]), key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2)
+                sx, sy = target["screen"]
+                shot = Path(cli("shot", name, "--output", core.Inst(name).dir / "bar.png").strip().splitlines()[-1])
+                pixels = picture(shot)
+                green = sum(1 for dx in range(-16, 17) if pixels(sx + dx, sy + BAR_DOWN) == BAR)
+                if (green > 24) != (then[1] == "on") or 0 < green <= 24:
+                    wrong.append(f"{unit_type}: {green} of 33 pixels of a health bar are under {then[2]}, which is to have {'one' if then[1] == 'on' else 'none'}")
             elif then[0] == "leave":            # the aircraft on the unit is sent away
                 me = units[unit_type]
                 flyers = [u for u in roster(name) if u["type"].upper() == FLYER]
@@ -561,6 +648,11 @@ def second_act(name, acts, where) -> list:
 def chat(name, text):
     """Types a chat line in the game, key by key."""
     cli("keys", name, "return", *("space" if c == " " else f"char:{c}" for c in text), "return", timeout=60)
+    for _ in range(3):                          # under load the last key can be lost, and the line stays open over all that follows
+        if "TALK.GUI" not in cli("ui", name):
+            break
+        cli("keys", name, "return")
+        time.sleep(0.5)
 
 
 def reload_steps(a, inst, types, traced_cob) -> list:
@@ -761,34 +853,34 @@ def main():
         port.port = text
         all_cases.append(port)
     checks = []
-    for path in sorted((HERE / "checks").glob("*.lua")):
-        if not own or path.name == "lib.lua" or not chosen(path.stem):
+    sources = [(path.stem, path.read_text(encoding="utf-8"), {}) for path in sorted((HERE / "checks").glob("*.lua")) if path.name != "lib.lua"]
+    for stem, text, words in sources + bars() + (matrix() if wanted else []):        # the matrix is a game of its own: too many types with the rest
+        if not own or not chosen(stem):
             continue
-        text = path.read_text(encoding="utf-8")
         # Other types a check needs, such as what its unit builds on itself: `-- part: GUN ARMSTUMP gun.lua`
         # makes one from that stock unit with checks/parts/gun.lua (`-` for the stock .cob alone), and
         # @GUN@ stands for its name in the check's text and in the parts'; @SELF@ for the check's own.
         parts = [(word, base, file, dict(pair.split("=", 1) for pair in more.split()))
                  for word, base, file, more in re.findall(r"(?m)^-- part: *(\w+) +(\w+) +(\S+)((?: +\w+=\S+)*) *$", text)]
         if len(parts) > 4:
-            die(f"checks/{path.name}: four parts at most")
+            die(f"checks/{stem}.lua: four parts at most")
         names = {word: f"ZK{len(checks):02d}{'PQRS'[n]}" for n, (word, _, _, _) in enumerate(parts)}
-        names["SELF"] = f"ZK{len(checks):02d}"
+        names.update({"WHAT": "laser", "OFF": "0", **words}, SELF=f"ZK{len(checks):02d}")
         named = lambda t: re.sub(r"@(\w+)@", lambda m: names.get(m.group(1), m.group(0)), t)
         text = named(text)
         head = dict(re.findall(r"(?m)^-- (carrier|stimulus|seconds|cob|inert|loaded|fire|reach|weapons|sea|menus): *(\S+)", text))
         lists = {key: words.split() for key, words in re.findall(r"(?m)^-- (set|builds|buttons): *(.+?) *$", text)}
         if int(head.get("weapons", 1)) > 3 and a.three:
-            print(f"abtest: check {path.stem} left out: its unit has {head['weapons']} weapons, and this build stops at three")
+            print(f"abtest: check {stem} left out: its unit has {head['weapons']} weapons, and this build stops at three")
             continue
         title = re.search(r"(?m)^-- loaded: *\d+ +(.+)$", text)
         then = re.search(r"(?m)^-- then: *(\w+)((?: +-?\w+)*) *$", text)     # numbers, or the type whose button is clicked
-        last = re.search(r"(?m)^-- last: *(\w+) *$", text)
-        checks.append({"name": path.stem, "type": names["SELF"], "text": text, "carrier": head.get("carrier", "ARMSTUMP"),
+        last = re.search(r"(?m)^-- last: *(\w+)((?: +\w+)*) *$", text)
+        checks.append({"name": stem, "type": names["SELF"], "text": text, "carrier": head.get("carrier", "ARMSTUMP"),
                        "alone": head.get("cob") == "none", "inert": head.get("inert") == "yes",
                        "loaded": int(head.get("loaded", 0)), "title": title.group(1) if title else "",
                        "then": then and (then.group(1), *(int(word) if word.lstrip("-").isdigit() else word for word in then.group(2).split())),
-                       "last": (last.group(1),) if last else None,
+                       "last": (last.group(1), *last.group(2).split()) if last else None,
                        "fire": head.get("fire", "hold"), "reach": int(head.get("reach", 0)),
                        "settings": {**{f"Weapon{n}": "=Weapon1" for n in range(2, int(head.get("weapons", 1)) + 1)},
                                     **dict(word.split("=", 1) for word in lists.get("set", ()))},
@@ -908,7 +1000,7 @@ def main():
         if reloads:
             wanted.append(("r0", steps_module.TYPE, None, "hold", 0, False))
         # A unit that walks is kept as clear of the others as a tower's target: units give way to each other.
-        spots = Layout(ground, commanders).place([(stimulus, max(reach, TOWER_REACH if stimulus in ("hit", "die", "stun", "move", "room", "sky") else 0), sea)
+        spots = Layout(ground, commanders).place([(stimulus, max(reach, TOWER_REACH if stimulus in ("hit", "die", "stun", "move", "room", "sky") or (stimulus or "").startswith("foe:") else 0), sea)
                                                   for _, _, stimulus, _, reach, sea in wanted])
         units = [entry for (unit_id, unit_type, stimulus, fire, _, _), (x, y) in zip(wanted, spots)
                  for entry in placed(unit_id, unit_type, x, y, stimulus, fire)]

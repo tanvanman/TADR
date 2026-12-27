@@ -498,7 +498,8 @@ static int UG Limit(void *unit, int what, double value, char *why)
 	return 1;
 }
 static int s_bar = -1;
-static int UG HealthBar(void *unit, int shown, char *why) { (void)unit; (void)why; s_bar = shown; return 1; }
+static int s_barOf;
+static int UG HealthBar(int id, int shown, char *why) { (void)why; s_barOf = id; s_bar = shown; return 1; }
 static int UG Moves(void *unit, int what, const double *xz, char *why)
 {
 	(void)unit;
@@ -517,14 +518,35 @@ static int UG Become(void *unit, const char *name, char *why)
 }
 
 static int s_tookFrom, s_tookTo, s_tookHealth;
+static int s_begunBy, s_begun;
+static void UG Begun(int from, int id) { s_begunBy = from; s_begun = id; }
 static void UG Became(int id, int old, int health) { s_tookFrom = old; s_tookHealth = health; s_tookTo = id; }
+
+static UgTask s_task;
+static int s_taskOf, s_mother[MAP_UNITS], s_kept = -1;
+static int UG Task(void *unit, int drone, const UgTask *t, char *why)
+{
+	(void)unit;
+	if (t->what == UG_TASK_GOTO && t->points[0][0] > 500) { strcpy(why, "out of the drones' range"); return 0; }
+	s_task = *t;
+	s_taskOf = drone;
+	LogLine(t->what == UG_TASK_GOTO ? "T goto" : t->what == UG_TASK_ATTACK ? "T attack" : t->what == UG_TASK_STRIKE ? "T strike" : t->what == UG_TASK_GUARD ? "T guard"
+	        : t->what == UG_TASK_PATROL ? "T patrol" : t->what == UG_TASK_HALT ? "T halt" : t->what == UG_TASK_DOCK ? "T dock" : t->what == UG_TASK_REPAIR ? "T repair"
+	        : t->what == UG_TASK_RECLAIM ? "T reclaim" : t->what == UG_TASK_KEEP ? "T keep" : "T ?");
+	return 1;
+}
+static int UG MotherOf(int other) { return other > 0 && other < MAP_UNITS ? s_mother[other] : 0; }
+static int UG LayerOfOther(int other) { (void)other; return UG_LAYER_AIR; }
+static int UG OrderOfUnit(int other, UgOrder *out) { (void)other; strcpy(out->kind, "Moving"); return 1; }
+static int UG Reserved(void *unit, int piece) { (void)unit; return piece == s_kept; }
 
 static const UgGame GAME = { LogLine, Read, Release, UnitsOwn, GameTime, Random, HasPiece, Turn, Move, Spin, StopSpin, SetFlag, Angle, Offset,
                              Turning, Moving, Rest, Step, PiecePosition, Explode, Emit, Get, Set, Answer, Armed, About, Carrier,
                              Carried, Attach, Drop, { InfoOf, InfoCount, InfoAt, NULL, WeaponInfoOf }, Mine, Owner, Place, Order, Other, WaterLevel, Aboard, OnPiece,
                              PlayerOf, Passes, Units, Send, WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear, Enemies,
                              Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt,
-                             Layer, Limit, Moves, Become, Became, HealthBar };
+                             Layer, Limit, Moves, Become, Became, Begun, HealthBar,
+                             Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
 
 /* ---------------------------------------------------------------------------------- the checks */
 
@@ -1764,6 +1786,100 @@ static void Hull(void)
 	Ticks(1);
 }
 
+/* The settings of a hardpoint: hit by itself or not, a health bar or not. */
+static void HullSet(void)
+{
+	const int kind = Kind("hullsetworker", 5);
+	Fake *a = Make(kind, 5, 89), *copy = Make(kind, 5, 86);
+	static unsigned char bytes[1 << 12];
+	size_t size = 0, i;
+	const void *kept;
+	int id, k;
+	s_player[89] = s_player[86] = 3; s_type[89] = s_type[86] = "hull"; s_category[89] = s_category[86] = "";
+	Check(kind > 0 && UgHostKindRuns(kind) && UgHostTargetable(a->script, 1) && !UgHostTargetable(a->script, 2) && !UgHostTargetable(a->script, 4),
+		"hullset: script.hardpoints says which are targetable, and the others are not");
+	Check(!UgHostTargetable(a->script, 0) && !UgHostTargetable(a->script, -1) && !UgHostTargetable(NULL, 1), "hullset: no other piece is, and no unit is none");
+	Check(UgHostExtension(a->script, "tank") && !UgHostExtension(a->script, "targetable"), "hullset: a setting is no unit type");
+
+	/* the bar, as soon as something is on the hardpoint */
+	Ticks(1);                               /* the other tests' units have their say first */
+	s_bar = -1; s_barOf = 0;
+	Ticks(1);
+	Check(s_bar == -1, "hullset: an empty hardpoint shows and hides nothing");
+	id = StartJob(89, "tank", 1);
+	Ticks(1);
+	Check(s_bar == 0 && s_barOf == id, "hullset: healthBar = false hides the bar of what is on it, already under construction");
+	s_bar = -1;
+	Ticks(3);
+	Check(s_bar == -1, "hullset: once, so that the extension's own SetHealthBar holds after it");
+	s_carrier[id] = 0; s_player[id] = 0;
+	Ticks(1);
+	id = StartJob(89, "tank", 4);
+	Ticks(1);
+	Check(s_bar == -1, "hullset: a hardpoint that says nothing leaves it as it is");
+
+	/* changed in play, here and on another machine */
+	Forget();
+	s_sentCount = 0;
+	Call(a, "Activate", 0, 0, 0, 1);
+	Check(Logged("on true") && Logged("off true") && Logged("nothing true") && UgHostTargetable(a->script, 4) && !UgHostTargetable(a->script, 1) && !UgHostTargetable(a->script, 2),
+		"hullset: SetExtension changes a setting, and an empty hardpoint's too");
+	Check(s_bar == 0 && s_barOf == id, "hullset: and the bar of what is there, at once");
+	Check(s_sentCount == 3, "hullset: the other machines are told");
+	for (k = 0; k < 3; k++)
+	{   /* the same, from a unit of another machine: 86 in the place of 89 */
+		unsigned char other[UG_MESSAGE];
+		memcpy(other, s_sent[k], (size_t)s_sentSize[k]);
+		other[1] = 86; other[2] = 0;
+		for (i = 0; i < (size_t)s_sentSize[k]; i++) UgHostReceive(other, i);
+		Check(k || !UgHostTargetable(copy->script, 4), "hullset: a message cut short changes nothing");
+		UgHostReceive(other, (size_t)s_sentSize[k]);
+		other[3] = 200;
+		UgHostReceive(other, (size_t)s_sentSize[k]);           /* no such hardpoint */
+	}
+	Check(UgHostTargetable(copy->script, 4) && !UgHostTargetable(copy->script, 1) && !UgHostTargetable(copy->script, 2), "hullset: and have the same settings then");
+
+	/* a saved game */
+	kept = UgHostKeep(a->script, &size);
+	Check(kept && size < sizeof bytes, "hullset: the unit is kept");
+	if (kept && size < sizeof bytes)
+	{
+		Fake *b = Make(kind, 5, 85);
+		memcpy(bytes, kept, size);
+		s_player[85] = 3; s_type[85] = "hull"; s_category[85] = "";
+		for (i = 0; i < size; i++) UgHostRestore(b->script, bytes, i);
+		Check(UgHostTargetable(b->script, 1) && !UgHostTargetable(b->script, 4), "hullset: a save cut short leaves the file's settings");
+		UgHostRestore(b->script, bytes, size);
+		Check(!UgHostTargetable(b->script, 1) && UgHostTargetable(b->script, 4), "hullset: a saved game has the changed ones");
+	}
+
+	Forget();
+	Call(a, "StartMoving", 0, 0, 0, 1);
+	Check(Logged("name false") && Logged("has the settings targetable and healthBar, and no armoured") && Logged("value false") && Logged("targetable is true or false")
+	      && Logged("list false") && Logged("table false") && Logged("where false") && Logged("names no such hardpoint"), "hullset: a wrong name, value or hardpoint is an error");
+	Check(Logged("often false a unit sends ten times a second"), "hullset: it is one of the unit's ten sends a second");
+	Ticks(31);
+	s_mine = 0;
+	Ticks(1);
+	Forget();
+	Call(a, "Deactivate", 0, 0, 0, 1);
+	Check(Logged("copy false another machine decides for this unit"), "hullset: on another machine's copy it does nothing");
+	s_mine = 1;
+	s_carrier[id] = 0; s_player[id] = 0;
+
+	/* what a unit builds on a piece, told to the other machines */
+	{
+		unsigned char said[UG_BEGUN];
+		Check(UgHostBegun(a->script, 0x1234, said) == UG_BEGUN && UgHostSender(said, sizeof said) == 89, "hullset: a unit tells of what it begins");
+		s_begunBy = s_begun = 0;
+		UgHostReceive(said, sizeof said - 1);
+		Check(!s_begun, "hullset: not in a message cut short");
+		UgHostReceive(said, sizeof said);
+		Check(s_begunBy == 89 && s_begun == 0x1234, "hullset: and the game hears of it");
+	}
+	Ticks(1);
+}
+
 /* Movement: what a script knows and sets of how its unit moves, and a unit put in another's place. */
 static void Mover(void)
 {
@@ -1865,15 +1981,86 @@ static void Mover(void)
 	Ticks(1);
 }
 
+/* Drones: what script.drones and script.repairPads say, the orders as the game gets them, what the
+   script is told, and the unit's menu. */
+static void Drones(void)
+{
+	const int kind = Kind("mothershipworker", 5);
+	Fake *a = Make(kind, 5, 89);
+	UgMenuValue v = { 0 };
+	int i, n = 0, id;
+	s_player[89] = 3; s_type[89] = "hull"; s_category[89] = "";
+	Check(kind > 0 && UgHostKindRuns(kind), "drones: the mothership's script loads");
+	Check(UgHostDroneType(a->script, "TANK") && UgHostDroneType(a->script, "boat") && !UgHostDroneType(a->script, "plane") && !UgHostDroneType(a->script, NULL) && !UgHostDroneType(NULL, "tank"),
+		"drones: script.drones names the types, in any case");
+	Check(UgHostDroneRange(a->script) == 300 && UgHostDronesStay(a->script) == 1, "drones: its range and what becomes of orphans");
+	Check(UgHostRepairs(a->script, 1) == UG_REPAIRS_DRONES && UgHostRepairs(a->script, 2) == UG_REPAIRS_AIRCRAFT && UgHostRepairs(a->script, 4) == (UG_REPAIRS_DRONES | UG_REPAIRS_AIRCRAFT)
+	      && !UgHostRepairs(a->script, 0) && !UgHostRepairs(a->script, -1) && !UgHostRepairs(a->script, 500) && !UgHostRepairs(NULL, 1), "drones: script.repairPads, by a piece's name or the piece");
+	id = StartJob(89, "tank", 1);
+	s_mother[id] = 89;
+	s_type[id] = "tank";
+	Forget();
+	Call(a, "Activate", 0, 0, 0, 1);
+	Check(Logged("drones 1 1 0"), "drones: self:Drones, all or of one type");
+	Check(Logged("T goto") && Logged("go true") && Logged("attack true") && Logged("T strike") && Logged("strike true") && Logged("T guard") && Logged("guard true") && Logged("patrol true")
+	      && Logged("dock true") && Logged("halt true") && Logged("repair true") && Logged("T reclaim") && Logged("reclaim true") && Logged("T keep") && Logged("keep true"), "drones: each order reaches the game");
+	Check(Logged("own true") && s_taskOf == 0 && s_task.what == UG_TASK_PATROL && s_task.count == 1 && s_task.points[0][0] == 7 && s_task.points[0][1] == 8, "drones: self:Patrol is the unit's own");
+	Check(Logged("layer air Moving") && !Logged("mother 8"), "drones: a drone's Layer and Order, and no mothership of her own");
+	Forget();
+	Call(a, "Deactivate", 0, 0, 0, 1);
+	Check(Logged("far false out of the drones' range"), "drones: the game's no and its reason");
+	Forget();
+	Call(a, "StartMoving", 0, 0, 0, 1);
+	Check(Logged("point false") && Logged("minus false") && Logged("none false") && Logged("many false") && Logged("shape false") && Logged("whom false") && Logged("dot false") && Logged("wing false"),
+		"drones: wrong arguments are errors");
+	Forget();
+	UgHostDrone(a->script, UG_DRONE_IDLE, id, -1, "tank");
+	UgHostDrone(a->script, UG_DRONE_DOCKED, id, 1, "tank");
+	UgHostDrone(a->script, UG_DRONE_REPAIRED, id, 2, "tank");
+	UgHostDrone(a->script, UG_DRONE_LOST, id, -1, "tank");
+	UgHostDrone(a->script, 99, id, -1, "tank");
+	UgHostDrone(NULL, UG_DRONE_IDLE, id, -1, "tank");
+	Check(Logged("idle") && Logged("docked") && Logged("repaired") && Logged("lost") && Logged(" tank"), "drones: the script is told of each");
+
+	/* the menu */
+	Check(!UgHostMenuValue(a->script, 0, &v) && !UgHostMenuValue(NULL, 0, &v), "drones: a menu starts empty");
+	Forget();
+	Call(a, "StopMoving", 0, 0, 0, 1);
+	Check(Logged("set true true true") && Logged("again true true") && Logged("long false") && Logged("text false") && Logged("sort false"), "drones: SetMenu, and what it takes");
+	Check(UgHostMenuValue(a->script, 0, &v) && !strcmp(v.name, "aa") && v.is == UG_MENU_NUMBER && v.number == 12, "drones: a value set again keeps its place");
+	Check(UgHostMenuValue(a->script, 1, &v) && !strcmp(v.name, "state") && v.is == UG_MENU_WORD && !strcmp(v.text, "busy") && !UgHostMenuValue(a->script, 2, &v), "drones: nil takes one away");
+	Call(a, "MoveRate1", 0, 0, 0, 1);
+	for (i = 0; UgHostMenuValue(a->script, i, &v); i++) n++;
+	Check(n == UG_MENU && Logged("full false"), "drones: 64 values and no more (%d)", n);
+	Forget();
+	memset(&v, 0, sizeof v);
+	strcpy(v.name, "rebuild");
+	v.is = UG_MENU_TRUE;
+	Check(UgHostMenuPress(a->script, &v) && Logged("menu rebuild boolean true"), "drones: script:Menu is told what the player did");
+	v.is = UG_MENU_NUMBER; v.number = 7;
+	Check(UgHostMenuPress(a->script, &v) && Logged("menu rebuild number 7"), "drones: with a number too");
+	s_mine = 0;
+	Ticks(1);
+	Check(!UgHostMenuPress(a->script, &v), "drones: another machine's unit has no menu here");
+	s_mine = 1;
+	Ticks(1);
+	s_carrier[id] = 0; s_player[id] = 0; s_mother[id] = 0; s_type[id] = NULL; s_player[89] = 0;
+	Ticks(1);
+}
+
 static void Broken(void)
 {
 	static const struct { const char *name, *why; } files[] = {
 		{ "syntax", "scripts/syntax.lua:2:" }, { "nopiece", "has no piece \"wing\"" }, { "silent", "never called TA.UnitScript" },
 		{ "twice", "once in a file" }, { "loadloop", "ran too long" },
 		{ "hullwingworker", "has no piece \"wing\"" }, { "hulltypeworker", "pad1 takes a unit type's name, or a list of them" },
-		{ "hulltextworker", "script.hardpoints is a table" } };
+		{ "hulltextworker", "script.hardpoints is a table" },
+		{ "hullnameworker", "script.hardpoints: pad1 has the settings targetable and healthBar, and no armoured" }, { "hullvalueworker", "script.hardpoints: pad1: targetable is true or false" },
+		{ "motherrangeworker", "range is a number of map pixels, 1 to 65535" }, { "motherorphanworker", "orphans is \"die\" or \"stay\"" },
+		{ "mothernameworker", "has the settings range and orphans, and no speed" }, { "motheremptyworker", "script.drones takes 1 to" },
+		{ "motherpadworker", "a pad takes \"drones\", \"aircraft\" or \"both\"" } };
 	int i;
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < (int)(sizeof files / sizeof *files); i++)
 	{
 		const int kind = Kind(files[i].name, 5);
 		Check(kind > 0 && !UgHostKindRuns(kind) && Error(files[i].name, files[i].why) == 1, "broken: %s.lua is refused, for \"%s\"", files[i].name, files[i].why);
@@ -1938,15 +2125,17 @@ int main(int argc, char **argv)
 	Gunner();
 	Yard();
 	Hull();
+	HullSet();
 	Mover();
 	Hoarder();
+	Drones();
 	Broken();
 	DocExample();
 	while (UgHostNews(line, sizeof line)) news++;
 	Check(news > 0 && news <= 8, "the player is told of errors, a few at a time (%d)", news);
 	UgHostTime(&t);
 	printf("     %d kinds, %d units, %d threads, %u KB, %.4f ms a tick\n", t.kinds, t.units, t.threads, (unsigned)(t.memory >> 10), t.msPerTick);
-	Check(t.kinds == 24 && t.units == 32, "the count of kinds and units (%d, %d)", t.kinds, t.units);
+	Check(t.kinds == 26 && t.units == 36, "the count of kinds and units (%d, %d)", t.kinds, t.units);
 	Check(_controlfp(0, 0) == cw, "the processor's rounding is as the game left it");
 	UgHostStop();
 	UgHostTime(&t);

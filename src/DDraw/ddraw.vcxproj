@@ -362,6 +362,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="HudNotifications.cpp" />
     <ClCompile Include="LuaCommands.cpp" />
     <ClCompile Include="LuaUnits.cpp" />
+    <ClCompile Include="LuaDrones.cpp" />
+    <ClCompile Include="LuaExtensions.cpp" />
     <ClCompile Include="LuaFacts.cpp" />
     <ClCompile Include="ScriptTrace.cpp" />
     <ClCompile Include="..\units\host.c">
@@ -735,6 +737,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="UnitLimit.h" />
     <ClInclude Include="LuaCommands.h" />
     <ClInclude Include="LuaUnits.h" />
+    <ClInclude Include="LuaDrones.h" />
+    <ClInclude Include="LuaExtensions.h" />
     <ClInclude Include="LuaFacts.h" />
     <ClInclude Include="ScriptTrace.h" />
     <ClInclude Include="..\units\host.h" />

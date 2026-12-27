@@ -570,6 +570,10 @@ the depth tie (`gpu-status.md` §2.98).
   the bake's height, `floor(vy) + 0x32` ([[Impure GitHub] build-state](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/build-state.md) §5), so a nanoframe's
   composite holds the highest surface at each pixel, and its recolour `0x458D30` sees that one
   surface alone. [DISASSEMBLED 2026-12-11]
+  So a surface more than 50 below the unit's own height has no place in the byte. A Lua unit's model with
+  flames reaching about 60 below showed bits of them through the hull above; the same model with
+  everything kept within 50 showed none in 28 pictures of it turning. [MEASURED 2026-12-27; that the
+  byte wraps is INFERRED from the two]
 
 So the texture is linear along each edge and along each screen row. That is the quad's bilinear
 map in two cases: when two opposite sides lie along rows, and for a parallelogram whichever way

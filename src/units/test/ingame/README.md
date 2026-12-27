@@ -103,7 +103,7 @@ functions the same way.
 
 **Checks: the Lua functions themselves (`checks/*.lua`).** Each is a Lua unit script that tests in
 the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED: <why>`.
-`checks/lib.lua` says how to write one. There are 44:
+`checks/lib.lua` says how to write one. There are 65:
 
 | File | What it checks |
 |---|---|
@@ -123,6 +123,12 @@ the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED
 | `limits`, `rooted` | **The limits a script sets, measured on the unit**, 23 checks: a scout's top speed is the unit file's to 1.5 pixels a second, half of it under `SetSpeedLimit(0.5)`, the same to 0.01 under a limit of 1, and nothing under 0, where its order waits; its sharpest turn of a tick is the unit file's `TurnRate` and a quarter of that under `SetTurnLimit(0.25)`; `GoTo` brings it within 12 pixels and `Halt` ends that. A radar tower is refused each of them: it does not move. |
 | `steer` | `script:Steer` is asked at least 20 times a second while the unit moves and not while it stands; the speed it answers is the unit's speed, the heading it answers is the heading the unit takes, to 3 degrees; a bad answer is reported once and the game's own is used. |
 | `flyer` | **An aircraft under its script**, 24 checks, on wide level land: `TakeOff`, `GoTo`, the unit file's cruise altitude to a pixel, `SetAltitude(25)` to a pixel and held up to its goal, a height over `cruisealt` held to `cruisealt`, half its speed, a quarter of its turn rate, `Land`, and the refusals of an aircraft that has landed or is in the air already. |
+| `drone` | **A mothership and a drone**, 38 checks: built on a piece, every order once with its refusals, docking on a piece that is kept for it, reclaim. |
+| `dronearea` | The drones' area: a patrol to its edge, a mothership that drives off with one drone on guard and one on a patrol, and two that dock while she drives. |
+| `dronerise` | A drone that has landed beside its mothership takes off and docks again. |
+| `dronemend`, `dronebase` | Repair pads: two hurt drones and one pad, a reclaim taken back and one that goes on. A hurt drone on a patrol beside an air base of its player's does not go there. |
+| `dronelost`, `dronedie`, `droneorphan` | A drone that is shot down. A mothership that is destroyed, with `orphans` left out and with `orphans = "stay"`. |
+| `dronekept` | A drone on a patrol and one that is docked, in a saved game. |
 | `become`, `hardbecome` | A hover transport with a kbot aboard becomes another type ([`checks/parts/heir.lua`](checks/parts/heir.lua)): the new unit is where the old one was, faces as it did, has its health in proportion and its passenger on the piece of the same name; `Became` gets the old unit and the values handed on; the old unit is gone half a second later. And a hull with a turret on a hardpoint: the turret is the new unit's extension, unhurt, told its new host, and the old script hears of no loss. |
 | `queue` | A ship with a boat in its build queue becomes a type with neither `ChooseBay` nor hardpoints: the queue is emptied there. |
 | `carrier` | **The carrier that flies and sails**, 33 checks, two unit types with one model. The aircraft sits on the water at its waterline, begins four boats on its four arms, takes off and finishes them in the air at the same speed, sets down on the water again with the four aboard, and becomes the ship ([`checks/parts/hull.lua`](checks/parts/hull.lua)); the ship carries the four, sails 15 pixels and more while it builds a fifth, and becomes the aircraft again with that build under way, which lifts off the water and finishes it in the air. In the loaded game it is in the air still, with its table and its five boats. |
@@ -172,6 +178,7 @@ from the other's at least, and all of it runs in the one game:
 |---|---|
 | **18 pairs a machine**, a unit on a `.cob` and its twin on the same script in Lua: the cases that need nothing beside the unit, or the order to move, and six stock units | Both machines trace both sets, so each pair is compared four times: the host's on the host and on the joiner, the joiner's on both. About 6,800 lines each. |
 | **Three talkers a machine** ([`net/talk.lua`](net/talk.lua)): a message to itself, to a unit, to a list, through each filter, one of 198 bytes in four packets, one over 200, fourteen in a tick, shared values set, changed and taken away | Every copy logs what it hears. The two machines' logs must hold the same 86 lines, and those are the lines the units' numbers and places call for. The speaker's 16 sends are checked one by one on its own machine, and the other machine's copies must refuse to send and to share. |
+| **A mothership and her drone** a machine ([`net/mother.lua`](net/mother.lua)) | The drone is built, sent out, docked and taken apart, and after each step the other machine has it in the same place. The copy there gives it no orders. |
 | **An armed unit with no `.cob`** a machine ([`net/aim.lua`](net/aim.lua)), an enemy building of the other machine in its reach | The copy on the other machine logs that it aims too, with a file the script includes from the archive. |
 | **That unit's weapon is steered on its owner's machine alone** | `ChooseTarget` and `CanFire` are logged for it on the machine that owns it and never on the other, whose copy fires all the same. `SetTarget` and `ClearTarget` give `true` on the owner's machine and `false, "another machine decides for this unit"` on the other. |
 | **The unit check** ([`net/plain.lua`](net/plain.lua) under three names) | Every type of the archive has the same value in the game's unit check on both machines. The type whose Lua file has a byte more on the joiner is in neither machine's game. The type with another file of the same name loose on the host runs the archive's on both. |
@@ -260,6 +267,7 @@ A case's `stimulus`, or a check's `-- stimulus:` line:
 | `room` | Nothing: the unit has room to drive, and no other test's unit in it. |
 | `sky` | The same for an aircraft, on wide level land. The check is left out on a map that has none: an aircraft's height over the ground under it changes with the ground around it. |
 | `build` | Nothing beside it: its second order clicks its build menu. |
+| `foe:CORLLT` | An enemy of that type which holds its fire, until its own script or `-- then: shoot` gives it a target. With `+ARMCV` after it, also such a unit of the unit's side with no order. |
 
 Some units get a second order, and a check's unit can get a last one. Each kind is given to every
 such unit in one pause, so all have it at the same tick: the second orders 300 game ticks after
@@ -272,7 +280,10 @@ the units are made, the last ones at 600.
 | `then=("build", UNIT)`, `-- then: build ARMPT` | The plant is selected with a click and its menu's button for the unit clicked. The run then counts what each plant built: one such unit, appearing within 400 pixels of it. |
 | `-- then: box 0` | A selection box is dragged over the unit. It must select the unit, and so many of the units on it. A type after the number is the one the unit has become by then. |
 | `-- then: queue ARMFAV` | The same click, with nothing counted: for a check that keeps the unit in its queue. |
+| `-- then: shoot @GUN@` | The enemy beside the unit is ordered to attack the nearest unit of that type, such as one that stands on the unit. |
+| `-- then: bar on ARMSTUMP` | The screen must show a whole health bar under the nearest unit of that type, or with `off` none. |
 | `-- last: leave` | The aircraft on the unit is ordered away. |
+| `-- then: mend ARMCV @GUN@` | The nearest unit of the first type is selected with a click and that of the second right-clicked: a builder sent to repair. |
 
 A case can also change lines of the stock unit's `.fbi` for its two types (`settings=`): the plants
 build at ten times their speed, so the unit is out and the yard shut within the game's time. A
@@ -393,6 +404,13 @@ case passes line for line, and `program.py` writes every `call` as `self:Call`.
   | `-- last: leave` | A last order (above). |
   | `-- expect: <pattern>` | A line the unit must log besides its checks, such as an error it makes on purpose. Any other line fails the file. |
 
+- **The matrix** ([`matrix/`](matrix)): what a shot at an extension hurts, for each host (on the
+  ground, at sea, in the air, a building) and each weapon (a laser, a shell, a blast beside the host,
+  a tracking missile, a paralyser), each of these 20 pairs with the hardpoint targetable or not, its
+  health bar shown or not, set by the table or by `self:SetExtension`: 160 combinations. The shell and
+  the blast meet the aircraft on the ground. `abtest.py`'s `matrix()` makes a check for each pair from
+  three files. They need as many unit types as all other checks and four and a half minutes, so they
+  are a run of their own: `--only matrix-`. The four `bar-` checks, made the same way, are in every run.
 - **A step:** an entry in `steps.py`'s `STEPS`: the new Lua text, the lines the log must and must not
   hold after the reload.
 

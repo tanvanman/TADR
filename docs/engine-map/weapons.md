@@ -1416,6 +1416,13 @@ callers: acquisition `0x40B914`, retaliation `0x4070D0`/`0x407125`/`0x40714F`, t
 at once (`0x49AB26`); other weapons test a submerged firer and the ballistic reach. It has no air
 test, and re-validation `0x4089A0` never re-asks `0x49ABB0`.
 
+**In Total Mayhem's exe the weapon types are not in the main block** [MEASURED 2026-12-27, a running
+game]: the empty weapon a type's free slot points at has ID 0, as in the other exes, and is not the
+record at main `+0x2CF3`. So "is this slot empty" is a test of the ID, never of the place:
+`LuaFacts.cpp`, `LuaUnits.cpp` and `LuaDrones.cpp` test `->ID`. Other files of TADR go by the main
+block's array (`ExtraWeapons.cpp` `NullWeapon`, `WeaponIdOverflow.cpp`, `WeaponFiredExt.cpp`,
+`WeaponTags.cpp`, `ChallengeResponse.cpp`); what that means for them in Total Mayhem was not looked into.
+
 ### The ballistic reach `0x49A890(dx, dy, dz, v, minbarrel)` [DISASSEMBLED 2026-11-09]
 
 `stdcall`, `ret 0x14`; `dx`, `dy`, `dz` and `v` are integers (`fild`), `minbarrel` a float. Four

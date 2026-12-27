@@ -469,6 +469,10 @@ off again by itself; one sent by the default command stayed on the pad; with the
 interface (Interface Type 0) the pointer over an own air base selects it, and no click lands an
 aircraft there. TADR's `LuaUnits.cpp` gives an idle one the same order, over a move back to where
 it was, for a pad whose Lua script has `CallIn`.
+All seven callers pass the aircraft's own place, `unit+0x6A`, as the point, and an empty list:
+TADR's `LuaDrones.cpp` sends the calls through a function that leaves the list empty for a drone.
+`[MEASURED 2026-12-27]`: an ARMBRAWL at under half its health, on a patrol 200 pixels round an ARMASP
+of its player, landed on it; with the calls redirected it stayed on its patrol.
 
 **Total Mayhem's build menu pages and pictures** [MEASURED 2026-12-22, 2026-12-23]. In a running
 Total Mayhem game the folder names differ from the stock ones: `guiM` for `guis` (the string at
@@ -2302,6 +2306,29 @@ in OTA 3.1. A hardpoint is a bay (the section above) whose finished unit is neve
   ARMSTUMP on a Lua script and a carried ARMFLASH on its `.cob` picked the enemy buildings,
   were asked `AimPrimary`, fired from where their pieces held them and brought the buildings'
   health down; the engine's own target setter moved the tank's aim to a second building.
+- **A carried unit takes map squares like any other, first come first served.** The stamp
+  `0x47CC30` reads the carrier `+0x86` for its list by region alone (`0x47CCDF`) and then writes the
+  unit's number in every free square of its footprint. `[MEASURED 2026-12-26]`: an ARMSTUMP on the
+  piece `turret1` of an ARMTHOVR held the two squares by which it stands out past the hull's four by
+  four. The collision test `0x49B090` goes by the squares, so **shots at a carried unit hurt it where
+  it stands out and its carrier everywhere else**: a CORLLT ordered to shoot that tank took 420 off
+  it and nothing off the hull. The way past the squares is `0x47CD31`, `esi` the unit, with
+  `0x47D069` as the function's return; `LuaExtensions.cpp` sends an extension there.
+- **An attack order on a carried unit is taken, and its shots fly to where its piece holds it.**
+  `[MEASURED 2026-12-26]` with a laser, a cannon, a tracking missile and a paralyser, on a carrier
+  on the ground, at sea, a building and one in the air (no cannon at that one).
+- **A paralyser's hit starts no `HitByWeapon`.** `[MEASURED 2026-12-26]`: none came to a carried
+  tank or its carrier from ARM_PARALYZER, which paralysed both; every other weapon's hit started it.
+- **An aircraft can be attached to a carrier that moves.** `[MEASURED 2026-12-26]`: `0x48AAC0` for
+  an ARMBRAWL within 14 pixels of a piece of an ARMTHOVR at 27 pixels a second, and of a CORVALK in
+  the air at up to 38, held it on the piece from the next look on, and it flew off when let go.
+- **An aircraft attached to an `isairbase` carrier keeps its orders.** The attach gives BeCarried
+  (`0x4384A0`, at `0x48AD1F`) only when the carrier's def lacks `+0x241` bit `0x200` (`0x48AD13..0x48AD1C`), so there the aircraft
+  goes on with its orders, and one with none left takes off. `[MEASURED 2026-12-27]`: an ARMBRAWL
+  built on an ARMTHOVR with `isairbase=1` left it within a second. `LuaDrones.cpp` calls `0x4384A0` itself.
+- **The reclaim step works on a carried unit.** `[MEASURED 2026-12-27]`: `0x438650(carrier, cargo, 15)`
+  every 16 ticks, dealt as damage of kind 5 through `0x489BB0`, took a 60-metal ARMBRAWL off its
+  piece in 1.1 s at `workertime` 600, and its metal came back.
 - **Its fire state is its own `+0x110` bits, like any unit's.** `[MEASURED]`: with the carrier's
   move and fire state bits (`0x003C0000`, `UnitStanding_State` in `tamem.h`) copied to it each
   tick, a turret on a carrier told to hold its fire fired no shot in 8 s with three enemy
