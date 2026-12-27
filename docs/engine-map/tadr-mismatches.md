@@ -16,6 +16,8 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [4. Developer kill display](#4-developer-kill-display)
   - [5. Voting No in the reject dialog](#5-voting-no-in-the-reject-dialog)
   - [6. The structure flag read as dying](#6-the-structure-flag-read-as-dying)
+  - [13. A building read as an empty unit record](#13-a-building-read-as-an-empty-unit-record)
+  - [15. A stone read as a unit's shot](#15-a-stone-read-as-a-units-shot)
   - [16. The pathfinder's weight, one count for every seat](#16-the-pathfinders-weight-one-count-for-every-seat)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
@@ -28,7 +30,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 </details>
 <!-- /contents -->
 
-**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game**, and nothing has been fixed yet.
+**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game.** 14 was fixed since, by `UnitGuard.cpp`, and is no longer listed.
 
 **When you fix one, or find a new one, change it here** in the same commit.
 
@@ -42,6 +44,8 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [4](#4-developer-kill-display) | `VeterancyHack.cpp` | resumes in the middle of an instruction | **Not today:** nothing in the exe calls that function |
 | [5](#5-voting-no-in-the-reject-dialog) | `VoteReject.cpp` | hooks a path the No button never takes | **Yes, for players now:** a No given in the engine's reject dialog isn't counted |
 | [6](#6-the-structure-flag-read-as-dying) | `MultiTransportOrders.cpp` | takes the structure flag for the dying flag | **Yes, for players now**, in ProTA and TA Zero: a factory selected together with transports can lose its order |
+| [13](#13-a-building-read-as-an-empty-unit-record) | `WeaponFiredExt.cpp` | takes a building's null mover pointer for an empty unit record | **Probably, for players now**, in Escalation, Total Mayhem and Twilight: a building's weapon with an ID of 256 or more is announced to the other players as another weapon. Not run in a network game |
+| [15](#15-a-stone-read-as-a-units-shot) | `WeaponFiredExt.cpp` | reads a shooter in a meteor's message, which has none | **Yes, for players now, now and then**, in Escalation, Total Mayhem and Twilight: a stone of a meteor shower doesn't reach the other players. Not with `EXTRA_WEAPONS_ENABLE`. Not seen in a game |
 | [7](#7-fire_weapon-on-a-turret-weapon) | `TA_FunctionsU.pas` | wrong calling convention for `0x49D580` | **In the source only**\*: corrupt registers when a script fires a turret weapon |
 | [8](#8-the-sine-and-cosine-lookups) | `TA_FunctionsU.pas` | wrong calling convention for `0x4B70EF` and `0x4B7123` | **In the source only**\*, and only with `WeaponsIDPatch` |
 | [9](#9-the-host-flag-read-as-a-sharing-flag) | `WeaponsExpand.pas` | reads the host flag as a sharing flag, reversed | **In the source only**\*, and only with `WeaponsIDPatch`: players can disagree about burnt features |
@@ -109,6 +113,22 @@ Fix: hook `0x44606C` with 5 bytes (`test eax,eax`, `jne 0x446076`, `push esi`) a
 `CollectSelectedLocalUnits` (line 444) therefore skips a selected structure without counting it in `nonTransportCount`, and the Move order takes the selection for transports only. Units about to die pass all three checks (lines 236, 245 and 444).
 
 **Verdict: with two or more transports and a factory selected, a Move order on a friendly unit that can be loaded sends one transport to fetch it, and the factory never gets its own order**, the rally point `QMOVE` (`0x43F85A`). Only in the ProTA and TA Zero builds, which set `MULTI_TRANSPORT_ORDERS_ENABLE` [SOURCE + DISASSEMBLED 2026-12-18; not run]. Fix: `0x4000`.
+
+### 13. A building read as an empty unit record
+
+`WeaponFiredExt.cpp`'s `WeaponFromPacket0D` finds the weapon a fired-weapon packet (`0x0D`) names, and gives up when `shooter->IsUnit == 0`. `IsUnit` is unit `+0x00`, which `tamem.h` also names `Mover`: the unit's mover object, and a building has none. In a skirmish the dword was 0 for a light laser tower and a pointer for the commander and a Peewee [MEASURED 2026-12-22, `tadr-cli peek`].
+
+So for a building's shot the function returns no weapon, the send hook (`BroadcastEntryHook`) lets the engine's own packet go, and that packet carries the weapon's ID as one byte.
+
+**Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), a building whose weapon has an ID of 256 or more would announce its shots to the other players under the ID's low byte, another weapon** [SOURCE + MEASURED 2026-12-22; no network game with such a building was run]. `EXTRA_WEAPONS_ENABLE`'s own path in that function asks `ExtraWeapons::Slot` before the test, so it is not affected. Fix: test bit 28 of `+0x110` (alive) or the type word `+0xA6` in place of `+0x00`.
+
+### 15. A stone read as a unit's shot
+
+`WeaponFiredExt.cpp`'s send hook takes the shooter and slot of every `0x0D` from `+0x21` and `+0x23`. A meteor shower's stone has neither: `0x49DF10` leaves those bytes unset, and they hold slot 0 and a random unit from 0 to 255 ([network.md](network.md), at `0x499BA0`).
+
+When that unit is alive and its first weapon has an ID of 256 or more, the hook sends a `WeaponFiredExt` with that weapon in place of the stone. The receiver then has a shot of that unit, at a target made of the angle's low byte: most are refused as no unit, and the stone is lost there; the rest are played as a shot nobody fired.
+
+**Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), some stones of a shower are missing in the other players' games** [DISASSEMBLED + SOURCE 2026-12-24; not reproduced in a game]. With `EXTRA_WEAPONS_ENABLE 1` the hook knows the stones by the address their broadcast returns to, `0x49DFFB`, and lets them go. Fix: do that in every build.
 
 ### 16. The pathfinder's weight, one count for every seat
 

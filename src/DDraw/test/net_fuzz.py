@@ -29,7 +29,8 @@ UNITS = "09,0A,0B,0C,0D,0F,10,11,12,13,14"
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_arguments(p)
-    p.add_argument("--codes", default=UNITS + ",2C", help="messages altered in play, hex; 102 and 103 are DirectPlay's own")
+    p.add_argument("--codes", default=UNITS + ",2C", help="messages altered in play, hex; 102 and 103 are DirectPlay's own, "
+                   "533 a shot of weapon 4 or later (only a build with EXTRA_WEAPONS_ENABLE 1 reads it)")
     p.add_argument("--lobby", default="", help="messages altered in the battle room")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--guards", type=int, choices=(0, 1), default=1)
