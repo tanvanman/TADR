@@ -157,6 +157,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.28
+- Ground units take straighter paths and weave less where many crowd together, at narrow gaps and when groups meet (thanks
+  Code-Herder)
+
 *2026.12.27.3
 - Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (thanks tanvanman)
 - PATHFIND_QUIET_200_ENABLE is retired (it was 1 in Escalation and 0 in the other six); its rule is now always part of
