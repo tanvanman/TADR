@@ -453,6 +453,9 @@
     <ClCompile Include="TargetCandidates.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ExtraWeapons.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="BuildWeaponSlotGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -1116,6 +1119,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TargetCandidates.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ExtraWeapons.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="BuildWeaponSlotGuard.h">

@@ -32,7 +32,7 @@ import sys
 import tempfile
 import time
 
-from game_instances import GUARD_ACTED, HEADLESS, CannotRun, Games, add_arguments, names
+from game_instances import GUARD_ACTED, HEADLESS, CannotRun, Games, add_arguments, names, start_with
 
 HERE = pathlib.Path(__file__).resolve().parent
 MAP = 'Two Continents'
@@ -65,33 +65,10 @@ class Match:
 
     def start(self, before_ready=None, watchers=0):
         """tadr-cli mp start. `before_ready` is called in the battle room once everyone has joined."""
-        if not before_ready:
+        if before_ready:
+            start_with(self.peers, ('--map', MAP), before_ready, watchers=watchers)
+        else:
             self.cli('mp', 'start', *self.peers, '--map', MAP, *HEADLESS)
-            self.started = True
-            return
-        # mp start has no option for who is allied or watches, so its own steps are called here, with ours added
-        from tadrdrive import netgame
-        from tadrdrive.cli import run_verb
-        step, roster, called = netgame.tadr_cli, netgame.roster, []
-
-        def with_ours(*args):
-            if 'READY0' in args and not called:
-                called.append(1)
-                before_ready(step)
-            return step(*args)
-
-        def with_watchers(pipe):        # it waits for a unit of every player, and a watcher has none
-            r = roster(pipe)
-            r['units'] = [*r['units'], *({'owner': 90 + i} for i in range(watchers))]
-            return r
-        netgame.tadr_cli, netgame.roster = with_ours, with_watchers
-        try:
-            run_verb('mp', 'start', *self.peers, '--map', MAP, *HEADLESS)
-        except SystemExit as e:
-            if e.code:
-                raise RuntimeError(f'mp start: {e.code}') from None
-        finally:
-            netgame.tadr_cli, netgame.roster = step, roster
         self.started = True
 
     def units(self, name, type=None, owner=None):
@@ -214,7 +191,8 @@ def watcher(m):
 
     def said(what):
         return next(filter(None, (re.search(what, t) for t in m.log(host))), None)
-    vote = until(90, lambda: said(r'\[VoteReject\] ProposeReject: dpid=(\d+)'))
+    # the host opens the vote, or hears of it from the watcher's game when that one was first
+    vote = until(90, lambda: said(r'\[VoteReject\] (?:ProposeReject:|ProposeVote from dpid=\d+ to reject) dpid=(\d+)'))
     need(vote, 'no vote opened on the dropped player')
     opened = time.monotonic()
     need(until(120, lambda: said('reject complete for dpid=' + vote[1])), 'the dropped player was never rejected')

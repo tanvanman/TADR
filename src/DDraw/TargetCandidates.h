@@ -94,6 +94,12 @@
 
 namespace TargetCandidates
 {
+	// Which weapon scan (0x4089A0) the two call sites were taken over: 0 none (the scan was not
+	// one this file knows, or the search itself was not installed), 1 the stock one, 2 the
+	// targetlocking rewrite. ExtraWeapons.cpp gives targets to weapons 4 and up after each
+	// scan, as that scan would.
+	int ScanKind();
+
 	// Compares 0x40AD80 and 0x40B0D0 with the stock bytes and, on a match, installs their jumps
 	// and column wrappers (weapon scan 0x408C9A/0x408CA7, radar/cloak pass 0x46556D). Idempotent.
 	void Install();

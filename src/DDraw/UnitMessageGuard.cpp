@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 
+#include "ExtraWeapons.h"
 #include "StockCode.h"
 #include "UnitMessage.h"
 #include "UnitStateGuard.h"
@@ -85,7 +86,13 @@ namespace
 		}
 
 		bool HasProjectiles() const { return ta->Projectiles != nullptr; }
-		const WeaponStruct* SlotWeapon(unsigned index, unsigned slot) const { return Unit(index).WeaponSlots[slot].Weapon; }
+		// With EXTRA_WEAPONS_ENABLE the receiver has the slots past the third too (ExtraWeaponFired messages).
+		unsigned WeaponCount(unsigned index) const { return ExtraWeapons::Count(&Unit(index)); }
+		const WeaponStruct* SlotWeapon(unsigned index, unsigned slot) const
+		{
+			const UnitWeaponSlot* const s = ExtraWeapons::Slot(&ta->BeginUnitsArray_p[index], slot);
+			return s ? s->Weapon : nullptr;
+		}
 		bool HasWeapon(unsigned index, unsigned slot) const { return SlotWeapon(index, slot) != nullptr; }
 
 		unsigned MessageWeaponMask(const BYTE* msg) const
@@ -133,7 +140,7 @@ namespace
 	{
 		"", "no unit array", "unit index outside the array", "unit of a seat nobody has taken", "unit type outside the table or without a script",
 		"more than four script arguments", "recipient not in the game", "feature outside the map",
-		"carried at a piece the carrier does not have", "mobile unit without a mover", "weapon slot above 2", "no weapon", "ballistic shot without speed"
+		"carried at a piece the carrier does not have", "mobile unit without a mover", "a weapon slot the unit does not have", "no weapon", "ballistic shot without speed"
 	};
 	bool g_logged[UnitMessage::ReasonCount] = {};
 

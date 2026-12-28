@@ -101,9 +101,8 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Remote transport animations and cargo unload placement      y     n     n      n     y      n      n
   Coordinated multi-transport Load/Unload                     y     n     n      n     y      n      n
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
-  Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     n      n      n
-  built-in display backend and Vulkan hardware renderer       y     n     n      n     n      n      n
-  Straighter paths for groups (up to 200 units at once)       n     y     n      n     n      n      n
+  Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     y      n      n
+  built-in display backend and Vulkan hardware renderer       y     n     n      n     y      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -157,6 +156,20 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.27.3
+- Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (thanks tanvanman)
+- PATHFIND_QUIET_200_ENABLE is retired (it was 1 in Escalation and 0 in the other six); its rule is now always part of
+  FAST_PATHFINDER_ENABLE, which is 1 in all seven.
+
+*2026.12.27.2
+- A unit can have up to sixteen weapons, for mods that turn it on (thanks Code-Herder; see NEW FEATURES IN DETAIL)
+
+*2026.12.27
+- Built-in display backend and Vulkan hardware renderer, set from the Display tab in the Ctrl+F2 options; guarding units
+  no longer chase an unrelated unit after an attacker dies (thanks tanvanman)
+- STALE_ATTACKER_GUARD_ENABLE: 0 to 1 for tazero
+- HARDWARE_RENDERER_ENABLE: 0 to 1 for tazero
 
 *2026.12.26.4
 - Groups of up to 100 units no longer zigzag across open ground; bigger armies do it less (escalation; thanks RDKL)
@@ -666,6 +679,24 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- More than three weapons a unit
+
+For mod authors. With EXTRA_WEAPONS_ENABLE set to 1 in the mod's config, a
+unit's FBI may name Weapon4= to Weapon16= besides the usual three, each with its
+own wN_badTargetCategory= (for example w5_badTargetCategory=VTOL).
+
+The unit's script answers AimWeaponN, FireWeaponN, QueryWeaponN and
+AimFromWeaponN for weapon N, from 4 on, as it does AimPrimary, FirePrimary,
+QueryPrimary and AimFromPrimary. Letter case matters. Every script also gets ten
+threads instead of eight, and two more for each weapon past the third.
+
+The extra weapons pick their own targets, and obey hold fire, return fire and
+stop. The HUD shows the first three only. A stockpile or commandfire weapon
+belongs in the first three slots, and a bomb in the first.
+
+Every player needs the same build with the switch on. The full guide is
+docs/extra-weapons.md in the source.
 
 - Built-in display backend and hardware renderer
   tdraw.dll now contains its own display backend, so an external ddraw.dll and

@@ -22,7 +22,7 @@ static int g_failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_failures; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
 
 struct Weapon { std::uint32_t mask, speed; };
-struct Unit { bool alive, structure, mover; int weapon[3]; bool vacant = false; };    // weapon: an index, -1 for a NULL pointer
+struct Unit { bool alive, structure, mover; int weapon[5]; bool vacant = false; unsigned weapons = 3; };    // weapon: an index, -1 for a NULL pointer
 static const int kPieces = 30;                                   // of every model
 struct Player { int controller; std::int32_t id; };
 
@@ -62,6 +62,7 @@ struct Game
 		return false;
 	}
 	bool HasProjectiles() const { return projectiles; }
+	unsigned WeaponCount(unsigned i) const { return units.at(i).weapons; }      // more than 3 with ExtraWeapons
 	bool HasWeapon(unsigned i, unsigned s) const { return units.at(i).weapon[s] >= 0; }
 	std::uint32_t MessageWeaponMask(const std::uint8_t* m) const { return weapons.at(m[0x19] % weapons.size()).mask; }
 	std::uint32_t ShotMask(const std::uint8_t*, unsigned i, unsigned s) const { return weapons.at(units.at(i).weapon[s]).mask; }
@@ -97,7 +98,7 @@ static Outcome Shot(const Bytes& m, const Game& g)
 	if (shooter >= g.units.size()) return Fault;
 	const Unit& u = g.units[shooter];
 	if (!u.alive) return Nothing;
-	if (m[0x23] > 2) return Fault;                                           // 0x49D37C, a write
+	if (m[0x23] >= u.weapons) return Fault;                                  // 0x49D37C, a write
 	if (W(m, 0x1F) >= g.units.size()) return Fault;                          // 0x49D3AF, kept in the projectile
 	if (u.weapon[m[0x23]] < 0) return Fault;
 	const Weapon& w = g.weapons[u.weapon[m[0x23]]];
@@ -178,6 +179,12 @@ static Game SmallGame()
 	g.units.assign(41, empty);
 	for (int i = 1; i < 41; ++i)
 		if (i % 4) g.units[i] = Unit{ true, i % 5 == 0, i % 5 != 0 && i % 7 != 0, { i % 9, (i * 5) % 9, i % 3 ? 0 : -1 } };
+	for (int i = 2; i < 41; i += 6)                                          // with a fourth weapon and an empty fifth slot
+	{
+		g.units[i].weapons = 5;
+		g.units[i].weapon[3] = i % 9;
+		g.units[i].weapon[4] = -1;
+	}
 	return g;
 }
 

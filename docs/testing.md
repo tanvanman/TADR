@@ -39,6 +39,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `peer-message` | `PeerMessageChecks.h`, `whiteboard.*` | g++ | 5 s | tdraw's own messages: whiteboard, votes, .take, file checks |
 | `net-play` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `TakeClaim.*`, `VoteReject.*`, `ChallengeResponse.*` | 2 and 3 games | 7 min | Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and nothing honest is dropped. By name also a TA Forever recording |
 | `net-fuzz` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `CobVm.*`, `CobInterpreter.cpp`, `WeaponFiredExt.*` | 2 games | 90 s | A running game is given altered messages: no crash, no freeze, no damaged heap |
+| `extra-weapons` | `ExtraWeapons.*`, `WeaponFiredExt.*`, `TargetCandidates.*`, `TerrainFireGate.*`, `VeterancyHack.*`, `CobInterpreter.*` | 1 game | 4 min | Units of up to sixteen weapons: aiming, targets, script threads, saved games. With `-- --join INSTANCE` six network games too |
 | `vote` | `VoteReject.*` | 1 game | 60 s | Who counts in a vote to reject a player, and when it carries |
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
@@ -94,6 +95,7 @@ They test the DLL you built last, not your sources, and tell you when a source i
 | Test | Linux | Windows |
 |---|---|---|
 | `vote`, `net-play` | `tadr-cli build --config ota` | the same |
+| `extra-weapons` | builds its own, with the feature on | the same, not tried |
 | `net-fuzz` | `.agents/skills/tadr-drive/scripts/build-linux.sh . ota -DTADR_DEBUG_PIPE -DTADR_NET_FUZZ` | the `msbuild` line in [building.md](../.agents/skills/tadr-drive/references/building.md), with `%3BTADR_NET_FUZZ` added to `TDRAW_CONFIG` and `-tadr_net_fuzz` to both folders |
 
 ## Testing a change to the network code
@@ -108,7 +110,9 @@ Three layers, cheapest first:
 3. **`net-fuzz`** alters the messages a running game receives. By default it alters the messages about units;
    `--codes` picks others and `--lobby` alters those of the battle room. A failure prints its seed, and
    `--seed N` runs it again. **`--guards 0`** is the control: the same seed without the checks, which should fail.
-   Try several seeds; one that passes proves little.
+   Try several seeds; one that passes proves little. `--codes 533` alters the message of a shot of weapon 4 or
+   later. Only a build with `EXTRA_WEAPONS_ENABLE 1` in `config_ota.h` reads it: make that change in a copy of the
+   checkout. No unit of this game has a fourth weapon, so each must be refused; `extra-weapons` sends good ones too.
 
 ```
 python3 src/DDraw/test/tests.py run net-play -- --only take
@@ -121,6 +125,8 @@ machine in a live vote, and capturing a unit in a network game.
 
 ## The other suites
 
+- **More than three weapons a unit** (`extra-weapons`): [its README](../src/DDraw/test/extra_weapons/README.md) says what
+  each of its twelve games checks and how to play its scenarios by hand.
 - **Drawn move formations**: [DRAWN_MOVE_TESTING.md](../src/DDraw/test/DRAWN_MOVE_TESTING.md), with a checklist to
   play through.
 - **The chat font**: [CHAT_FONT_TESTING.md](../src/DDraw/test/CHAT_FONT_TESTING.md).

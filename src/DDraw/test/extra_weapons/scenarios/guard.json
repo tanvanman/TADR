@@ -1,0 +1,138 @@
+{
+  "format": "ta-scenario/1",
+  "description": "A Peewee and a Brawler, each with a second gun in Weapon4 and of a type that takes no attack order (canattack=0), are on return fire and guard a building each that an enemy tower is ordered to shoot. The guards themselves are never hit: both guns of each have to turn on the tower. Aircraft guard by code of their own in the engine. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "guard",
+      "type": "ZXK4G",
+      "owner": 0,
+      "pos": [
+        2340,
+        1260
+      ],
+      "fire": "return",
+      "stance": "roam",
+      "orders": [
+        {
+          "cmd": "guard",
+          "target": "ward"
+        }
+      ]
+    },
+    {
+      "id": "ward",
+      "type": "ARMFUS",
+      "owner": 0,
+      "pos": [
+        2340,
+        1160
+      ]
+    },
+    {
+      "id": "raider",
+      "type": "CORLLT",
+      "owner": 1,
+      "pos": [
+        2460,
+        1220
+      ],
+      "fire": "hold",
+      "orders": [
+        {
+          "cmd": "attack",
+          "target": "ward"
+        }
+      ]
+    },
+    {
+      "id": "flyer",
+      "type": "ZXA5",
+      "owner": 0,
+      "pos": [
+        2340,
+        1660
+      ],
+      "fire": "return",
+      "orders": [
+        {
+          "cmd": "guard",
+          "target": "air_ward"
+        }
+      ]
+    },
+    {
+      "id": "air_ward",
+      "type": "ARMFUS",
+      "owner": 0,
+      "pos": [
+        2340,
+        1560
+      ]
+    },
+    {
+      "id": "air_raider",
+      "type": "CORLLT",
+      "owner": 1,
+      "pos": [
+        2460,
+        1620
+      ],
+      "fire": "hold",
+      "orders": [
+        {
+          "cmd": "attack",
+          "target": "air_ward"
+        }
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "guard"
+  }
+}
