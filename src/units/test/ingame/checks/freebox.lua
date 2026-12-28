@@ -8,19 +8,18 @@
 -- seconds: 14
 -- The other way round (hardbox): the hull becomes an air pad without hardpoints, and what was its
 -- turret is a unit that stands on a pad, which a selection box takes again.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-script.hardpoints = { turret2 = "@GUN@" }
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+script.hardpoints = { turret2 = { holds = "extension", takes = { "@GUN@" } } }
 
 function script:Create()
-	TA.Sleep(0.5)
-	local job, why = self:BuildExtension("@GUN@", "turret2")
-	check.ok("a turret is built on the hardpoint", job ~= nil, why)
-	TA.Sleep(4)
-	local gun = self:Extension("turret2")
-	check.ok("it is finished", gun ~= nil and gun.role == "extension", gun and gun.role)
+	self:Sleep(0.5)
+	local gun, why = self:Build("@GUN@", "turret2")
+	check.ok("a turret is built on the hardpoint", gun, why)
+	self:Sleep(4)
+	check.ok("it is finished", gun and gun.role == "extension" and gun.progress == 1, gun and gun.role)
 	local unit, no = self:Become("@NEXT@")
-	check.ok("the hull becomes a pad without hardpoints", unit ~= nil and unit.name == "@NEXT@", no)
+	check.ok("the hull becomes a pad without hardpoints", unit and unit.name == "@NEXT@", no)
 	check.done()
 end
 

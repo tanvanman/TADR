@@ -1,6 +1,6 @@
 -- A drone for the drone checks: a gunship's model that aims and fires by itself.
-local script = TA.UnitScript{}
-local flare1a, flare2a = TA.Pieces("flare1a", "flare2a")
+local script = Game.UnitScript{}
+local flare1a, flare2a = Game.Pieces("flare1a", "flare2a")
 
 function script:Create() self.shots = 0 end
 function script:Aim() return true end

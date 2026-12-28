@@ -81,6 +81,7 @@ namespace
 		int aim[3], aimAt;              // where it was last sent to dock or back inside, and when
 		int since;                      // the tick its task was given
 		int piece;                      // of the mothership: kept for it while it is on its way there; -1: none
+		int home;                       // the piece it was last on; -1: none
 		int line;                       // its place in the line for a repair pad; 0: not in it
 		bool docked;                    // it was on the mothership at the last tick
 		bool hurt;                      // and on a pad that has work to do on it
@@ -151,7 +152,7 @@ namespace
 	// The area round the mothership a drone stays in. One without a weapon has the length of a screen.
 	int AreaOf(const UnitStruct* drone, const UgUnit* host)
 	{
-		const int range = UgHostDroneRange(host), reach = range > 0 ? range : ReachOf(drone);
+		const int range = UgHostDroneRange(host, drone->UnitType->UnitName), reach = range > 0 ? range : ReachOf(drone);
 		return reach > 0 ? reach : 640;
 	}
 
@@ -396,10 +397,13 @@ namespace
 		return false;
 	}
 
+	// Whether the drone is repaired on that piece of its mothership's.
+	bool Mends(const UgUnit* host, int piece, const UnitStruct* drone) { return (UgHostRepairs(host, piece, drone->UnitType->UnitName) & UG_REPAIRS_DRONES) != 0; }
+
 	int PadFor(int mother, const UnitStruct* unit, const UgUnit* host, int drone)
 	{
 		for (int piece = 0; piece < 127; piece++)
-			if ((UgHostRepairs(host, piece) & UG_REPAIRS_DRONES) && Free(mother, unit, piece, drone))
+			if (Mends(host, piece, UnitAt(drone)) && Free(mother, unit, piece, drone))
 				return piece;
 		return -1;
 	}
@@ -414,11 +418,7 @@ namespace
 			d.orderAt = d.order ? d.order->StartTime : 0;
 			d.sent = false;
 		}
-		if (!d.docked)
-		{
-			d.docked = true;
-			events.push_back({ UG_DRONE_DOCKED, id, unit->CarrierPiece, d.type });
-		}
+		d.docked = true;
 		if (d.reclaim)
 		{
 			if (Paralysed(mother))
@@ -437,7 +437,7 @@ namespace
 				d.docked = false, d.order = NULL;
 			return;
 		}
-		if (!(UgHostRepairs(host, unit->CarrierPiece) & UG_REPAIRS_DRONES))
+		if (!Mends(host, unit->CarrierPiece, unit))
 			return;
 		if (unit->Health < most)
 		{
@@ -469,7 +469,7 @@ namespace
 				{	// one that is whole and has nothing to do makes room
 					UnitStruct* on = each.second.mother == d.mother && each.second.docked && !each.second.reclaim && !each.second.hurt && each.second.task.what == UG_TASK_NONE
 						? UnitAt(each.first) : NULL;
-					if (!on || on->TransporterUnit_p != mother || !(UgHostRepairs(host, on->CarrierPiece) & UG_REPAIRS_DRONES))
+					if (!on || on->TransporterUnit_p != mother || !Mends(host, on->CarrierPiece, on))
 						continue;
 					each.second.task.what = UG_TASK_GUARD;
 					each.second.task.target = d.mother;
@@ -646,6 +646,7 @@ void LuaDrones::Begun(const UnitStruct* mother, const UnitStruct* drone)
 	d.mother = (uint16_t)mother->UnitInGameIndex;
 	d.type = drone->UnitType->UnitName;
 	d.piece = -1;
+	d.home = drone->CarrierPiece;
 	d.docked = true;
 	s_drones[(uint16_t)drone->UnitInGameIndex] = d;
 }
@@ -714,7 +715,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	{
 		bool pad = false;
 		for (int i = 0; i < 127 && !pad; i++)
-			pad = (UgHostRepairs(host, i) & UG_REPAIRS_DRONES) != 0;
+			pad = Mends(host, i, unit);
 		if (!pad)
 			return Why(why, "the unit has no repair pad for drones");
 		if (unit->Health >= unit->UnitType->nMaxHP)
@@ -757,7 +758,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 			PutOn(mother, unit, task.piece);
 		return 1;
 	}
-	if (task.what == UG_TASK_REPAIR && carried && (UgHostRepairs(host, unit->CarrierPiece) & UG_REPAIRS_DRONES))
+	if (task.what == UG_TASK_REPAIR && carried && Mends(host, unit->CarrierPiece, unit))
 		return 1;                           // it is on one
 	d.task = task;
 	d.piece = task.what == UG_TASK_DOCK ? task.piece : -1;
@@ -782,7 +783,7 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 		if (!unit || unit->cOwnerID != mother->cOwnerID || LuaUnits::BuiltBy(it->first) != id)
 		{
 			if (!d.reclaim)
-				events.push_back({ UG_DRONE_LOST, it->first, -1, d.type });
+				events.push_back({ UG_DRONE_LOST, it->first, d.home, d.type });
 			it = s_drones.erase(it);
 			continue;
 		}
@@ -790,6 +791,8 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 		// all ask for this bit (engine map, cob.md and orders.md).
 		unit->UnitSelected &= ~(unsigned)(UnitValid2_State | UnitSelected_State);
 		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitStanding_State) | (mother->UnitSelected & UnitStanding_State);
+		if (unit->TransporterUnit_p == mother)
+			d.home = unit->CarrierPiece;
 		if (!Unfinished(unit))
 		{
 			if (unit->TransporterUnit_p == mother)
@@ -824,7 +827,6 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 
 void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 {
-	const bool stay = UgHostDronesStay(host) != 0;
 	for (auto it = s_drones.begin(); it != s_drones.end(); )
 	{
 		if (it->second.mother != mother)
@@ -833,6 +835,7 @@ void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 			continue;
 		}
 		UnitStruct* unit = UnitAt(it->first);
+		const bool stay = UgHostDronesStay(host, it->second.type.c_str()) != 0;
 		it = s_drones.erase(it);
 		if (!unit)
 			continue;
@@ -854,7 +857,7 @@ void LuaDrones::Passed(int from, int to, const UgUnit* heir)
 		if (heir && UgHostDroneType(heir, it->second.type.c_str()))
 		{
 			it->second.mother = to;
-			it->second.piece = -1;
+			it->second.piece = it->second.home = -1;
 			if (it->second.task.what == UG_TASK_DOCK)
 				it->second.task.what = UG_TASK_NONE;
 			++it;
@@ -891,7 +894,7 @@ void LuaDrones::Ranges(const UnitStruct* mother, const UgUnit* host, _OFFSCREEN*
 
 namespace
 {
-	struct Saved { int drone; char type[32]; UgTask task; int piece, line, docked, hurt, reclaim; };
+	struct Saved { int drone; char type[32]; UgTask task; int piece, home, line, docked, hurt, reclaim; };
 }
 
 void LuaDrones::Keep(int mother, std::vector<unsigned char>& out)
@@ -906,6 +909,7 @@ void LuaDrones::Keep(int mother, std::vector<unsigned char>& out)
 		strncpy_s(k.type, d.type.c_str(), _TRUNCATE);
 		k.task = d.task;
 		k.piece = d.piece;
+		k.home = d.home;
 		k.line = d.line;
 		k.docked = d.docked;
 		k.hurt = d.hurt;
@@ -924,7 +928,7 @@ bool LuaDrones::Restore(int mother, const unsigned char* bytes, size_t size)
 		Saved k;
 		memcpy(&k, bytes + at, sizeof k);
 		if (k.drone <= 0 || k.drone > 0xFFFF || k.task.what < UG_TASK_NONE || k.task.what > UG_TASK_REPAIR
-			|| k.task.count < 0 || k.task.count > UG_PATROL || k.piece < -1 || k.piece > 126)
+			|| k.task.count < 0 || k.task.count > UG_PATROL || k.piece < -1 || k.piece > 126 || k.home < -1 || k.home > 126)
 			continue;
 		bool points = true;
 		for (int i = 0; i < k.task.count; i++)
@@ -937,6 +941,7 @@ bool LuaDrones::Restore(int mother, const unsigned char* bytes, size_t size)
 		d.type = k.type;
 		d.task = k.task;
 		d.piece = k.piece;
+		d.home = k.home;
 		d.line = k.line;
 		d.docked = k.docked != 0;
 		d.hurt = k.hurt != 0;

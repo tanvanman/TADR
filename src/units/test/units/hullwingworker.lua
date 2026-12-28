@@ -1,3 +1,3 @@
-local script = TA.UnitScript{}
-script.hardpoints = { pad1 = "tank", wing = "tank" }
+local script = Game.UnitScript{}
+script.hardpoints = { pad1 = { holds = "build" }, wing = { holds = "build" } }
 return script

@@ -21,6 +21,7 @@ typedef struct Fake
 	int flags[PIECES];
 	int rested, exploded, explodeFlags, emitted, emitType;
 	int id, about, values[32];
+	const char *name;                           /* its type */
 	UgUnit *script;
 } Fake;
 
@@ -183,6 +184,14 @@ static void UG Set(void *unit, int id, int value)
 	f->values[id] = value;
 }
 
+/* The units of the map by their numbers, for what one unit asks of the others: its player (0:
+   there is no such unit), its type, its category and how far along the map it stands; whether
+   others see it, and whether its script is COB's. */
+enum { MAP_UNITS = 128 };
+static int s_player[MAP_UNITS], s_along[MAP_UNITS], s_seen[MAP_UNITS], s_cob[MAP_UNITS];
+static const char *s_type[MAP_UNITS], *s_category[MAP_UNITS];
+static int UG PlayerOf(int id) { return id > 0 && id < MAP_UNITS ? s_player[id] - 1 : -1; }
+
 static int s_carrier[64];                       /* by a unit's number: who carries it */
 static int s_attachedAt[64];
 static int s_unarmed;                    /* a slot the units have no weapon in; 0: all three are armed */
@@ -198,9 +207,10 @@ static int UG Carried(void *unit, int *others, int room)
 	return n;
 }
 static int s_blocked, s_refused;         /* the ground under a carried unit is not free; the game takes no unit */
-static int UG Attach(void *unit, int other, int piece)
+static int UG Attach(void *unit, int other, int piece, char *why)
 {
 	if (other <= 0 || other >= 60) return 0;
+	if (s_refused == 2) { strcpy(why, "a building is not carried"); return 0; }
 	if (s_refused) return 1;
 	s_carrier[other] = ((const Fake *)unit)->id;
 	s_attachedAt[other] = piece;
@@ -217,6 +227,7 @@ static void UG Answer(void *unit, unsigned callback, int value)
 static int UG InfoOf(const char *name, LcUnitInfo *out)
 {
 	const int tank = !_stricmp(name, "reader"), plane = !_stricmp(name, "plane");
+	if (!_stricmp(name, "tank")) { memset(out, 0, sizeof *out); strcpy(out->name, "tank"); out->mobile = 1; return 1; }
 	if (!tank && !plane) return 0;
 	memset(out, 0, sizeof *out);
 	strcpy(out->name, tank ? "reader" : "plane");
@@ -233,23 +244,31 @@ static int UG InfoCount(void) { return 2; }
 static int UG InfoAt(int i, LcUnitInfo *out) { return InfoOf(i ? "plane" : "reader", out); }
 static int s_mine = 1;
 static int UG Mine(void *unit) { (void)unit; return s_mine; }
-static int UG Owner(void *unit, LcPlayer *out)
+/* What a player is to another: the players 1 and 4 are allies. */
+static int OwnerBit(int me, int other) { return me == other ? UG_OWNER_ME : (me == 1 && other == 4) || (me == 4 && other == 1) ? UG_OWNER_ALLY : UG_OWNER_ENEMY; }
+static int UG PlayerFacts(void *unit, int id, LcPlayer *out)
 {
-	(void)unit;
-	out->id = 2;
-	strcpy(out->name, "Ada");
+	static const char *const names[] = { "", "Cy", "Ada", "Bob", "Di" };
+	const int mine = s_player[((const Fake *)unit)->id];
+	int is;
+	if (!id) id = mine;
+	if (id < 1 || id > 4) return 0;
+	is = OwnerBit(mine, id);
+	out->id = id;
+	strcpy(out->name, names[id]);
 	strcpy(out->side, "ARM");
-	out->relation = LC_ME;
+	out->relation = is == UG_OWNER_ME ? LC_ME : is == UG_OWNER_ALLY ? LC_ALLY : LC_ENEMY;
 	out->color = 0x3050F0;
 	out->alive = 1;
-	out->seesEconomy = out->knowsRates = 1;
+	out->seesEconomy = out->knowsRates = is != UG_OWNER_ENEMY;
 	out->metal.stored = 400; out->metal.storage = 1000; out->metal.income = 12.5; out->metal.use = 3;
 	return 1;
 }
+static int Yarded(int);
 static int UG Place(void *unit, int other, double xyz[3], double *heading, double velocity[3])
 {
 	(void)unit;
-	if (other && other != 9) return 0;
+	if (other && other != 9 && !Yarded(other)) return 0;
 	xyz[0] = other ? 900 : 100; xyz[1] = other ? 5 : 20; xyz[2] = other ? 950 : 300;
 	if (heading) *heading = 90;
 	if (velocity) { velocity[0] = 30; velocity[1] = 0; velocity[2] = -15; }
@@ -266,31 +285,38 @@ static int UG Order(void *unit, UgOrder *out)
 	return 1;
 }
 static int Yarded(int id);
+static double DoneOf(int id);
 static int UG Other(void *unit, int id, LcUnit *out)
 {
-	(void)unit;
-	if (Yarded(id))
-	{
-		out->id = id; out->player = 2;
-		strcpy(out->name, id & 1 ? "PLANE" : "TANK");
-		return 1;
-	}
-	if (id != 9) return 0;
-	out->id = 9; out->player = 3;
-	strcpy(out->name, "plane"); strcpy(out->title, "Plane"); strcpy(out->owner, "Bob");
-	out->seesHealth = 1; out->health = 150; out->maxHealth = 200;
+	const Fake *f = (const Fake *)unit;
+	const int own = !id;
+	const char *type = "";
+	if (own) id = f->id;
+	if (Yarded(id)) type = id & 1 ? "PLANE" : "TANK";
+	else if (own) type = s_type[id] ? s_type[id] : f->name;
+	else if (id == 9) type = "plane";
+	else if (id < MAP_UNITS && s_player[id] && s_type[id]) type = s_type[id];
+	else return 0;
+	out->id = id;
+	out->player = s_player[id] ? s_player[id] : 3;
+	strcpy(out->name, type);
+	strcpy(out->title, id == 9 ? "Plane" : "A unit");
+	out->progress = DoneOf(id);
+	out->mine = s_player[id] == s_player[f->id];
+	out->seesHealth = 1;
+	out->health = id == 9 ? 150 : own ? f->health * 9 : 100;
+	out->maxHealth = id == 9 ? 200 : 900;
 	return 1;
 }
 static double UG WaterLevel(void) { return 75; }
-static int UG Aboard(void *unit, int other, int *piece, int *flies)
+static int UG Aboard(int host, int other, int *piece, int *flies)
 {
-	if (other <= 0 || other >= 64 || s_carrier[other] != ((const Fake *)unit)->id) return 0;
+	if (other <= 0 || other >= 64 || !host || s_carrier[other] != host) return 0;
 	*piece = s_attachedAt[other];
 	*flies = other == 9;
 	return 1;
 }
 
-enum { MAP_UNITS = 128 };
 static int s_builder[MAP_UNITS];              /* who built the unit on one of its pieces */
 static int UG OnPiece(void *unit, int piece, int built)
 {
@@ -301,29 +327,40 @@ static int UG OnPiece(void *unit, int piece, int built)
 	return 0;
 }
 
-/* The units of the map by their numbers, for what one unit asks of the others: its player (0:
-   there is no such unit), its type, its category and how far along the map it stands. */
-static int s_player[MAP_UNITS], s_along[MAP_UNITS];
-static const char *s_type[MAP_UNITS], *s_category[MAP_UNITS];
-static int UG PlayerOf(int id) { return id > 0 && id < MAP_UNITS ? s_player[id] - 1 : -1; }
 static int UG Passes(int from, int other, const UgFilter *f)
 {
-	if (PlayerOf(other) < 0 || PlayerOf(other) != PlayerOf(from)) return 0;
+	if (PlayerOf(other) < 0 || PlayerOf(from) < 0) return 0;
+	if (!(OwnerBit(s_player[from], s_player[other]) & (f->owners ? f->owners : UG_OWNER_ME))) return 0;
 	if (f->builtBy && s_builder[other] != f->builtBy) return 0;
-	if (f->name[0] && strcmp(f->name, s_type[other] ? s_type[other] : "")) return 0;
+	if (f->name[0] && _stricmp(f->name, s_type[other] ? s_type[other] : Yarded(other) ? other & 1 ? "plane" : "tank" : "")) return 0;
 	if (f->category[0] && strcmp(f->category, s_category[other] ? s_category[other] : "")) return 0;
-	return f->within < 0 || abs(s_along[other] - s_along[from]) <= f->within;
+	return f->within < 0 || abs(s_along[other] - s_along[f->near_]) <= f->within;
 }
 static int UG Units(int from, const UgFilter *f, int *ids, int room)
 {
-	int id, n = 0;
+	int id, n = 0, i;
 	for (id = 1; id < MAP_UNITS; id++)
-		if (Passes(from, id, f))
+		if (Passes(from, id, f) && (s_seen[id] || OwnerBit(s_player[from], s_player[id]) != UG_OWNER_ENEMY))
 		{
-			if (n < room) ids[n] = id;
+			for (i = n < room ? n : room; f->near_ && i > 0 && abs(s_along[ids[i - 1]] - s_along[f->near_]) > abs(s_along[id] - s_along[f->near_]); i--)
+				if (i < room) ids[i] = ids[i - 1];
+			if (i < room) ids[i] = id;
 			n++;
 		}
 	return n;
+}
+/* What a message starts in the units whose scripts are COB's. */
+static void UG Tell(int from, int to, const UgFilter *f, const char *name, const int *values, int count)
+{
+	int id, i;
+	for (id = 1; id < MAP_UNITS; id++)
+	{
+		char line[200];
+		if (!s_cob[id] || (to ? id != to : !Passes(from, id, f))) continue;
+		sprintf(line, "cob %d Msg_%s", id, name);
+		for (i = 0; i < count; i++) sprintf(line + strlen(line), " %d", values[i]);
+		LogLine(line);
+	}
 }
 /* What the units sent to the other machines since Forget: handed back as if another machine sent it. */
 static unsigned char s_sent[64][UG_MESSAGE];
@@ -337,8 +374,7 @@ static void UG Send(void *unit, const unsigned char *bytes, int size)
 }
 
 /* A unit's weapons: a laser at unit 9, a rocket at a point and reloading, none in the third slot, a
-   stockpiled flak with nothing to aim at in the fourth. The enemies seen are 12, 9 and 5, in that
-   order of distance (40, 90 and 300 map pixels), and no weapon can hit 9's neighbour 12. */
+   stockpiled flak with nothing to aim at in the fourth. No weapon can hit the unit 12. */
 static int s_prefer[UG_WEAPONS + 1], s_cleared[UG_WEAPONS + 1], s_stock = 2;
 static int UG WeaponName(void *unit, int slot, char name[32])
 {
@@ -371,19 +407,7 @@ static int UG WeaponPrefer(void *unit, int slot, int other, const double *xz)
 	return 1;
 }
 static void UG WeaponClear(void *unit, int slot) { (void)unit; s_prefer[slot] = 0; s_cleared[slot]++; }
-static int UG Enemies(void *unit, int range, int *ids, int room)
-{
-	static const int seen[3] = { 12, 9, 5 }, away[3] = { 40, 90, 300 };
-	int i, n = 0;
-	(void)unit;
-	for (i = 0; i < 3; i++)
-		if (range < 0 || away[i] <= range)
-		{
-			if (n < room) ids[n] = seen[i];
-			n++;
-		}
-	return n;
-}
+
 static int UG WeaponInfoOf(const char *name, LcWeaponInfo *out)
 {
 	if (_stricmp(name, "laser") && _stricmp(name, "rocket") && _stricmp(name, "flak")) return 0;
@@ -407,6 +431,7 @@ static FakeJob *JobOf(int id)
 	for (i = 0; i < s_jobCount; i++) if (s_jobs[i].id == id) return &s_jobs[i];
 	return NULL;
 }
+static double DoneOf(int id) { const FakeJob *j = JobOf(id); return j ? 1 - j->left : 1; }
 static void JobEnds(int id, int finished)
 {
 	FakeJob *j = JobOf(id);
@@ -453,7 +478,6 @@ static int UG JobDoes(void *unit, int id, int what, double value, char *why)
 	if (!j || j->builder != ((const Fake *)unit)->id) { strcpy(why, "this unit builds no such unit"); return 0; }
 	if (what == UG_JOB_SPEED) j->speed = value;
 	else if (what == UG_JOB_PAUSE) j->paused = value != 0;
-	else { JobEnds(id, 0); if (s_reuse) s_nextBuilt = id; }
 	return 1;
 }
 static int UG Queued(void *unit, UgQueued *out, int room)
@@ -478,7 +502,7 @@ static int s_removed;
 static int UG RemoveBuilt(void *unit, int other, char *why)
 {
 	if (other <= 0 || other >= 64 || s_carrier[other] != ((const Fake *)unit)->id) { strcpy(why, "this unit does not carry it"); return 0; }
-	if (JobOf(other)) JobEnds(other, 0);
+	if (JobOf(other)) { JobEnds(other, 0); if (s_reuse) s_nextBuilt = other; }
 	s_carrier[other] = 0;
 	s_finished[other] = 0;
 	s_player[other] = 0;
@@ -511,7 +535,7 @@ static int UG Moves(void *unit, int what, const double *xz, char *why)
 static int UG Become(void *unit, const char *name, char *why)
 {
 	(void)unit;
-	if (strcmp(name, "boat")) { sprintf(why, "there is no unit type %s", name); return 0; }
+	if (strcmp(name, "boat")) { sprintf(why, "there is no unit named %s", name); return 0; }
 	s_becameCount++;
 	s_player[89] = 3; s_type[89] = "boat"; s_category[89] = "";
 	return 89;
@@ -539,11 +563,18 @@ static int UG MotherOf(int other) { return other > 0 && other < MAP_UNITS ? s_mo
 static int UG LayerOfOther(int other) { (void)other; return UG_LAYER_AIR; }
 static int UG OrderOfUnit(int other, UgOrder *out) { (void)other; strcpy(out->kind, "Moving"); return 1; }
 static int UG Reserved(void *unit, int piece) { (void)unit; return piece == s_kept; }
+static Fake *FakeOf(int id);
+static int UG GetOf(int other, int id, int *value)
+{
+	Fake *f = FakeOf(other);
+	if (f) *value = Get(f, id, 0, 0, 0, 0);
+	return f != NULL;
+}
 
 static const UgGame GAME = { LogLine, Read, Release, UnitsOwn, GameTime, Random, HasPiece, Turn, Move, Spin, StopSpin, SetFlag, Angle, Offset,
                              Turning, Moving, Rest, Step, PiecePosition, Explode, Emit, Get, Set, Answer, Armed, About, Carrier,
-                             Carried, Attach, Drop, { InfoOf, InfoCount, InfoAt, NULL, WeaponInfoOf }, Mine, Owner, Place, Order, Other, WaterLevel, Aboard, OnPiece,
-                             PlayerOf, Passes, Units, Send, WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear, Enemies,
+                             Carried, Attach, Drop, { InfoOf, InfoCount, InfoAt, NULL, WeaponInfoOf }, Mine, PlayerFacts, Place, Order, Other, GetOf, WaterLevel, Aboard, OnPiece,
+                             PlayerOf, Passes, Units, Tell, Send, WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear,
                              Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt,
                              Layer, Limit, Moves, Become, Became, Begun, HealthBar,
                              Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
@@ -565,6 +596,13 @@ static void Check(int good, const char *format, ...)
 }
 
 static int Logged(const char *text) { return strstr(s_log, text) != NULL; }
+static int Times(const char *text)
+{
+	const char *at = s_log;
+	int n = 0;
+	for (; (at = strstr(at, text)) != NULL; at += strlen(text)) n++;
+	return n;
+}
 static void Forget(void) { s_log[0] = 0; s_answerCount = 0; s_sentCount = 0; }
 
 /* The newest error whose text has `text`; its count, or 0. */
@@ -579,6 +617,13 @@ static int Error(const char *kind, const char *text)
 
 static Fake *s_units[64];
 static int s_unitCount;
+static const char *s_kinds[64];
+static Fake *FakeOf(int id)
+{
+	int i;
+	for (i = s_unitCount - 1; i >= 0; i--) if (s_units[i]->id == id && s_units[i]->script) return s_units[i];
+	return NULL;
+}
 
 static Fake *Make(int kind, int pieces, int id)
 {
@@ -586,6 +631,8 @@ static Fake *Make(int kind, int pieces, int id)
 	f->count = pieces;
 	f->id = id;
 	f->health = 60;
+	f->name = kind > 0 && kind < 64 ? s_kinds[kind] : "";
+	if (id < MAP_UNITS && !s_player[id]) s_player[id] = 2;
 	Rest(f);
 	f->rested = 0;
 	f->script = UgHostCreate(kind, f, id);
@@ -639,6 +686,7 @@ static int Kind(const char *name, int count)
 	static const char *const worker[] = { "base", "pad1", "pad2", "nano", "link" };
 	const int kind = UgHostLoadKind(name, strstr(name, "worker") ? worker : !strcmp(name, "timed") ? timed : !strcmp(name, "cobnames") ? cob
 	                                      : !strcmp(name, "docexample") ? doc : tank, count);
+	if (kind > 0 && kind < 64) s_kinds[kind] = name;
 	UgHostRunKind(kind);
 	return kind;
 }
@@ -660,7 +708,7 @@ static void Tank(void)
 	Ticks(31);
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("report 11 tank 1 0 1 7 "), "tank: a thread slept a second and got its argument");
+	Check(Logged("report 11 TANK 1 0 1 7 "), "tank: a thread slept a second and got its argument");
 
 	/* aim: 90 degrees at 90 a second is 30 ticks, and the answer comes after */
 	Forget();
@@ -681,7 +729,7 @@ static void Tank(void)
 	Ticks(40);
 	Check(Answered(0xA2) == -1 && Answered(0xA3) == 1, "tank: Restart ended the older aim, and only the newer answered");
 
-	Check(Query(a, "AimFromPrimary", -1, NULL) == 1, "tank: the aim is measured from the entry's turret");
+	Check(Query(a, "AimFromPrimary", -1, NULL) == 1, "tank: the aim is measured from the piece that script.AimFrom is");
 	Check(Query(a, "QueryPrimary", 0, NULL) == 3, "tank: the first shot leaves from the first flare");
 	Call(a, "FirePrimary", 0, 0, 0, 0);
 	Ticks(1);
@@ -693,17 +741,16 @@ static void Tank(void)
 	Check(a->offset[2][2] == 0, "tank: the barrel is back");
 	Check(Query(a, "QueryPrimary", 0, NULL) == 4, "tank: the second shot leaves from the second flare");
 	Check(Query(a, "SweetSpot", 0, NULL) == 0, "tank: SweetSpot is the base");
-	Check(Query(a, "QuerySecondary", 5, NULL) == -1, "tank: nothing for a weapon the script does not describe");
+	Check(Query(a, "QuerySecondary", 5, NULL) == 3, "tank: each weapon takes its own turns");
 
 	Call(a, "RockUnit", 0, -800, 0, 0);
 	Call(a, "HitByWeapon", 0, 400, 0, 0);
 	Call(a, "TargetCleared", 0, 0, 0, 0);
-	Call(a, "SetMaxReloadTime", 1500, 0, 0, 0);
 	Ticks(1);
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged(" 1 90 90 90 0 nil 1.5 -22"), "tank: TargetCleared, Rock, HitByWeapon and SetMaxReloadTime got the weapon, the directions, the tilts and the seconds");
-	Check(Logged("report 11 tank 1 1 "), "tank: one shot counted");
+	Check(Logged(" 1 90 90 90 0 nil 1.5 -22"), "tank: TargetLost, Rocked and Hit got the weapon, the directions and the tilts, and self.longestReload the seconds");
+	Check(Logged("report 11 TANK 1 1 "), "tank: one shot counted");
 
 	Check(Query(a, "Killed", 20, &wreck) == 20 && wreck == 1, "tank: Killed lightly leaves the first wreck");
 	Check(a->exploded == 2 && a->explodeFlags == 32, "tank: Killed threw two pieces (%d, %d)", a->exploded, a->explodeFlags);
@@ -713,7 +760,7 @@ static void Tank(void)
 	Check(wreck == 0, "tank: Killed outright leaves none");
 	Check(Call(a, "Nonsense", 0, 0, 0xA4, 0) == 0 && Query(a, "Nonsense", 0, NULL) == -1, "tank: a name the host does not know is refused");
 
-	/* the file is edited: without Reload, every unit starts again */
+	/* the file is edited: without Reloaded, every unit starts again */
 	strcpy(s_variant, ".2");
 	Forget();
 	Check(UgHostReloadKind(kind) == 1, "reload: the edited file is taken");
@@ -736,9 +783,9 @@ static void Tank(void)
 	/* an edit with Reload: the units carry on */
 	strcpy(s_variant, ".4");
 	Forget();
-	Check(UgHostReloadKind(kind) == 1 && a->rested == 1, "reload: with Reload the pieces stay as they were");
+	Check(UgHostReloadKind(kind) == 1 && a->rested == 1, "reload: with Reloaded the pieces stay as they were");
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("report4 11 true kept 1"), "reload: Reload got each unit with what it kept");
+	Check(Logged("report4 11 true kept 1"), "reload: Reloaded got each unit with what it kept");
 	s_variant[0] = 0;
 }
 
@@ -785,19 +832,20 @@ static void Worker(void)
 	Call(a, "EndTransport", 0, 0, 0, 1);
 	Ticks(1);
 	Call(a, "FirePrimary", 0, 0, 0, 1);
-	Check(Logged("worker rate 2") && Logged("worker water 3"), "worker: MoveRate gets the rate and WaterState the state, whatever the name's letter case");
+	Check(Logged("worker pace 2") && Logged("worker surface 3"), "worker: PaceChanged gets the pace and SurfaceChanged the surface, whatever the name's letter case");
 	Check(Logged("worker build 90 -45") && Logged("worker stop"), "worker: StartBuilding gets its angles in degrees");
 	Check(Logged("worker metal 2016") && Logged("worker wind 20 -90"), "worker: a speed is the metal until the wind's heading has come, and the wind after");
-	Check(Logged("worker damaged 0.45") && Logged("worker begin 6") && Logged("worker end"), "worker: Damaged gets the health left, BeginTransport a height to move a piece by");
+	Check(Logged("worker damaged 540") && Logged("worker begin 6") && Logged("worker end"), "worker: Damaged gets the health left in points, StartTransport a height to move a piece by");
 
-	Check(Asked(a, "QueryNanoPiece", io) && io[0] == 3 && Asked(a, "QueryBuildInfo", io) && io[0] == 1, "worker: NanoFrom and BuildFrom give their pieces");
+	Check(Asked(a, "QueryNanoPiece", io) && io[0] == 3 && Asked(a, "QueryNanoPiece", io) && io[0] == 4 && Asked(a, "QueryBuildInfo", io) && io[0] == 1, "worker: the pieces of NanoFrom take turns, and a plant builds on its hardpoint");
 	a->about = 40;
-	Check(Asked(a, "QueryTransport", io) && io[0] == 4, "worker: CarryAt gives the piece");
+	s_player[40] = 2; s_type[40] = "TANK"; s_along[40] = 1000;
+	Check(Asked(a, "QueryTransport", io) && io[0] == 4, "worker: ChooseHardpoint gives the seat of a unit to carry");
 	s_unarmed = 2;
 	Check(!Asked(a, "QuerySecondary", io) && io[0] == -9 && !Asked(a, "AimFromSecondary", io) && io[0] == -9,
 		"worker: a slot with no weapon is not asked of the script, and the engine's own answer stays");
 	s_unarmed = 0;
-	Check(Asked(a, "QueryLandingPad", io) && io[0] == 1 && io[1] == 2 && io[2] == -1 && io[3] == -1, "worker: LandingPads gives up to four, and no pad for the rest");
+	Check(Asked(a, "QueryLandingPad", io) && io[0] == 2 && io[1] == 3 && io[2] == -1 && io[3] == -1, "worker: the hardpoints that hold aircraft are its pads, and there is no pad for the rest");
 
 	Forget();
 	s_refused = 1;
@@ -808,8 +856,8 @@ static void Worker(void)
 	Forget();
 	Call(a, "TransportPickup", 40, 0, 0, 1);
 	Call(a, "FirePrimary", 0, 0, 0, 1);
-	Check(Logged("worker pickup 40 unit 40 true"), "worker: Pickup gets the unit, equal to the one CarryAt got");
-	Check(Logged("worker attach true nil") && s_carrier[40] == 31 && s_attachedAt[40] == 4 && Logged("worker carried 1 40"), "worker: Attach puts it on the piece, and Carried lists it");
+	Check(Logged("worker pickup 40 unit 40 true"), "worker: Pickup gets the unit, equal to the one ChooseHardpoint got");
+	Check(Logged("worker attach true nil") && s_carrier[40] == 31 && s_attachedAt[40] == 4 && Logged("worker carried 1 40 passenger link unit 40"), "worker: Attach puts it on the free seat, and it is a passenger there");
 	Forget();
 	s_blocked = 1;
 	Call(a, "TransportDrop", 40, 0, 0, 1);
@@ -838,7 +886,31 @@ static void Worker(void)
 	Check(Logged("worker map 300 5 0"), "worker: the ground's height, a distance and an angle");
 	Check(Logged("worker activate false") && Logged("worker deactivate false") && Logged("worker slept"),
 		"worker: SetOn has the game start Activate and Deactivate from inside the call; they run at the next tick, and the thread goes on");
-	Check(Logged("worker stranger false the game has not given this unit to carry"), "worker: a unit that was set down is not taken back: the game offers, the script does not pick");
+	Check(Logged("worker slept"), "worker: and the thread goes on after its Sleep");
+	Forget();
+	Call(a, "StopMoving", 0, 0, 0, 1);
+	Call(a, "FirePrimary", 0, 0, 0, 1);
+	Check(Logged("worker attach nearby false it is no finished unit of your player nearby, and the game has not given it to carry") && Logged("worker attach self false a unit does not carry itself"),
+		"worker: a unit far away is not taken without the game's order");
+	s_along[40] = 200;
+	Forget();
+	Call(a, "StopMoving", 0, 0, 0, 1);
+	Call(a, "FirePrimary", 0, 0, 0, 1);
+	Check(Logged("worker attach nearby true nil") && Logged("worker attach hidden true nil") && Logged("worker attach by name true nil") && Logged("worker attach on base true nil"),
+		"worker: one of the player's nearby is, on a free seat, out of sight, on a hardpoint by its name or on any piece");
+	Check(Logged("worker attach on pad1 false the hardpoint pad1 holds what is built there"), "worker: but not on a hardpoint for what is built there");
+	s_refused = 2;
+	Forget();
+	Call(a, "StopMoving", 0, 0, 0, 1);
+	Call(a, "FirePrimary", 0, 0, 0, 1);
+	Check(Logged("worker attach nearby false a building is not carried"), "worker: the game's refusal is the reason");
+	s_refused = 0;
+	s_player[40] = 3;
+	Forget();
+	Call(a, "StopMoving", 0, 0, 0, 1);
+	Call(a, "FirePrimary", 0, 0, 0, 1);
+	Check(Logged("worker attach nearby false it is no finished unit of your player"), "worker: and no other player's");
+	s_player[40] = s_along[40] = 0; s_type[40] = NULL;
 	Forget();
 	Call(a, "AimPrimary", 0, 0, 0xF1, 1);
 	Check(Answered(0xF1) == 1 && Logged("worker bad false false false false false"), "worker: a number is not a unit, and each wrong argument is an error of the call alone");
@@ -1033,7 +1105,7 @@ static void Hostile(void)
 	Call(a, "Activate", 0, 0, 0, 1);
 	line = strstr(s_log, "hostile: hostile ");
 	Check(line && sscanf(line, "hostile: hostile %d %d", &alive, &other) == 2 && alive > 10 && other == 2 && strstr(line, " false"),
-	      "hostile: the unit lived through it, its other thread ran once, and TA.Random was refused while the file loaded (%d, %d)", alive, other);
+	      "hostile: the unit lived through it, its other thread ran once, and Game.Random was refused while the file loaded (%d, %d)", alive, other);
 	UgHostTime(&t);
 	Check(t.threads - 0 >= 2, "hostile: its threads are counted right (%d in all)", t.threads);
 
@@ -1103,6 +1175,7 @@ static void Meddler(void)
 	Call(b, "Create", 0, 0, 0, 1);
 	Forget();
 	Call(b, "Activate", 0, 0, 0, 1);
+	Check(Logged("clock false true false") && !Error("meddler", "Log"), "meddler: the clock and a unit's fields are not to be written, and what a file does to Game stays in it");
 	Check(Logged("meddler false nil nil nil false"), "meddler: no metatable, no other file's globals, no getfenv");
 	Check((a->flags[0] & UG_SHOWN) && Error("meddler", "a script acts on its own unit") == 1, "meddler: a unit's call cannot move another unit");
 }
@@ -1141,7 +1214,7 @@ static void Saved(void)
 	UgHostRestore(b->script, bytes, size);
 	Check(!Logged("loaded"), "saved: Loaded waits for the unit's tick");
 	Ticks(1);
-	Check(Logged("loaded 72 keeper 7 set by Create 3 true false 0.5 xyz bottom true true true turret base ntf nil true first 1 true 1000 unit 9 nil"),
+	Check(Logged("loaded 72 KEEPER 7 set by Create 3 true false 0.5 xyz bottom true true true turret base ntf nil true first 1 true 1000 unit 9 nil"),
 		"saved: numbers, texts, true and false, lists, tables in tables, a table held twice, the unit's own table, pieces, pieces as keys, "
 		"a weapon's table and a unit come back; a function and a table as a key do not; the id is the new unit's, and what only Create set stays");
 	Check(b->angle[1][1] != 0 || b->target[1][1] != 0, "saved: a piece that came back is the unit's piece");
@@ -1151,7 +1224,7 @@ static void Saved(void)
 	Forget();
 	UgHostRestore(c->script, NULL, 0);
 	Ticks(1);
-	Check(Logged("loaded 73 keeper 1 set by Create nil "), "saved: with nothing kept, Loaded runs on what Create set");
+	Check(Logged("loaded 73 KEEPER 1 set by Create nil "), "saved: with nothing kept, Loaded runs on what Create set");
 
 	Call(a, "StartMoving", 0, 0, 0, 1);
 	kept = UgHostKeep(a->script, &deepSize);
@@ -1172,7 +1245,7 @@ static void Saved(void)
 		Forget();
 		UgHostRestore(c->script, bytes, i);
 		Ticks(1);
-		refused += Logged("loaded 73 keeper 1 set by Create nil ");
+		refused += Logged("loaded 73 KEEPER 1 set by Create nil ");
 	}
 	Check(refused == (int)size && Error("keeper", "is not whole") >= 1, "saved: bytes cut short at any length put nothing back, and it is said (%d of %u)", refused, (unsigned)size);
 	for (i = 0; i < 4000; i++)
@@ -1185,7 +1258,7 @@ static void Saved(void)
 	}
 	Forget();
 	Ticks(1);
-	Check(Logged("loaded 73 keeper "), "saved: four thousand spoiled copies are survived, and the unit's script runs on");
+	Check(Logged("loaded 73 KEEPER "), "saved: four thousand spoiled copies are survived, and the unit's script runs on");
 }
 
 /* What a script reads of its unit, of other units, of the map and of the unit types. */
@@ -1211,14 +1284,6 @@ static void Caller(void)
 	Ticks(1);
 	Check(Logged("woken") && !Logged("never"), "call: and its caller, which does not listen for it, goes on");
 	Check(!Error("caller", ""), "call: with no error");
-}
-
-static int Times(const char *text)
-{
-	const char *at = s_log;
-	int n = 0;
-	for (; (at = strstr(at, text)) != NULL; at += strlen(text)) n++;
-	return n;
 }
 
 /* On the map: the unit's player (1..), its category and how far along it stands. */
@@ -1267,7 +1332,7 @@ static void Hoarder(void)
 	Ticks(1);
 }
 
-/* The files TA.Include reads are those the game's unit check counts, and no other. */
+/* The files Game.Include reads are those the game's unit check counts, and no other. */
 static void Includer(void)
 {
 	static const char *const pieces[] = { "base" };
@@ -1293,7 +1358,7 @@ static void Talker(void)
 	unsigned char kept[64][UG_MESSAGE], bad[UG_MESSAGE];
 	int keptSize[64], keptCount, i, n;
 	(void)c;
-	s_player[94] = 1; s_type[94] = "ARMSOLAR"; s_category[94] = "KBOT"; s_along[94] = 20;    /* a unit with no Lua script */
+	s_player[94] = 1; s_type[94] = "ARMSOLAR"; s_category[94] = "KBOT"; s_along[94] = 20; s_cob[94] = 1;    /* a unit with a COB script */
 	Call(a, "Create", 0, 0, 0, 1);
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
@@ -1301,7 +1366,7 @@ static void Talker(void)
 	Check(Logged("eight true") && Logged("nine false") && Logged("up to 8 values"), "talk: eight values go, nine are refused");
 	Ticks(1);
 	Check(Logged("90 heard hello from 90: 1 2.5 three true false nil turret") && Times("heard hello") == 1,
-	      "talk: Tell reaches the unit itself, with its numbers, its text, true, false, nothing and a piece");
+	      "talk: a unit can send to itself, with its numbers, its text, true, false, nothing and a piece");
 	Check(Logged("90 heard eight from 90: 1 2 3 4 5 6 7 8"), "talk: eight values arrive in their order");
 	Check(s_sentCount == 2, "talk: each message went to the other machines once (%d)", s_sentCount);
 
@@ -1312,7 +1377,7 @@ static void Talker(void)
 	Check(Times("heard all from 90") == 3 && !Logged("93 heard"), "talk: {} reaches every unit of the player, and no other player's (%d)", Times("heard all from 90"));
 	Check(Times("heard named from 90") == 3 && Times("heard kbots from 90") == 2 && !Logged("92 heard kbots"), "talk: a filter by type, and by category");
 	Check(Times("heard near from 90") == 2 && !Logged("92 heard near") && Times("heard both from 90") == 2, "talk: a filter by distance, and two fields at once");
-	Check(Logged("units 4") && Logged("some 3"), "talk: Units lists the player's units, those without a Lua script too");
+	Check(Logged("units 4") && Logged("some 3 4") && Logged("cob 94 Msg_all") && Times("cob 94") == 5, "talk: Game.Units lists the player's units, those without a Lua script too, and a message starts Msg_NAME in one of those");
 	Check(Times("heard list from 90") == 3 && Logged("list true"), "talk: a list reaches the units in it that have a script");
 	Check(Logged("empty true") && !Logged("heard empty"), "talk: an empty list of the game's reaches no one, where {} reaches all");
 	Check(Logged("unit 90") && Logged("true") && Times("heard who") == 1, "talk: one unit, and a unit as a value");
@@ -1362,8 +1427,29 @@ static void Talker(void)
 	Ticks(2);
 	Check(!Error("talker", "") && !Logged("93 heard"), "talk: bytes cut short or changed are heard as what they say or not at all, with no error, and never by another player");
 
+	/* to other players' units, by what they are to the sender's */
+	s_player[95] = 4; s_type[95] = "ARMSOLAR"; s_cob[95] = 1; s_category[95] = ""; s_along[95] = 30;
+	s_player[96] = 2; s_type[96] = "CORSOLAR"; s_cob[96] = 1; s_category[96] = ""; s_along[96] = 40;
+	Forget();
+	Call(a, "EndTransport", 0, 0, 0, 1);
+	Ticks(1);
+	Check(Logged("foes true") && Logged("93 heard foes from 90: 5 true -2.6 unit 90 text") && Times("heard foes") == 1, "talk: owner = \"enemy\" reaches enemies, seen or not, and no one else");
+	Check(Logged("cob 96 Msg_foes 5 1 -2 90") && Times("Msg_foes") == 1, "talk: a COB script gets up to four whole numbers: true as 1, a unit as its number");
+	Check(Times("heard friends") == 3 && !Logged("93 heard friends") && Logged("cob 94 Msg_friends") && Logged("cob 95 Msg_friends") && Times("Msg_friends") == 2, "talk: owner takes a list, and an ally is one");
+	Check(Logged("tooth true") && Logged("cob 94 Msg_tooth 1"), "talk: a message to one unit with a COB script");
+	keptCount = s_sentCount;
+	memcpy(kept, s_sent, sizeof kept);
+	memcpy(keptSize, s_sentSize, sizeof keptSize);
+	Forget();
+	for (i = 0; i < keptCount; i++) UgHostReceive(kept[i], (size_t)keptSize[i]);
+	Ticks(1);
+	Check(keptCount == 3 && Times("heard foes") == 1 && Logged("cob 96 Msg_foes 5 1 -2 90") && Times("heard friends") == 3 && Times("Msg_friends") == 2, "talk: and the same on every machine");
+	s_player[95] = s_player[96] = s_cob[95] = s_cob[96] = 0; s_type[95] = s_type[96] = NULL;
+	Ticks(31);
+
 	Forget();
 	Call(a, "StartMoving", 0, 0, 0, 1);
+	Check(Logged("written false") && Logged("set with self:SetShared"), "talk: player.shared is read, and SetShared sets");
 	Check(Logged("set true") && Logged("same true") && Logged("text true") && Logged("gone true") && Logged("read 3 nil nil"),
 	      "talk: a shared value is set, read at once, and taken away");
 	Ticks(1);
@@ -1396,7 +1482,7 @@ static void Talker(void)
 	Forget();
 	Call(a, "SetMaxReloadTime", 0, 0, 0, 1);
 	Check(Times("bad name false") == 2 && Times("bad value false") == 2 && Logged("bad text false") && Logged("bad number false") && Logged("bad to false")
-	      && Logged("bad filter false") && Logged("bad near false") && Logged("bad list false") && Logged("bad shared false"),
+	      && Logged("bad filter false") && Logged("send it to a list from Game.Units") && Logged("bad within false") && Logged("bad owner false") && Logged("bad centre false") && Logged("bad near false") && Logged("bad list false") && Logged("bad shared false"),
 	      "talk: a name, a value, a target or a filter that is none is an error the script can catch");
 	Check(Logged("long false it is too long to send"), "talk: what is over 200 bytes is refused, and said");
 	Ticks(40 * 34);
@@ -1465,18 +1551,25 @@ static void Reader(void)
 	Fake *a = Make(kind, 5, 81);
 	Forget();
 	Call(a, "Create", 0, 0, 0, 1);
-	Check(Logged("self 81 reader true Reader 900 false"), "reader: self has its number, its name, whether its owner is here, and its type's facts");
+	Check(Logged("self 81 READER true Reader 900 false") && Logged("health 540 900 1 A unit nil nil nil"), "reader: self has its number, its name, whether its owner is here, its type's facts, and the fields of every unit");
 	Check(Logged("player 2 Ada me ARM 3166448 true 400 1000 12.5 3"), "reader: its owner, as a widget is told of a player");
 	Check(Logged("place 100 20 300 90 30 0 -15"), "reader: its place, its heading and its velocity");
 	Check(Logged("order MOVE nil 640 12 480"), "reader: its order, with a point");
-	Check(Logged("unit 9 9 PLANE Plane Bob 3 150 200 false nil 900 5 950"), "reader: another unit by its number: the fields a widget sees, read as they are asked, and its place");
+	Check(Logged("unit 9 9 PLANE Plane Bob 3 150 200 false nil 900 5 950") && Logged("hidden nil nil nil nil nil nil nil"), "reader: another unit by its number: the fields a widget sees, read as they are asked, and none of what only its player knows");
 	Check(Logged("unseen true"), "reader: no unit for a number the owner does not see");
 	Check(Logged("got 9000 5000 0 false"), "reader: Get takes a unit for its number, a number, nothing, and no table");
-	Check(Logged("water 75"), "reader: the sea's height");
-	Check(Logged("info PLANE Plane 200 true true"), "reader: a unit type's facts by its name, and none for a name there is not");
+	Check(Logged("water 75 false true"), "reader: the sea's height, and the clock");
+	Check(Logged("info PLANE Plane 200 true true true"), "reader: a unit type's facts by its name, and none for a name there is not");
 	Check(Logged("fliers 1 PLANE"), "reader: the unit types that fit a filter");
 	Check(Logged("sorted PLANE READER"), "reader: sorted as asked");
 	Check(Logged("nomenus false"), "reader: what only the build menus tell is not there, and asking a filter for it is an error");
+	Check(Logged("far 1030.77") && Logged("90"), "reader: DistanceTo and AngleTo, of a unit or a point");
+	Check(Logged("players 4 true Bob enemy nil nil true false"), "reader: Game.Players and Game.Player; two values of one player are equal, and an enemy's economy is hidden");
+	Check(Logged("written false") && Logged("unit.health is the game's: a script reads it, and keeps its own values under other names") && Logged("setter false") && Logged("self:SetOn changes it")
+	      && Logged("theirs false") && Logged("clock false") && Logged("Game.time is the game's"), "reader: what the game tells cannot be written, and the error says what does it");
+	Forget();
+	Call(a, "Deactivate", 0, 0, 0, 1);
+	Check(Times(": filter ") == 12 && Times(" false") >= 12 && Logged("known to widgets alone") && Logged("goes with near"), "reader: a filter that is none is an error (%d)", Times(": filter "));
 	s_ordered = 2;
 	s_mine = 0;
 	Forget();
@@ -1492,11 +1585,12 @@ static void Reader(void)
 	s_mine = 1;
 	Ticks(1);
 	Forget();
+	s_player[9] = s_player[12] = 2; s_type[9] = "plane"; s_type[12] = "tank";
 	s_carrier[9] = 81; s_attachedAt[9] = 2;         /* the game sets an aircraft down on it, and a passenger */
 	s_carrier[12] = 81; s_attachedAt[12] = 1;
 	Ticks(1);
-	Check(Logged("landed unit 9 barrel aircraft barrel 2"), "reader: Landed for an aircraft the game set down, with its piece; carried units have a role and a piece");
-	Check(!Logged("landed unit 12"), "reader: and not for a passenger");
+	Check(Logged("landed unit 9 barrel aircraft barrel 2 1") && Logged("landed unit 12 turret passenger turret 2 1"),
+		"reader: UnitArrived for what the game set down on it, with its piece; carried units have a role and a hardpoint, and Game.Units finds them by it");
 	Forget();
 	Ticks(3);
 	Check(!Logged("landed"), "reader: once");
@@ -1514,14 +1608,17 @@ static void Reader(void)
 		Check(kept && !Logged("landed") && !Logged("took off"), "reader: nor again out of a saved game");
 	}
 	s_carrier[9] = s_carrier[12] = 0;
+	s_player[12] = 0;
 	Ticks(1);
-	Check(Logged("tookoff unit 9 barrel"), "reader: TookOff when it is gone, with the piece it was on");
+	Check(Logged("tookoff unit 9 barrel") && !Logged("tookoff unit 12"), "reader: UnitLeft when it is off, with the piece it was on");
+	Check(Logged("gone unit 12 turret TANK"), "reader: and UnitLost for one that left the game there, with its type's name");
+	s_player[9] = 0; s_type[9] = s_type[12] = NULL;
 	Forget();
 	Check((UgHostAsks(a->script) & UG_ASKS_CALLIN) && UgHostCallIn(a->script, 9) == 1 && UgHostCallIn(a->script, 12) == 0 && Logged("callin unit 9") && Logged("callin unit 12"),
-		"reader: the game knows the script has CallIn, and CallIn says which aircraft comes");
+		"reader: the game knows the script has CanCallIn, which says which aircraft comes");
 	Check(UgHostCallIn(NULL, 9) == 0 && UgHostCallIn(a->script, 0) == 0, "reader: no unit, no aircraft: none is called in");
 	Check(!Error("reader", ""), "reader: and the script made no error");
-	Check(UgHostCallIn(a->script, 13) == 0 && Error("reader", "no room") == 1, "reader: an error in CallIn calls no aircraft in");
+	Check(UgHostCallIn(a->script, 13) == 0 && Error("reader", "no room") == 1, "reader: an error in CanCallIn calls no aircraft in");
 }
 
 /* A unit's weapons: what a script reads of them, the names of the weapons past the third, and the
@@ -1533,13 +1630,16 @@ static void Gunner(void)
 	Fake *a;
 	s_weapons = 5;                              /* one more than the script describes */
 	a = Make(kind, 5, 82);
+	s_player[5] = s_player[9] = s_player[12] = s_player[13] = 3;
+	s_seen[5] = s_seen[9] = s_seen[12] = 1;      /* and 13 out of sight */
+	s_along[82] = 1000; s_along[12] = 1040; s_along[9] = 910; s_along[5] = 1300; s_along[13] = 1010;
 	Forget();
 	Call(a, "Create", 0, 0, 0, 1);
 	Check(Logged("weapons 5 1 LASER ROCKET nil FLAK first fourth"), "gunner: each weapon the unit has is a table of the unit's, described by the script or not, with its number, its name and what the script put there");
-	Check(Logged("info LASER A weapon 300 1.5 40 true false true true true"), "gunner: weapon.info is TA.WeaponInfo of its name, one table a weapon; none for a name the game has not or an empty slot");
-	Check(Logged("target unit 9") && Logged("point 10 20 30") && Logged("none true"), "gunner: weapon:Target is a unit, a point or nothing");
-	Check(Logged("loaded true 0 false 1.5 true true"), "gunner: Loaded and ReloadLeft, in seconds; nothing for a slot without a weapon");
-	Check(Logged("enemies 3 unit 12 unit 9 unit 5 2 false"), "gunner: self:Enemies lists them nearest first, within a distance if one is given");
+	Check(Logged("info LASER A weapon 300 1.5 40 true false true true true"), "gunner: weapon.info is Game.WeaponInfo of its name, one table a weapon; none for a name the game has not or an empty slot");
+	Check(Logged("target unit 9") && Logged("point 10 20 30") && Logged("none true"), "gunner: weapon.target is a unit, a point or nothing");
+	Check(Logged("reload 0 1.5 0 true") && Logged("longest 1.5"), "gunner: weapon.reloadLeft in seconds, nothing for a slot without a weapon; and self.longestReload");
+	Check(Logged("enemies 3 unit 12 unit 9 unit 5 2 false"), "gunner: Game.Units lists the enemies in sight nearest first, within a distance if one is given");
 	Check(Logged("canhit false true"), "gunner: weapon:CanHit asks the game");
 	Check(Logged("set true false the weapon cannot hit that unit now") && Logged("clear true"), "gunner: SetTarget takes a unit the weapon can hit, and ClearTarget takes it back");
 	Check(s_prefer[4] == 0 && s_cleared[4] == 1, "gunner: and the game was told both");
@@ -1548,16 +1648,17 @@ static void Gunner(void)
 	Check(Logged("bad point false") && Logged("a point of the map is expected") && Logged("half point false"), "gunner: and a point that is none is an error");
 	Check(Logged("stranger false") && Logged("list false") && Logged("number false") && Logged("call it on a weapon of the unit") && Logged("a unit is expected"),
 		"gunner: a weapon's function is called on one of the unit's own weapons, with a unit where one is asked");
+	Check(Logged("written false") && Logged("weapon:SetTarget changes it") && Logged("rename false"), "gunner: a weapon's fields are the game's");
 	Check(UgHostAsks(a->script) == (UG_ASKS_FIRE | UG_ASKS_TARGET | UG_ASKS_AIM), "gunner: the game knows the script has CanFire, ChooseTarget and an Aim of its own");
 
 	Forget();
 	Call(a, "AimWeapon4", 100, 200, 0xE1, 1);
 	Call(a, "AimSecondary", 0, 0, 0xE2, 1);
 	Call(a, "FireWeapon4", 0, 0, 0, 1);
-	Check(Logged("aim 4 FLAK fourth nil true") && Answered(0xE1) == 1 && Logged("fire 4"), "gunner: AimWeapon4 and FireWeapon4 are the general Aim and Fire with the fourth weapon");
-	Check(Logged("aim 2 ROCKET nil true false"), "gunner: a table the script put in a weapon's place is a weapon too");
-	Check(Query(a, "QueryWeapon4", 0, NULL) == 4 && Query(a, "AimFromWeapon4", 0, NULL) == 1 && Query(a, "QuerySecondary", 0, NULL) == 3,
-		"gunner: QueryWeapon4 and AimFromWeapon4 ask FireFrom and AimFrom");
+	Check(Logged("aim 4 FLAK fourth nil 0") && Answered(0xE1) == 1 && Logged("fire 4"), "gunner: AimWeapon4 and FireWeapon4 are the general Aim and Fire with the fourth weapon");
+	Check(Logged("aim 2 ROCKET nil true 1.5"), "gunner: a table the script put in a weapon's place is a weapon too");
+	Check(Query(a, "QueryWeapon4", 0, NULL) == 2 && Query(a, "AimFromWeapon4", 0, NULL) == 1 && Query(a, "QuerySecondary", 0, NULL) == 3,
+		"gunner: QueryWeapon4 and AimFromWeapon4 ask FireFrom and AimFrom, whose answer can be a list that takes turns");
 	Check(!Call(a, "AimWeapon17", 0, 0, 0, 1) && !Call(a, "AimWeapon3", 0, 0, 0, 1) && !Call(a, "AimWeapon4x", 0, 0, 0, 1), "gunner: and no other name of that form is a weapon's");
 
 	Forget();
@@ -1586,15 +1687,19 @@ static void Gunner(void)
 			UgHostRestore(b->script, bytes, size);
 		}
 		Ticks(1);
-		Check(Logged("loaded 5 true LASER fourth true 2 1.5"), "gunner: out of a saved game the weapons' tables are weapons again, with what the script kept in them");
+		Check(Logged("loaded 5 0 LASER fourth true 2 1.5"), "gunner: out of a saved game the weapons' tables are weapons again, with what the script kept in them");
 	}
 	s_mine = 0;
+	s_stock = 0;
 	Ticks(1);
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
+	Check(Logged("empty true"), "gunner: a weapon with nothing in its stockpile is never loaded");
+	s_stock = 2;
 	Check(Logged("copy false another machine decides for this unit") && s_cleared[4] == 2, "gunner: on another machine's copy SetTarget and ClearTarget do nothing");
 	s_mine = 1;
 	s_weapons = 3;
+	s_player[5] = s_player[9] = s_player[12] = s_player[13] = 0;
 	Ticks(1);
 }
 
@@ -1605,33 +1710,37 @@ static void Yard(void)
 	s_player[86] = 3; s_type[86] = "yard"; s_category[86] = "";
 	Forget();
 	Call(a, "Create", 0, 0, 0, 1);
-	Check(Logged("free true true") && Logged("queue 2 TANK 3 PLANE 1"), "yard: PieceFree, and what the player queued");
-	Check(Logged("build unit 40 TANK true 0 nil") && Logged("same true 1"), "yard: self:Build gives the build: its unit, its type, its piece, how far it is; self:Jobs lists the same table");
-	Check(Logged("taken nil the piece is taken") && Logged("unknown nil the unit does not build boat") && Logged("after false true"),
-		"yard: a build the game refuses gives nothing and the reason, and a piece with a build on it is not free");
-	Check(Logged("speed true false") && s_jobs[0].speed == 0.5 && Logged("0 to 1"), "yard: job:Speed takes a part of the unit's speed, 0 to 1");
-	Check(Logged("pause true true") && !s_jobs[0].paused, "yard: job:Pause, and job:Pause(false)");
-	Check(Logged("stranger false") && Logged("lookalike false") && Logged("call it on a build of the unit"), "yard: a build's functions are called on a build of the unit");
-	Check(UgHostAsks(a->script) == (UG_ASKS_BAY | UG_ASKS_DONE), "yard: the game knows the script has ChooseBay, and BuildDone");
+	Check(Logged("free true true") && Logged("queue 2 TANK 3 PLANE 1"), "yard: nothing on a free piece, and self.queue is what the player queued");
+	Check(Logged("build unit 40 TANK pad1 build 0 nil") && Logged("same true 1 1"), "yard: self:Build gives the unit: its type, its hardpoint, what it is there, how far it is");
+	Check(Logged("building TANK 0"), "yard: and the unit says what it is building");
+	Check(Logged("taken false the piece is taken") && Logged("unknown false the unit does not build boat") && Logged("after false true"),
+		"yard: a build the game refuses gives false and the reason, and a piece with a build on it is not free");
+	Check(Logged("speed true false") && s_jobs[0].speed == 0.5 && Logged("0 to 1"), "yard: unit:SetBuildSpeed takes a part of the unit's speed, 0 to 1");
+	Check(Logged("pause true") && s_jobs[0].paused, "yard: 0 is a pause");
+	Call(a, "EndTransport", 0, 0, 0, 1);
+	Check(Logged("on true") && !s_jobs[0].paused && s_jobs[0].speed == 1, "yard: and any other goes on");
+	Check(UgHostAsks(a->script) == (UG_ASKS_BUILD | UG_ASKS_PLACE | UG_ASKS_DONE), "yard: the game knows units are built on its hardpoints, and that the script has ChooseHardpoint and UnitFinished");
+	Check(UgHostHolds(a->script, 1) == UG_HOLDS_BUILD && UgHostHolds(a->script, 3) == UG_HOLDS_NOTHING && UgHostHolds(NULL, 1) == UG_HOLDS_NOTHING, "yard: and what each piece holds");
 	Ticks(1);
-	Check(Logged("started unit 40 TANK pad1 true 0"), "yard: BuildStarted comes with the build, the table self:Build gave");
+	Check(Logged("started unit 40 TANK pad1 true 0"), "yard: UnitBegun comes with the unit and the hardpoint");
 	s_jobs[0].left = 0.75;
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("progress 0.25 1"), "yard: job:Progress follows the game");
+	Check(Logged("progress 0.25"), "yard: unit.progress follows the game");
 	JobEnds(40, 1);
 	Ticks(1);
-	Check(Logged("done unit 40 1 false 0 the build is over"), "yard: BuildDone when its unit is finished; the build is over, and no longer among self:Jobs");
+	Check(Logged("done unit 40 pad1 1 false this unit builds no such unit"), "yard: UnitFinished when the unit is; its build is over");
 	Ticks(4);
-	Check(Logged("release true false this unit does not carry it") && s_setDown == 1 && s_setDownAt[0] == -1, "yard: self:Release sets the unit down under its piece, once");
+	Check(Logged("release true false this unit does not carry it") && s_setDown == 1 && s_setDownAt[0] == -1, "yard: self:Detach sets the unit down under its piece, once");
 
 	Forget();
-	Check(UgHostBay(a->script, "TANK") == 2, "yard: ChooseBay gives a piece");
-	Check(UgHostBay(a->script, "PLANE") == -1 && UgHostBay(a->script, "TANK") == -1 && UgHostBay(a->script, "TANK") == -1 && UgHostBay(a->script, "TANK") == -1,
+	Check(UgHostHardpoint(a->script, "TANK") == 2, "yard: ChooseHardpoint gives a piece");
+	Check(UgHostHardpoint(a->script, "PLANE") == -1 && UgHostHardpoint(a->script, "TANK") == -1 && UgHostHardpoint(a->script, "TANK") == -1 && UgHostHardpoint(a->script, "TANK") == -1,
 		"yard: or none: with nil, with what is no piece, with an error, with false");
-	Check(Logged("choosebay 1 TANK") && Logged("choosebay 2 PLANE") && Error("yardworker", "ChooseBay gives a piece of the unit") == 1 && Error("yardworker", "no bay") == 1,
+	Check(Logged("choose 1 TANK") && Logged("choose 2 PLANE") && Error("yardworker", "ChooseHardpoint gives the name of a hardpoint") == 1 && Error("yardworker", "no bay") == 1,
 		"yard: it is given the type's name, and what is no piece and an error are said");
-	Check(UgHostBay(NULL, "TANK") == -1 && UgHostBay(a->script, NULL) == -1, "yard: no unit, no name: no bay");
+	Check(UgHostHardpoint(NULL, "TANK") == -1 && UgHostHardpoint(a->script, NULL) == -1, "yard: no unit, no name: none");
+	Check(UgHostTakes(a->script, "Boat") && UgHostTakes(a->script, "anything") && !UgHostTakes(NULL, "tank"), "yard: a hardpoint that names no types takes any");
 
 	Forget();
 	Call(a, "Deactivate", 0, 0, 0, 1);
@@ -1644,30 +1753,31 @@ static void Yard(void)
 	s_blocked = 0;
 	Call(a, "StartMoving", 0, 0, 0, 1);
 	Check(Logged("point false no free ground there") && Logged("point true") && s_setDownAt[0] == 700 && s_setDownAt[1] == 900 && Logged("half false"),
-		"yard: self:Release at a point; the game's refusal is the reason; a point is two numbers");
+		"yard: self:Detach at a point; the game's refusal is the reason; a point is two numbers");
 	s_carrier[41] = 86;                         /* still on its piece for the game's cancel */
 	Forget();
 	Call(a, "StopMoving", 0, 0, 0, 1);
 	Ticks(1);
-	Check(Logged("cancel true false this unit builds no such unit") && Logged("stopped unit 41 0.5 false the build is over"), "yard: job:Cancel ends it, and BuildStopped tells how far it came");
-	Check(Logged("built 2 unit 40 unit 41") && Logged("builtby false") && Logged("builtBy = self"), "yard: the units it built pass the filter builtBy = self, which takes no other unit");
+	Check(Logged("cancel true false this unit does not carry it") && Logged("stopped unit 41 pad2 PLANE 0.5 nil"), "yard: self:Remove ends it, and UnitCancelled tells what it was and how far it came");
+	Check(Logged("built 1 unit 40"), "yard: the units it built pass the filter builder = self");
 	Forget();
 	s_reuse = 1;
 	Call(a, "RockUnit", 0, 0, 0, 1);
 	s_reuse = 0;
 	Ticks(1);
-	Check(Logged("reused true pad2 false the build is over"), "yard: a build cancelled in the turn it began leaves nothing to the next, which gets its number");
+	Check(Logged("reused true pad2") && Logged("started unit 42 TANK pad2") && !Logged("stopped"), "yard: a build cancelled in the turn it began is told of to no one, and the next can have its number");
 	Call(a, "RockUnit", 0, 0, 0, 1);
+	Ticks(1);
 
 	s_mine = 0;
 	Ticks(1);
 	Forget();
 	StartJob(86, "tank", 1);
 	Ticks(1);
-	Call(a, "EndTransport", 0, 0, 0, 1);
+	Call(a, "BeginTransport", 0, 0, 0, 1);
 	Check(Logged("started unit 44 TANK pad1 false 0"), "yard: on another machine's copy the builds are told all the same");
-	Check(Logged("copy nil another machine decides for this unit") && Logged("copyjob false another machine decides for this unit") && Logged("copyrelease false another machine decides for this unit"),
-		"yard: and Build, a build's Pause and Release do nothing there");
+	Check(Logged("copy false another machine decides for this unit") && Logged("copyspeed false another machine decides for this unit") && Logged("copyrelease false another machine decides for this unit"),
+		"yard: and Build, SetBuildSpeed and Detach do nothing there");
 	JobEnds(42, 0);
 	s_mine = 1;
 	Ticks(1);
@@ -1680,12 +1790,14 @@ static void Hull(void)
 	const int tank = (s_nextBuilt & 1) ? s_nextBuilt + 1 : s_nextBuilt;     /* the number the next tank gets */
 	Fake *a = Make(kind, 5, 87), *b = Make(freeKind, 5, 88), *t = Make(turretKind, 5, tank);
 	char line[128];
+	int removed;
 	s_player[87] = s_player[88] = 3; s_type[87] = s_type[88] = "hull"; s_category[87] = s_category[88] = "";
-	Check(kind > 0 && UgHostKindRuns(kind) && UgHostKindRuns(freeKind), "hull: a file with script.hardpoints loads, given in the table of TA.UnitScript or set after");
-	Check(UgHostAsks(a->script) == (UG_ASKS_HARD | UG_ASKS_PLACE) && UgHostAsks(b->script) == UG_ASKS_HARD, "hull: the game knows the script has hardpoints, and ChooseHardpoint");
-	Check(UgHostHardpointAt(a->script, 1) && UgHostHardpointAt(a->script, 2) && UgHostHardpointAt(a->script, 4) && !UgHostHardpointAt(a->script, 0) && !UgHostHardpointAt(a->script, 3),
+	Check(kind > 0 && UgHostKindRuns(kind) && UgHostKindRuns(freeKind), "hull: a file with script.hardpoints loads, given in the table of Game.UnitScript or set after");
+	Check(UgHostAsks(a->script) == (UG_ASKS_HARD | UG_ASKS_BUILD | UG_ASKS_PLACE | UG_ASKS_DONE) && UgHostAsks(b->script) == (UG_ASKS_HARD | UG_ASKS_BUILD | UG_ASKS_DONE), "hull: the game knows the script has hardpoints, and ChooseHardpoint");
+	Check(UgHostHolds(a->script, 1) == UG_HOLDS_EXTENSION && UgHostHolds(a->script, 2) == UG_HOLDS_EXTENSION && UgHostHolds(a->script, 4) == UG_HOLDS_EXTENSION && !UgHostHolds(a->script, 0) && !UgHostHolds(a->script, 3) && !UgHostHolds(a->script, -1)
+	      && UgHostFights(a->script, 1) && !UgHostFights(a->script, 0),
 		"hull: and which pieces they are");
-	Check(UgHostExtension(a->script, "TANK") && UgHostExtension(a->script, "plane") && !UgHostExtension(a->script, "boat") && !UgHostExtension(NULL, "tank"),
+	Check(UgHostTakes(a->script, "TANK") && UgHostTakes(a->script, "plane") && !UgHostTakes(a->script, "boat") && !UgHostTakes(NULL, "tank"),
 		"hull: and which types they take, in capitals or not");
 	Check(UgHostHardpointPiece(a->script, 0) == 1 && UgHostHardpointPiece(a->script, 1) == 2 && UgHostHardpointPiece(a->script, 2) == 4
 	      && UgHostHardpointPiece(a->script, 3) == -1 && UgHostHardpointPiece(a->script, -1) == -1 && UgHostHardpointPiece(NULL, 0) == -1,
@@ -1693,28 +1805,27 @@ static void Hull(void)
 	Check(UgHostKindAsks(kind) == UgHostAsks(a->script) && !UgHostKindAsks(0), "hull: and what the script of a kind has, before a unit of it is there");
 	Forget();
 	Call(t, "Create", 0, 0, 0, 1);
-	Check(Logged("turret host\n") || Logged("turret host\r"), "hull: a unit that stands free has no host");
+	Check(Logged("turret host nil"), "hull: a unit that stands free has no host");
 	Forget();
 	Call(a, "Create", 0, 0, 0, 1);
-	Check(Logged("none nil\n") && Logged("bad false") && Logged("badpiece false") && Logged("names no such hardpoint"),
-		"hull: nothing on a hardpoint at first; a name or a piece that is no hardpoint is an error");
-	Check(Logged("refused nil the hardpoint pad1 takes no tank"), "hull: a hardpoint refuses a type it does not take");
-	sprintf(line, "job unit %d pad2 true nil", tank);
-	Check(Logged(line), "hull: BuildExtension starts one, and the job names its hardpoint");
-	sprintf(line, "under unit %d true frame nil", tank);
-	Check(Logged(line), "hull: Extension gives it while it is under construction, a frame with no weapons to give");
-	Check(Logged("taken nil the piece is taken"), "hull: the game's refusal is the reason");
+	Check(Logged("none 0 true true") && Logged("bad false") && Logged("badpiece false") && Logged("names nothing there that units are built on") && Logged("badname false"),
+		"hull: nothing on a hardpoint at first; to build on what is no hardpoint is an error, and so is a piece the unit has not");
+	Check(Logged("refused false the hardpoint pad1 takes no tank") && Logged("nowhere false no hardpoint of the unit takes a boat"), "hull: a hardpoint refuses a type it does not take");
+	sprintf(line, "unit unit %d pad2 extension 0 true nil", tank);
+	Check(Logged(line), "hull: Build starts one on the first free hardpoint that takes it, and the unit names it");
+	Check(Logged("under true true nil"), "hull: UnitOn gives it while it is under construction, with no weapons to give");
+	Check(Logged("taken false the piece is taken"), "hull: the game's refusal is the reason");
 	Ticks(1);
-	Check(!Logged("built pad2") && !Logged("mounted"), "hull: nothing is told of an extension before it is finished");
+	Check(Logged("begun pad2") && !Logged("built pad2") && !Logged("mounted"), "hull: nothing is told of an extension before it is finished");
 	Forget();
 	JobEnds(tank, 1);
 	Ticks(2);
-	sprintf(line, "built pad2 unit %d extension true", tank);
-	Check(Logged(line), "hull: ExtensionBuilt comes with the hardpoint's name and the unit, which is an extension now");
-	Check(Logged("release false it is an extension: RemoveExtension takes it off") && Logged("detach false it is an extension: RemoveExtension takes it off") && s_carrier[tank] == 87,
-		"hull: Release and Detach leave an extension where it is");
-	sprintf(line, "mounted unit 87 pad2 unit 87 pad2");
-	Check(Logged(line), "hull: the extension's own script gets Mounted with its host and hardpoint, which self:Host gives it too");
+	sprintf(line, "built pad2 unit %d extension 1 true", tank);
+	Check(Logged(line), "hull: UnitFinished comes with the unit and the hardpoint's name");
+	Check(Logged("detach false it is an extension: Remove takes it off") && Logged("detachat false it is an extension: Remove takes it off") && s_carrier[tank] == 87,
+		"hull: Detach leaves an extension where it is");
+	sprintf(line, "mounted unit 87 pad2 unit 87 pad2 extension");
+	Check(Logged(line), "hull: the extension's own script gets Mounted with its host and hardpoint, which its own fields give it too");
 	Check(Logged("weapons LASER true") && s_prefer[1] == 9, "hull: the host reads a Lua extension's weapons and sets a target of one");
 	Ticks(1);
 	Check(Logged("heard hello unit ") && Logged(" pad2"), "hull: host and extension send each other messages");
@@ -1725,7 +1836,7 @@ static void Hull(void)
 	Check(UgHostHardpoint(a->script, "tank") == -1 && UgHostHardpoint(a->script, "tank") == -1 && UgHostHardpoint(a->script, "tank") == -1
 	      && UgHostHardpoint(a->script, "tank") == -1 && UgHostHardpoint(a->script, "tank") == -1,
 		"hull: or none: with nil, with one that takes no such type, with what is no hardpoint, with an error, with false");
-	Check(Logged("choose 1 tank") && Logged("choose 2 plane") && Error("hullworker", "ChooseHardpoint gives the name of a hardpoint that takes the type") == 2 && Error("hullworker", "no place") == 1,
+	Check(Logged("choose 1 tank") && Logged("choose 2 plane") && Error("hullworker", "ChooseHardpoint gives the name of a hardpoint that takes the unit") == 2 && Error("hullworker", "no place") == 1,
 		"hull: it is given the type's name, and the two wrong answers and the error are said");
 	Check(UgHostHardpoint(b->script, "tank") == 2 && UgHostHardpoint(b->script, "plane") == 1, "hull: without ChooseHardpoint, the first hardpoint of the model that takes the type");
 	s_carrier[50] = 88; s_attachedAt[50] = 2; s_player[50] = 3; s_finished[50] = 1;     /* a passenger on pad2 */
@@ -1738,11 +1849,12 @@ static void Hull(void)
 	s_carrier[50] = s_carrier[51] = 0; s_player[50] = s_player[51] = 0;
 
 	/* taking it off */
+	removed = s_removed;
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("remove true") && Logged("again false there is no extension on it") && s_removed == 1, "hull: RemoveExtension takes it out of the game, once");
+	Check(Logged("remove true") && Logged("again false this unit does not carry it") && s_removed == removed + 1, "hull: Remove takes it out of the game, once");
 	Ticks(1);
-	Check(Logged("lost pad2 TANK"), "hull: ExtensionLost comes with the hardpoint and the type it had");
+	Check(Logged("lost pad2 TANK"), "hull: UnitLost comes with the hardpoint and the unit, which still has its type's name");
 
 	/* out of a saved game: what is on the hardpoints is found again, and told to no one */
 	{
@@ -1758,23 +1870,23 @@ static void Hull(void)
 		}
 		Forget();
 		Ticks(2);
-		Check(!Logged("freebuilt"), "hull: out of a saved game the extensions are there, and ExtensionBuilt does not come again");
+		Check(!Logged("freebuilt"), "hull: out of a saved game the extensions are there, and UnitFinished does not come again");
 		s_carrier[id] = 0; s_player[id] = 0;
 		Ticks(1);
-		Check(Logged("freelost pad1 PLANE"), "hull: one of them that goes is told");
+		Check(Logged("freelost pad1 PLANE") && Logged(" nil 1"), "hull: one of them that goes is told");
 	}
 
 	s_mine = 0;
 	Ticks(1);
 	Forget();
 	Call(a, "Deactivate", 0, 0, 0, 1);
-	Check(Logged("copy nil another machine decides for this unit") && Logged("copyremove false another machine decides for this unit"), "hull: on another machine's copy BuildExtension and RemoveExtension do nothing");
+	Check(Logged("copy false another machine decides for this unit") && Logged("copyremove false another machine decides for this unit"), "hull: on another machine's copy Build and Remove do nothing");
 	{
 		const int id = StartJob(87, "plane", 4);
 		JobEnds(id, 1);
 		Forget();
 		Ticks(1);
-		sprintf(line, "built link unit %d extension true", id);
+		sprintf(line, "built link unit %d extension 1 true", id);
 		Check(Logged(line), "hull: and the copy is told of an extension all the same");
 		s_carrier[id] = 88;
 		Forget();
@@ -1794,12 +1906,12 @@ static void HullSet(void)
 	static unsigned char bytes[1 << 12];
 	size_t size = 0, i;
 	const void *kept;
-	int id, k;
+	int id, on, k;
 	s_player[89] = s_player[86] = 3; s_type[89] = s_type[86] = "hull"; s_category[89] = s_category[86] = "";
-	Check(kind > 0 && UgHostKindRuns(kind) && UgHostTargetable(a->script, 1) && !UgHostTargetable(a->script, 2) && !UgHostTargetable(a->script, 4),
+	Check(kind > 0 && UgHostKindRuns(kind) && UgHostTargetable(a->script, 1, 40) && !UgHostTargetable(a->script, 2, 40) && !UgHostTargetable(a->script, 4, 40),
 		"hullset: script.hardpoints says which are targetable, and the others are not");
-	Check(!UgHostTargetable(a->script, 0) && !UgHostTargetable(a->script, -1) && !UgHostTargetable(NULL, 1), "hullset: no other piece is, and no unit is none");
-	Check(UgHostExtension(a->script, "tank") && !UgHostExtension(a->script, "targetable"), "hullset: a setting is no unit type");
+	Check(!UgHostTargetable(a->script, 0, 40) && !UgHostTargetable(a->script, -1, 40) && !UgHostTargetable(NULL, 1, 40), "hullset: no other piece is, and no unit is none");
+	Check(UgHostTakes(a->script, "tank") && !UgHostTakes(a->script, "targetable"), "hullset: a setting is no unit type");
 
 	/* the bar, as soon as something is on the hardpoint */
 	Ticks(1);                               /* the other tests' units have their say first */
@@ -1812,8 +1924,7 @@ static void HullSet(void)
 	s_bar = -1;
 	Ticks(3);
 	Check(s_bar == -1, "hullset: once, so that the extension's own SetHealthBar holds after it");
-	s_carrier[id] = 0; s_player[id] = 0;
-	Ticks(1);
+	on = id;
 	id = StartJob(89, "tank", 4);
 	Ticks(1);
 	Check(s_bar == -1, "hullset: a hardpoint that says nothing leaves it as it is");
@@ -1822,8 +1933,8 @@ static void HullSet(void)
 	Forget();
 	s_sentCount = 0;
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("on true") && Logged("off true") && Logged("nothing true") && UgHostTargetable(a->script, 4) && !UgHostTargetable(a->script, 1) && !UgHostTargetable(a->script, 2),
-		"hullset: SetExtension changes a setting, and an empty hardpoint's too");
+	Check(Logged("on true true") && Logged("off true") && UgHostTargetable(a->script, 4, id) && !UgHostTargetable(a->script, 1, on) && !UgHostTargetable(a->script, 2, 40)
+	      && UgHostTargetable(a->script, 1, 40) && !UgHostTargetable(a->script, 4, 40), "hullset: SetTargetable and SetHealthBar change it for that unit, and not for the next on the hardpoint");
 	Check(s_bar == 0 && s_barOf == id, "hullset: and the bar of what is there, at once");
 	Check(s_sentCount == 3, "hullset: the other machines are told");
 	for (k = 0; k < 3; k++)
@@ -1832,12 +1943,16 @@ static void HullSet(void)
 		memcpy(other, s_sent[k], (size_t)s_sentSize[k]);
 		other[1] = 86; other[2] = 0;
 		for (i = 0; i < (size_t)s_sentSize[k]; i++) UgHostReceive(other, i);
-		Check(k || !UgHostTargetable(copy->script, 4), "hullset: a message cut short changes nothing");
+		Check(k || !UgHostTargetable(copy->script, 4, id), "hullset: a message cut short changes nothing");
 		UgHostReceive(other, (size_t)s_sentSize[k]);
-		other[3] = 200;
-		UgHostReceive(other, (size_t)s_sentSize[k]);           /* no such hardpoint */
+		other[3] = 200; other[4] = 0;
+		UgHostReceive(other, (size_t)s_sentSize[k]);           /* no such unit */
 	}
-	Check(UgHostTargetable(copy->script, 4) && !UgHostTargetable(copy->script, 1) && !UgHostTargetable(copy->script, 2), "hullset: and have the same settings then");
+	Check(UgHostTargetable(copy->script, 4, id) && !UgHostTargetable(copy->script, 1, on) && !UgHostTargetable(copy->script, 2, 40), "hullset: and have the same settings then");
+	Ticks(1);
+	Check(UgHostTargetable(copy->script, 4, id), "hullset: also when they come before the unit is known to be there");
+	Ticks(70);
+	Check(!UgHostTargetable(copy->script, 4, id) && UgHostTargetable(a->script, 4, id), "hullset: what is said of a unit that is not this one's is forgotten after a while");
 
 	/* a saved game */
 	kept = UgHostKeep(a->script, &size);
@@ -1848,15 +1963,15 @@ static void HullSet(void)
 		memcpy(bytes, kept, size);
 		s_player[85] = 3; s_type[85] = "hull"; s_category[85] = "";
 		for (i = 0; i < size; i++) UgHostRestore(b->script, bytes, i);
-		Check(UgHostTargetable(b->script, 1) && !UgHostTargetable(b->script, 4), "hullset: a save cut short leaves the file's settings");
+		Check(UgHostTargetable(b->script, 1, on) && !UgHostTargetable(b->script, 4, id), "hullset: a save cut short leaves the file's settings");
 		UgHostRestore(b->script, bytes, size);
-		Check(!UgHostTargetable(b->script, 1) && UgHostTargetable(b->script, 4), "hullset: a saved game has the changed ones");
+		Check(!UgHostTargetable(b->script, 1, on) && UgHostTargetable(b->script, 4, id), "hullset: a saved game has the changed ones");
 	}
 
 	Forget();
 	Call(a, "StartMoving", 0, 0, 0, 1);
-	Check(Logged("name false") && Logged("has the settings targetable and healthBar, and no armoured") && Logged("value false") && Logged("targetable is true or false")
-	      && Logged("list false") && Logged("table false") && Logged("where false") && Logged("names no such hardpoint"), "hullset: a wrong name, value or hardpoint is an error");
+	Check(Logged("value false") && Logged("boolean expected") && Logged("whom false") && Logged("call it on the unit") && Logged("stranger false it is not on this unit, nor a drone of its"),
+		"hullset: a wrong value is an error, and a unit that is not this one's is refused");
 	Check(Logged("often false a unit sends ten times a second"), "hullset: it is one of the unit's ten sends a second");
 	Ticks(31);
 	s_mine = 0;
@@ -1865,7 +1980,12 @@ static void HullSet(void)
 	Call(a, "Deactivate", 0, 0, 0, 1);
 	Check(Logged("copy false another machine decides for this unit"), "hullset: on another machine's copy it does nothing");
 	s_mine = 1;
-	s_carrier[id] = 0; s_player[id] = 0;
+	s_bar = -1;
+	s_carrier[on] = 0; s_player[on] = 0;
+	s_carrier[id] = 0;
+	Ticks(1);
+	Check(s_bar == -1, "hullset: a bar the script hid stays hidden when the unit is off");
+	s_player[id] = 0;
 
 	/* what a unit builds on a piece, told to the other machines */
 	{
@@ -1894,15 +2014,15 @@ static void Mover(void)
 	Check(UgHostAsks(a->script) == UG_ASKS_STEER && UgHostAsks(b->script) == 0, "mover: the game knows the script has Steer");
 	Forget();
 	Call(a, "Create", 0, 0, 0, 1);
-	Check(Logged("layer ground false"), "mover: Layer and Flying of a unit on the ground");
+	Check(Logged("layer ground"), "mover: self.layer of a unit on the ground");
 	s_layer = UG_LAYER_AIR;
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("layer air true"), "mover: in the air");
+	Check(Logged("layer air"), "mover: in the air");
 	s_layer = UG_LAYER_CARRIED;
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("layer carried false"), "mover: carried");
+	Check(Logged("layer carried"), "mover: carried");
 	Check(Logged("limits true true false the unit is no aircraft") && s_limits[UG_LIMIT_SPEED] == -1 && s_limits[UG_LIMIT_TURN] == 0.25,
 		"mover: SetSpeedLimit and SetTurnLimit take a part of the unit file's, and the game's refusal is the reason");
 	Check(Logged("lifted true"), "mover: with nothing, the limit is lifted");
@@ -1950,14 +2070,14 @@ static void Mover(void)
 
 	/* Become */
 	Call(a, "Deactivate", 0, 0, 0, 1);
-	Check(Logged("copy nil another machine decides for this unit") && Logged("copylimit false another machine decides for this unit")
+	Check(Logged("copy false another machine decides for this unit") && Logged("copylimit false another machine decides for this unit")
 	      && Logged("copygoto false another machine decides for this unit") && !s_becameCount, "mover: on another machine's copy the limits, GoTo and Become do nothing");
 	s_mine = 1;
 	s_ordered = 0;
 	Ticks(1);
 	Forget();
 	Call(a, "StartMoving", 0, 0, 0, 1);
-	Check(Logged("unknown nil there is no unit type plane"), "mover: Become gives the game's refusal");
+	Check(Logged("unknown false there is no unit named plane"), "mover: Become gives the game's refusal");
 	Check(Logged("became unit 89") && s_becameCount == 1, "mover: Become gives the unit that took the place");
 	Check(Logged("toomany false") && Logged("up to 8 values"), "mover: it carries up to 8 values");
 	Ticks(2);
@@ -1988,45 +2108,61 @@ static void Drones(void)
 	const int kind = Kind("mothershipworker", 5);
 	Fake *a = Make(kind, 5, 89);
 	UgMenuValue v = { 0 };
+	char line[64];
 	int i, n = 0, id;
 	s_player[89] = 3; s_type[89] = "hull"; s_category[89] = "";
 	Check(kind > 0 && UgHostKindRuns(kind), "drones: the mothership's script loads");
 	Check(UgHostDroneType(a->script, "TANK") && UgHostDroneType(a->script, "boat") && !UgHostDroneType(a->script, "plane") && !UgHostDroneType(a->script, NULL) && !UgHostDroneType(NULL, "tank"),
-		"drones: script.drones names the types, in any case");
-	Check(UgHostDroneRange(a->script) == 300 && UgHostDronesStay(a->script) == 1, "drones: its range and what becomes of orphans");
-	Check(UgHostRepairs(a->script, 1) == UG_REPAIRS_DRONES && UgHostRepairs(a->script, 2) == UG_REPAIRS_AIRCRAFT && UgHostRepairs(a->script, 4) == (UG_REPAIRS_DRONES | UG_REPAIRS_AIRCRAFT)
-	      && !UgHostRepairs(a->script, 0) && !UgHostRepairs(a->script, -1) && !UgHostRepairs(a->script, 500) && !UgHostRepairs(NULL, 1), "drones: script.repairPads, by a piece's name or the piece");
+		"drones: a hardpoint that holds drones names the types, in any case");
+	Check(UgHostDroneRange(a->script, "tank") == 300 && UgHostDronesStay(a->script, "boat") == 1 && UgHostDroneRange(a->script, "plane") == -1 && UgHostHolds(a->script, 1) == UG_HOLDS_DRONE, "drones: its range and what becomes of orphans");
+	Check(UgHostRepairs(a->script, 1, NULL) == UG_REPAIRS_DRONES && UgHostRepairs(a->script, 2, NULL) == UG_REPAIRS_AIRCRAFT && UgHostRepairs(a->script, 4, NULL) == (UG_REPAIRS_DRONES | UG_REPAIRS_AIRCRAFT)
+	      && !UgHostRepairs(a->script, 0, NULL) && !UgHostRepairs(a->script, -1, NULL) && !UgHostRepairs(a->script, 500, NULL) && !UgHostRepairs(NULL, 1, NULL)
+	      && UgHostRepairs(a->script, 1, "tank") && !UgHostRepairs(a->script, 1, "plane") && UgHostRepairs(a->script, 4, "plane"), "drones: which pads repair what");
 	id = StartJob(89, "tank", 1);
 	s_mother[id] = 89;
 	s_type[id] = "tank";
 	Forget();
 	Call(a, "Activate", 0, 0, 0, 1);
-	Check(Logged("drones 1 1 0"), "drones: self:Drones, all or of one type");
+	Check(Logged("drones 1 1 0") && Logged("drone drone true pad1"), "drones: Game.Units finds them by their role, all or of some types");
 	Check(Logged("T goto") && Logged("go true") && Logged("attack true") && Logged("T strike") && Logged("strike true") && Logged("T guard") && Logged("guard true") && Logged("patrol true")
 	      && Logged("dock true") && Logged("halt true") && Logged("repair true") && Logged("T reclaim") && Logged("reclaim true") && Logged("T keep") && Logged("keep true"), "drones: each order reaches the game");
 	Check(Logged("own true") && s_taskOf == 0 && s_task.what == UG_TASK_PATROL && s_task.count == 1 && s_task.points[0][0] == 7 && s_task.points[0][1] == 8, "drones: self:Patrol is the unit's own");
-	Check(Logged("layer air Moving") && !Logged("mother 8"), "drones: a drone's Layer and Order, and no mothership of her own");
+	Check(Logged("layer air Moving") && Logged("mother nil"), "drones: a drone's layer and order, and no host of her own");
 	Forget();
 	Call(a, "Deactivate", 0, 0, 0, 1);
 	Check(Logged("far false out of the drones' range"), "drones: the game's no and its reason");
 	Forget();
 	Call(a, "StartMoving", 0, 0, 0, 1);
-	Check(Logged("point false") && Logged("minus false") && Logged("none false") && Logged("many false") && Logged("shape false") && Logged("whom false") && Logged("dot false") && Logged("wing false"),
-		"drones: wrong arguments are errors");
+	Check(Logged("point false") && Logged("minus false") && Logged("none false") && Logged("many false") && Logged("shape false") && Logged("whom false") && Logged("dot false") && Logged("wing false") && Logged("written false") && Logged("kept false"),
+		"drones: wrong arguments are errors, and nothing is written in a drone");
 	Forget();
 	UgHostDrone(a->script, UG_DRONE_IDLE, id, -1, "tank");
-	UgHostDrone(a->script, UG_DRONE_DOCKED, id, 1, "tank");
 	UgHostDrone(a->script, UG_DRONE_REPAIRED, id, 2, "tank");
-	UgHostDrone(a->script, UG_DRONE_LOST, id, -1, "tank");
+	UgHostDrone(a->script, UG_DRONE_LOST, id, 1, "tank");
 	UgHostDrone(a->script, 99, id, -1, "tank");
 	UgHostDrone(NULL, UG_DRONE_IDLE, id, -1, "tank");
-	Check(Logged("idle") && Logged("docked") && Logged("repaired") && Logged("lost") && Logged(" tank"), "drones: the script is told of each");
+	Check(Logged("idle") && Logged("repaired") && Logged("pad2") && Logged("lost") && Logged(" TANK pad1"), "drones: the script is told of each");
+
+	/* finished, it leaves its dock and comes back */
+	Forget();
+	Ticks(1);
+	JobEnds(id, 1);
+	Ticks(1);
+	Check(!Logged("docked") && !Logged("left"), "drones: one that is finished where it was begun has not arrived there");
+	s_carrier[id] = 0;
+	Ticks(1);
+	sprintf(line, "left %d pad1", id);
+	Check(Logged(line), "drones: UnitLeft when it takes off");
+	s_carrier[id] = 89;
+	Ticks(1);
+	sprintf(line, "docked %d pad1", id);
+	Check(Logged(line) && !Logged("lost"), "drones: UnitArrived when it docks");
 
 	/* the menu */
 	Check(!UgHostMenuValue(a->script, 0, &v) && !UgHostMenuValue(NULL, 0, &v), "drones: a menu starts empty");
 	Forget();
 	Call(a, "StopMoving", 0, 0, 0, 1);
-	Check(Logged("set true true true") && Logged("again true true") && Logged("long false") && Logged("text false") && Logged("sort false"), "drones: SetMenu, and what it takes");
+	Check(Logged("set true true true") && Logged("again true true") && Logged("long false") && Logged("text false") && Logged("sort false") && Logged("read 12 nil busy false"), "drones: SetMenu, what it takes, and self.menu");
 	Check(UgHostMenuValue(a->script, 0, &v) && !strcmp(v.name, "aa") && v.is == UG_MENU_NUMBER && v.number == 12, "drones: a value set again keeps its place");
 	Check(UgHostMenuValue(a->script, 1, &v) && !strcmp(v.name, "state") && v.is == UG_MENU_WORD && !strcmp(v.text, "busy") && !UgHostMenuValue(a->script, 2, &v), "drones: nil takes one away");
 	Call(a, "MoveRate1", 0, 0, 0, 1);
@@ -2036,7 +2172,7 @@ static void Drones(void)
 	memset(&v, 0, sizeof v);
 	strcpy(v.name, "rebuild");
 	v.is = UG_MENU_TRUE;
-	Check(UgHostMenuPress(a->script, &v) && Logged("menu rebuild boolean true"), "drones: script:Menu is told what the player did");
+	Check(UgHostMenuPress(a->script, &v) && Logged("menu rebuild boolean true 3 true"), "drones: script:Message is told what the player did, and who it was");
 	v.is = UG_MENU_NUMBER; v.number = 7;
 	Check(UgHostMenuPress(a->script, &v) && Logged("menu rebuild number 7"), "drones: with a number too");
 	s_mine = 0;
@@ -2051,14 +2187,18 @@ static void Drones(void)
 static void Broken(void)
 {
 	static const struct { const char *name, *why; } files[] = {
-		{ "syntax", "scripts/syntax.lua:2:" }, { "nopiece", "has no piece \"wing\"" }, { "silent", "never called TA.UnitScript" },
+		{ "syntax", "scripts/syntax.lua:2:" }, { "nopiece", "has no piece \"wing\"" }, { "silent", "never called Game.UnitScript" },
 		{ "twice", "once in a file" }, { "loadloop", "ran too long" },
-		{ "hullwingworker", "has no piece \"wing\"" }, { "hulltypeworker", "pad1 takes a unit type's name, or a list of them" },
-		{ "hulltextworker", "script.hardpoints is a table" },
-		{ "hullnameworker", "script.hardpoints: pad1 has the settings targetable and healthBar, and no armoured" }, { "hullvalueworker", "script.hardpoints: pad1: targetable is true or false" },
+		{ "hullwingworker", "has no piece \"wing\"" }, { "hulltypeworker", "script.hardpoints: pad1 is a table" }, { "hulltextworker", "script.hardpoints is a table" },
+		{ "hullholdsworker", "pad1: holds is \"build\", \"extension\"" }, { "hulllistworker", "pad1: takes is a list of units' names" },
+		{ "hullnameworker", "healthBar, repairs and orphans, and no armoured" }, { "hullvalueworker", "script.hardpoints: pad1: targetable is true or false" },
+		{ "hullcommandsworker", "pad1: commands is \"game\" with holds = \"extension\"" }, { "hullfightsworker", "pad1: fights = false does not go with holds = \"extension\"" },
+		{ "hullseatworker", "pad1: targetable = true does not go with holds = \"passenger\"" },
 		{ "motherrangeworker", "range is a number of map pixels, 1 to 65535" }, { "motherorphanworker", "orphans is \"die\" or \"stay\"" },
-		{ "mothernameworker", "has the settings range and orphans, and no speed" }, { "motheremptyworker", "script.drones takes 1 to" },
-		{ "motherpadworker", "a pad takes \"drones\", \"aircraft\" or \"both\"" } };
+		{ "mothernameworker", "and no speed" }, { "motheremptyworker", "holds = \"drone\" needs takes" }, { "motherpadworker", "takes does not go with holds = \"aircraft\"" },
+		{ "motherdocksworker", "take the same drone TANK, and must say the same range and orphans" },
+		{ "fieldworker", "script.health has the name of a unit's field" }, { "methodworker", "target has the name of a weapon's field" },
+		{ "answerworker", "script.FireFrom is a function, a piece, or a list of pieces" } };
 	int i;
 	for (i = 0; i < (int)(sizeof files / sizeof *files); i++)
 	{

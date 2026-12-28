@@ -1,2 +1,2 @@
-local script = TA.UnitScript{}
+local script = Game.UnitScript{}
 local x = = 3

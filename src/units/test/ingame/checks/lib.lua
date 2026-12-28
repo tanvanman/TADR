@@ -1,4 +1,4 @@
--- What every check file starts from: local check = TA.Include("scripts/zchecklib.lua")
+-- What every check file starts from: local check = Game.Include("scripts/zchecklib.lua")
 -- A result is a line of the game's log, which abtest.py reads: "CHECK <name> ok" or
 -- "CHECK <name> FAILED: <why>", and "CHECKS DONE" once the file has run all of its own.
 --
@@ -16,13 +16,13 @@
 --   -- sea: yes              the unit is made in deep water; the check is left out on a map with none
 --   -- set: Builder=1 WorkerTime=600   lines of the unit file to change or add
 --   -- menus: ARMSY          the stock unit whose build menu it gets (the carrier's own by default)
---   -- builds: ARMPT ARMSH   the types on its build list, which self:Build goes by
+--   -- builds: ARMPT ARMSH   the types on its build list, which self:Build goes by; a piece it builds on is in script.hardpoints
 --   -- then: unload 0 -120   a second order, given in the pause all second orders share (cases.py);
 --                            `build ARMPT` clicks that button of its build menu, and the unit must build one;
 --                            `queue ARMPT` clicks it and says nothing of what is built;
 --                            `box 0` drags a selection box over the unit, which must take it and none it carries
 --   -- part: GUN ARMSTUMP gun.lua   another type, made from that stock unit with checks/parts/gun.lua (`-`: its
---                            stock .cob alone); @GUN@ is its name in this file, its headers and its parts
+--                            stock .cob alone; `cob:NAME`: that script of cases.parts in its place); @GUN@ is its name in this file, its headers and its parts
 --                            lines of its unit file to change or add may follow: Builder=1 MaxDamage=4000
 --   -- buttons: ARMSTUMP=@GUN@     that button of the build menu builds the other type
 --   -- last: leave           a last order, 20 seconds in: the aircraft on the unit is sent away
@@ -31,7 +31,7 @@
 local check = {}
 
 local function said(name, passed, why)
-	TA.Log("CHECK " .. name .. (passed and " ok" or " FAILED" .. (why ~= nil and ": " .. tostring(why) or "")))
+	Game.Log("CHECK " .. name .. (passed and " ok" or " FAILED" .. (why ~= nil and ": " .. tostring(why) or "")))
 end
 
 function check.ok(name, condition, why) said(name, condition and true or false, why) end
@@ -56,6 +56,15 @@ function check.fails(name, part, fn, ...)
 	said(name, not passed and type(why) == "string" and (not part or why:find(part, 1, true) ~= nil), passed and "it worked" or why)
 end
 
-function check.done() TA.Log("CHECKS DONE") end
+-- what the unit has under construction on its pieces, and how many extensions it has
+function check.builds(self)
+	local found = {}
+	for _, unit in ipairs(Game.Units{ host = self }) do if unit.progress < 1 then found[#found + 1] = unit end end
+	return found
+end
+
+function check.extensions(self) return #Game.Units{ host = self, role = "extension" } end
+
+function check.done() Game.Log("CHECKS DONE") end
 
 return check

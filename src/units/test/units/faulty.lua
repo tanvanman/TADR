@@ -1,13 +1,13 @@
 -- Every kind of mistake a callback can make. The unit, and the game, go on.
-local script = TA.UnitScript{}
-local base = TA.Pieces("base")
+local script = Game.UnitScript{}
+local base = Game.Pieces("base")
 local other
 function script:Create()
 	self.alive = 0
 	self:Start(self.Alive)
 end
 function script:Alive()
-	while true do self.alive = self.alive + 1; TA.Sleep(0) end
+	while true do self.alive = self.alive + 1; self:Sleep(0) end
 end
 function script:Aim(weapon, heading)
 	if heading > 100 then local t = nil; return t.field end     -- an error in a thread
@@ -16,7 +16,7 @@ function script:Aim(weapon, heading)
 	if heading > 10 then local t = {}; for i = 1, 1e9 do t[i] = string.rep("x", 1000000) .. i end end   -- eats memory
 	return true
 end
-function script:FireFrom(weapon) TA.Sleep(1); return base end  -- must answer at once
+function script:FireFrom(weapon) self:Sleep(1); return base end  -- must answer at once
 function script:AimFrom(weapon) return "turret" end            -- not a piece
 function script:SweetSpot() error("no sweet spot") end
 function script:Killed(severity) return {} end
@@ -31,6 +31,6 @@ function script:Deactivate()
 end
 function script:StartMoving() self:Turn(base, "x", 0/0) end
 function script:StopMoving() stash = self end                  -- a global: this file's own
-function script:TargetCleared() TA.Sleep(0); coroutine.wrap(function() TA.Sleep(1) end)() end
-function script:Rock() self:Turn(base, "x", 10, { time = 1, ease = function() self:Turn(base, "y", 1) end }) end
-function script:HitByWeapon() self:Turn(base, "x", 10, { time = 1, ease = function() return "soon" end }) end
+function script:TargetLost() self:Sleep(0); coroutine.wrap(function() self:Sleep(1) end)() end
+function script:Rocked() self:Turn(base, "x", 10, { time = 1, ease = function() self:Turn(base, "y", 1) end }) end
+function script:Hit() self:Turn(base, "x", 10, { time = 1, ease = function() return "soon" end }) end

@@ -1,6 +1,6 @@
 -- A port that kept COB's names for its weapon.
-local script = TA.UnitScript{}
-local base, flare = TA.Pieces("base", "flare")
+local script = Game.UnitScript{}
+local base, flare = Game.Pieces("base", "flare")
 function script:AimPrimary(heading, pitch) self.aimed = heading; return 1 end
 function script:FirePrimary() self.fired = true end
 function script:QueryPrimary() return flare end

@@ -2,10 +2,10 @@
 -- stimulus: attack
 -- seconds: 14
 -- A type with a Lua script and no .cob: the pieces are the model's, and the game calls every function by its name.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local base, flare, turret, barrel = TA.Pieces("base", "flare", "turret", "barrel")
-local missing, why = pcall(TA.Pieces, "nosuchpiece")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local base, flare, turret, barrel = Game.Pieces("base", "flare", "turret", "barrel")
+local missing, why = pcall(Game.Pieces, "nosuchpiece")
 
 function script:Create()
 	check.ok("Create runs with no .cob behind the script", true)

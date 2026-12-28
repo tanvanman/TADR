@@ -20,7 +20,7 @@ Checks. checks/*.lua are Lua unit scripts that test the Lua functions themselves
 
 Reload. steps.py is one unit type whose Lua file is rewritten while the game runs, with
      `+units reload` typed in the chat after each change: a file that does not compile, the unit
-     passing from COB to Lua, script:Reload, an error in a thread. Named `reload` for --only.
+     passing from COB to Lua, script:Reloaded, an error in a thread. Named `reload` for --only.
 
 Network. With --join NAME, a second instance: a game of two machines after the first, with Lua
      scripts on both (network.py, net/*.lua). Each machine owns 18 COB and Lua pairs, three units
@@ -333,7 +333,7 @@ def placed(unit_id, unit_type, x, y, stimulus, fire="hold"):
     out = [unit]
     if stimulus == "foes":                      # no order: every weapon's target is the game's own pick, or the script's
         unit["fire"] = fire
-        out += [{"id": f"t{unit_id}{n}", "type": STURDY, "owner": 1, "pos": [x + dx, y + dy], "facing": 0}
+        out += [{"id": f"t{unit_id}_{n}", "type": STURDY, "owner": 1, "pos": [x + dx, y + dy], "facing": 0}
                 for n, (dx, dy) in enumerate(FOES)]
     foe = {"attack": STURDY, "weak": WEAK, "hit": TOWER, "die": TOWER, "stun": STUNNER}.get(stimulus)
     if foe:
@@ -858,7 +858,8 @@ def main():
         if not own or not chosen(stem):
             continue
         # Other types a check needs, such as what its unit builds on itself: `-- part: GUN ARMSTUMP gun.lua`
-        # makes one from that stock unit with checks/parts/gun.lua (`-` for the stock .cob alone), and
+        # makes one from that stock unit with checks/parts/gun.lua (`-` for the stock .cob alone, `cob:NAME`
+        # for that script of cases.parts and no Lua), and
         # @GUN@ stands for its name in the check's text and in the parts'; @SELF@ for the check's own.
         parts = [(word, base, file, dict(pair.split("=", 1) for pair in more.split()))
                  for word, base, file, more in re.findall(r"(?m)^-- part: *(\w+) +(\w+) +(\S+)((?: +\w+=\S+)*) *$", text)]
@@ -886,7 +887,7 @@ def main():
                                     **dict(word.split("=", 1) for word in lists.get("set", ()))},
                        "sea": head.get("sea") == "yes", "menus": head.get("menus"), "builds": lists.get("builds", ()),
                        "buttons": dict(word.split("=", 1) for word in lists.get("buttons", ())),
-                       "parts": [(names[word], base, None if file == "-" else named((HERE / "checks" / "parts" / file).read_text(encoding="utf-8")),
+                       "parts": [(names[word], base, None if file == "-" else file if file.startswith("cob:") else named((HERE / "checks" / "parts" / file).read_text(encoding="utf-8")),
                                   {key: named(value) for key, value in more.items()})
                                  for word, base, file, more in parts],
                        "stimulus": head.get("stimulus"), "ticks": int(float(head.get("seconds", 10)) * 30),
@@ -956,7 +957,11 @@ def main():
         types.make(name, check["carrier"], None if check["alone"] else types.stock(f"scripts/{check['carrier']}.cob"), check["text"],
                    label=check["name"], settings=check["settings"], menus=check["menus"], builds=check["builds"], buttons=check["buttons"])
         for part, base, lua, more in check["parts"]:
-            types.make(part, base, types.stock(f"scripts/{base}.cob"), lua, label=f"{check['name']} {part[-1]}", settings=more,
+            cob = types.stock(f"scripts/{base}.cob")
+            if lua and lua.startswith("cob:"):
+                functions = cases_module.parts(lua[4:], types.pieces(base))
+                cob, lua = script_of(cases_module.Case(lua, functions, statics=("jam",)), types.pieces(base)).cob(), None
+            types.make(part, base, cob, lua, label=f"{check['name']} {part[-1]}", settings=more,
                        builds=check["builds"])         # a part builds what the check's own unit builds
         singles.append((check, name))
     if reloads:

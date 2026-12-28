@@ -1,6 +1,6 @@
 -- A port that kept COB's names for the rest of what the game calls.
-local script = TA.UnitScript{}
-local base, pad1, pad2, nano, link = TA.Pieces("base", "pad1", "pad2", "nano", "link")
+local script = Game.UnitScript{}
+local base, pad1, pad2, nano, link = Game.Pieces("base", "pad1", "pad2", "nano", "link")
 local log = {}
 function script:MoveRate2() log[#log + 1] = "rate2" end
 function script:setSFXoccupy(n) log[#log + 1] = "occupy " .. n end

@@ -1,6 +1,6 @@
 -- A saved game: what of a unit's table is kept, and how it comes back (host_test.c, Saved).
-local script = TA.UnitScript{ weapons = { {} } }
-local base, turret = TA.Pieces("base", "turret")
+local script = Game.UnitScript{ weapons = { {} } }
+local base, turret = Game.Pieces("base", "turret")
 script.weapons[1].turret = turret
 
 function script:Create()

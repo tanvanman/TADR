@@ -1,11 +1,12 @@
 -- Tries to spoil the other scripts' world, and to reach another unit.
-local script = TA.UnitScript{}
-local base = TA.Pieces("base")
+local script = Game.UnitScript{}
+local base = Game.Pieces("base")
 x = 1
 string.rep = nil
 math.floor = nil
-TA.Sleep = nil
-TA.Random = function() return 4 end
+Game.Log = nil
+Game.Random = function() return 4 end
+local told = pcall(function() Game.time = 5 end)
 local meta = getmetatable("")
 local methods = getmetatable(script)
 function script:Create()
@@ -14,5 +15,6 @@ function script:Create()
 end
 function script:Activate()
 	print("meddler", self.report, first == self)
+	print("clock", told, Game.time ~= 5, pcall(function() self.health = 1 end), pcall(function() self.on = true end))
 	first:Hide(base)                 -- another unit's table, in this unit's call
 end

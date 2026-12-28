@@ -1,2 +1,2 @@
-local script = TA.UnitScript{}
-local again = TA.UnitScript{}
+local script = Game.UnitScript{}
+local again = Game.UnitScript{}

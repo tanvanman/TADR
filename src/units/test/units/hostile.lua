@@ -1,21 +1,21 @@
 -- What a script that means harm, or a very unlucky one, can try. Each is an error; the unit goes on.
-local script = TA.UnitScript{ weapons = { { turret = "turret" } } }
-local base = TA.Pieces("base")
-local loaded = pcall(TA.Random, 1, 6)                           -- the game's draw, while the file loads
-local con, why1 = pcall(TA.Include, "scripts/con")              -- a device, not a file
-local com, why2 = pcall(TA.Include, "scripts/common/com1.lua")
+local script = Game.UnitScript{ weapons = { { turret = "turret" } } }
+local base = Game.Pieces("base")
+local loaded = pcall(Game.Random, 1, 6)                           -- the game's draw, while the file loads
+local con, why1 = pcall(Game.Include, "scripts/con")              -- a device, not a file
+local com, why2 = pcall(Game.Include, "scripts/common/com1.lua")
 local deepest = 0
 function script:Create()
 	self.alive = 0
 	self:Start(self.Alive)
 end
 function script:Alive()
-	while true do self.alive = self.alive + 1; TA.Sleep(0) end
+	while true do self.alive = self.alive + 1; self:Sleep(0) end
 end
-function script:Other() self.other = (self.other or 0) + 1; TA.Sleep(0); self.other = self.other + 1 end
+function script:Other() self.other = (self.other or 0) + 1; self:Sleep(0); self.other = self.other + 1 end
 function script:Aim(weapon, heading)
 	if heading > 160 then                                       -- a sleep that cannot happen, caught, then its own thread stopped
-		local caught = pcall(string.gsub, "x", "x", function() TA.Sleep(1) end)
+		local caught = pcall(string.gsub, "x", "x", function() self:Sleep(1) end)
 		self:Stop(coroutine.running())
 		self:Start(self.Other)
 		local t = {}
@@ -26,8 +26,8 @@ function script:Aim(weapon, heading)
 	if heading > 140 then                                       -- a thread of the unit, run by the script
 		local thread = self:Start(function() end, function() coroutine.yield() end)
 		print("hostile resume", pcall(coroutine.resume, thread))
-		local sleeper = self:Start(function() TA.Sleep(5) end)
-		TA.Sleep(0)
+		local sleeper = self:Start(function() self:Sleep(5) end)
+		self:Sleep(0)
 		print("hostile resume2", pcall(coroutine.resume, sleeper))
 		print("hostile wrap", pcall(coroutine.wrap, sleeper))
 		return true
@@ -59,9 +59,8 @@ function script:Aim(weapon, heading)
 	return true
 end
 function script:Fire(weapon)                                    -- a weapon's entry that answers by a function of the script's
-	setmetatable(self.weapons[1], { __index = function() while true do end end })
-	self.weapons[1].turret = nil
+	self.weapons[1] = setmetatable({}, { __index = function() while true do end end })
 end
 function script:Activate() print("hostile", self.alive, self.other, loaded) end
-function script:Rock() self:Move(base, "y", -7000); self:Move(base, "y", 7000, { time = 1 }) end
+function script:Rocked() self:Move(base, "y", -7000); self:Move(base, "y", 7000, { time = 1 }) end
 function script:Deactivate() print("hostile include", con, why1, com, why2, "depth", deepest) end

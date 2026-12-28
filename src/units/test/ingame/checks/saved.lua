@@ -7,21 +7,21 @@
 -- The engine puts a loaded unit's pieces back as the save had them after Create has started, so
 -- what Create does to a piece before its first sleep is replaced there: the checks on pieces come
 -- after one.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local turret = TA.Pieces("turret")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local turret = Game.Pieces("turret")
 
 function script:Create()
 	check.ok("self is empty at Create", self.kept == nil, self.kept)
 	self.kept = "from the game before"
-	local t0 = TA.GameTime()
-	TA.Sleep(1)
-	check.near("a thread sleeps its second", TA.GameTime() - t0, 1, 0.1)
+	local t0 = Game.time
+	self:Sleep(1)
+	check.near("a thread sleeps its second", Game.time - t0, 1, 0.1)
 	self:Turn(turret, "y", 90)
-	t0 = TA.GameTime()
+	t0 = Game.time
 	self:Turn(turret, "y", 45, 90)
 	self:WaitTurn(turret, "y")
-	check.near("a turn takes its time", TA.GameTime() - t0, 0.5, 0.1)
+	check.near("a turn takes its time", Game.time - t0, 0.5, 0.1)
 	check.turned("and the piece is on its target", self:PieceAngle(turret, "y"), 45, 0.5)
 	check.done()
 end

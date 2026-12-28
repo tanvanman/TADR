@@ -110,7 +110,7 @@ namespace LuaUnits
 	// For LuaDrones:
 	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua
 	int BuiltBy(int unit);                      // the number of the Lua unit it was built on a piece of, 0 for none
-	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Release does
+	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Detach does
 	void Spray(UnitStruct* unit, const UnitStruct* on);     // the nano spray of one step of its work
 	int Step(const UnitStruct* unit, int axis);     // how far it came in the last tick, 65536 a map pixel: 0 x, 1 up, 2 z
 

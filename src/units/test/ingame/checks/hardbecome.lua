@@ -7,30 +7,30 @@
 -- seconds: 16
 -- A hull with a turret on a hardpoint becomes another type that has the hardpoint too: the turret
 -- is the new unit's extension, and nothing tells it or the old hull's script that it was lost.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-script.hardpoints = { turret2 = "@GUN@" }
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+script.hardpoints = { turret2 = { holds = "extension", takes = { "@GUN@" } } }
 
 local built = {}
-function script:ExtensionBuilt(hardpoint, unit) built[#built + 1] = unit end
-function script:ExtensionLost(hardpoint, name)
+function script:UnitFinished(unit, hardpoint) built[#built + 1] = unit end
+function script:UnitLost(unit, hardpoint)
 	check.ok("the hull that becomes another is not told its turret is lost", false, hardpoint)
 end
 
 function script:Create()
-	TA.Sleep(0.5)
-	local job, why = self:BuildExtension("@GUN@", "turret2")
-	check.ok("a turret is built on the hardpoint", job ~= nil, why)
+	self:Sleep(0.5)
+	local gun, why = self:Build("@GUN@", "turret2")
+	check.ok("a turret is built on the hardpoint", gun, why)
 	for _ = 1, 100 do
 		if #built == 1 then break end
-		TA.Sleep(0.1)
+		self:Sleep(0.1)
 	end
 	check.eq("it is finished", #built, 1)
 	local turret = built[1]
 	if not turret then return check.done() end
-	TA.Sleep(0.5)
-	local unit, no = self:Become("@NEXT@", turret, TA.Unit(turret.id).health)
-	check.ok("the hull becomes another type", unit ~= nil and unit.name == "@NEXT@", no)
+	self:Sleep(0.5)
+	local unit, no = self:Become("@NEXT@", turret, turret.health)
+	check.ok("the hull becomes another type", unit and unit.name == "@NEXT@", no)
 end
 
 return script

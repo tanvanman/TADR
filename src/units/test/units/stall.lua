@@ -1,6 +1,6 @@
 -- What stays inside its count of instructions and is slow all the same: each is ended, the first by the clock.
-local script = TA.UnitScript{ weapons = { { turret = "turret" } } }
-function script:Create() self:Start(function() while true do TA.Sleep(0); print("stall alive") end end) end
+local script = Game.UnitScript{ weapons = { { turret = "turret" } } }
+function script:Create() self:Start(function() while true do self:Sleep(0); print("stall alive") end end) end
 function script:Aim(weapon, heading)
 	if heading > 120 then                                       -- instructions that each work on megabytes
 		local text = ("x"):rep(3000000)

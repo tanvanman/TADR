@@ -1188,7 +1188,8 @@ enum UnitWeaponSlotFlags
 struct UnitMoverStruct {
   void* MoveCourse;            // 0x00: MoveClass (Land / RemoteLand / Air / RemoteAir)
   void* MovementClass;         // 0x04: UnitDefStruct::movementclass
-  char data08[0x18];           // 0x08..0x1F
+  int Velocity[3];             // 0x08: x, height and z, 65536 a map pixel, a tick
+  char data14[0x0C];           // 0x14..0x1F
   unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
   short TurnStep;              // 0x24: how far the unit turns this tick, the ground step's clamp to the turn rate (0x43CF9D..0x43CFC9)
   unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30 / Pathfinder MOVER_STAMP)

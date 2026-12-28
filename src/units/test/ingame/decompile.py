@@ -30,14 +30,18 @@ PASSED = {"TargetCleared": 1, "RockUnit": 2, "HitByWeapon": 2, "SetMaxReloadTime
           "QueryNanoPiece": 1, "QueryBuildInfo": 1, "QueryTransport": 1, "QueryLandingPad": 8, "SweetSpot": 1, "Killed": 2}
 for _w in program.WEAPONS:
     PASSED.update({"Aim" + _w: 2, "Query" + _w: 1, "AimFrom" + _w: 1})
-# Names the Lua host calls with words of its own: a script's helper of such a name gets another.
-TAKEN = {"Aim", "Fire", "AimFrom", "FireFrom", "MoveRate", "Wind", "Metal", "Rock", "Damaged", "Pickup", "Drop", "WaterState",
-         "NanoFrom", "BuildFrom", "CarryAt", "LandingPads", "Loaded", "Landed", "TookOff", "Reload", "Message"}
+# Names the Lua host calls with words of its own, or has for the unit's fields: a script's helper of such a name gets another.
+TAKEN = set("""Aim Fire AimFrom FireFrom Steer Damaged Hit Rocked TargetLost OrderChanged SharedChanged WindChanged MetalChanged PaceChanged
+               SurfaceChanged Mounted Became Loaded Reloaded Message Pickup Drop StartTransport StopTransport NanoFrom ChooseTarget
+               ChooseHardpoint CanFire CanCallIn UnitBegun UnitFinished UnitCancelled UnitArrived UnitLeft UnitLost UnitIdle UnitRepaired
+               id info name title owner mine health maxHealth progress kills x y z vx vy vz heading layer order host hardpoint role weapons
+               building buildProgress on armored busy buildStance yardOpen buggerOff fireState moveState queue menu longestReload metalMake
+               metalUse energyMake energyUse hardpoints""".split())
 
 
 def identifier(name, taken):
     word = re.sub(r"[^A-Za-z0-9_]", "_", name)
-    if not word or word[0].isdigit() or word in KEYWORDS or word in ("self", "script", "TA", "PIECE", "floor", "A", "D", "RA", "B", "div"):
+    if not word or word[0].isdigit() or word in KEYWORDS or word in ("self", "script", "Game", "PIECE", "floor", "A", "D", "RA", "B", "div"):
         word = "p_" + word
     while word in taken:
         word += "_"

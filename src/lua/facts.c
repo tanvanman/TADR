@@ -25,7 +25,7 @@ static void Name(lua_State *L, const char *name, const char *v)
 }
 static void Bool(lua_State *L, const char *name, int v) { lua_pushboolean(L, v); lua_setfield(L, -2, name); }
 
-static void PushResource(lua_State *L, const char *name, const LcResource *r, int rates)
+static void PushResource(lua_State *L, const LcResource *r, int rates)
 {
 	lua_createtable(L, 0, 4);
 	Number(L, "stored", r->stored);
@@ -35,57 +35,83 @@ static void PushResource(lua_State *L, const char *name, const LcResource *r, in
 		Number(L, "income", r->income);
 		Number(L, "use", r->use);
 	}
-	lua_setfield(L, -2, name);
+}
+
+/* A player's fields: each is there under the rule the table has it by. */
+enum { P_ID, P_NAME, P_RELATION, P_COLOR, P_SIDE, P_PREFIX, P_AI, P_ALIVE, P_KILLS, P_LOSSES, P_METAL, P_ENERGY, P_COUNT };
+static const char *const PLAYER_FIELDS[P_COUNT] = { "id", "name", "relation", "color", "side", "prefix", "ai", "alive", "kills", "losses", "metal", "energy" };
+
+static int PushText(lua_State *L, const char *v) { if (!*v) return 0; lua_pushstring(L, v); return 1; }
+static int PushName(lua_State *L, const char *v)
+{
+	char upper[32];
+	Upper(upper, sizeof upper, v);
+	return PushText(L, upper);
+}
+
+static int PushPlayerField(lua_State *L, const LcPlayer *p, int f)
+{
+	static const char *const relations[] = { "", "me", "ally", "enemy" };
+	switch (f)
+	{
+	case P_ID: lua_pushnumber(L, p->id); return 1;
+	case P_NAME: lua_pushstring(L, p->name); return 1;
+	case P_RELATION: return PushText(L, relations[p->relation & 3]);
+	case P_COLOR: lua_pushnumber(L, p->color); return 1;
+	case P_SIDE: return PushText(L, p->side);
+	case P_PREFIX: return PushName(L, p->prefix);
+	case P_AI: lua_pushboolean(L, p->ai); return 1;
+	case P_ALIVE: lua_pushboolean(L, p->alive); return 1;
+	case P_KILLS: lua_pushnumber(L, p->kills); return 1;
+	case P_LOSSES: lua_pushnumber(L, p->losses); return 1;
+	case P_METAL: case P_ENERGY:
+		if (!p->seesEconomy) return 0;
+		PushResource(L, f == P_METAL ? &p->metal : &p->energy, p->knowsRates);
+		return 1;
+	default: return 0;
+	}
 }
 
 void LC LcPushPlayer(lua_State *L, const LcPlayer *p)
 {
-	static const char *const relations[] = { "", "me", "ally", "enemy" };
-	lua_createtable(L, 0, 12);
-	Number(L, "id", p->id);
-	lua_pushstring(L, p->name);
-	lua_setfield(L, -2, "name");
-	Text(L, "relation", relations[p->relation & 3]);
-	Number(L, "color", p->color);
-	Text(L, "side", p->side);
-	Name(L, "prefix", p->prefix);
-	Bool(L, "ai", p->ai);
-	Bool(L, "alive", p->alive);
-	Number(L, "kills", p->kills);
-	Number(L, "losses", p->losses);
-	if (p->seesEconomy)
-	{
-		PushResource(L, "metal", &p->metal, p->knowsRates);
-		PushResource(L, "energy", &p->energy, p->knowsRates);
-	}
+	int f;
+	lua_createtable(L, 0, P_COUNT);
+	for (f = 0; f < P_COUNT; f++)
+		if (PushPlayerField(L, p, f)) lua_setfield(L, -2, PLAYER_FIELDS[f]);
+}
+
+int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field)
+{
+	int f;
+	for (f = 0; f < P_COUNT; f++)
+		if (!strcmp(PLAYER_FIELDS[f], field)) return PushPlayerField(L, p, f);
+	return 0;
 }
 
 /* A unit's fields: each is there under the rule the table has it by. */
-enum { F_ID, F_PLAYER, F_NAME, F_TITLE, F_OWNER, F_MINE, F_HEALTH, F_MAXHEALTH, F_KILLS, F_METALMAKE, F_METALUSE, F_ENERGYMAKE, F_ENERGYUSE,
-       F_BUILDING, F_BUILDDONE, F_COUNT };
-static const char *const UNIT_FIELDS[F_COUNT] = { "id", "player", "name", "title", "owner", "mine", "health", "maxHealth", "kills",
-	"metalMake", "metalUse", "energyMake", "energyUse", "building", "buildDone" };
+enum { F_ID, F_NAME, F_TITLE, F_MINE, F_HEALTH, F_MAXHEALTH, F_PROGRESS, F_KILLS, F_METALMAKE, F_METALUSE, F_ENERGYMAKE, F_ENERGYUSE,
+       F_BUILDING, F_BUILDPROGRESS, F_COUNT };
+static const char *const UNIT_FIELDS[F_COUNT] = { "id", "name", "title", "mine", "health", "maxHealth", "progress", "kills",
+	"metalMake", "metalUse", "energyMake", "energyUse", "building", "buildProgress" };
 
 static int PushUnitField(lua_State *L, const LcUnit *u, int f)
 {
-	char upper[32];
 	switch (f)
 	{
 	case F_ID: lua_pushnumber(L, u->id); return 1;
-	case F_PLAYER: if (!u->player) return 0; lua_pushnumber(L, u->player); return 1;
-	case F_NAME: if (!*u->name) return 0; Upper(upper, sizeof upper, u->name); lua_pushstring(L, upper); return 1;
-	case F_TITLE: if (!*u->title) return 0; lua_pushstring(L, u->title); return 1;
-	case F_OWNER: if (!*u->owner) return 0; lua_pushstring(L, u->owner); return 1;
+	case F_NAME: return PushName(L, u->name);
+	case F_TITLE: return PushText(L, u->title);
 	case F_MINE: lua_pushboolean(L, u->mine); return 1;
 	case F_HEALTH: if (!u->seesHealth) return 0; lua_pushnumber(L, u->health); return 1;
 	case F_MAXHEALTH: if (!u->seesHealth) return 0; lua_pushnumber(L, u->maxHealth); return 1;
+	case F_PROGRESS: lua_pushnumber(L, u->progress); return 1;
 	case F_KILLS: if (!u->seesEconomy) return 0; lua_pushnumber(L, u->kills); return 1;
 	case F_METALMAKE: if (!u->seesEconomy) return 0; lua_pushnumber(L, u->metalMake); return 1;
 	case F_METALUSE: if (!u->seesEconomy) return 0; lua_pushnumber(L, u->metalUse); return 1;
 	case F_ENERGYMAKE: if (!u->seesEconomy) return 0; lua_pushnumber(L, u->energyMake); return 1;
 	case F_ENERGYUSE: if (!u->seesEconomy) return 0; lua_pushnumber(L, u->energyUse); return 1;
-	case F_BUILDING: if (!u->seesEconomy || !*u->building) return 0; Upper(upper, sizeof upper, u->building); lua_pushstring(L, upper); return 1;
-	case F_BUILDDONE: if (!u->seesEconomy || !*u->building) return 0; lua_pushnumber(L, u->buildDone); return 1;
+	case F_BUILDING: return u->seesEconomy && PushName(L, u->building);
+	case F_BUILDPROGRESS: if (!u->seesEconomy || !*u->building) return 0; lua_pushnumber(L, u->buildProgress); return 1;
 	default: return 0;
 	}
 }
@@ -98,7 +124,7 @@ int LC LcUnitField(lua_State *L, const LcUnit *u, const char *field)
 	return 0;
 }
 
-/* ---- TA.UnitInfo: what the mod's files say of a unit, and what a filter can ask for */
+/* ---- Game.UnitInfo: what the mod's files say of a unit, and what a filter can ask for */
 
 enum { K_NAME, K_TEXT, K_INT, K_DOUBLE, K_BOOL, K_MAKES };
 static const struct InfoField { const char *name; int kind; size_t at; } INFO_FIELDS[] = {
@@ -266,7 +292,13 @@ static int BySort(const void *a, const void *b)
 	return way ? (s_sortDown ? -way : way) : x->order - y->order;
 }
 
-/* TA.UnitInfo(filter [, "range" or "-range"]) */
+int LC LcInfoFits(lua_State *L, const LcFacts *g, int i, LcUnitInfo *t)
+{
+	s_facts = g;
+	return Fits(L, i, t, 0);
+}
+
+/* Game.UnitInfo(filter [, "range" or "-range"]) */
 static int AllInfo(lua_State *L)
 {
 	const int count = s_facts->infoCount();
@@ -292,7 +324,7 @@ static int AllInfo(lua_State *L)
 	return 1;
 }
 
-/* TA.UnitInfo(name [, filter]): that unit's, or nothing. With a filter first, a list of all that fit. */
+/* Game.UnitInfo(name [, filter]): that unit's, or nothing. With a filter first, a list of all that fit. */
 int LC LcUnitInfoCall(lua_State *L, const LcFacts *g)
 {
 	LcUnitInfo t;

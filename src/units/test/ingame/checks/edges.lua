@@ -4,9 +4,9 @@
 -- with offline (src/DDraw/test/cobvm_test.cpp, its Edges and Transport files) a Lua script tries
 -- in the game. Each call either works or is refused with an error the script can catch; none ends
 -- the game, the unit or the unit's other threads.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local base, flare, turret, barrel = TA.Pieces("base", "flare", "turret", "barrel")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local base, flare, turret, barrel = Game.Pieces("base", "flare", "turret", "barrel")
 
 local MOST, LEAST, HUGE, NAN = 2147483647, -2147483648, math.huge, 0 / 0
 local NUMBERS = { MOST, LEAST, HUGE, -HUGE, NAN, 1e300, -1e300, 65536, -1, 0, 0.5 }
@@ -20,7 +20,7 @@ function script:Create()
 	local alive = self:Start(function(unit)
 		while true do
 			unit.beats = (unit.beats or 0) + 1
-			TA.Sleep(0.1)
+			self:Sleep(0.1)
 		end
 	end)
 
@@ -35,7 +35,7 @@ function script:Create()
 			try(self.StopSpin, self, turret, axis, v)
 		end
 	end
-	TA.Sleep(0.2)
+	self:Sleep(0.2)
 	for _, axis in ipairs{ "x", "y", "z" } do
 		self:StopSpin(turret, axis)
 		self:Turn(turret, axis, 0)
@@ -43,7 +43,7 @@ function script:Create()
 	end
 	for _, piece in ipairs{ base, flare, turret, barrel, 0, -1, 9999, "base", {}, self } do
 		for _, fn in ipairs{ self.Show, self.Hide, self.Cache, self.DontCache, self.Shade, self.DontShade, self.WaitTurn, self.WaitMove,
-		                     self.PiecePosition, self.PieceAngle, self.PieceOffset, self.Turning, self.Moving } do
+		                     self.PiecePosition, self.PieceAngle, self.PieceOffset, self.IsTurning, self.IsMoving } do
 			try(fn, self, piece)
 		end
 	end
@@ -81,35 +81,35 @@ function script:Create()
 	check.eq("and a unit that is not there is nowhere", self:Get(9, 65535), 0)
 	check.eq("the unit is not left busy", self:Get(6), 0)
 	self:SetYardOpen(true)                                  -- the engine reads the type's yard map for it, and a tank has none
-	check.eq("a unit with no yard has none to open", self:YardOpen(), false)
+	check.eq("a unit with no yard has none to open", self.yardOpen, false)
 
 	-- other units: numbers that are none (the transport file's XAttach and XCargo)
 	worked, refused = 0, 0
 	for _, n in ipairs{ MOST, LEAST, -1, 0, 65535, 0x10000, 0.5, NAN, HUGE, "7", {} } do
-		try(TA.Unit, n)
+		try(Game.Unit, n)
 		try(self.Attach, self, n, base)
 		try(self.Detach, self, n)
 	end
-	local me = TA.Unit(self.id)
+	local me = Game.Unit(self.id)
 	try(self.Attach, self, me, base)
 	try(self.Detach, self, me)
-	check.eq("no unit for a number that is none", TA.Unit(65535), nil)
-	check.ok("a unit does not carry itself, or a number", #self:Carried() == 0, #self:Carried())
+	check.eq("no unit for a number that is none", Game.Unit(65535), nil)
+	check.ok("a unit does not carry itself, or a number", #Game.Units{ host = self } == 0, #Game.Units{ host = self })
 
 	-- waiting (XSl2)
-	check.fails("a sleep of less than nothing", nil, TA.Sleep, -1)
-	check.fails("of forever", nil, TA.Sleep, HUGE)
-	check.fails("of no number", nil, TA.Sleep, NAN)
-	TA.Sleep(0)
-	TA.Sleep(1e-300)
+	check.fails("a sleep of less than nothing", nil, self.Sleep, self, -1)
+	check.fails("of forever", nil, self.Sleep, self, HUGE)
+	check.fails("of no number", nil, self.Sleep, self, NAN)
+	self:Sleep(0)
+	self:Sleep(1e-300)
 
 	-- threads: more than a unit has room for, a call that calls itself, a function that does (XBomb, XRec, the deep files)
 	local held = {}
-	for _ = 1, 70 do held[#held + 1] = self:Start(function() TA.Sleep(1) end) end
+	for _ = 1, 70 do held[#held + 1] = self:Start(function() self:Sleep(1) end) end
 	check.ok("a unit has room for 64 threads, and Start says so past them", #held >= 50 and #held < 64, #held)
 	check.fails("a thread takes only so many words", "arguments at most", self.Start, self, function() end,
 	            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33)
-	TA.Sleep(1.2)
+	self:Sleep(1.2)
 	local deepest = 0
 	local function again(unit, n)
 		deepest = math.max(deepest, n)
@@ -125,11 +125,11 @@ function script:Create()
 	end
 	try(self.Unlisten, self)
 	try(self.Stop, self, 5)
-	try(self.Running, self, {})
+	try(self.IsRunning, self, {})
 	try(self.Stop, self, coroutine.create(function() end))
 
-	TA.Sleep(0.5)
-	check.ok("the unit's other thread ran through all of it", self:Running(alive) and (self.beats or 0) > 20, self.beats)
-	check.eq("and the unit is whole", self:Health(), 1)
+	self:Sleep(0.5)
+	check.ok("the unit's other thread ran through all of it", self:IsRunning(alive) and (self.beats or 0) > 20, self.beats)
+	check.eq("and the unit is whole", self.health, self.maxHealth)
 	check.done()
 end

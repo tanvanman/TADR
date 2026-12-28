@@ -7,21 +7,20 @@
 -- seconds: 22
 -- A laser tower is told to shoot the turret of a hull, on a hardpoint that is targetable: the
 -- turret is hurt and the hull is not.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-script.hardpoints = { turret1 = { "@GUN@", targetable = true } }
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+script.hardpoints = { turret1 = { holds = "extension", takes = { "@GUN@" }, targetable = true } }
 
 function script:Create()
-	local job, why = self:BuildExtension("@GUN@", "turret1")
-	check.ok("the hull builds its turret", job, why)
-	if not job then return check.done() end
-	TA.WaitUntil(function() return self:Extension("turret1").role == "extension" end, 6)
-	local gun = self:Extension("turret1")
-	local full, hull = gun.health, self:Health()
-	TA.WaitUntil(function() return (gun.health or 0) < full or self:Health() < hull end, 14)
-	TA.Sleep(3)
-	local hurt, hullHurt = (gun.health or 0) < full, self:Health() < hull
-	local said = "turret " .. tostring(gun.health) .. " of " .. full .. ", hull " .. self:Health() .. " of " .. hull
+	local gun, why = self:Build("@GUN@", "turret1")
+	check.ok("the hull builds its turret", gun, why)
+	if not gun then return check.done() end
+	self:WaitUntil(function() return self:UnitOn("turret1").progress == 1 end, 6)
+	local full, hull = gun.health, self.health
+	self:WaitUntil(function() return (gun.health or 0) < full or self.health < hull end, 14)
+	self:Sleep(3)
+	local hurt, hullHurt = (gun.health or 0) < full, self.health < hull
+	local said = "turret " .. tostring(gun.health) .. " of " .. full .. ", hull " .. self.health .. " of " .. hull
 	check.ok("a shot at a targetable turret hurts it", hurt, said)
 	check.ok("and not its hull", not hullHurt, said)
 	check.done()
