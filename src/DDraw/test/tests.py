@@ -185,6 +185,10 @@ TESTS = [
          'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',
          'DrawnMove*.* Widgets/VirtualKeyField.cpp dialog.cpp MegamapControl.cpp tahook.cpp config*.h',
          script),
+    Test('path-shape', 'g++', 10, 'The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and '
+         "wander no more than at the engine's, and none made straight is longer or worse", 'path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h config*.h', script),
+    Test('path-weave', '1 game', 2700, "Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive",
+         'path_weave_test.py path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h Pathfinder.* config*.h', in_game),
     Test('build-rectangle', 'g++', 5, 'The order buildings of a dragged rectangle are laid in',
          'build_rectangle_geometry_test.cpp', 'BuildRectangle*.*', cpp),
     Test('chat-font', 'Windows', 0, 'The chat font: every size, drawn as GDI draws it',

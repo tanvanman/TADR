@@ -154,6 +154,9 @@ namespace
 		}
 	}
 
+	// The searcher's heading rounded to a direction: the start's.
+	__forceinline int32_t StartDirection(const Query& q) { return (int32_t)((((uint32_t)q.heading + 0x1000u) >> 13) & 7); }
+
 	// ---- the grid ---------------------------------------------------------------------------------
 
 	int32_t GridCells(int32_t w, int32_t h) { return (int32_t)(((int64_t)w * h + 7) & ~(int64_t)7); }
@@ -589,20 +592,155 @@ namespace
 		}
 	}
 
+	// ---- the path made straight, TADR's own -------------------------------------------------------
+
+	const int kRing = 64;           // the corners the extraction keeps
+	struct Corner { int32_t x, z; };
+
+	// The bad cells entered from `a` to `b` along one of the eight directions; -1 for more than `most`, for a blocked
+	// cell on the way, or when `b` lies in none of them.
+	int32_t BadCells(const Reader& rd, Corner a, Corner b, int32_t most)
+	{
+		const int32_t dx = b.x - a.x, dz = b.z - a.z, ax = Abs(dx), az = Abs(dz);
+		if (ax && az && ax != az)
+			return -1;
+		const int32_t sx = (dx > 0) - (dx < 0), sz = (dz > 0) - (dz < 0);
+		int32_t bad = 0;
+		for (int32_t left = ax > az ? ax : az; left > 0; left--)
+		{
+			a.x += sx;
+			a.z += sz;
+			const int code = Code(rd, a.x, a.z);
+			if (code < 1 || (code == 1 && ++bad > most))
+				return -1;
+		}
+		return bad;
+	}
+
+	// A walk at a corner: its direction, the steps since its last turn, and whether it is still at the start, the only
+	// place where the search turns by more than 90 degrees (its first fan is 4, then 2).
+	struct Way { int32_t d, run; bool start; };
+	const int32_t kNoTurn = 1 << 24;    // a turn the search does not make: dearer than any path, and kRing of them fit an int32
+
+	// What the search charges (Expand) for the line from `a` to `b` walked on from `w`, but for its bad cells; `w` is then
+	// the walk at `b`.
+	int32_t LineCharge(Way* w, Corner a, Corner b)
+	{
+		static const int8_t kDir[3][3] = { { 1, 0, 7 }, { 2, 0, 6 }, { 3, 4, 5 } };     // of kDX, kDZ, by the signs of z and x
+		const int32_t dx = b.x - a.x, dz = b.z - a.z, steps = Abs(dx) > Abs(dz) ? Abs(dx) : Abs(dz);
+		if (!steps)
+			return 0;
+		const int32_t d = kDir[(dz > 0) - (dz < 0) + 1][(dx > 0) - (dx < 0) + 1], k = (d - w->d) & 7;
+		int32_t charge = steps * kStep[d];
+		if (k)
+		{
+			charge += kTurnPen[k] + (w->run < 5 ? 75 : 0) + (k > 2 && k < 6 && !w->start ? kNoTurn : 0);
+			w->run = 0;
+		}
+		w->d = d;
+		w->run += steps;
+		w->start = false;
+		return charge;
+	}
+
+	// Whether one diagonal and one straight line, in either order, lead from `from` to `end` and on to `next` for less than
+	// `least`, the search's charge with 30 for a bad cell, over no more than `most` bad cells. `way` is the walk at `from`;
+	// `by` is where the two lines of the cheaper order meet.
+	bool Direct(const Reader& rd, const Way& way, Corner from, Corner end, Corner next, int32_t least, int32_t most, Corner* by)
+	{
+		const int32_t dx = end.x - from.x, dz = end.z - from.z, ax = Abs(dx), az = Abs(dz), diagonal = ax < az ? ax : az;
+		const int32_t kx = dx < 0 ? -diagonal : diagonal, kz = dz < 0 ? -diagonal : diagonal;
+		const Corner meet[2] = { { from.x + kx, from.z + kz }, { end.x - kx, end.z - kz } };
+		bool found = false;
+		for (int i = 0; i < 2; i++)
+		{
+			Way w = way;
+			int32_t charge = LineCharge(&w, from, meet[i]);
+			charge += LineCharge(&w, meet[i], end);
+			charge += LineCharge(&w, end, next);
+			if (charge >= least)
+				continue;           // whatever the ground
+			const int32_t first = BadCells(rd, from, meet[i], most);
+			const int32_t second = first < 0 ? -1 : BadCells(rd, meet[i], end, most - first);
+			if (second < 0 || charge + 30 * (first + second) >= least)
+				continue;
+			least = charge + 30 * (first + second);
+			*by = meet[i];
+			found = true;
+		}
+		return found;
+	}
+
+	// `p` put after the first `m` corners, or in the last one's place where it only carries that one's line on; the new count.
+	int32_t Append(Corner* at, int32_t m, Corner p)
+	{
+		if (m > 1)
+		{
+			const Corner a = at[m - 2], b = at[m - 1];
+			if (((b.x > a.x) - (b.x < a.x)) == ((p.x > b.x) - (p.x < b.x)) && ((b.z > a.z) - (b.z < a.z)) == ((p.z > b.z) - (p.z < b.z)))
+				m--;
+		}
+		at[m] = p;
+		return m + 1;
+	}
+
+	// A path's corners, from the start on, made straight: a weight above the base leaves turns that go round nothing. From
+	// each corner, the longest stretch that Direct walks for less than the search charges for it as found -- its steps, bad
+	// cells and turns, those at its two ends too -- gives way to Direct's. No way between two cells is shorter than that, so
+	// a path is never longer, never crosses more bad ground and never costs more by the search's own charge. It ends with
+	// the kWaypoints corners set path keeps. In place: a stretch of two lines or more becomes two at most. `d` is the
+	// start's direction, `n` 1 .. kRing; the new count.
+	int32_t Straighten(const Reader& rd, int32_t d, Corner* at, int32_t n)
+	{
+		int32_t bad[kRing];         // from the start to each corner
+		bad[0] = 0;
+		for (int32_t i = 1; i < n; i++)
+		{
+			const int32_t b = BadCells(rd, at[i - 1], at[i], INT_MAX);
+			if (b < 0)
+				return n;           // no path of the search's: left as it is
+			bad[i] = bad[i - 1] + b;
+		}
+		Way way = { d, 100, true };         // as the search starts
+		int32_t m = 1;
+		for (int32_t i = 0, to; i + 1 < n && m < kWaypoints; i = to)
+		{
+			int32_t charge[kRing];          // of the path as found, from here to each later corner, but for its bad cells
+			Way w = way;
+			charge[i] = 0;
+			for (int32_t j = i + 1; j < n; j++)
+				charge[j] = charge[j - 1] + LineCharge(&w, at[j - 1], at[j]);
+			const Corner from = at[i];
+			Corner by = from;
+			for (to = n - 1; to > i + 1; to--)
+			{
+				const int32_t next = to + 1 < n ? to + 1 : to, most = bad[to] - bad[i];
+				if (Direct(rd, way, from, at[to], at[next], charge[next] + 30 * most, most, &by))
+					break;
+			}
+			const Corner end = at[to];
+			LineCharge(&way, from, by);
+			LineCharge(&way, by, end);
+			if ((by.x != from.x || by.z != from.z) && (by.x != end.x || by.z != end.z))
+				m = Append(at, m, by);
+			m = Append(at, m, end);
+		}
+		return m;
+	}
+
 	// The found search's path, 0x40E050: back from the found cell by each cell's b1 to the start, a
 	// corner kept wherever b1 changes, in a ring of 64 -- so the 64 corners nearest the start survive --
 	// and the start last; then the corners from the start on, each the cell's footprint centre in px,
-	// ((2x + fx) << 3, (2z + fz) << 3) as words, handed to set path, which keeps the first 20.
+	// ((2x + fx) << 3, (2z + fz) << 3) as words, handed to set path, which keeps the first 20. A query that
+	// asks for it has the corners kept made straight first, so its 20 reach further.
 	// THE BOUND: the walk back stops after `nodes` steps or off the grid, and a b1 is taken & 7.
-	void Extract(Scratch* s, const Query& q, Result* r)
+	void Extract(Scratch* s, const Query& q, const Reader& rd, Result* r)
 	{
-		const int kRing = 64;
-		int16_t ring[kRing][2];
+		Corner ring[kRing];
 		int16_t cx = s->found_x, cz = s->found_z;
 		int32_t n = 1, steps = 0;
 		int d = Inside(s, cx, cz) ? (int8_t)s->grid[CellIndex(s, cx, cz)].b1 : 0;
-		ring[0][0] = cx;
-		ring[0][1] = cz;
+		ring[0] = { cx, cz };
 		while (!(cx == s->start_x && cz == s->start_z))
 		{
 			if (!Inside(s, cx, cz) || ++steps > s->nodes)
@@ -610,23 +748,24 @@ namespace
 			const int e = (int8_t)s->grid[CellIndex(s, cx, cz)].b1;
 			if (e != d)
 			{
-				ring[n & (kRing - 1)][0] = cx;
-				ring[n & (kRing - 1)][1] = cz;
-				n++;
+				ring[n++ & (kRing - 1)] = { cx, cz };
 				d = e;
 			}
 			cx = (int16_t)(uint16_t)((uint16_t)cx - (uint16_t)kDX[d & 7]);
 			cz = (int16_t)(uint16_t)((uint16_t)cz - (uint16_t)kDZ[d & 7]);
 		}
-		ring[n & (kRing - 1)][0] = s->start_x;
-		ring[n & (kRing - 1)][1] = s->start_z;
-		n++;
-		const int32_t m = n < kWaypoints ? n : kWaypoints;
+		ring[n++ & (kRing - 1)] = { s->start_x, s->start_z };
+		Corner at[kRing];
+		int32_t kept = n < kRing ? n : kRing;
+		for (int32_t i = 0; i < kept; i++)
+			at[i] = ring[(n - 1 - i) & (kRing - 1)];
+		if (q.straighten)
+			kept = Straighten(rd, StartDirection(q), at, kept);
+		const int32_t m = kept < kWaypoints ? kept : kWaypoints;
 		for (int32_t i = 0; i < m; i++)
 		{
-			const int16_t* c = ring[(n - 1 - i) & (kRing - 1)];
-			r->pts[i][0] = (int16_t)(uint16_t)(((uint32_t)(2 * c[0] + q.fx)) << 3);
-			r->pts[i][1] = (int16_t)(uint16_t)(((uint32_t)(2 * c[1] + q.fz)) << 3);
+			r->pts[i][0] = (int16_t)(uint16_t)(((uint32_t)(2 * at[i].x + q.fx)) << 3);
+			r->pts[i][1] = (int16_t)(uint16_t)(((uint32_t)(2 * at[i].z + q.fz)) << 3);
 		}
 		r->n = m;
 		s->found = true;
@@ -671,7 +810,7 @@ namespace
 			{
 				s->found_x = L.x;
 				s->found_z = L.z;
-				Extract(s, q, r);
+				Extract(s, q, rd, r);
 				return;
 			}
 			s->grid[pc].b0 = 2;
@@ -749,7 +888,7 @@ namespace
 		Touch(s, ci);
 		Cell* c = &s->grid[ci];
 		c->b0 |= 1;
-		c->b1 = (uint8_t)((((uint32_t)q.heading + 0x1000u) >> 13) & 7);
+		c->b1 = (uint8_t)StartDirection(q);
 		const int32_t n = NodeTake(s);
 		Node& N = s->pool[n];
 		N.link = 0;
