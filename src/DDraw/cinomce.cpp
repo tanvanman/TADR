@@ -1117,7 +1117,7 @@ void CIncome::BlitWeatherReport(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, 
 
 			OFFSCREEN cacheOff;
 			memset(&cacheOff, 0, sizeof(OFFSCREEN));
-			cacheOff.Height       = W;
+			cacheOff.Height       = H;
 			cacheOff.Width        = W;
 			cacheOff.lPitch       = W;
 			cacheOff.lpSurface    = m_weatherCache.data();

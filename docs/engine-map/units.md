@@ -865,8 +865,15 @@ clears bit 16, and acts only on a unit with a mover on layer 1. With def `+0x241
 `0x48A8C5..0x48A8CD`) it sets the altitude `+0x6E` to the terrain height `0x485070(pos)`, or with bit 12
 also set to the larger of that and the sea level less the waterline def `+0x22C` (`0x48A8CF..0x48A935`);
 with bit 19 (`floater`) to the sea level less the waterline (`0x48A938..0x48A966`); otherwise it calls `0x48A490(unit)` (`0x48A969`). `0x48A490` fits the unit to the
-heights at its footprint's four corners and writes the altitude word `+0x70` (`0x48A797`) and the
-tilts `+0x68` (`0x48A7B7`) and `+0x64` (`0x48A7DB`). For a def with bit 12, alive and not dying
+heights at four corners and writes the altitude word `+0x70` (`0x48A797`) and the
+tilts `+0x68` (`0x48A7B7`) and `+0x64` (`0x48A7DB`). The corners are the model's, not the footprint's: the
+root piece of the unit's model (`+0xA6` into the table at `+0x14377` of `0x511DE8`) gives its selection
+`+0xC`, and a negative one returns at `0x48A4CD` with nothing written; otherwise the first four points
+of that face (`+0x28` plus `0x20` a face, its point list `+0xC`) are read as vertices of the root's own
+array `+0x24`, x and z only, each passed with the unit's `+0x66` to `0x4B7173` (`0x48A4F5..0x48A527`)
+[DISASSEMBLED 2026-12-28]. So a selection face of fewer than four points has the fit read past its list;
+TADR's model check lengthens such a list (`ModelFile.h`), and no shipped unit's corners change by it.
+For a def with bit 12, alive and not dying
 (`0x48A60C..0x48A630`), each corner's height is first raised to the sea level (`0x48A643..0x48A664`;
 any other unit keeps the terrain's, so one at sea fits the sea floor [DISASSEMBLED 2026-11-14]) and then
 gets a wave `sin(phase) · amplitude` (`0x4B7123`: the 512-entry table `0x509F00`, `>> 13`). The phase is `((clock & 0x1F) + 8·corner) << 11` plus `+0xAA`

@@ -21,7 +21,7 @@
 | [`0x4A0000`](index/4A.md) | [ui](ui.md), [orders](orders.md), [sim](sim.md) |
 | [`0x4B0000`](index/4B.md) | [cob](cob.md), [ui](ui.md), [render](render.md) |
 | [`0x4C0000`](index/4C.md) | [ui](ui.md), [render](render.md), [input](input.md) |
-| [`0x4D0000`](index/4D.md) | [memory](memory.md), [process](process.md), [network](network.md) |
+| [`0x4D0000`](index/4D.md) | [process](process.md), [memory](memory.md), [network](network.md) |
 | [`0x4E0000`](index/4E.md) | [process](process.md), [weapons](weapons.md), [recorder](recorder.md) |
 | [`0x4F0000`](index/4F.md) | [process](process.md), [cob](cob.md), [recorder](recorder.md) |
 | [`0x500000`](index/50.md) | [ui](ui.md), [process](process.md), [render](render.md) |
@@ -53,6 +53,7 @@ The best explained ones: these are named in a heading.
 | `0x424C00` | [A saved game's features on the map's border — `0x4833B0` before `0x424C00`, wrapped at `0x43265A` [DISASSEMBLED + MEASURED 2026-09-25]](map.md#a-saved-games-features-on-the-maps-border--0x4833b0-before-0x424c00-wrapped-at-0x43265a-disassembled--measured-2026-09-25) |
 | `0x4250C0` | [A saved feature's state and the wreck record its cell names — `0x4250C0`, `0x425185` [DISASSEMBLED + MEASURED 2026-09-25]](map.md#a-saved-features-state-and-the-wreck-record-its-cell-names--0x4250c0-0x425185-disassembled--measured-2026-09-25) |
 | `0x425185` | [A saved feature's state and the wreck record its cell names — `0x4250C0`, `0x425185` [DISASSEMBLED + MEASURED 2026-09-25]](map.md#a-saved-features-state-and-the-wreck-record-its-cell-names--0x4250c0-0x425185-disassembled--measured-2026-09-25) |
+| `0x429330` | [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](ui.md#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330) |
 | `0x429660` | [The map file — `LoadTNTFile 0x429660`, and on Vulkan the tiles it no longer hands over [DISASSEMBLED 2026-12-03]](map.md#the-map-file--loadtntfile-0x429660-and-on-vulkan-the-tiles-it-no-longer-hands-over-disassembled-2026-12-03) |
 | `0x42BEAF` | [A builder's build list, `TEMP UTYPE LIST` — `0x42DA58`, `0x42DAC7`, `0x42BEAF..0x42BED3` [DISASSEMBLED + MEASURED 2026-09-24]](units.md#a-builders-build-list-temp-utype-list--0x42da58-0x42dac7-0x42beaf0x42bed3-disassembled--measured-2026-09-24) |
 | `0x42BED3` | [A builder's build list, `TEMP UTYPE LIST` — `0x42DA58`, `0x42DAC7`, `0x42BEAF..0x42BED3` [DISASSEMBLED + MEASURED 2026-09-24]](units.md#a-builders-build-list-temp-utype-list--0x42da58-0x42dac7-0x42beaf0x42bed3-disassembled--measured-2026-09-24) |
@@ -95,6 +96,8 @@ The best explained ones: these are named in a heading.
 | `0x446020` | [`0x446020` — the "reject this player?" dialog's handler](tadr-sites.md#0x446020--the-reject-this-player-dialogs-handler) |
 | `0x4464D0` | [`0x4464D0` — the handler of `CONTROL.GUI`](tadr-sites.md#0x4464d0--the-handler-of-controlgui) |
 | `0x4469C0` | [`0x4469C0` — next player on the same team](tadr-sites.md#0x4469c0--next-player-on-the-same-team) |
+| `0x44B140` | [The lists of unit limits: `0x44B3C0`, `0x44B140`](ui.md#the-lists-of-unit-limits-0x44b3c0-0x44b140) |
+| `0x44B3C0` | [The lists of unit limits: `0x44B3C0`, `0x44B140`](ui.md#the-lists-of-unit-limits-0x44b3c0-0x44b140) |
 | `0x44E6C0` | [`0x44E6C0` — set an aircraft's cruise altitude](tadr-sites.md#0x44e6c0--set-an-aircrafts-cruise-altitude) |
 | `0x45544D` | [A weapon's ID, and the messages that carry it — `0x42E440`, `0x49D270`, `0x45544D`, `0x42454B` [DISASSEMBLED + MEASURED 2026-09-24]](weapons.md#a-weapons-id-and-the-messages-that-carry-it--0x42e440-0x49d270-0x45544d-0x42454b-disassembled--measured-2026-09-24) |
 | `0x456DE0` | [The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]](network.md#the-load-progress-packet--0x456de0-disassembled-2026-12-21) |
@@ -235,7 +238,9 @@ The best explained ones: these are named in a heading.
 | `0x4C69F0` | [The OFFSCREEN object [VERIFIED, `0x4C69F0`]](render.md#the-offscreen-object-verified-0x4c69f0) |
 | `0x4C7580` | [`GAF_DrawTransformed 0x4C7580` — the vertex roles, and the half-open span [MEASURED 2026-09-21]](render.md#gaf_drawtransformed-0x4c7580--the-vertex-roles-and-the-half-open-span-measured-2026-09-21) |
 | `0x4C8760` | [How `0x4C8760` lays a texture on a quad [DISASSEMBLED 2026-09-26]](render.md#how-0x4c8760-lays-a-texture-on-a-quad-disassembled-2026-09-26) |
+| `0x4CAA40` | [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](ui.md#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330) |
 | `0x4CAF30` | [`0x4CAF30 PCXLoadToSurface(const char* path)` — where that tag comes from [VERIFIED]](ui.md#0x4caf30-pcxloadtosurfaceconst-char-path--where-that-tag-comes-from-verified) |
+| `0x4CB080` | [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](ui.md#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330) |
 | `0x4CCF60` | [`0x4CCF60` — the blitter, which takes its destination directly](ui.md#0x4ccf60--the-blitter-which-takes-its-destination-directly) |
 | `0x4D8360` | [`0x4D8360` `MEM_Size` — the allocator knows a block's size](memory.md#0x4d8360-mem_size--the-allocator-knows-a-blocks-size) |
 | `0x4D83B0` | [`0x4D83B0` `MEM_Alloc` — the named allocator `[MEM_AllocNamed]`](memory.md#0x4d83b0-mem_alloc--the-named-allocator-mem_allocnamed) |
