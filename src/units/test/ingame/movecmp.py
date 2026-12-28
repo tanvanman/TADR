@@ -31,7 +31,7 @@ from abtest import cli, core, die
 LAND = ("ARMFAV", "ARMPW", "ARMSTUMP", "ARMBULL", "ARMCV", "ARMSH", "ARMFIG", "ARMATLAS")
 SEA = ("ARMPT", "ARMROY")
 MOVES = ((60, -200), (-40, -60))        # from where the unit is made: up the map and to the right, then back down and left
-LIMITED, LIMITS = "ARMROCK", 'local script = TA.UnitScript{}\nfunction script:Create() self:SetSpeedLimit(1) end\n'
+LIMITED, LIMITS = "ARMROCK", 'local script = Game.UnitScript{}\nfunction script:Create() self:SetSpeedLimit(1) end\n'
 MOVER, HOOKED, STOCK = "0x43CCD3:1", 0xE9, 0x39       # the first of the mover's hooks: a jmp, or the engine's cmp
 TICKS = 1500
 TRACE = "movetrace.txt"

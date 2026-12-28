@@ -60,33 +60,34 @@ EMITS = {0: "vtol", 1: "thrust", 2: "wake", 3: "wake2", 4: "reversewake", 5: "re
 EXPLODES = ["shatter", "explode", "fall", "smoke", "fire", "bitmap"]      # bits 0 to 5
 
 # The engine's own names, and how the Lua file takes each: its Lua name, the Lua parameters, and the
-# lines that turn them into the words the COB script gets.
+# lines that turn them into the words the COB script gets. One under its COB name in the Lua file too
+# has no Lua function that takes its place word for word; the host calls it with COB's words.
 STARTED = {
     "Create": ("Create", "", []), "Activate": ("Activate", "", []), "Deactivate": ("Deactivate", "", []),
     "StartMoving": ("StartMoving", "", []), "StopMoving": ("StopMoving", "", []),
-    "TargetCleared": ("TargetCleared", "weapon", ["local {0} = weapon.index - 1"]),
-    "RockUnit": ("Rock", "direction, {0}, {1}", ["{0}, {1} = RA({0}), RA({1})"]),
-    "HitByWeapon": ("HitByWeapon", "direction, {0}, {1}", ["{0}, {1} = RA({0}), RA({1})"]),
-    "SetMaxReloadTime": ("SetMaxReloadTime", "seconds", ["local {0} = math.floor(seconds * 1000 + 0.5)"]),
-    "setSFXoccupy": ("WaterState", "{0}", []),
+    "TargetCleared": ("TargetLost", "weapon", ["local {0} = weapon.index - 1"]),
+    "RockUnit": ("Rocked", "direction, {0}, {1}", ["{0}, {1} = RA({0}), RA({1})"]),
+    "HitByWeapon": ("Hit", "direction, {0}, {1}", ["{0}, {1} = RA({0}), RA({1})"]),
+    "SetMaxReloadTime": ("SetMaxReloadTime", "{0}", []),
+    "setSFXoccupy": ("SurfaceChanged", "{0}", []),
     "StartBuilding": ("StartBuilding", "{0}, {1}", ["{0}, {1} = RA({0}) % 65536, RA({1}) % 65536"]),
     "StopBuilding": ("StopBuilding", "", []),
-    "TakeDamage": ("Damaged", "health", ["local {0} = floor(health * 100 + 0.5)"]),
-    "BeginTransport": ("BeginTransport", "height", ["local {0} = floor(height * 163840 + 0.5)"]),
-    "EndTransport": ("EndTransport", "", []),
+    "TakeDamage": ("TakeDamage", "{0}", []),
+    "BeginTransport": ("StartTransport", "height", ["local {0} = floor(height * 163840 + 0.5)"]),
+    "EndTransport": ("StopTransport", "", []),
     "TransportPickup": ("Pickup", "{0}", []),
     "TransportDrop": ("Drop", "{0}, x_, z_", ["local {1} = x_ * 65536 + z_"]),      # COB's second word: the place, x in its high half
 }
 # The engine's queries beside the weapons': the Lua name, and what a parameter holds when the
 # script is asked (the engine's own answer, which stays where the script sets nothing).
-QUERIED = {"QueryNanoPiece": ("NanoFrom", 0), "QueryBuildInfo": ("BuildFrom", -1), "QueryTransport": ("CarryAt", -1),
-           "QueryLandingPad": ("LandingPads", -1)}
+QUERIED = {"QueryNanoPiece": ("NanoFrom", 0), "QueryBuildInfo": ("QueryBuildInfo", -1), "QueryTransport": ("QueryTransport", -1),
+           "QueryLandingPad": ("QueryLandingPad", -1)}
 # Lua has one function where the engine has several names: the functions written under their own
 # names, and the one that passes its call on.
 RATES = ["MoveRate1", "MoveRate2", "MoveRate3"]
 WEAPONS = ["Primary", "Secondary", "Tertiary"] + [f"Weapon{n}" for n in range(4, 17)]      # past the third: ExtraWeapons.cpp's names
 PRELUDE = '''-- Written by src/units/test/ingame/program.py from the same description as the .cob beside it.
-local script = TA.UnitScript{{}}
+local script = Game.UnitScript{{}}
 {pieces}
 local floor = math.floor
 local function A(u) return u * 360 / 65536 end              -- COB's angle to degrees
@@ -101,7 +102,7 @@ local function XP(flags)                                    -- COB's explode fla
 	return words
 end
 local function AT(self, unit, n)                            -- COB's attach: a piece by its number, below 0 out of sight
-	if n < 0 then return self:Attach(unit, PIECE[0], true) end
+	if n < 0 then return self:Attach(unit, "hidden") end
 	return self:Attach(unit, PIECE[n])
 end
 local function div(a, b)                                    -- COB's: toward zero
@@ -254,9 +255,9 @@ class Script:
         quoted = ", ".join(f'"{p}"' for p in self.real or self.pieces)
         pieces = "local PIECE = {}"                 # a model with no piece a script names
         if self.pieces and self.pieces[0].startswith("PIECE["):     # by their numbers: a function has room for 60 names of its file
-            pieces += f"\ndo\n\tlocal all = {{ TA.Pieces({quoted}) }}\n\tfor i = 1, #all do PIECE[i - 1] = all[i] end\nend"
+            pieces += f"\ndo\n\tlocal all = {{ Game.Pieces({quoted}) }}\n\tfor i = 1, #all do PIECE[i - 1] = all[i] end\nend"
         elif self.pieces:
-            pieces = f"local {', '.join(self.pieces)} = TA.Pieces({quoted})\n"
+            pieces = f"local {', '.join(self.pieces)} = Game.Pieces({quoted})\n"
             pieces += f"local PIECE = {{ [0] = {self.pieces[0]}{''.join(', ' + p for p in self.pieces[1:])} }}"
         text = PRELUDE.format(pieces=pieces)
         weapons = {}
@@ -274,14 +275,14 @@ class Script:
                 text += "end\n"
         mine = [f.name for f in self.functions]
         if any(r in mine for r in RATES):
-            text += "\nfunction script:MoveRate(n)\n"
+            text += "\nfunction script:PaceChanged(n)\n"
             for n, r in enumerate(RATES):
                 if r in mine:
                     text += f"\tif n == {n + 1} then return self:_{r}() end\n"
             text += "end\n"
         if "SetSpeed" in mine:              # the wind's two calls are one in Lua; an extractor gets the first alone
-            text += "\nfunction script:Metal(amount) return self:_SetSpeed(amount) end\n"
-            text += "function script:Wind(speed, heading)\n"
+            text += "\nfunction script:MetalChanged(amount) return self:_SetSpeed(amount) end\n"
+            text += "function script:WindChanged(speed, heading)\n"
             if "SetDirection" in mine:
                 text += "\tself:_SetDirection(RA(heading) % 65536)\n"
             text += "\treturn self:_SetSpeed(speed * 16)\nend\n"            # COB's word is the speed << 4 (0x437973)
@@ -331,11 +332,11 @@ class Script:
             if e[0] == "not":
                 return f"B({value(e[1])} == 0)"
             if e[0] == "rand":
-                return f"TA.Random({value(e[1])}, {value(e[2])})"
+                return f"Game.Random({value(e[1])}, {value(e[2])})"
             if e[0] == "health":
-                return "floor(self:Health() * 100 + 0.5)"
+                return "floor(self.health * 100 / self.maxHealth)"
             if e[0] == "buildleft":
-                return "floor(self:BuildLeft() * 100 + 0.5)"
+                return "floor((1 - self.progress) * 100 + 0.5)"
             if e[0] == "get":
                 return f"self:Get({', '.join(value(x) for x in e[1:])})"
             if e[0] == "~":
@@ -367,7 +368,7 @@ class Script:
             if result is None:
                 return f"return {value(e)}"
             if isinstance(result, list):
-                if name == "LandingPads":
+                if name == "QueryLandingPad":
                     return "return { " + ", ".join(f"PIECE[{r}]" for r in result) + " }"
                 return f"return PIECE[{result[0]}]"
             return f"return PIECE[{result}]" if name != "Killed" else f"return {result}"
@@ -390,7 +391,7 @@ class Script:
                 elif k in ("waitturn", "waitmove"):
                     lines.append(f'{pad}self:{"WaitTurn" if k == "waitturn" else "WaitMove"}({s[1]}, "{s[2]}")')
                 elif k == "sleep":
-                    lines.append(f"{pad}TA.Sleep({value(s[1])} / 1000)")
+                    lines.append(f"{pad}self:Sleep({value(s[1])} / 1000)")
                 elif k == "start":
                     lines.append(f"{pad}self:Start(self.{self._lua_name(s[1])}{''.join(', ' + value(a) for a in s[2])})")
                 elif k == "call":
@@ -420,7 +421,7 @@ class Script:
                     if isinstance(s[2], tuple) and s[2][0] == "numbered":     # the piece by a number worked out as the script runs
                         lines.append(f"{pad}AT(self, {s[1]}, {value(s[2][1])})")
                     else:
-                        lines.append(f"{pad}self:Attach({s[1]}, {self.pieces[0] + ', true' if s[2] is None else s[2]})")
+                        lines.append(f"{pad}self:Attach({s[1]}, {chr(34) + 'hidden' + chr(34) if s[2] is None else s[2]})")
                 elif k == "drop":
                     lines.append(f"{pad}self:Detach({s[1]})")
                 elif k == "set":

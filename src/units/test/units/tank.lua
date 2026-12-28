@@ -1,16 +1,18 @@
 -- A turret tank: what phase 1 is for.
-local script = TA.UnitScript{
+local script = Game.UnitScript{
 	weapons = {
-		{ turret = nil, flares = nil },     -- filled below, once the pieces are known
+		{ turret = nil },                   -- filled below, once the pieces are known
 	},
 }
 
-local base, turret, barrel, flare1, flare2 = TA.Pieces("base", "turret", "barrel", "flare1", "FLARE2")
+local base, turret, barrel, flare1, flare2 = Game.Pieces("base", "turret", "barrel", "flare1", "FLARE2")
 script.weapons[1].turret = turret
 script.weapons[1].barrel = barrel
-script.weapons[1].flares = { flare1, flare2 }
+script.AimFrom = turret
+script.FireFrom = { flare1, flare2 }       -- they take turns
+script.SweetSpot = base
 
-local helper = TA.Include("scripts/common/helper.lua")
+local helper = Game.Include("scripts/common/helper.lua")
 
 function script:Create()
 	self:Hide(flare1)
@@ -23,7 +25,7 @@ end
 function script:Idle(seven)
 	self.seven = seven
 	while true do
-		TA.Sleep(1)
+		self:Sleep(1)
 		self.idles = (self.idles or 0) + 1
 	end
 end
@@ -42,21 +44,18 @@ function script:Fire(weapon)
 	self.shots = self.shots + 1
 	self:Show(flare1)
 	self:Move(barrel, "z", -2.4, 500)
-	TA.Sleep(0.15)
+	self:Sleep(0.15)
 	self:Hide(flare1)
 	self:WaitMove(barrel, "z")
 	self:Move(barrel, "z", 0, 3)
 end
 
-function script:TargetCleared(weapon)
+function script:TargetLost(weapon)
 	self.cleared = weapon.index
 end
 
-function script:Rock(direction, x, z) self.rocked = direction; self.tilt = x * 1000 + z end
-function script:HitByWeapon(direction, x, z) self.hit = direction; self.tilt = self.tilt + x * 1000 + z end
-function script:SetMaxReloadTime(seconds) self.reload = seconds end
-
-function script:SweetSpot() return base end
+function script:Rocked(direction, x, z) self.rocked = direction; self.tilt = x * 1000 + z end
+function script:Hit(direction, x, z) self.hit = direction; self.tilt = self.tilt + x * 1000 + z end
 
 function script:Killed(severity)
 	self:Explode(barrel, { "fall", "smoke", "fire", bitmap = 1 })

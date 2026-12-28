@@ -11,8 +11,8 @@
 struct UnitStruct;
 struct _OFFSCREEN;
 
-// Drones (docs/lua-unit-scripts.md, Drones): units of the types a script names in script.drones,
-// built on the pieces of its unit, the mothership, and told what to do by it alone. A drone is a unit
+// Drones (docs/lua-unit-scripts.md, Drones): units built on the hardpoints of a unit, the
+// mothership, that hold "drone", and told what to do by it alone. A drone is a unit
 // of its player's like any other, moved and armed by the engine's own orders, which are given here,
 // on the machine that decides for the mothership.
 namespace LuaDrones

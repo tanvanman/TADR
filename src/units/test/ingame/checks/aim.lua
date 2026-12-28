@@ -7,9 +7,9 @@
 -- Eight weapons under one Aim, split by the script across three targets: the first weapon takes the
 -- first building, the second the second, and so on around. The unit file gives the unit its weapons;
 -- the script describes none.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local base, flare, turret, sleeve, barrel = TA.Pieces("base", "flare", "turret", "sleeve", "barrel")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local base, flare, turret, sleeve, barrel = Game.Pieces("base", "flare", "turret", "sleeve", "barrel")
 local N = 8
 
 local function byId(a, b) return a.id < b.id end
@@ -17,7 +17,7 @@ local function byId(a, b) return a.id < b.id end
 function script:Aim(weapon, heading, pitch)
 	self:Restart(weapon)
 	self.aims[weapon.index] = self.aims[weapon.index] + 1
-	TA.Sleep(0.1)
+	self:Sleep(0.1)
 	return true
 end
 
@@ -36,8 +36,8 @@ end
 function script:Create()
 	self.aims, self.shots, self.asked, self.from = {}, {}, {}, {}
 	for i = 1, N do self.aims[i], self.shots[i], self.asked[i] = 0, 0, 0 end
-	TA.Sleep(4)
-	local foes = self:Enemies(300)
+	self:Sleep(4)
+	local foes = Game.Units{ owner = "enemy", near = self, within = 300 }
 	table.sort(foes, byId)
 	check.eq("the unit has eight weapons", #self.weapons, N)
 	check.eq("three targets in reach", #foes, 3)
@@ -50,7 +50,7 @@ function script:Create()
 		fired = fired + (self.shots[i] >= 2 and 1 or 0)
 		from = from + (self.from[i] and 1 or 0)
 		local want = (i - 1) % 3 + 1
-		if w:Target() == foes[want] then split, on[want] = split + 1, on[want] + 1 end
+		if w.target == foes[want] then split, on[want] = split + 1, on[want] + 1 end
 	end
 	check.eq("each is the unit file's weapon, with its number", named, N)
 	check.eq("ChooseTarget was asked for each", asked, N)

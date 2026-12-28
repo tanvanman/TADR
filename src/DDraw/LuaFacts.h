@@ -13,10 +13,10 @@ struct UnitDefStruct;
 
 namespace LuaFacts
 {
-	// Everyone who plays or has played; how many. A player's economy is there for the viewed
-	// player and its allies only.
-	int Players(LcPlayer* out, int most);
-	bool Player(int slot, LcPlayer* out);           // slot: 0..9
+	// Everyone who plays or has played; how many. A player's relation is to the viewed player, 0..9
+	// (-1: the one whose sight the screen has), and its economy is there for that one and its allies only.
+	int Players(LcPlayer* out, int most, int viewed = -1);
+	bool Player(int slot, LcPlayer* out, int viewed = -1);      // slot: 0..9
 
 	// What `viewer` is shown of the unit; false for one it does not see.
 	bool Unit(UnitStruct* unit, PlayerStruct* viewer, LcUnit* out);

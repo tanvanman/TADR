@@ -1,31 +1,38 @@
 -- A unit with hardpoints as a script meets them (host_test.c, Hull). The test starts its steps
 -- under names the engine has: Activate, Deactivate, StartMoving.
-local script = TA.UnitScript{}
-local base, pad1, pad2, nano, link = TA.Pieces("base", "pad1", "pad2", "nano", "link")
-script.hardpoints = { pad2 = "tank", [link] = { "tank", "plane" }, pad1 = "plane" }
+local script = Game.UnitScript{}
+local base, pad1, pad2, nano, link = Game.Pieces("base", "pad1", "pad2", "nano", "link")
+script.hardpoints = {
+	pad2 = { holds = "extension", takes = "tank" },
+	[link] = { holds = "extension", takes = { "tank", "plane" } },
+	pad1 = { holds = "extension", takes = "plane" },
+}
 
 function script:Create()
-	print("none", next(self:Extensions()), self:Extension("pad1"))
-	print("bad", pcall(self.Extension, self, "nano"))
-	print("badpiece", pcall(self.Extension, self, base))
-	print("refused", self:BuildExtension("tank", "pad1"))
-	local job, why = self:BuildExtension("tank", "Pad2")
-	print("job", job.unit, job.hardpoint, job.piece == pad2, why)
-	print("under", self:Extension("pad2"), self:Extension(pad2) == job.unit, job.unit.role, job.unit.weapons)
-	print("taken", self:BuildExtension("tank", pad2))
-	self.first = job.unit
+	print("none", #Game.Units{ host = self }, self:UnitOn("pad1") == nil, self:UnitOn(nano) == nil)
+	print("bad", pcall(self.Build, self, "tank", "nano"))
+	print("badpiece", pcall(self.Build, self, "tank", base))
+	print("badname", pcall(self.UnitOn, self, "wing"))
+	print("refused", self:Build("tank", "pad1"))
+	print("nowhere", self:Build("boat"))
+	local unit, why = self:Build("tank")
+	print("unit", unit, unit.hardpoint, unit.role, unit.progress, unit.host == self, why)
+	print("under", self:UnitOn("Pad2") == unit, self:UnitOn(pad2) == unit, unit.weapons)
+	print("taken", self:Build("tank", pad2))
+	self.first = unit
 end
 
-function script:ExtensionBuilt(hardpoint, unit)
-	print("built", hardpoint, unit, unit.role, self:Extensions()[hardpoint] == unit)
-	print("release", self:Release(unit))
+function script:UnitFinished(unit, hardpoint)
+	print("built", hardpoint, unit, unit.role, unit.progress, Game.Units{ host = self, role = "extension" }[1] == unit)
 	print("detach", self:Detach(unit))
+	print("detachat", self:Detach(unit, 100, 100))
 	local weapons = unit.weapons
-	print("weapons", weapons and weapons[1].name, weapons and weapons[1]:SetTarget(TA.Unit(9)))
+	print("weapons", weapons and weapons[1].name, weapons and weapons[1]:SetTarget(Game.Unit(9)))
 end
 
-function script:ExtensionLost(hardpoint, name) print("lost", hardpoint, name) end
-function script:Message(name, from, ...) print("heard", name, from, ...) end
+function script:UnitLost(unit, hardpoint) print("lost", hardpoint, unit.name) end
+function script:UnitBegun(unit, hardpoint) print("begun", hardpoint) end
+function script:Message(from, name, ...) print("heard", name, from, ...) end
 
 -- Each call answers another way, in this order.
 function script:ChooseHardpoint(name)
@@ -41,13 +48,13 @@ function script:ChooseHardpoint(name)
 end
 
 function script:Activate()
-	print("remove", self:RemoveExtension("pad2"))
-	print("again", self:RemoveExtension(pad2))
+	print("remove", self:Remove(self.first))
+	print("again", self:Remove(self.first))
 end
 
 function script:Deactivate()
-	print("copy", self:BuildExtension("tank", "pad2"))
-	print("copyremove", self:RemoveExtension("link"))
+	print("copy", self:Build("tank", "pad2"))
+	print("copyremove", self:Remove(self.first))
 end
 
 return script

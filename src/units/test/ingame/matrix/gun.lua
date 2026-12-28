@@ -1,20 +1,20 @@
 -- The turret of the matrix. It tells its host of every hit it takes. It never shoots, but where the
 -- weapon is a paralyser: there it shoots at the ground without a pause, until it is paralysed.
-local script = TA.UnitScript{}
-local flare, turret = TA.Pieces("flare", "turret")
+local script = Game.UnitScript{}
+local flare, turret = Game.Pieces("flare", "turret")
 
 local function tell(self, what)
-	local host = self:Host()
+	local host = self.host
 	if host then self:Send(host, what) end
 end
 
-function script:HitByWeapon() tell(self, "hit") end
+function script:Hit() tell(self, "hit") end
 
 function script:Mounted()
 	while "@WHAT@" == "paralyser" do
-		local x, _, z = self:Position()
+		local x, z = self.x, self.z
 		self.weapons[1]:SetTarget(x - 100, z)
-		TA.Sleep(0.5)
+		self:Sleep(0.5)
 	end
 end
 

@@ -81,6 +81,23 @@ function script:CanFire(weapon) return true end
 """
 
 
+# Scripts of COB alone for a check's other types (`-- part: JAMMED CORLLT cob:jammed`, checks/lib.lua):
+# what a message of a Lua script's starts in a unit with no Lua. The pieces by their numbers.
+def parts(name, p):
+    """The functions of the script, for a unit whose pieces are p."""
+    if name == "shield":        # COB values 20 (armored) and 6 (busy), which a script reads in the unit's fields
+        return [("Create", [], [mark(p[0], 1)]),
+                ("Msg_shield", ["yes", "n"], [("setvalue", 20, "yes"), ("setvalue", 6, ("==", "n", 3))])]
+    if name == "jammed":        # a tower whose weapon is not ready while it is jammed: it waits in its aim, for the
+        # engine asks a weapon that answered 0 no second time while its target stands still (docs/engine-map/cob.md)
+        return [("Create", [], [("set", "jam", 0)]),
+                ("Msg_jam", ["yes"], [("set", "jam", "yes")]),
+                ("AimPrimary", ["heading", "pitch"], [("signal", 2), ("mask", 2), ("turn", p[-1], "y", "heading", None), ("while", "jam", [("sleep", 100)]), ("return", 1)]),
+                ("AimFromPrimary", ["piecenum"], [("set", "piecenum", len(p) - 1)]),
+                ("QueryPrimary", ["piecenum"], [("set", "piecenum", 1)])]
+    raise KeyError(f"no part {name}")
+
+
 def mark(piece, n):
     """A change the trace shows at the tick it happens: the piece turned at once to n."""
     return ("turn", piece, "x", n, None)
@@ -558,12 +575,14 @@ STOCK = [
 ]
 
 
-# A plant whose Lua twin builds on a piece by its own queue (script:ChooseBay), where the COB one
+# A plant whose Lua twin builds on a piece by its own queue (script:ChooseHardpoint), where the COB one
 # has the engine's factory order: the same script otherwise, so the same calls in the same order.
-# With no BuildDone, the finished unit is set down as a plant's is.
+# With no UnitFinished, the finished unit is set down as a plant's is.
 BAY = """
-function script:ChooseBay(name)
-	if self:BuildStance() then return script.BuildFrom(self) end    -- as the engine's order waits for the yard to open, and asks for the pad
+local PAD = script.QueryBuildInfo({})
+script.hardpoints = { [PAD] = { holds = "build" } }
+function script:ChooseHardpoint(name)
+	if self.buildStance then return PAD end    -- as the engine's order waits for the yard to open, and asks for the pad
 end
 """
 BAYS = [

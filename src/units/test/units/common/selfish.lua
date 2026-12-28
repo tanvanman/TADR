@@ -1,2 +1,2 @@
 -- includes itself
-return TA.Include("scripts/common/selfish.lua")
+return Game.Include("scripts/common/selfish.lua")

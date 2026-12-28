@@ -9,28 +9,28 @@
 -- seconds: 45
 -- What becomes of the drones of a mothership that is destroyed: as the script says nothing else, the one that is out dies too.
 -- One aboard dies with her either way. All hold their fire: the drones would shoot the tower first.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local turret1 = TA.Pieces("turret1")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+script.hardpoints = { turret1 = { holds = "build" } }
+local turret1 = Game.Pieces("turret1")
 
-local function birds(self) return self:Units({ name = "@BIRD@", near = 700 }) end
+local function birds(self) return Game.Units{ name = "@BIRD@", near = self, within = 700 } end
 
 -- On the tower's side, so that its shots do not end in this unit.
-function script:BuildDone(job)
-	local x, _, z = self:Position()
-	self:Release(job.unit, x + 76, z - 44)
+function script:UnitFinished(nest)
+	local x, z = self.x, self.z
+	self:Detach(nest, x + 76, z - 44)
 end
 
 function script:Create()
-	local job, why = self:Build("@NEST@", turret1)
-	check.ok("she is begun", job, why)
-	local nest = job.unit
-	TA.WaitUntil(function() return #self:Jobs() == 0 end, 10)
-	check.ok("and set down", TA.WaitUntil(function() return #self:Carried() == 0 end, 2))
-	check.ok("she has two drones", TA.WaitUntil(function() return #birds(self) == 2 end, 10), #birds(self))
-	check.eq("which are not this unit's", #self:Drones(), 0)
-	check.ok("she is destroyed", TA.WaitUntil(function() return not nest.health end, 30))
-	TA.Sleep(3)
+	local nest, why = self:Build("@NEST@", turret1)
+	check.ok("she is begun", nest, why)
+	self:WaitUntil(function() return #check.builds(self) == 0 end, 10)
+	check.ok("and set down", self:WaitUntil(function() return #Game.Units{ host = self } == 0 end, 2))
+	check.ok("she has two drones", self:WaitUntil(function() return #birds(self) == 2 end, 10), #birds(self))
+	check.eq("which are not this unit's", #Game.Units{ host = self, role = "drone" }, 0)
+	check.ok("she is destroyed", self:WaitUntil(function() return not nest.health end, 30))
+	self:Sleep(3)
 	check.eq("drones left", #birds(self), 0)
 	check.done()
 end

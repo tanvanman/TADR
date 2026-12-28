@@ -2,15 +2,15 @@
 `+units reload` in the chat after each change, as someone writing a script would.
 
 The type's .cob turns the turret to COB_MARK in Create, so the trace shows which script the unit
-ran. Each later version of the Lua file says what it did in the game's log (TA.Log), and a step
+ran. Each later version of the Lua file says what it did in the game's log (Game.Log), and a step
 passes when the log holds every line it expects and none it forbids.
 """
 TYPE = "ZR00"
 BASE = "ARMSTUMP"
 COB_MARK = 1111                 # the turret's turn about y, in COB's units, when the .cob's Create ran
 
-HEAD = '''local script = TA.UnitScript{}
-local base, flare, turret, barrel = TA.Pieces("base", "flare", "turret", "barrel")
+HEAD = '''local script = Game.UnitScript{}
+local base, flare, turret, barrel = Game.Pieces("base", "flare", "turret", "barrel")
 '''
 
 # What is there when the program starts: it does not compile, so the type's units run the .cob.
@@ -33,12 +33,12 @@ STEPS = [
 function script:Create()
 	self.kept = 42
 	self.beats = 0
-	TA.Log("STEP two Create")
+	Game.Log("STEP two Create")
 	self:Start(self.Beat)
 end
 function script:Beat()
 	while true do
-		TA.Sleep(0.5)
+		self:Sleep(0.5)
 		self.beats = self.beats + 1
 	end
 end
@@ -46,17 +46,17 @@ end
         "expect": [r"STEP two Create$"],
     },
     {
-        "name": "a reload with script:Reload keeps what the unit held in self, and its Create is not run again",
+        "name": "a reload with script:Reloaded keeps what the unit held in self, and its Create is not run again",
         "lua": HEAD + '''
-function script:Create() TA.Log("STEP three Create") end
-function script:Reload()
-	TA.Log("STEP three Reload kept " .. tostring(self.kept) .. " threads " .. (self.beats and "counted" or "lost"))
+function script:Create() Game.Log("STEP three Create") end
+function script:Reloaded()
+	Game.Log("STEP three Reload kept " .. tostring(self.kept) .. " threads " .. (self.beats and "counted" or "lost"))
 	self:Start(self.Beat)
 end
 function script:Beat()
 	for beat = 1, 1000 do
-		TA.Sleep(0.5)
-		TA.Log("STEP three beat " .. beat)
+		self:Sleep(0.5)
+		Game.Log("STEP three beat " .. beat)
 	end
 end
 ''',
@@ -66,21 +66,21 @@ end
     {
         "name": "an error in the new file's thread is logged and the unit's other threads go on",
         "lua": HEAD + '''
-function script:Reload()
+function script:Reloaded()
 	self:Start(self.Faulty)
 	self:Start(self.Beat)
 end
 function script:Faulty()
-	TA.Sleep(0.2)
+	self:Sleep(0.2)
 	local nothing
-	TA.Log("STEP four before")
+	Game.Log("STEP four before")
 	nothing.field = 1
-	TA.Log("STEP four after")
+	Game.Log("STEP four after")
 end
 function script:Beat()
 	for beat = 1, 1000 do
-		TA.Sleep(0.5)
-		TA.Log("STEP four beat " .. beat)
+		self:Sleep(0.5)
+		Game.Log("STEP four beat " .. beat)
 	end
 end
 ''',
@@ -91,8 +91,8 @@ end
     {
         "name": "a reload of a file that does not compile changes nothing: the units go on as they were",
         "lua": HEAD + '''
-function script:Reload()
-	TA.Log("STEP five Reload"
+function script:Reloaded()
+	Game.Log("STEP five Reload"
 end
 ''',
         "expect": [rf"^{TYPE}: .*{TYPE}\.lua:\d+:", r"STEP four beat \d+$"],
@@ -100,10 +100,10 @@ end
         "beats_after_error": r"STEP four beat \d+$",
     },
     {
-        "name": "a reload without script:Reload starts the unit again at Create, with an empty self",
+        "name": "a reload without script:Reloaded starts the unit again at Create, with an empty self",
         "lua": HEAD + '''
 function script:Create()
-	TA.Log("STEP six Create kept " .. tostring(self.kept))
+	Game.Log("STEP six Create kept " .. tostring(self.kept))
 end
 ''',
         "expect": [r"STEP six Create kept nil$"],

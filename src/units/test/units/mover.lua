@@ -1,12 +1,12 @@
 -- What a script knows and sets of how its unit moves (host_test.c, Mover). The test starts its
 -- steps under names the engine has: Activate, Deactivate, StartMoving.
-local script = TA.UnitScript{}
+local script = Game.UnitScript{}
 
-function script:Create() print("layer", self:Layer(), self:Flying()) end
+function script:Create() print("layer", self.layer) end
 
 function script:Activate()
-	print("layer", self:Layer(), self:Flying())
-	if self:Layer() ~= "carried" then return end
+	print("layer", self.layer)
+	if self.layer ~= "carried" then return end
 	print("limits", self:SetSpeedLimit(0.5), self:SetTurnLimit(0.25), self:SetAltitude(40))
 	print("lifted", self:SetSpeedLimit())
 	print("bar", self:SetHealthBar(false), self:SetHealthBar(true))

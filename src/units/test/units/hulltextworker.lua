@@ -1,3 +1,3 @@
-local script = TA.UnitScript{}
+local script = Game.UnitScript{}
 script.hardpoints = "pad1"
 return script

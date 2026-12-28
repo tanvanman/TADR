@@ -441,7 +441,7 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
                     if m:
                         left[where, m.group(1)] = tuple(map(int, m.groups()[1:]))
             if f"{SHOTAT}: copy at {unit}: another machine decides for this unit" not in logs[other]:
-                why.append(f"the {other}'s copy did not refuse SetExtension")
+                why.append(f"the {other}'s copy did not refuse SetTargetable")
             for where in (who, other):
                 part, was, on = (left.get((where, when)) for when in ("part", "set", "targetable"))
                 if not (part and was and on):
@@ -451,10 +451,10 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
                 # message that finishes it says nothing of it. The turret's is read where it is known.
                 mine = where == who
                 if (mine and part[0] != part[1]) or part[2] >= part[3]:
-                    why.append(f"on the {where}, before SetExtension, the turret has {part[0]} of {part[1]} and the hull {part[2]} of {part[3]}")
+                    why.append(f"on the {where}, before SetTargetable, the turret has {part[0]} of {part[1]} and the hull {part[2]} of {part[3]}")
                 if (mine and on[0] >= was[0]) or on[2] < was[2]:
                     why.append(f"on the {where}, after it, the turret went from {was[0]} to {on[0]} and the hull from {was[2]} to {on[2]}")
-            results.append((f"the {other}'s tower shoots the turret of the {who}'s hull: the hull is hurt, and once SetExtension says so the turret "
+            results.append((f"the {other}'s tower shoots the turret of the {who}'s hull: the hull is hurt, and once SetTargetable says so the turret "
                             f"alone, and the hull is as whole on both machines", not why, why))
         # ---- the mothership and her drone
         for who, other in (("host", "joiner"), ("joiner", "host")):
@@ -485,7 +485,7 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
             want = {who: [f"builds at {unit}, mine true: true", f"starts building at {unit}, mine true", f"started at {unit}, mine true: unit {built} {BUILT}",
                           f"done at {unit}, mine true: unit {built}, built 1", f"stops building at {unit}, mine true", f"release at {unit}, mine true: true"],
                     other: [f"builds at {unit}, mine false: false", f"starts building at {unit}, mine false", f"started at {unit}, mine false: unit {built} {BUILT}",
-                            f"copy at {unit}, mine false: nil {refusal} | false {refusal} | false {refusal}",
+                            f"copy at {unit}, mine false: false {refusal} | false {refusal} | false {refusal}",
                             f"done at {unit}, mine false: unit {built}, built 1", f"stops building at {unit}, mine false",
                             f"release at {unit}, mine false: false {refusal}"]}
             why = [f"the {where} did not log `{line}`" for where in (who, other) for line in want[where] if line not in told[where]]

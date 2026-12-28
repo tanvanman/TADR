@@ -1,6 +1,6 @@
-local script = TA.UnitScript{}
-local a, b, c, d = TA.Pieces("a", "b", "c", "d")
-local list = TA.PieceList("p%d", 3)
+local script = Game.UnitScript{}
+local a, b, c, d = Game.Pieces("a", "b", "c", "d")
+local list = Game.PieceList("p%d", 3)
 function script:Create()
 	self:Turn(a, "y", 90, { time = 0.5 })
 	self:Move(b, "x", 12, { time = 1, ease = "inout" })
@@ -16,17 +16,17 @@ function script:Create()
 end
 function script:Waiter()
 	self:WaitTurn(a)
-	self.aDone = TA.GameTime()
+	self.aDone = Game.time
 	self:WaitMove(b, "x")
-	self.bDone = TA.GameTime()
-	local ok = TA.WaitUntil(function() return not self:Turning(c) end, 10)
-	self.cDone = TA.GameTime()
+	self.bDone = Game.time
+	local ok = self:WaitUntil(function() return not self:IsTurning(c) end, 10)
+	self.cDone = Game.time
 	self.untilSaid = ok
-	self.timedOut = TA.WaitUntil(function() return false end, 0.5)
+	self.timedOut = self:WaitUntil(function() return false end, 0.5)
 	self.stopped = true
 	self:StopSpin(list[1], "y")
 	self:StopSpin(list[2], "y", 6)
 end
 function script:Activate()
-	print("timed", self.aDone, self.bDone, self.cDone, self.untilSaid, self.timedOut, math.floor(self.angle + 0.5), self:Turning(list[2]), tostring(a), self.offset, self:PieceOffset(list[3], "x"))
+	print("timed", self.aDone, self.bDone, self.cDone, self.untilSaid, self.timedOut, math.floor(self.angle + 0.5), self:IsTurning(list[2]), tostring(a), self.offset, self:PieceOffset(list[3], "x"))
 end

@@ -60,7 +60,7 @@ struct LuaUnits::Unit
 	int jobCount;
 	Queued queue[UG_JOBS];
 	int queueCount;
-	int askAt;                  // the game tick from which script:ChooseBay is asked again for the queue's first
+	int askAt;                  // the game tick from which script:ChooseHardpoint is asked again for the queue's first
 	int refused;                // the type whose refusal by the game was last said
 	bool building, switchedOn;  // the unit's building bit and its on bit, as this module last set them
 	bool stance;                // its build stance when the queue was last looked at
@@ -95,7 +95,7 @@ namespace
 
 	char s_folder[64];              // of the units' scripts, with its backslash: where the last .cob was read
 	uint16_t s_builtBy[UG_UNIT_IDS];    // unit number -> the number of the Lua unit it was built on a piece of; 0: none
-	BYTE s_noBar[UG_UNIT_IDS];          // unit number -> no health bar is drawn (self:SetHealthBar, self:SetExtension)
+	BYTE s_noBar[UG_UNIT_IDS];          // unit number -> no health bar is drawn (SetHealthBar)
 	int s_kinds;                    // made and not dropped
 
 	void UG Log(const char* line)
@@ -268,12 +268,20 @@ namespace
 		return n;
 	}
 
+	void Why(char* why, const char* format, ...);
+	Unit* LuaOf(const UnitStruct* unit);
+	bool Unfinished(const UnitStruct* unit);
+	double Apart(const UnitStruct* a, const UnitStruct* b);
+
 	// As OP_ATTACH and OP_DROP make them (CobVm.cpp): the carried unit keeps the piece as a signed
 	// byte, -1 for out of sight, and reads the carrier's model at it every tick with no bound.
-	int UG Attach(void* u, int other, int piece)
+	int UG Attach(void* u, int other, int piece, char* why)
 	{
-		if (Of(u)->leaving || !UnitAt(other) || piece < -1 || piece > 126 || (piece >= 0 && !HasPiece(u, piece)))
+		const UnitStruct* cargo = UnitAt(other);
+		if (Of(u)->leaving || !cargo || piece < -1 || piece > 126 || (piece >= 0 && !HasPiece(u, piece)))
 			return 0;
+		if (!cargo->UnitType->bmcode)
+			return Why(why, "%.31s does not move: the game carries no building", cargo->UnitType->UnitName), 0;
 		CobInterpreter::Effect(Of(u)->cob, CobVm::VT_ATTACH, other, piece, 0);
 		return 1;
 	}
@@ -298,10 +306,10 @@ namespace
 		return owner && (owner->My_PlayerType == Player_LocalHuman || owner->My_PlayerType == Player_LocalAI);
 	}
 
-	int UG Owner(void* u, LcPlayer* out)
+	int UG Player(void* u, int id, LcPlayer* out)
 	{
 		const UnitStruct* unit = UnitOf(u);
-		return unit && unit->cOwnerID < 10 && LuaFacts::Player(unit->cOwnerID, out);
+		return unit && unit->cOwnerID < 10 && LuaFacts::Player(id ? id - 1 : unit->cOwnerID, out, unit->cOwnerID);
 	}
 
 	void PlaceOf(const UnitStruct* unit, int raw[3])
@@ -311,9 +319,10 @@ namespace
 		raw[2] = unit->YPos << 16 | unit->YPos__;
 	}
 
-	// The unit's place, heading and velocity; of another unit, its place, when the unit's owner sees
-	// it. The velocity is what the place changed by in the last tick (LuaUnits::Tick), whatever
-	// moved the unit: its own drive, a transport, a blast.
+	// The unit's place, heading and velocity; of another unit, when the unit's owner sees it. The
+	// velocity is what the place changed by in the last tick (LuaUnits::Tick), whatever moved the
+	// unit: its own drive, a transport, a blast. Of a unit without a Lua script it is what its mover
+	// goes at (+0x08, 65536 a map pixel, a tick), or its carrier's.
 	int UG Place(void* u, int other, double xyz[3], double* heading, double velocity[3])
 	{
 		const UnitStruct* unit = UnitOf(u);
@@ -322,21 +331,23 @@ namespace
 		{
 			UnitStruct* seen = UnitAt(other);
 			PlayerStruct* owner = OwnerOf(unit);
-			if (!seen || !owner || !CheckUnitInPlayerLOS(owner, seen))
+			if (!seen || !owner || (seen->cOwnerID != unit->cOwnerID && !CheckUnitInPlayerLOS(owner, seen)))
 				return 0;
 			unit = seen;
 		}
 		if (!unit)
 			return 0;
 		PlaceOf(unit, raw);
+		const UnitStruct* goes = unit->TransporterUnit_p && !LuaOf(unit) ? unit->TransporterUnit_p : unit;
+		const Unit* counted = LuaOf(goes);
 		for (int i = 0; i < 3; i++)
 		{
 			xyz[i] = raw[i] / 65536.0;
 			if (velocity)
-				velocity[i] = other ? 0 : Of(u)->moved[i] / 65536.0 * 30;
+				velocity[i] = (counted ? counted->moved[i] : goes->Mover ? goes->Mover->Velocity[i] : 0) / 65536.0 * 30;
 		}
 		if (heading)
-		{   // 0 towards +z and 90 towards +x, as TA.Angle counts: the engine's word is half a turn on
+		{   // 0 towards +z and 90 towards +x, as unit:AngleTo counts: the engine's word is half a turn on
 			// from that (a unit as it is made faces +z with 0x8000; one that goes towards +x and +z
 			// alike has 0xA059) [MEASURED 2026-12-22, checks/reads.lua]
 			*heading = (short)(unit->Turn.Y - 0x8000) * 360.0 / 65536.0;
@@ -365,15 +376,23 @@ namespace
 
 	int UG Other(void* u, int id, LcUnit* out)
 	{
-		UnitStruct* seen = UnitAt(id);
+		UnitStruct* seen = id ? UnitAt(id) : UnitOf(u);
 		return seen && LuaFacts::Unit(seen, OwnerOf(UnitOf(u)), out);
+	}
+	int UG GetOf(int other, int id, int* value)
+	{
+		const UnitStruct* unit = UnitAt(other);
+		if (!unit || !unit->UnkPTR2)
+			return 0;
+		*value = CobInterpreter::Get(unit->UnkPTR2, id, 0, 0, 0, 0);
+		return 1;
 	}
 
 	double UG WaterLevel() { return (*TAmainStruct_PtrPtr)->SeaLevel; }
 
-	int UG Aboard(void* u, int other, int* piece, int* flies)
+	int UG Aboard(int host, int other, int* piece, int* flies)
 	{
-		const UnitStruct* unit = UnitOf(u);
+		const UnitStruct* unit = UnitAt(host);
 		const UnitStruct* carried = UnitAt(other);
 		if (!unit || !carried || carried->TransporterUnit_p != unit)
 			return 0;
@@ -390,7 +409,7 @@ namespace
 		reinterpret_cast<DoneFn>(Slot(object, 0))(object, value);
 	}
 
-	// ---- the units of one player, and what they tell each other (host.h) ----
+	// ---- units by a filter, and what they tell each other (host.h) ----
 
 	int UG PlayerOf(int id)
 	{
@@ -436,54 +455,96 @@ namespace
 		return { NULL, 0 };
 	}
 
-	// All of the filter but its category.
-	bool PassesFilter(const UnitStruct* from, const UnitStruct* other, const UgFilter* f)
+	// What a player's units are to another player: an ally is one the first counts as one, as its
+	// units' own fire goes by.
+	int OwnerBit(int mine, int theirs)
 	{
-		if (!other || other->cOwnerID != from->cOwnerID || !other->UnitType)
+		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		if (theirs >= 10)
+			return 0;
+		return mine == theirs ? UG_OWNER_ME : ta->Players[mine].AllyFlagAry[(BYTE)ta->Players[theirs].PlayerAryIndex] ? UG_OWNER_ALLY : UG_OWNER_ENEMY;
+	}
+
+	// All of the filter but its category. near_: the unit it measures from, if it does.
+	bool PassesFilter(const UnitStruct* from, const UnitStruct* other, const UgFilter* f, const UnitStruct* near_)
+	{
+		if (!other || !other->UnitType || !(OwnerBit(from->cOwnerID, other->cOwnerID) & (f->owners ? f->owners : UG_OWNER_ME)))
 			return false;
 		if (f->name[0] && _strnicmp(f->name, other->UnitType->UnitName, sizeof other->UnitType->UnitName))
 			return false;
 		if (f->builtBy && s_builtBy[(uint16_t)other->UnitInGameIndex] != f->builtBy)
 			return false;
-		if (f->within >= 0)
-		{
-			int a[3], b[3];
-			PlaceOf(from, a);
-			PlaceOf(other, b);
-			const double dx = ((double)a[0] - b[0]) / 65536.0, dz = ((double)a[2] - b[2]) / 65536.0;
-			if (dx * dx + dz * dz > (double)f->within * f->within)
-				return false;
-		}
-		return true;
+		return f->within < 0 || (near_ && Apart(near_, other) <= (double)f->within * f->within);
 	}
 
 	int UG Passes(int from, int other, const UgFilter* f)
 	{
 		const UnitStruct* unit = UnitAt(from);
 		const UnitStruct* asked = UnitAt(other);
-		return unit && unit->cOwnerID < 10 && PassesFilter(unit, asked, f) && (!f->category[0] || CategoryNamed(f->category).Has(asked->UnitType));
+		return unit && unit->cOwnerID < 10 && PassesFilter(unit, asked, f, UnitAt(f->near_)) && (!f->category[0] || CategoryNamed(f->category).Has(asked->UnitType));
 	}
 
 	int UG Units(int from, const UgFilter* f, int* ids, int room)
 	{
+		struct Found { int id; double far2; };
+		static std::vector<Found> found;
+		const UnitStruct* unit = UnitAt(from);
+		const UnitStruct* near_ = UnitAt(f->near_);
+		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		if (!unit || unit->cOwnerID >= 10 || (f->near_ && !near_))
+			return 0;
+		const Category category = f->category[0] ? CategoryNamed(f->category) : Category();
+		found.clear();
+		for (int p = 0; p < 10; p++)
+		{
+			const int is = OwnerBit(unit->cOwnerID, p);
+			if (!(is & (f->owners ? f->owners : UG_OWNER_ME)))
+				continue;
+			int first, last;
+			StretchOf(ta->Players[p], &first, &last);
+			for (int id = first; id <= last; id++)
+			{
+				UnitStruct* other = UnitAt(id);
+				if (!other || other->cOwnerID != p || !PassesFilter(unit, other, f, near_) || (f->category[0] && !category.Has(other->UnitType)))
+					continue;
+				if (is == UG_OWNER_ENEMY && !CheckUnitInPlayerLOS(&ta->Players[unit->cOwnerID], other))
+					continue;
+				found.push_back({ id, near_ ? Apart(near_, other) : 0 });
+			}
+		}
+		std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.far2 < b.far2 || (a.far2 == b.far2 && a.id < b.id); });
+		for (int i = 0; i < (int)found.size() && i < room; i++)
+			ids[i] = found[i].id;
+		return (int)found.size();
+	}
+
+	// A message for units with a COB script, whose function Msg_NAME it starts, as the engine starts
+	// theirs. A Lua unit's own go through the host.
+	void UG Tell(int from, int to, const UgFilter* f, const char* name, const int* values, int count)
+	{
+		typedef int (__thiscall *StartFn)(void* cob, const char* name, void* callback, int now, int argc, int a0, int a1, int a2, int a3);
+		typedef int (__thiscall *IndexFn)(void* cob, const char* name);
+		const StartFn StartNamed = reinterpret_cast<StartFn>(0x004B0A70u);
+		const IndexFn IndexOf = reinterpret_cast<IndexFn>(0x004B07C0u);         // -1: the script has none of that name
 		const UnitStruct* unit = UnitAt(from);
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		int n = 0;
+		char function[48];
+		_snprintf_s(function, _TRUNCATE, "Msg_%s", name);
+		int a[4] = { 0, 0, 0, 0 };
+		for (int i = 0; i < count && i < 4; i++)
+			a[i] = values[i];
+		const Category category = f && f->category[0] ? CategoryNamed(f->category) : Category();
+		const UnitStruct* near_ = f ? UnitAt(f->near_) : NULL;
 		if (!unit || unit->cOwnerID >= 10)
-			return 0;
-		int first, last;
-		StretchOf(ta->Players[unit->cOwnerID], &first, &last);
-		const Category category = f->category[0] ? CategoryNamed(f->category) : Category();
-		for (int id = first; id <= last; id++)
+			return;
+		for (int id = to ? to : 1, last = to ? to : (int)ta->UnitArraySlots - 1; id <= last; id++)
 		{
 			const UnitStruct* other = UnitAt(id);
-			if (!PassesFilter(unit, other, f) || (f->category[0] && !category.Has(other->UnitType)))
+			if (!other || !other->UnkPTR2 || LuaOf(other) || Unfinished(other) || (f && (!PassesFilter(unit, other, f, near_) || (f->category[0] && !category.Has(other->UnitType)))))
 				continue;
-			if (n < room)
-				ids[n] = id;
-			n++;
+			if (IndexOf(other->UnkPTR2, function) >= 0)
+				StartNamed(other->UnkPTR2, function, NULL, 0, count < 4 ? count : 4, a[0], a[1], a[2], a[3]);
 		}
-		return n;
 	}
 
 	// One message of the host's in the engine's chat messages, which TADR's others ride too
@@ -907,12 +968,12 @@ namespace
 
 	bool Unfinished(const UnitStruct* unit) { return unit->Nanoframe != 0.0f; }
 
-	bool OnHardpoint(const UnitStruct* unit);
+	bool FightsAboard(const UnitStruct* unit);
 
 	// The engine keeps such a unit from shooting by leaving its weapons out of the weapon scan alone
 	// (a frame at 0x408A0F, a carried unit at 0x402FFE, but for one an air base carries: 0x48AD19): its
 	// weapon loop (0x49E1A0) shoots at whatever target a slot has. So a slot gets none of the script's
-	// meanwhile, and does not go back to the scan. An extension is as silent as its host (Extensions).
+	// meanwhile, and does not go back to the scan. One that fights aboard is as silent as its host (Extensions).
 	bool Silent(const UnitStruct* unit)
 	{
 		const UnitStruct* carrier = unit->TransporterUnit_p;
@@ -920,7 +981,7 @@ namespace
 			return true;
 		if (!carrier)
 			return false;
-		return OnHardpoint(unit) ? Paralysed(carrier) : !(carrier->UnitType && (carrier->UnitType->UnitTypeMask_0 & isairbase));
+		return FightsAboard(unit) ? Paralysed(carrier) : !(carrier->UnitType && (carrier->UnitType->UnitTypeMask_0 & isairbase));
 	}
 
 	int UG WeaponPrefer(void* u, int slot, int other, const double* xz)
@@ -982,12 +1043,6 @@ namespace
 		Of(u)->quiet[i] = 0;
 		Of(u)->spot[i].set = false;
 		Untarget(unit, i);
-	}
-
-	int UG Enemies(void* u, int range, int* ids, int room)
-	{
-		UnitStruct* unit = UnitOf(u);
-		return unit ? Seen(unit, range, -1, 0, ids, room) : 0;
 	}
 
 	// The targets the script asked for, kept on them while the weapons can hit them: once a tick.
@@ -1083,7 +1138,7 @@ namespace
 	const char* const kAddBuild = reinterpret_cast<const char*>(0x005026B8u);      // the menu's two sounds (0x419B27, 0x419B2E)
 	const char* const kSubBuild = reinterpret_cast<const char*>(0x005026ACu);
 	const int STATE_ON = 1, STATE_BUILDING = 8;
-	const int kAskEvery = 30;           // game ticks between two ChooseBay for a build that got no piece
+	const int kAskEvery = 30;           // game ticks between two times a hardpoint is asked for a build that got none
 	const int kTryEvery = 15;           // and for one whose piece is not free yet, as the factory's order tries (0x4028A2)
 
 	// The calls of the engine this module answers in the engine's place, each an `E8 rel32`:
@@ -1120,9 +1175,9 @@ namespace
 	const int kNeeded = 4;
 	const CallSite kCallSites[] = {
 		{ 0x0041B9A1u, VA_ATTACH, FinishDetach, "a unit finished on a piece is taken off it at once" },
-		{ 0x0041AC3Cu, VA_QUEUE, MenuQueue, "the build menu queues nothing for a unit with script:ChooseBay" },
-		{ 0x00419A14u, VA_QUEUED_COUNT, MenuCount, "the build menu does not count what a unit with script:ChooseBay has queued" },
-		{ 0x00419A39u, VA_QUEUED_COUNT, MenuCount, "the build menu does not count what a unit with script:ChooseBay has queued" },
+		{ 0x0041AC3Cu, VA_QUEUE, MenuQueue, "the build menu queues nothing for a unit with hardpoints to build on" },
+		{ 0x00419A14u, VA_QUEUED_COUNT, MenuCount, "the build menu does not count what a unit has queued for its hardpoints" },
+		{ 0x00419A39u, VA_QUEUED_COUNT, MenuCount, "the build menu does not count what a unit has queued for its hardpoints" },
 		{ 0x00499278u, 0x0048CD80u, UnderPointer, "a click on a unit built on a piece does not select the unit that carries it" },
 		{ 0x0040F417u, VA_CAN_LAND, CanLand, "an aircraft that carries units does not land" },
 		{ 0x0040F57Cu, VA_CAN_LAND, CanLand, "an aircraft that carries units does not land" },
@@ -1281,7 +1336,7 @@ namespace
 		const UnitDefStruct* made = TypeAt(type);
 		bool listed = false;
 		if (!def || !made)
-			return Why(why, "there is no such unit type"), 0;
+			return Why(why, "there is no such unit"), 0;
 		// The finish 0x41B8D0 does nothing for a builder whose type has no build list (0x41B8F0).
 		if (!(def->UnitTypeMask_0 & UNITINFOMASK_0::builder) || !def->CANBUILD_ptr)
 			return Why(why, "the unit is no builder: its unit file has no Builder=1"), 0;
@@ -1328,7 +1383,7 @@ namespace
 		j.paused = false;
 		s_builtBy[j.id] = (uint16_t)unit->UnitInGameIndex;
 		u->built = true;
-		if (UgHostDroneType(u->host, made->UnitName) && !UgHostHardpointAt(u->host, piece))
+		if (UgHostHolds(u->host, piece) == UG_HOLDS_DRONE)
 			LuaDrones::Begun(unit, frame);
 		unsigned char said[UG_BEGUN];
 		Send(u, said, UgHostBegun(u->host, j.id, said));
@@ -1623,12 +1678,12 @@ namespace
 		}
 	}
 
-	// ---- an air base calls its player's damaged aircraft in (script:CallIn) ----
+	// ---- an air base calls its player's damaged aircraft in (script:CanCallIn) ----
 	// The engine sends an aircraft to a pad from its attack, guard and patrol orders only, when it
 	// has under 3/4 of its health (0x410F48..0x410F5D): it looks for a pad (0x40B530, within 0xF00)
 	// and puts VTOL_Landing on it first in its orders (0x410FE7..0x41101A). An aircraft with nothing
 	// to do is left where it is: VTOL_Standby 0x40F7D0 does not look. That is all a COB script's
-	// pad gets, and a Lua script's without CallIn. One with CallIn is asked once a second about
+	// pad gets, and a Lua script's without CanCallIn. One with it is asked once a second about
 	// those aircraft of its player, the nearest first, while it has a pad free for one more; the
 	// one it says yes to gets the same order first in its orders, over a move back to where it was:
 	// it leaves the pad when the landing ends, as one on patrol does.
@@ -2136,7 +2191,7 @@ namespace
 		if (!unit || !def)
 			return Why(why, "the unit is gone"), 0;
 		if (!made || !type)
-			return Why(why, "there is no such unit type"), 0;
+			return Why(why, "there is no such unit"), 0;
 		if (!(unit->UnitSelected & UnitAlive_State) || (unit->UnitSelected & UnitDying_State) || Unfinished(unit))
 			return Why(why, "the unit is not finished itself"), 0;
 		if (unit->TransporterUnit_p)
@@ -2262,13 +2317,11 @@ namespace
 		UnitStruct* unit = UnitOf(u);
 		const int i = unit ? JobAt(Of(u), id) : -1;
 		if (i < 0)
-			return Why(why, "the build is over, or another unit's"), 0;
+			return Why(why, "it is not under construction on this unit"), 0;
 		if (what == UG_JOB_SPEED)
 			Of(u)->jobs[i].speed = (float)(value < 0 ? 0 : value > 1 ? 1 : value);
-		else if (what == UG_JOB_PAUSE)
-			Of(u)->jobs[i].paused = value != 0;
 		else
-			CancelJob(Of(u), unit, i);
+			Of(u)->jobs[i].paused = value != 0;
 		return 1;
 	}
 
@@ -2441,7 +2494,7 @@ namespace
 			return false;
 		for (int h = 0, piece; (piece = UgHostHardpointPiece(u->host, h)) >= 0; h++)
 		{
-			UnitStruct* on = ExtensionOn(unit, piece);
+			UnitStruct* on = UgHostHolds(u->host, piece) == UG_HOLDS_EXTENSION ? ExtensionOn(unit, piece) : NULL;
 			for (int i = 0; on && !Unfinished(on) && i < 3; i++)
 				if (WeaponAt(on, i))
 					return false;
@@ -2586,7 +2639,7 @@ namespace
 		int slot = 0;
 		for (int h = 0, piece; (piece = UgHostHardpointPiece(u->host, h)) >= 0; h++)
 		{
-			UnitStruct* on = ExtensionOn(unit, piece);
+			UnitStruct* on = UgHostHolds(u->host, piece) == UG_HOLDS_EXTENSION ? ExtensionOn(unit, piece) : NULL;
 			if (!on || Unfinished(on) || !on->UnitType)
 				continue;
 			for (int i = 0; i < 3; i++)
@@ -2603,14 +2656,15 @@ namespace
 	}
 
 	// A game tick of a unit this machine decides for, in the order the factory's own order has
-	// in one tick (0x4027D9..0x402B3C): the next unit the player queued is offered to
-	// script:ChooseBay and begun; then each build gets the unit's whole build speed (the
-	// factory's (float)(WorkerTime / 30), 0x4029D5..0x402A09), or the part of it the script set.
+	// in one tick (0x4027D9..0x402B3C): the next unit the player queued gets a hardpoint
+	// (script:ChooseHardpoint, or the first free one that takes it) and is begun; then each build gets
+	// the unit's whole build speed (the factory's (float)(WorkerTime / 30), 0x4029D5..0x402A09), or the
+	// part of it the script set.
 	void Bays(Unit* u, UnitStruct* unit)
 	{
 		const UnitDefStruct* def = unit->UnitType;
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		const int asks = UgHostAsks(u->host) & (UG_ASKS_BAY | UG_ASKS_HARD);
+		const int asks = UgHostAsks(u->host) & UG_ASKS_BUILD;
 		if (!def || !ta || (!u->jobCount && !u->queueCount && !u->building && !u->switchedOn))
 			return;
 		const bool structure = (unit->UnitSelected & UnitStructure_State) != 0;
@@ -2627,17 +2681,16 @@ namespace
 		{
 			const int type = u->queue[0].type;
 			const UnitDefStruct* next = TypeAt(type);
-			// An extension goes to a hardpoint that takes its type, and any other unit to a bay. What
-			// the script has neither for leaves the queue (the unit became this one with it), as a
-			// type the game has no more does.
-			const bool extension = next && UgHostExtension(u->host, next->UnitName) != 0;
-			const bool taken = extension || (next && (asks & UG_ASKS_BAY));
+			// What no hardpoint takes leaves the queue (the unit became this one with it), as a type
+			// the game has no more does.
+			const bool taken = next && UgHostTakes(u->host, next->UnitName) != 0;
 			if (taken)
 			{
-				const int piece = extension ? UgHostHardpoint(u->host, next->UnitName) : UgHostBay(u->host, next->UnitName);
+				const int piece = UgHostHardpoint(u->host, next->UnitName);
 				bool started = false;
 				if (!UnitOf(u))
 					return;
+				const bool extension = UgHostHolds(u->host, piece) == UG_HOLDS_EXTENSION;
 				// A building's unit begins in its yard, which the one before may not have left yet: the
 				// plant's own order waits for that too (0x402899, 15 ticks a try).
 				if (piece >= 0 && !OnPiece(unit, piece) && (!structure || extension || PadClear(unit, next, piece)))
@@ -2647,7 +2700,7 @@ namespace
 					if (!started && u->refused != type)
 					{   // said once a type: it waits like a build with no bay
 						u->refused = type;
-						IDDrawSurface::OutptFmtTxt("[Units] %s: the %s gets no %s: %s", def->UnitName, extension ? "hardpoint" : "piece ChooseBay gave", next->UnitName, why);
+						IDDrawSurface::OutptFmtTxt("[Units] %s: the hardpoint gets no %s: %s", def->UnitName, next->UnitName, why);
 					}
 				}
 				if (!started)
@@ -2692,13 +2745,13 @@ namespace
 
 	// The engine's finish is about to take a finished unit off its carrier (0x41B99A). A unit that
 	// is being built on a piece of a Lua unit, by that unit or with another's help, stays on it
-	// when the unit's script has BuildDone, which releases it; with no BuildDone it is set down
-	// here, as a plant's is.
+	// as an extension or a drone, or when the unit's script has UnitFinished, which lets it go with
+	// Detach; else it is set down here, as a plant's is.
 	int __stdcall FinishDetach(UnitStruct* built, UnitStruct* carrier, int piece, int how)
 	{
 		const Unit* u = built ? LuaOf(built->TransporterUnit_p) : NULL;
 		if (u && JobAt(u, built->UnitInGameIndex) >= 0
-			&& ((UgHostAsks(u->host) & UG_ASKS_DONE) || UgHostHardpointAt(u->host, built->CarrierPiece) || LuaDrones::MotherOf((uint16_t)built->UnitInGameIndex)))
+			&& ((UgHostAsks(u->host) & UG_ASKS_DONE) || UgHostHolds(u->host, built->CarrierPiece) == UG_HOLDS_EXTENSION || LuaDrones::MotherOf((uint16_t)built->UnitInGameIndex)))
 		{
 			LuaDrones::Finished(built->TransporterUnit_p, built);
 			return 0;
@@ -2711,27 +2764,38 @@ namespace
 	{
 		const UnitStruct* carrier = unit->TransporterUnit_p;
 		const Unit* u = carrier && !Unfinished(unit) && s_builtBy[(uint16_t)unit->UnitInGameIndex] == carrier->UnitInGameIndex ? LuaOf(carrier) : NULL;
-		return u && UgHostHardpointAt(u->host, unit->CarrierPiece) != 0;
+		return u && UgHostHolds(u->host, unit->CarrierPiece) == UG_HOLDS_EXTENSION;
 	}
 
-	// The finished extensions of a unit this machine decides for, each tick. The engine keeps a
+	// Whether the finished unit shoots from the piece that carries it: an extension, and what is on a
+	// hardpoint for passengers or drones that says fights.
+	bool FightsAboard(const UnitStruct* unit)
+	{
+		if (OnHardpoint(unit))
+			return true;
+		const UnitStruct* carrier = unit->TransporterUnit_p;
+		const Unit* u = carrier && !Unfinished(unit) && carrier->cOwnerID == unit->cOwnerID ? LuaOf(carrier) : NULL;
+		return u && UgHostFights(u->host, unit->CarrierPiece) && UgHostHolds(u->host, unit->CarrierPiece) != UG_HOLDS_EXTENSION;
+	}
+
+	// The finished extensions of a unit this machine decides for, each tick, and what else fights
+	// aboard it. The engine keeps a
 	// carried unit from fighting by its BeCarried order alone, whose first step takes its weapon
 	// slots from the weapon scan (0x4898B0 at 0x402FC0's state 0); the aim function runs for it all
 	// the same (0x48ADDA). So an extension's slots go back to the scan (0x489800, which does
 	// nothing to a slot that already is its), and it stands and fires as its host is told to: the
-	// host's move and fire states are its own. On a paralysed host they are taken from it again, with
-	// their targets, as the host's own are.
+	// host's move and fire states are its own; a passenger goes by those its player gave it. On a
+	// paralysed host the slots are taken from it again, with their targets, as the host's own are.
 	void Extensions(UnitStruct* unit)
 	{
 		for (UnitStruct* c = NextCarried(unit, NULL); c; c = NextCarried(unit, c))
 		{
-			if (Unfinished(c) || s_builtBy[(uint16_t)c->UnitInGameIndex] != unit->UnitInGameIndex)
+			if (Unfinished(c))
 				continue;
 			const bool extension = OnHardpoint(c);
-			if (!extension && LuaDrones::MotherOf((uint16_t)c->UnitInGameIndex))
-				continue;                       // LuaDrones' own
-			Selectable(c, !extension);
-			if (!extension)
+			if (s_builtBy[(uint16_t)c->UnitInGameIndex] == unit->UnitInGameIndex && !LuaDrones::MotherOf((uint16_t)c->UnitInGameIndex))
+				Selectable(c, !extension);      // a drone is LuaDrones' own
+			if (!FightsAboard(c))
 				continue;
 			const bool silent = Silent(c);
 			reinterpret_cast<FreeSlotsFn>(silent ? VA_KEEP_SLOTS : VA_FREE_SLOTS)(c, 3);
@@ -2742,7 +2806,8 @@ namespace
 				if (s && (s->Flags & UWS_Present) && (s->Target || s->TargetSpot != 0x8000u))
 					reinterpret_cast<ClearTargetFn>(VA_CLEAR_TARGET)(c, i);
 			}
-			c->UnitSelected = (c->UnitSelected & ~(unsigned)UnitStanding_State) | (unit->UnitSelected & UnitStanding_State);
+			if (extension)
+				c->UnitSelected = (c->UnitSelected & ~(unsigned)UnitStanding_State) | (unit->UnitSelected & UnitStanding_State);
 		}
 	}
 
@@ -2757,14 +2822,14 @@ namespace
 		return n;
 	}
 
-	// The build menu's click on a unit type, for the unit whose menu it is (0x41AC3C). A unit whose
-	// script has ChooseBay keeps what is queued here: the engine would give a unit that moves a
+	// The build menu's click on a unit type, for the unit whose menu it is (0x41AC3C). A unit that has
+	// a hardpoint to build the type on keeps what is queued here: the engine would give a unit that moves a
 	// MOBILEBUILD order with no place, and its factory order ends at once for one (0x40277B).
 	void __stdcall MenuQueue(const char* name, UnitStruct* unit, int amount)
 	{
 		Unit* u = LuaOf(unit);
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		const int type = u && name && ((UgHostAsks(u->host) & UG_ASKS_BAY) || UgHostExtension(u->host, name))
+		const int type = u && name && UgHostTakes(u->host, name)
 			? UnitName2ID(const_cast<char*>(name)) & 0xFFFF : 0;
 		if (!type || !Mine(u))
 		{
@@ -2912,8 +2977,8 @@ namespace
 
 	UgGame GAME = { Log, Read, Release, IsUnitsOwn, GameTime, Random, HasPiece, Turn, Move, Spin, StopSpin, SetFlag, Angle, Offset, Turning,
 	                Moving, Rest, Step, PiecePosition, Explode, Emit, GetValue, SetValue, Answer, Armed, About, Carrier, Carried, Attach, Drop,
-	                {}, Mine, Owner, Place, Order, Other, WaterLevel, Aboard, OnPieceOf, PlayerOf, Passes, Units, Send,
-	                WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear, Enemies,
+	                {}, Mine, Player, Place, Order, Other, GetOf, WaterLevel, Aboard, OnPieceOf, PlayerOf, Passes, Units, Tell, Send,
+	                WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear,
 	                Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt, Layer, Limit, Moves, Become, Became, Begun, HealthBar,
 	                Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
 
@@ -3007,7 +3072,7 @@ bool LuaUnits::Networked() { return GameType() == gameingstate::MULTI; }
 namespace
 {
 	// The level reads each unit type's file and then its script, one type after the other by name
-	// (0x42D6C2..0x42D917): a Lua file run there would find nothing in TA.UnitInfo of the types after
+	// (0x42D6C2..0x42D917): a Lua file run there would find nothing in Game.UnitInfo of the types after
 	// its own. So the files are run past the loop, at the call that follows it.
 	const DWORD VA_TYPES_READ = 0x0042D926u, VA_TYPES_READ_CALL = 0x004D8710u;
 	typedef int (__cdecl *TypesReadFn)(void* types);
@@ -3042,7 +3107,7 @@ void LuaUnits::Install()
 		stock[i] = StockCode::CallsTo(kCallSites[i].at, kCallSites[i].to);
 		if (!stock[i])
 			IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: %s", kCallSites[i].at,
-				i < kNeeded ? "nothing is built on a unit's pieces (self:Build, script:ChooseBay)" : kCallSites[i].what);
+				i < kNeeded ? "nothing is built on a unit's pieces (self:Build, script.hardpoints)" : kCallSites[i].what);
 		all = all && (stock[i] || i >= kNeeded);
 	}
 	for (int i = 0; i < kCallSiteCount; i++)
@@ -3273,17 +3338,7 @@ int LuaUnits::Start(Unit* u, const char* name, int argc, const int32_t* args, ui
 int LuaUnits::Query(Unit* u, const char* name, int32_t io[4])
 {
 	Begin(u, name);
-	if (UgHostQuery(u->host, name, reinterpret_cast<int*>(io)))
-		return 1;
-	// Without script:LandingPads, the repair pads that take aircraft and are free.
-	const UnitStruct* unit = _stricmp(name, "QueryLandingPad") ? NULL : UnitOf(u);
-	int n = 0;
-	for (int piece = 0; unit && piece < 127 && n < 4; piece++)
-		if ((UgHostRepairs(u->host, piece) & UG_REPAIRS_AIRCRAFT) && !LuaDrones::Kept((uint16_t)unit->UnitInGameIndex, piece))
-			io[n++] = piece;
-	for (int i = n; n && i < 4; i++)
-		io[i] = -1;
-	return n > 0;
+	return UgHostQuery(u->host, name, reinterpret_cast<int*>(io));
 }
 
 UgUnit* LuaUnits::HostOf(const UnitStruct* unit)
@@ -3397,9 +3452,10 @@ int LuaUnits::Extension(const UnitStruct* unit)
 {
 	const UnitStruct* host = unit->TransporterUnit_p;
 	const Unit* u = host && s_builtBy[(uint16_t)unit->UnitInGameIndex] == (uint16_t)host->UnitInGameIndex ? LuaOf(host) : NULL;
-	if (!u || !UgHostHardpointAt(u->host, unit->CarrierPiece))
+	const int holds = u ? UgHostHolds(u->host, unit->CarrierPiece) : UG_HOLDS_NOTHING;
+	if (holds != UG_HOLDS_EXTENSION && holds != UG_HOLDS_DRONE)
 		return 0;
-	return UgHostTargetable(u->host, unit->CarrierPiece) ? EXTENSION_TARGETABLE : EXTENSION_PART;
+	return UgHostTargetable(u->host, unit->CarrierPiece, unit->UnitInGameIndex) ? EXTENSION_TARGETABLE : EXTENSION_PART;
 }
 
 int LuaUnits::AimsAt(UnitStruct* unit, const WeaponStruct* weapon)
@@ -3433,7 +3489,7 @@ UnitStruct* LuaUnits::Target(UnitStruct* unit, UnitStruct* target, int index)
 {
 	if (s_setting || !unit || !target || index < 0 || index >= UG_WEAPONS)
 		return target;
-	if (unit->TransporterUnit_p && Paralysed(unit->TransporterUnit_p) && OnHardpoint(unit))
+	if (unit->TransporterUnit_p && Paralysed(unit->TransporterUnit_p) && FightsAboard(unit))
 		return NULL;                        // nor does an order of its own give it one before Extensions looks again
 	Unit* u = LuaOf(unit);
 	const PlayerStruct* owner = u ? OwnerOf(unit) : NULL;

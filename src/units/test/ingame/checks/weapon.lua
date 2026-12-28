@@ -1,9 +1,9 @@
 -- stimulus: attack
 -- seconds: 14
 -- A weapon: the game asks to aim, the script says when it is on target, and only then is there a shot.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local base, flare, turret, barrel = TA.Pieces("base", "flare", "turret", "barrel")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local base, flare, turret, barrel = Game.Pieces("base", "flare", "turret", "barrel")
 
 function script:Aim(weapon, heading, pitch)
 	self:Restart("aim")
@@ -14,8 +14,8 @@ function script:Aim(weapon, heading, pitch)
 		check.ok("the pitch too", type(pitch) == "number" and pitch >= -180 and pitch <= 180, pitch)
 	end
 	if self.aims == 1 then
-		TA.Sleep(2)             -- not ready yet: the game waits for the answer
-		self.waited = TA.GameTime()
+		self:Sleep(2)             -- not ready yet: the game waits for the answer
+		self.waited = Game.time
 	end
 	self:Turn(turret, "y", heading, 180)
 	self:Turn(barrel, "x", -pitch, 90)
@@ -28,9 +28,9 @@ end
 function script:Fire(weapon)
 	self.shots = (self.shots or 0) + 1
 	if self.shots == 1 then
-		check.ok("no shot before Aim has answered", self.aimed and self.waited and TA.GameTime() >= self.waited)
+		check.ok("no shot before Aim has answered", self.aimed and self.waited and Game.time >= self.waited)
 		check.eq("Fire gets the same weapon", weapon, self.weapons[1])
-		check.ok("the shot comes with the turret on its heading", not self:Turning(turret, "y"))
+		check.ok("the shot comes with the turret on its heading", not self:IsTurning(turret, "y"))
 	end
 end
 
@@ -39,7 +39,7 @@ function script:AimFrom(weapon) return turret end
 
 function script:Create()
 	self:Hide(flare)
-	TA.Sleep(12)
+	self:Sleep(12)
 	check.ok("the unit fired, more than once", (self.shots or 0) >= 2, self.shots)
 	check.ok("Aim was asked again after each shot", (self.aims or 0) > (self.shots or 0), self.aims)
 	check.eq("FireFrom was asked for the weapon", self.asked, 1)

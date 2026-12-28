@@ -24,16 +24,18 @@ enum { UG_UNIT_IDS = 65536 };                                   /* a unit's numb
 /* A unit's current order: the engine's name for it, the unit it is about (0: none) and its point. */
 typedef struct UgOrder { char kind[32]; int unit; double x, y, z; } UgOrder;
 
-/* Which units of a player: of this type, of this category in their unit files, within this many
-   map pixels of the unit that asks (-1: any distance), built on a piece of the unit of this number
-   (0: by anyone). An empty text: any. */
-typedef struct UgFilter { char name[32], category[32]; int within, builtBy; } UgFilter;
+/* Which units: of this type, of this category in their unit files, within this many map pixels (-1:
+   any distance) of the unit numbered `near` (0: no matter where), built on a piece of the unit of
+   this number (0: by anyone), and of whom, seen from the unit that asks (0: its own player's). An
+   empty text: any. */
+enum { UG_OWNER_ME = 1, UG_OWNER_ALLY = 2, UG_OWNER_ENEMY = 4 };
+typedef struct UgFilter { char name[32], category[32]; int within, near_, builtBy, owners; } UgFilter;
 
 /* A unit under construction on a piece of another: its number, the piece (-1: none it can tell),
    and the part still to build, 1 down to 0. A type the player queued, and how many. */
 typedef struct UgJob { int id, piece; double left; } UgJob;
 typedef struct UgQueued { char name[32]; int count; } UgQueued;
-enum { UG_JOB_SPEED, UG_JOB_PAUSE, UG_JOB_CANCEL };
+enum { UG_JOB_SPEED, UG_JOB_PAUSE };
 enum { UG_FOLDERS = 4 };                                        /* how deep under scripts/ a file that is included can lie: the game's unit check looks no deeper */
 /* What a mothership tells a drone of hers, or a script its own unit: a point is map pixels, x and z.
    UG_TASK_HALT: no task any more. UG_TASK_KEEP: an end to UG_TASK_RECLAIM. */
@@ -78,30 +80,36 @@ typedef struct UgGame
 	int (UG *about)(void *unit);                                /* the unit its order is about; 0: none */
 	int (UG *carrier)(int other);                               /* who carries it; 0: no one, or there is no such unit */
 	int (UG *carried)(void *unit, int *others, int room);       /* the units it carries; how many of them */
-	int (UG *attach)(void *unit, int other, int piece);         /* COB's attach-unit; piece -1: out of sight. 0: not made */
+	int (UG *attach)(void *unit, int other, int piece, char *why);  /* COB's attach-unit; piece -1: out of sight. 0: not made, and why */
 	void (UG *drop)(void *unit, int other);                     /* COB's drop-unit */
 
 	/* What a script is told of the game. A place is in map pixels, y its height; a heading in
-	   degrees as TA.Angle gives them; a velocity in map pixels a second. */
+	   degrees, 0 towards +z and 90 towards +x; a velocity in map pixels a second. */
 	LcFacts facts;                                              /* the unit types (../lua/facts.h) */
 	int (UG *mine)(void *unit);                                 /* its owner plays on this machine */
-	int (UG *owner)(void *unit, LcPlayer *out);                 /* 0: it has none */
+	/* The player of that number, from 1, and what it is to the unit's owner; 0: the owner itself. 0: there is none. */
+	int (UG *player)(void *unit, int id, LcPlayer *out);
 	/* Of the unit, or of another its owner sees (other: that one's number; 0: the unit itself). 0: there is none it sees. */
 	int (UG *place)(void *unit, int other, double xyz[3], double *heading, double velocity[3]);
 	int (UG *order)(void *unit, UgOrder *out);                  /* 0: it has none */
-	int (UG *other)(void *unit, int id, LcUnit *out);           /* another unit, as the unit's owner sees it; 0: none it sees */
+	int (UG *other)(void *unit, int id, LcUnit *out);           /* another unit, as the unit's owner sees it, or the unit itself (id 0); 0: none it sees */
+	int (UG *getOf)(int other, int id, int *value);             /* COB's GET, of another unit; 0: it has no script */
 	double (UG *waterLevel)(void);                              /* the height of the sea, in map pixels */
-	/* Whether the unit carries `other`; then the piece it is on (-1: out of sight), and whether it is an aircraft. */
-	int (UG *aboard)(void *unit, int other, int *piece, int *flies);
+	/* Whether the unit numbered `host` carries `other`; then the piece it is on (-1: out of sight), and whether it is an aircraft. */
+	int (UG *aboard)(int host, int other, int *piece, int *flies);
 	/* The unit it carries on the piece, finished or not; built: only one that it built there itself. 0: none. */
 	int (UG *onPiece)(void *unit, int piece, int built);
-	/* The units of one player, by their numbers in the game. playerOf: the player of a unit that
-	   lives, 0 to 9 as this machine counts them; -1: there is no such unit. passes: `other` lives,
-	   is of the player of `from` and passes the filter, its distance counted from `from`. units:
-	   the numbers of those that do, into ids while there is room; how many there are. */
+	/* Units by their numbers in the game. playerOf: the player of a unit that lives, 0 to 9 as this
+	   machine counts them; -1: there is no such unit. passes: `other` lives and passes the filter of
+	   `from`, seen or not. units: the numbers of those that do, of enemies those in sight alone, into
+	   ids while there is room; how many there are. In the order of their numbers, or with `near_` the
+	   nearest first. */
 	int (UG *playerOf)(int id);
 	int (UG *passes)(int from, int other, const UgFilter *f);
 	int (UG *units)(int from, const UgFilter *f, int *ids, int room);
+	/* A message for units with a COB script: the one numbered `to`, of the sender's player, or with 0
+	   all that pass the filter. Starts Msg_NAME in each that has it, with up to four numbers. */
+	void (UG *tell)(int from, int to, const UgFilter *f, const char *name, const int *values, int count);
 	/* A message or a shared value of the unit, to the other machines of a network game, which hand
 	   it to UgHostReceive. Nothing done where there are none. */
 	void (UG *send)(void *unit, const unsigned char *bytes, int size);
@@ -114,23 +122,20 @@ typedef struct UgGame
 	   xz (map pixels; NULL for a unit): the same of that point of the ground or the sea.
 	   weaponPrefer: the unit, or the point xz, the script wants the slot to aim at while it can;
 	   other 0 and no xz: none any more. 0: it cannot be hit now, and nothing is changed.
-	   weaponClear: the slot has no target, and none that the script wanted.
-	   enemies: the units of other sides the unit's owner sees within `range` map pixels of it (-1:
-	   any distance), nearest first, into ids; how many it put there, `room` at most. */
+	   weaponClear: the slot has no target, and none that the script wanted. */
 	int (UG *weaponName)(void *unit, int slot, char name[32]);
 	int (UG *weaponTarget)(void *unit, int slot, int *other, double xyz[3]);
 	int (UG *weaponReload)(void *unit, int slot, int *stock);
 	int (UG *weaponCanHit)(void *unit, int slot, int other, const double *xz);
 	int (UG *weaponPrefer)(void *unit, int slot, int other, const double *xz);
 	void (UG *weaponClear)(void *unit, int slot);
-	int (UG *enemies)(void *unit, int range, int *ids, int room);
 	/* Building on the unit's pieces. why: UG_WHY bytes.
 	   jobs: the units under construction on the unit's pieces now, as any machine sees them, into
 	   out while there is room; how many there are.
 	   built: `other` lives and is finished.
 	   build: starts a unit of the type NAME on the piece: its number; 0 and why.
 	   job: of the build of the unit `id`: UG_JOB_SPEED, the part of the unit's build speed it gets,
-	   0 to 1; UG_JOB_PAUSE, value 1 or 0; UG_JOB_CANCEL. 1: done; 0 and why.
+	   0 to 1; UG_JOB_PAUSE, value 1 or 0. 1: done; 0 and why.
 	   queued: the types the player has queued with the unit, in order, into out while there is
 	   room; how many there are.
 	   setDown: a unit the unit carries, under its piece, or at xz (map pixels) when given. 1: it
@@ -167,8 +172,7 @@ typedef struct UgGame
 	/* Whether the game draws the health bar of the unit numbered `id`, on this machine: SHOWN 0
 	   hides it. Drawing only. 1: done; 0 and why. */
 	int (UG *healthBar)(int id, int shown, char *why);
-	/* Drones: units of the types a script names in script.drones, built on its unit's pieces and told
-	   what to do by it alone.
+	/* Drones: units built on a hardpoint that holds "drone", and told what to do by the script alone.
 	   task: what the drone numbered `drone`, one of the unit's, does from now on; 0: the unit itself,
 	   which attacks, guards or patrols. 1: done; 0 and why.
 	   motherOf: the unit whose drone that one is; 0: it is no drone.
@@ -191,7 +195,7 @@ int UG UgHostStarted(void);
    is run is read again by UgHostReloadKind. */
 int UG UgHostLoadKind(const char *name, const char *const *pieces, int count);
 /* Runs a kind's file, the once: apart from the load, for a game that reads its unit types one after
-   the other and has the facts of them all (TA.UnitInfo) only then. 1: units of it can be made. */
+   the other and has the facts of them all (Game.UnitInfo) only then. 1: units of it can be made. */
 int UG UgHostRunKind(int kind);
 int UG UgHostKindWaits(int from);                               /* the first kind from that number on whose file has not been run yet; 0: none */
 int UG UgHostKindRuns(int kind);                                /* its file loaded: units of it can be made */
@@ -199,7 +203,7 @@ int UG UgHostKindAsks(int kind);                                /* UG_ASKS_*: wh
 const char *UG UgHostKindName(int kind);                        /* NULL: no kind has the number */
 void UG UgHostDropKind(int kind);                               /* with its units */
 /* Reads the file again. 1: the new one runs, and every unit of the kind has been started afresh, or
-   passed to the script's Reload. 0: it failed, and the units go on as they were. */
+   passed to the script's Reloaded. 0: it failed, and the units go on as they were. */
 int UG UgHostReloadKind(int kind);
 
 /* id: the unit's number in the game. NULL: no memory, or the kind does not run. */
@@ -227,14 +231,14 @@ void UG UgHostTick(UgUnit *u);
    nearest first. The number of the unit the script takes; 0: none, the weapon gets no target now;
    -1: the game's own choice stands (a script without ChooseTarget, one that failed, an answer
    that is no unit of the list). */
-enum { UG_ASKS_FIRE = 1, UG_ASKS_TARGET = 2, UG_ASKS_BAY = 4, UG_ASKS_DONE = 8, UG_ASKS_HARD = 16, UG_ASKS_PLACE = 32, UG_ASKS_STEER = 64, UG_ASKS_CALLIN = 128, UG_ASKS_AIM = 256 };
+enum { UG_ASKS_FIRE = 1, UG_ASKS_TARGET = 2, UG_ASKS_BUILD = 4, UG_ASKS_DONE = 8, UG_ASKS_HARD = 16, UG_ASKS_PLACE = 32, UG_ASKS_STEER = 64, UG_ASKS_CALLIN = 128, UG_ASKS_AIM = 256 };
 enum { UG_LAYER_GROUND, UG_LAYER_AIR, UG_LAYER_CARRIED };
 enum { UG_LIMIT_SPEED, UG_LIMIT_TURN, UG_LIMIT_ALTITUDE };
 enum { UG_MOVE_GOTO, UG_MOVE_HALT, UG_MOVE_LAND, UG_MOVE_TAKEOFF };
 
 /* What the game asks a script that steers (UG_ASKS_STEER: it has Steer), each tick its unit moves
    along a path, on the machine that decides for it. goal: the next point of the path in map
-   pixels, whether it is the path's last, and the heading (degrees, as TA.Angle counts) and the
+   pixels, whether it is the path's last, and the heading (degrees, 0 towards +z) and the
    speed (map pixels a second) the game would take. Gives UG_STEERS_HEADING and UG_STEERS_SPEED for
    what the script answered, into heading and speed; 0: the game's own. */
 typedef struct UgGoal { double x, z; int last; double heading, speed; } UgGoal;
@@ -250,54 +254,59 @@ int UG UgHostAsks(const UgUnit *u);
 int UG UgHostCanFire(UgUnit *u, int slot);
 int UG UgHostChoose(UgUnit *u, int slot, const int *ids, int count);
 
-/* What the game asks a script that builds on its pieces (UG_ASKS_BAY: it has ChooseBay), answered
-   before it returns: the piece a unit of the type NAME is to be built on. -1: none now, also for a
-   script that failed or gave something that is no piece of the unit. */
-int UG UgHostBay(UgUnit *u, const char *name);
-
-/* What the game asks a script with pads that calls aircraft in (UG_ASKS_CALLIN: it has CallIn),
+/* What the game asks a script with pads that calls aircraft in (UG_ASKS_CALLIN: it has CanCallIn),
    answered before it returns: 1 when the unit OTHER, a damaged aircraft of its player with nothing
    to do, is to come and land on it. 0: not that one, also for a script that failed. */
 int UG UgHostCallIn(UgUnit *u, int other);
 
-/* Hardpoints: the pieces a script names in script.hardpoints, each with the unit types it takes.
-   What is built on one is an extension: it stays there (UG_ASKS_HARD: the script has some;
-   UG_ASKS_PLACE: it has ChooseHardpoint).
-   Extension: 1 when a hardpoint of the unit's script takes the type NAME.
-   Hardpoint: the piece an extension of the type is to be built on: script:ChooseHardpoint's, or
-   the first free one that takes it. -1: none now.
-   HardpointAt: 1 when the piece is a hardpoint of the unit's script.
-   Targetable: 1 when what is on the hardpoint of that piece is hit and hurt by itself. */
+/* Hardpoints: the pieces a script names in script.hardpoints, each with what it holds and the unit
+   types it takes (none named: any).
+     UG_HOLDS_BUILD      what is built there is let go: a plant's (UG_ASKS_DONE: the script has
+                         UnitFinished, and lets it go itself)
+     UG_HOLDS_EXTENSION  what is built there stays, and fights as the unit is told to (UG_ASKS_HARD:
+                         the script has such hardpoints)
+     UG_HOLDS_DRONE      what is built there is a drone
+     UG_HOLDS_AIRCRAFT   a pad for aircraft
+     UG_HOLDS_PASSENGER  a place for a unit that is carried
+   UG_ASKS_BUILD: units are built on some of them. UG_ASKS_PLACE: the script has ChooseHardpoint.
+   Holds: UG_HOLDS_* of the piece.
+   Takes: 1 when a hardpoint that units are built on takes the type NAME.
+   Hardpoint: the piece a unit of the type is to be built on: script:ChooseHardpoint's, or the first
+   free one that takes it. -1: none now.
+   Targetable: 1 when the unit numbered `on` is hit and hurt by itself on that piece.
+   Fights: 1 when what is on the piece shoots while it is there. */
 enum { UG_HARDPOINTS = 32, UG_ACCEPTS = 16 };
-int UG UgHostExtension(const UgUnit *u, const char *name);
+enum { UG_HOLDS_NOTHING, UG_HOLDS_BUILD, UG_HOLDS_EXTENSION, UG_HOLDS_DRONE, UG_HOLDS_AIRCRAFT, UG_HOLDS_PASSENGER };
+int UG UgHostHolds(const UgUnit *u, int piece);
+int UG UgHostTakes(const UgUnit *u, const char *name);
 int UG UgHostHardpoint(UgUnit *u, const char *name);
-int UG UgHostHardpointAt(const UgUnit *u, int piece);
-int UG UgHostTargetable(const UgUnit *u, int piece);
+int UG UgHostTargetable(const UgUnit *u, int piece, int on);
+int UG UgHostFights(const UgUnit *u, int piece);
 /* The piece of the script's hardpoint h, from 0, in the order of the model's pieces; -1: past the last. */
 int UG UgHostHardpointPiece(const UgUnit *u, int h);
 
-/* Drones (UgGame's task).
-   DroneType: 1 when the unit's script names the type in script.drones.
-   DroneRange: how far from the unit its drones go, in map pixels; -1: as far as the drone's own weapon reaches.
+/* Drones (UgGame's task), by the settings of the hardpoints that take their type.
+   DroneType: 1 when a hardpoint of the unit's script holds drones of the type.
+   DroneRange: how far from the unit they go, in map pixels; -1: as far as the drone's own weapon reaches.
    DronesStay: 1 when they live on without the unit, as units of the player's.
-   Repairs: UG_REPAIRS_* of the piece, by script.repairPads.
+   Repairs: UG_REPAIRS_* of the piece, for a drone of the type NAME (NULL: any).
    Drone: tells the script what became of a drone, started as a call of the game is; name: its type. */
 enum { UG_REPAIRS_DRONES = 1, UG_REPAIRS_AIRCRAFT = 2 };
-enum { UG_DRONE_IDLE, UG_DRONE_DOCKED, UG_DRONE_LOST, UG_DRONE_REPAIRED };
+enum { UG_DRONE_IDLE, UG_DRONE_LOST, UG_DRONE_REPAIRED };
 int UG UgHostDroneType(const UgUnit *u, const char *name);
-int UG UgHostDroneRange(const UgUnit *u);
-int UG UgHostDronesStay(const UgUnit *u);
-int UG UgHostRepairs(const UgUnit *u, int piece);
+int UG UgHostDroneRange(const UgUnit *u, const char *name);
+int UG UgHostDronesStay(const UgUnit *u, const char *name);
+int UG UgHostRepairs(const UgUnit *u, int piece, const char *name);
 void UG UgHostDrone(UgUnit *u, int what, int drone, int piece, const char *name);
 
 /* A menu for the unit, drawn by the game's HUD: the values its script has set with self:SetMenu, in
-   the order they were first set, and what the player did there, which script:Menu is told.
+   the order they were first set, and what the player did there, which script:Message is told, from the player.
    MenuValue: the i-th from 0; 0: past the last. */
 enum { UG_MENU = 64, UG_MENU_TEXT = 32 };
 enum { UG_MENU_FALSE, UG_MENU_TRUE, UG_MENU_NUMBER, UG_MENU_WORD };
 typedef struct UgMenuValue { char name[UG_MENU_TEXT]; int is; double number; char text[UG_MENU_TEXT + 1]; } UgMenuValue;
 int UG UgHostMenuValue(const UgUnit *u, int i, UgMenuValue *out);
-int UG UgHostMenuPress(UgUnit *u, const UgMenuValue *pressed);  /* 1: the script has a Menu, which is called */
+int UG UgHostMenuPress(UgUnit *u, const UgMenuValue *pressed);  /* 1: the script has a Message, which is called */
 
 /* What a unit of another machine sent (UgGame's send), once the game knows that machine decides for
    the unit UgHostSender names: 0 for bytes too short to name one. Bytes that are not whole do nothing. */

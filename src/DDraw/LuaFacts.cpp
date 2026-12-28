@@ -68,10 +68,11 @@ namespace
 // Everyone who plays or has played, and of each what TA shows: the scoreboard (0x494CE6) has kills
 // and losses (it drops some defeated players, whose last ones it showed until then). An enemy's
 // economy is in TA's memory too and must never get out of here.
-int LuaFacts::Players(LcPlayer* out, int most)
+int LuaFacts::Players(LcPlayer* out, int most, int viewed)
 {
 	const TAdynmemStruct* ta = Main();
-	const int viewed = (unsigned char)ta->LOS_Sight_PlayerID % 10;
+	if (viewed < 0 || viewed > 9)
+		viewed = (unsigned char)ta->LOS_Sight_PlayerID % 10;
 	int n = 0;
 	bool me = false;
 	for (int i = 0; i < 10 && n < most; i++)
@@ -119,10 +120,10 @@ int LuaFacts::Players(LcPlayer* out, int most)
 	return n;
 }
 
-bool LuaFacts::Player(int slot, LcPlayer* out)
+bool LuaFacts::Player(int slot, LcPlayer* out, int viewed)
 {
 	LcPlayer all[LC_MAX_PLAYERS];
-	const int n = Players(all, LC_MAX_PLAYERS);
+	const int n = Players(all, LC_MAX_PLAYERS, viewed);
 	for (int i = 0; i < n; i++)
 		if (all[i].id == slot + 1)
 		{
@@ -136,9 +137,9 @@ bool LuaFacts::Player(int slot, LcPlayer* out)
 bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 {
 	const UnitDefStruct* def = u->UnitType;
-	if (!u->UnitID || !def || !viewer || !CheckUnitInPlayerLOS(viewer, u))
+	const bool mine = viewer && u->cOwnerID == (unsigned char)(viewer - Main()->Players);
+	if (!u->UnitID || !def || !viewer || (!mine && !CheckUnitInPlayerLOS(viewer, u)))
 		return false;
-	const bool mine = u->cOwnerID == (unsigned char)(viewer - Main()->Players);
 	const bool all = mine || (Main()->GameStateMask & 2) != 0;     // bit 1: TA's debug display
 	const bool hides = (def->UnitTypeMask_0 & UNITINFOMASK_0::hidedamage) != 0;
 	memset(out, 0, sizeof *out);
@@ -151,14 +152,14 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 	CopyText(out->title, sizeof out->title, def->Name, sizeof def->Name);
 	if (u->Owner_PlayerPtr0)
 	{
-		CopyText(out->owner, sizeof out->owner, u->Owner_PlayerPtr0->Name, sizeof u->Owner_PlayerPtr0->Name);
 		const GameingState* game = Main()->GameingState_Ptr;
 		if (game && game->State == gameingstate::MULTI && (def->UnitTypeMask_1 & SHOWS_PLAYER))
-			CopyText(out->title, sizeof out->title, out->owner, sizeof out->owner);
+			CopyText(out->title, sizeof out->title, u->Owner_PlayerPtr0->Name, sizeof u->Owner_PlayerPtr0->Name);
 	}
 	out->seesHealth = mine || !hides;
 	out->maxHealth = def->nMaxHP;
 	out->health = max(0, min((int)u->Health, out->maxHealth));
+	out->progress = u->Nanoframe != 0.0f ? min(1.0 - u->Nanoframe, 0.9999) : 1.0;
 	out->seesEconomy = all;
 	out->kills = u->Kills;
 	out->energyMake = u->EnergyMake;
@@ -171,7 +172,7 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 		if (job && job != u && job->UnitID && job->UnitType && job->Nanoframe > 0)
 		{
 			CopyText(out->building, sizeof out->building, job->UnitType->UnitName, sizeof job->UnitType->UnitName);
-			out->buildDone = 1.0 - job->Nanoframe;
+			out->buildProgress = 1.0 - job->Nanoframe;
 		}
 	}
 	return true;

@@ -7,28 +7,28 @@
 -- then: shoot @BIRD@
 -- seconds: 45
 -- A drone that is shot down: its mothership is told, and builds the next.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-script.drones = { "@BIRD@", range = 500 }
-local turret1, turret2 = TA.Pieces("turret1", "turret2")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local DOCK = { holds = "drone", takes = { "@BIRD@" }, range = 500 }
+script.hardpoints = { turret1 = DOCK, turret2 = DOCK }
+local turret1, turret2 = Game.Pieces("turret1", "turret2")
 local lost, done = {}, 0
-function script:BuildDone() done = done + 1 end
-function script:DroneLost(drone, name) lost[#lost + 1] = { drone, name } end
+function script:UnitFinished() done = done + 1 end
+function script:UnitLost(drone, hardpoint) lost[#lost + 1] = { drone, drone.name, hardpoint } end
 
 function script:Create()
-	local job = self:Build("@BIRD@", turret1)
-	local bird = job.unit
-	TA.WaitUntil(function() return done == 1 end, 10)
-	local x, _, z = self:Position()
+	local bird = self:Build("@BIRD@", turret1)
+	self:WaitUntil(function() return done == 1 end, 10)
+	local x, z = self.x, self.z
 	check.eq("out it goes", bird:Patrol({ { x + 60, z - 60 }, { x + 90, z - 30 } }), true)
-	check.ok("it is shot down", TA.WaitUntil(function() return not bird.health end, 30), bird.health)
-	TA.Sleep(0.3)
-	check.ok("DroneLost names it and its type", lost[1] and lost[1][1] == bird and lost[1][2] == "@BIRD@", #lost)
-	check.eq("she has none left", #self:Drones(), 0)
+	check.ok("it is shot down", self:WaitUntil(function() return not bird.health end, 30), bird.health)
+	self:Sleep(0.3)
+	check.ok("UnitLost names it, its type and its hardpoint", lost[1] and lost[1][1] == bird and lost[1][2] == "@BIRD@" and lost[1][3] == "turret1", #lost)
+	check.eq("she has none left", #Game.Units{ host = self, role = "drone" }, 0)
 	local again, why = self:Build("@BIRD@", turret1)
 	check.ok("its piece is free for the next", again, why)
-	TA.WaitUntil(function() return done == 2 end, 10)
-	check.eq("which is hers", #self:Drones(), 1)
+	self:WaitUntil(function() return done == 2 end, 10)
+	check.eq("which is hers", #Game.Units{ host = self, role = "drone" }, 1)
 	check.done()
 end
 return script

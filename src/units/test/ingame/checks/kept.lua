@@ -6,15 +6,15 @@
 --
 -- After a load Create runs first, on an empty table, then the table is put back over what Create has
 -- set, then Loaded runs, at the unit's first tick, before the threads Create left go on.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{ weapons = { {} } }
-local base, turret, barrel = TA.Pieces("base", "turret", "barrel")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{ weapons = { {} } }
+local base, turret, barrel = Game.Pieces("base", "turret", "barrel")
 
 function script:Create()
 	check.ok("self is empty at Create", self.count == nil and self.list == nil, self.count)
 	self.byCreate = "Create's"
-	self.order = "Create"
-	TA.Sleep(1)
+	self.phase = "Create"
+	self:Sleep(1)
 	if self.wasLoaded then                      -- the game from the save: Loaded has made its checks
 		check.eq("Create goes on after Loaded, with the table that came back", self.count, 7)
 		check.done()
@@ -34,7 +34,7 @@ function script:Create()
 	self.fn = function() end
 	self.weapons[1].mark = "first"
 	self.byCreate = nil
-	self.savedAt = TA.GameTime()
+	self.savedAt = Game.time
 	self:SetShared("level", 5)                  -- the player's shared values go into the save too
 	self:SetShared("word", "kept")
 	self:SetShared("id", true)
@@ -44,7 +44,7 @@ end
 
 function script:Loaded()
 	self.wasLoaded = true
-	check.eq("Loaded runs after Create has started, and before it goes on", self.order, "Create")
+	check.eq("Loaded runs after Create has started, and before it goes on", self.phase, "Create")
 	check.eq("a number came back", self.count, 7)
 	check.eq("and one with a fraction", self.half, 0.5)
 	check.eq("a text, whole", self.text, "kept\0whole")
@@ -59,10 +59,10 @@ function script:Loaded()
 	check.eq("a weapon's table keeps what the script put there", self.weapons[1].mark, "first")
 	check.eq("and is the weapon the game means", self.weapons[1].index, 1)
 	check.eq("what only the new Create set stays", self.byCreate, "Create's")
-	check.ok("the game's clock went on from the save", self.savedAt and TA.GameTime() >= self.savedAt, self.savedAt)
-	check.eq("the player's shared values came back: a number", self:Shared("level"), 5)
-	check.eq("a text", self:Shared("word"), "kept")
-	check.eq("and a name that is one of a unit's own fields", self:Shared("id"), true)
+	check.ok("the game's clock went on from the save", self.savedAt and Game.time >= self.savedAt, self.savedAt)
+	check.eq("the player's shared values came back: a number", self.owner.shared.level, 5)
+	check.eq("a text", self.owner.shared.word, "kept")
+	check.eq("and a name that is one of a unit's own fields", self.owner.shared.id, true)
 	self:Turn(self.piece, "x", 20)
 	check.turned("the piece that came back turns", self:PieceAngle(barrel, "x"), 20, 0.01)
 end

@@ -1,35 +1,35 @@
 -- seconds: 12
 -- Timed moves: a piece is on its target after so many seconds of play, whatever the way there.
-local check = TA.Include("scripts/zchecklib.lua")
-local script = TA.UnitScript{}
-local base, flare, turret, barrel = TA.Pieces("base", "flare", "turret", "barrel")
+local check = Game.Include("scripts/zchecklib.lua")
+local script = Game.UnitScript{}
+local base, flare, turret, barrel = Game.Pieces("base", "flare", "turret", "barrel")
 local MAP = 2.5             -- a Move's unit of length, COB's [1], is 2.5 of the map's
 
 function script:Create()
-	local t0 = TA.GameTime()
+	local t0 = Game.time
 	self:Turn(turret, "y", 90, { time = 1 })
-	check.ok("a timed turn is under way", self:Turning(turret, "y"))
-	TA.Sleep(0.5)
+	check.ok("a timed turn is under way", self:IsTurning(turret, "y"))
+	self:Sleep(0.5)
 	check.turned("half way at half its time", self:PieceAngle(turret, "y"), 45, 4)
 	self:WaitTurn(turret, "y")
-	check.near("it takes its time", TA.GameTime() - t0, 1, 0.07)
+	check.near("it takes its time", Game.time - t0, 1, 0.07)
 	check.turned("and ends on its target exactly", self:PieceAngle(turret, "y"), 90, 0.01)
 
 	self:Turn(turret, "y", 0)
 	self:Turn(turret, "y", 350, { time = 1 })
-	TA.Sleep(0.5)
+	self:Sleep(0.5)
 	check.turned("a timed turn goes the short way", self:PieceAngle(turret, "y"), -5, 2)
 	self:WaitTurn(turret, "y")
 
 	local function half(ease)
 		self:Move(barrel, "y", 0)
-		TA.Sleep(0)
+		self:Sleep(0)
 		local _, from = self:PiecePosition(barrel)
 		self:Move(barrel, "y", 8, { time = 1, ease = ease })
-		TA.Sleep(0.5)
+		self:Sleep(0.5)
 		local _, at = self:PiecePosition(barrel)
 		self:WaitMove(barrel, "y")
-		TA.Sleep(0)
+		self:Sleep(0)
 		local _, to = self:PiecePosition(barrel)
 		return (at - from) / MAP, (to - from) / MAP
 	end
@@ -55,10 +55,10 @@ function script:Create()
 
 	self:Turn(turret, "y", 0)
 	self:Turn(turret, "y", 120, { time = 2 })
-	TA.Sleep(0.5)
+	self:Sleep(0.5)
 	self:Turn(turret, "y", 0, 360)
 	self:WaitTurn(turret, "y")
-	TA.Sleep(2)
+	self:Sleep(2)
 	check.turned("a new turn takes the piece from a timed one", self:PieceAngle(turret, "y"), 0, 0.01)
 
 	self:Turn(turret, "y", 0)

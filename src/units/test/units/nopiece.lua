@@ -1,2 +1,2 @@
-local script = TA.UnitScript{}
-local a, b = TA.Pieces("base", "wing")
+local script = Game.UnitScript{}
+local a, b = Game.Pieces("base", "wing")

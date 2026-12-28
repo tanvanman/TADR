@@ -1,6 +1,6 @@
--- The tank after an edit: no Reload, so every unit starts again.
-local script = TA.UnitScript{}
-local base, turret = TA.Pieces("base", "turret")
+-- The tank after an edit: no Reloaded, so every unit starts again.
+local script = Game.UnitScript{}
+local base, turret = Game.Pieces("base", "turret")
 function script:Create()
 	self.second = true
 	self:Turn(turret, "y", 45)
