@@ -418,7 +418,10 @@ at most 25, `0x44F205`), the waypoints shift down by one, and a count that falls
 0 (`0x44F231`); then bit 1 as above. **Set goal `0x44F2A0`, with a goal** [DISASSEMBLED
 2026-11-20], after it abandons the course's search and flags the old goal's order `0x80`: bit 0 is
 cleared and bit 1 set (`0x44F2D2..0x44F2EA`); a path of 3 waypoints or more whose last one is in the
-new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`); else,
+new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`), and where
+the 10-tick rule then zeroes its `last`, no search is asked for: `last` 0 with bit 1 clear (MEASURED
+2026-12-28 under TADR's scheduler, 60 units ordered twice to one place: an attack's goal kept 43 of their
+paths, a move's none); else,
 when the goal's `+0x20` gives a point: a path of 3 or more is kept, bit 0 set, when its end is less than
 half as far from that point as the unit is (`0x44F347..0x44F3D4`: two `_hypot` `0x4FB440` calls, the
 end's doubled at `0x44F3CE`, which wraps for an end 16 384 px away or more: kept too)

@@ -1145,6 +1145,9 @@
     <ClInclude Include="Pathfinder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PathCrowd.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PathSearch.h">
       <Filter>Header Files</Filter>
     </ClInclude>

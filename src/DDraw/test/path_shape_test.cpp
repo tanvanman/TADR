@@ -1,11 +1,11 @@
 // Offline test of the paths Pathfinder.cpp gives a group: PathSearch.cpp as it is, at the weights PathWeight.h picks,
 // over many kinds of ground.
 //
-//   path_shape_test                  the test: each weight the rule can pick, on every scenario
+//   path_shape_test                  the test: each weight the rule can pick, on every scenario; then crowd costs
 //   path_shape_test --times 1.25,3   a table for these multiples of the base weight, whatever the rule, the paths as found
 //   path_shape_test --straight       with --times: the paths made straight (PathSearch.cpp, Straighten)
 //   path_shape_test --list           the scenarios
-//   path_shape_test --only TEXT      only the scenarios whose name has TEXT in it, for either of the first two
+//   path_shape_test --only TEXT      only the scenarios whose name has TEXT in it, for either of the first two; no crowd costs then
 //   path_shape_test --trips N        N trips a scenario (default 1000)
 //
 // For path_weave_test.py, which plays the same grounds in the game (GROUND is a name of --list, or a file --ground wrote or
@@ -1166,6 +1166,127 @@ int Judge(const ClassMap& m)
 	return 0;
 }
 
+// ---- crowd costs (PathCrowd.h) ------------------------------------------------------------------------------
+
+struct Spread
+{
+	int found = 0;              // the paths
+	double length = 0;          // theirs together
+	long pops = 0;
+	int busiest = 0;            // the most paths over one cell, away from both ends
+	long met = 0;               // over every cell, the paths one way that have one the other way against them
+};
+
+// A group sent to one point, one search after another, its paths booked as Pathfinder.cpp books them if `crowd`; with
+// `meet`, every second unit goes the other way instead, from there to where the group stands. False if a booking is left
+// once every path has been given back.
+bool Send(const ClassMap& m, const Group& g, bool meet, bool crowd, Spread* s)
+{
+	const int kEnds = 34;       // cells round both ends, where every path is close to the others
+	Rig rig(m);
+	std::vector<PathCrowd::Count> load(PathCrowd::Counts(m.w, m.h));
+	const int bw = PathCrowd::Side(m.w), bh = PathCrowd::Side(m.h);
+	std::vector<PathCrowd::Route> routes;
+	std::vector<int> on[2];     // the paths over each cell, each way
+	on[0].resize((size_t)m.w * m.h);
+	on[1] = on[0];
+	Rng rng(5);
+	for (size_t i = 0; i < g.unit.size(); i++)
+	{
+		const uint32_t speed = i % 3 ? 0x18000 : 0xC000;
+		const int way = meet && i % 2;
+		const P to = g.leg[!way];
+		P from = g.unit[i];
+		if (way)
+		{
+			from = { from.x + g.leg[1].x - g.leg[0].x, from.z + g.leg[1].z - g.leg[0].z };
+			if (m.At(from.x, from.z) != 3)
+				from = g.leg[1];
+		}
+		Order o = { from.x, from.z, 0, GoalAt(MOVE, to.x, to.z, m.foot) };
+		Query q = QueryOf(m, o, kBase, nullptr);
+		q.straighten = true;
+		if (crowd)
+			q.crowd = { load.data(), bw, bh, PathCrowd::Own(speed) };
+		Result r;
+		Search(&rig.s, q, &r);
+		s->pops += r.pops;
+		if (r.kind != Found || r.n < 2)
+			continue;
+		s->found++;
+		std::vector<P> corner;
+		for (int k = 0; k < r.n; k++)
+			corner.push_back(CellOf(r.pts[k][0], r.pts[k][1], m.foot));
+		routes.push_back(PathCrowd::RouteOf(r.pts, r.n, m.foot, m.foot, PathCrowd::Amount(speed)));
+		PathCrowd::Book(load.data(), bw, bh, routes.back(), 1);
+		s->length += Length(corner);
+		for (size_t k = 1; k < corner.size(); k++)
+		{
+			const P a = corner[k - 1], b = corner[k];
+			const int n = std::max(std::abs(b.x - a.x), std::abs(b.z - a.z));
+			for (int j = 0; j < n; j++)
+			{
+				const P at = { a.x + (b.x - a.x) * j / n, a.z + (b.z - a.z) * j / n };
+				if (Distance(at, g.leg[0]) > kEnds && Distance(at, g.leg[1]) > kEnds)
+					s->busiest = std::max(s->busiest, ++on[way][(size_t)at.z * m.w + at.x]);
+			}
+		}
+	}
+	for (size_t i = 0; i < on[0].size(); i++)
+		s->met += std::min(on[0][i], on[1][i]);
+	for (PathCrowd::Route& r : routes)      // each unit goes some of its way, by a few steps at a time, and then stops
+	{
+		for (int go = rng.In(0, 60); go > 0 && r.leg + 1 < r.n; go--)
+		{
+			const int n = PathCrowd::Length(r, r.leg), to = r.step + rng.In(0, 5);
+			if (to < n)
+				PathCrowd::Pass(load.data(), bw, bh, &r, r.leg, to);
+			else if (r.leg + 2 < r.n)
+				PathCrowd::Pass(load.data(), bw, bh, &r, r.leg + 1, 0);
+			else
+				break;
+		}
+		PathCrowd::Book(load.data(), bw, bh, r, -1);
+	}
+	for (const PathCrowd::Count& c : load)
+		if (c.load())
+			return false;
+	return true;
+}
+
+int CrowdTest()
+{
+	const char* const kOn[] = { "flat", "flat-rocks", "flat-walls", "bumps-rocks", "hills", "craters" };
+	// MEASURED 2026-12-28 with the charges as they are: 0.23 to 0.68 of the busiest cell's paths, 0 to 0.63 of the cells walked
+	// both ways; with paths against the searcher charged like the others, 1.1 to 11 of these on five of the six grounds.
+	const double kSpread = 0.7, kMet = 0.7;
+	const double kLonger[] = { 1.15, 1.3 }, kMorePops[] = { 4, 6 };     // one group; two that change places
+	int failed = 0;
+	for (const char* ground : kOn)
+	{
+		const ClassMap m(MakeGround(ground), kSmall);
+		Planner p(m, 3);
+		const bool placed = p.Place(200);
+		for (const bool meet : { false, true })
+		{
+			Spread alone, crowd;
+			const bool given_back = placed && Send(m, p.all[0], meet, false, &alone) && Send(m, p.all[0], meet, true, &crowd);
+			const bool less = meet ? crowd.met <= alone.met * kMet : crowd.busiest <= alone.busiest * kSpread;
+			const bool ok = given_back && alone.found > 100 && crowd.found >= alone.found && less && crowd.length <= alone.length * kLonger[meet] &&
+				crowd.pops <= alone.pops * kMorePops[meet];
+			std::printf("%s crowd costs, %-12s %3d paths, %3d without; ", ok ? "ok  " : "FAIL", ground, crowd.found, alone.found);
+			if (meet)
+				std::printf("two groups change places: %5ld times a cell is walked both ways, %5ld without; ", crowd.met, alone.met);
+			else
+				std::printf("one group: the busiest cell has %3d of them, %3d without; ", crowd.busiest, alone.busiest);
+			std::printf("%+5.1f%% walked, %.2f times the cells searched%s\n", 100 * (crowd.length / alone.length - 1), (double)crowd.pops / alone.pops,
+				given_back ? "" : "; bookings are left when every path is given back");
+			failed += !ok;
+		}
+	}
+	return failed;
+}
+
 const Class& ClassNamed(const std::string& name) { return name == kLarge.name ? kLarge : name == kClimber.name ? kClimber : kSmall; }
 }
 
@@ -1228,7 +1349,10 @@ int main(int argc, char** argv)
 		return 2;
 	}
 	if (times.empty())
-		return Test(chosen, trips);
+	{
+		const int crowd = only.empty() ? CrowdTest() : 0;
+		return Test(chosen, trips) || crowd ? 1 : 0;
+	}
 	std::vector<Rule> rules(1, { 1.0, false });
 	for (double t : times)
 		rules.push_back({ t, straight });

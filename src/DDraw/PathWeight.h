@@ -3,9 +3,10 @@
 #include <cstdint>
 
 // THE WEIGHT RULE of the ground units' pathfinder (Pathfinder.cpp): how many times the engine's base weight a tick's
-// searches are made at, by the units ready for one in that tick. A higher weight makes a search cheaper and its path
-// worse (MEASURED: 2900 pops a search at the base weight, 510 at 3 times, 410 at 6 times; the engine's own three
-// weights). By itself here so that test/path_shape_test.cpp walks the paths of the very rule the game uses.
+// searches are made at, by the units ready for one in that tick, before a crowd raises a search's own (PathCrowd::Weight;
+// the figures here are without crowd costs). A higher weight makes a search cheaper and its path worse (MEASURED: 2900
+// pops a search at the base weight, 510 at 3 times, 410 at 6 times; the engine's own three weights). By itself here so
+// that test/path_shape_test.cpp walks the paths of the very rule the game uses.
 namespace PathWeight
 {
 	// kQuiet is the most units ready in a tick searched at the base weight, kQuarters the weight above that, in quarters

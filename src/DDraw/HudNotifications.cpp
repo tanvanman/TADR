@@ -49,15 +49,18 @@ void HudNotifications::RemoveLine(HudLineId id)
 	}
 }
 
-void HudNotifications::SetLines(const std::string& key, std::vector<std::string> lines)
+void HudNotifications::SetLines(const std::string& key, std::vector<std::string> lines, uint32_t ms)
 {
 	ClearLines(key);
 	for (auto& text : lines)
 		m_groupTokens[key].push_back(AddLine(key, std::move(text)));
+	if (ms)
+		m_groupEnds[key] = GetTickCount() + ms;
 }
 
 void HudNotifications::ClearLines(const std::string& key)
 {
+	m_groupEnds.erase(key);
 	auto it = m_groupTokens.find(key);
 	if (it != m_groupTokens.end())
 	{
@@ -79,6 +82,13 @@ void HudNotifications::Blit(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, int 
 #endif
 	if (DataShare->TAProgress != TAInGame)
 		return;
+
+	for (auto it = m_groupEnds.begin(); it != m_groupEnds.end();)
+	{
+		const auto group = it++;        // ClearLines erases it
+		if ((int32_t)(GetTickCount() - group->second) >= 0)
+			ClearLines(std::string(group->first));
+	}
 
 	TAProgramStruct* programPtr = *(TAProgramStruct**)0x0051fbd0;
 	TAdynmemStruct*  taPtr      = *(TAdynmemStruct**)0x00511de8;
