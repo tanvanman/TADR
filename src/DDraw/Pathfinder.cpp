@@ -10,9 +10,7 @@
 
 #include "Pathfinder.h"
 
-#include "DisplayBackend/FrontendWinApi.h"
 #include "FunctionPatch.h"
-#include "HudNotifications.h"
 #include "PathSearch.h"
 #include "PathWeight.h"
 #include "StockCode.h"
@@ -25,7 +23,6 @@
 #include <cstring>
 #include <memory>
 #include <new>
-#include <string>
 
 #if TDRAW_PATHFIND_VERIFY
 #include <vector>
@@ -519,7 +516,7 @@ namespace
 		volatile LONG state;
 		bool other;                 // its goal is of a kind the search has not
 		unsigned char patch_kind;   // PatchKind: what the search reads of its own rectangle
-		bool stale;                 // a set goal, or the player's switch, came while it ran: its result is not applied
+		bool stale;                 // a set goal came while it ran: its result is not applied
 		bool applied;               // its result is applied (before the tick's join: by a set goal or StepReap)
 		bool pinned;                // it pins its pages of the copies, ex and cl
 		PathCrowd::Route held;      // what the job has booked: the unit's path of before, given back as the search begins,
@@ -638,10 +635,8 @@ namespace
 	unsigned s_said_crowd;          // a bit a player with no map for want of memory, told to the log
 	PathCrowd::Route* s_route;      // kSlots of them, made with the first map
 	bool s_routed[kSlots];          // the slots with one
-	// Whether the player has crowd costs on, and whether the last tick had. The check build begins without them: it can hold
-	// no other paths to the engine's.
-	const bool kCrowdFirst = !TDRAW_PATHFIND_VERIFY;
-	bool s_crowd_on = kCrowdFirst, s_crowd_was = kCrowdFirst;
+	// The check build has no crowd costs: it can hold no other paths to the engine's.
+	const bool kCrowd = !TDRAW_PATHFIND_VERIFY;
 
 	// THE GAME: which scheduler serves it, chosen at its first tick with no engine search under way.
 	enum Serving { SERVING_UNDECIDED, SERVING_OURS, SERVING_ENGINE };
@@ -692,7 +687,7 @@ namespace
 		unsigned compared, equal, differ, spanned, spanned_differ, overflow, refused, other_goal;
 		unsigned patched, patch_entries, patch_differ, patch_refused, patch_kept, kept_stale, logged;
 		// our searches beside the game, made again on the engine's own maps
-		unsigned live, live_equal, live_differ, crowd, inside, carried, stale, skipped, weight[2], beside[BESIDE_REASONS];
+		unsigned live, live_equal, live_differ, inside, carried, stale, skipped, weight[2], beside[BESIDE_REASONS];
 	};
 
 	Phase s_phase;
@@ -911,8 +906,6 @@ namespace
 		unsigned wm;                // the tick's watermark, every class's: max(now, 30) - 30 (0x440B03)
 		bool play;                  // no load in hand: the game thread runs this tick
 		bool late;                  // the searches read the tick's copies, beside the game
-		bool crowd;                 // the searches have crowd costs
-		bool again;                 // that has changed since the last tick: every unit on its way is searched for again
 		Job** job;                  // the tick's jobs, in the order chosen
 		unsigned nj;
 		unsigned ncls;              // the classes its whole jobs search, each once,
@@ -998,19 +991,6 @@ namespace
 	unsigned short s_ready[2][kSlots], s_still_slot[kSlots];
 	unsigned s_still_stamp[kSlots];
 
-	// A unit on its way by a path a search found asks for another, as a new goal would (bit 1, and no last search): it goes
-	// on by the one it has until then. Its last search is the one that found it, or none where set goal has kept the path
-	// for a new goal that it reaches too (0x44F310). One that is searched for right now is left to SchedTick.
-	void SearchAgain(const UnitStruct* u, unsigned slot)
-	{
-		char* const course = PathCourse(u);
-		const unsigned stamp = course ? Get<unsigned>(course, COURSE_STAMP) : 0;
-		if (!course || !Get<const char*>(course, COURSE_GOAL) || (stamp && stamp != s_found[slot]))
-			return;
-		Put<unsigned char>(course, COURSE_FLAGS, (unsigned char)(Get<unsigned char>(course, COURSE_FLAGS) | 2));
-		Put<unsigned>(course, COURSE_STAMP, 0);
-	}
-
 	void Walk(Tick* e, unsigned* n)
 	{
 		unsigned b = 0;
@@ -1030,8 +1010,6 @@ namespace
 				RouteKeep(slot, u);
 			if (b >= e->nblock || u < e->block[b].b0)
 				continue;
-			if (e->again)
-				SearchAgain(u, slot);
 			const char* course = WantingCourse(u);
 			if (!course)
 			{
@@ -1106,7 +1084,7 @@ namespace
 			return;
 		j->whole = true;
 		j->ci = (unsigned)ci;
-		if (e.crowd)
+		if (kCrowd)
 		{
 			// this machine's human first: the computer players may use up kCrowdBytes
 			const unsigned human = (unsigned char)e.ta->LocalHumanPlayer_PlayerID;
@@ -1151,7 +1129,7 @@ namespace
 			// here and not in MakeQuery: the check build holds that one's path to the engine's own
 			j->q.straighten = true;
 			j->ready = true;
-			if (e.crowd && s_crowd[j->q.seat] && j->unit->UnitType)
+			if (s_crowd[j->q.seat] && j->unit->UnitType)
 			{
 				const uint32_t speed = j->unit->UnitType->lRawSpeed_maxvelocity;
 				j->q.crowd = { s_crowd[j->q.seat], s_bw, s_bh, PathCrowd::Own(speed) };
@@ -1418,10 +1396,10 @@ namespace
 		j->applied = true;
 		if (j->stale)
 		{
-			// A SEARCH A SET GOAL OVERTOOK, or the player's switch (SchedTick). Its path is for the goal, or the
-			// setting, that was; what it tells is whether the unit was on its way, and set goal's rule for such a
-			// unit (BeforeSetGoal) is then applied late: the stamp goes to 0 and the walk serves the unit at once
-			// if it still asks for a search. One that found nothing leaves the engine's rule.
+			// A SEARCH A SET GOAL OVERTOOK. Its path is for the goal that was; what it tells is whether the
+			// unit was on its way, and set goal's rule for such a unit (BeforeSetGoal) is then applied late:
+			// the stamp goes to 0 and the walk serves the new goal. One that found nothing leaves the
+			// engine's rule.
 #if TDRAW_PATHFIND_VERIFY
 			s_check.stale++;
 #endif
@@ -1449,9 +1427,7 @@ namespace
 		s_block.searches++;
 		s_block.found += found;
 		NoteWait(j->slot, j->stamp);
-		if (j->q.crowd.load)
-			s_check.crowd++;
-		else if (!j->checked)
+		if (!j->checked)
 			s_check.inside++;
 		else if (s_check.live++, SameResult(j->r, j->check))
 			s_check.live_equal++;
@@ -1613,7 +1589,7 @@ namespace
 		for (unsigned i = 0; i < e.nj; i++)
 		{
 			Job* j = e.job[i];
-			if (!j->ready || j->q.crowd.load)       // the bookings change as the helpers go: not to be made again
+			if (!j->ready)
 				continue;
 			Query q = j->q;
 			q.map = Get<const uint32_t*>(j->cls, CLASS_MAP);
@@ -1661,12 +1637,6 @@ namespace
 		if (!t)
 			return true;
 		unsigned n[2], at[2], taken[2] = { 0, 0 }, nj = 0;
-		e.crowd = s_crowd_on;
-		e.again = s_crowd_on != s_crowd_was;
-		s_crowd_was = s_crowd_on;
-		if (e.again)
-			for (unsigned i = 0; i < s_m->ncarry; i++)
-				s_m->carry[i]->stale = true;        // begun with the other: its unit is searched for again (JobResult)
 		Walk(&e, n);
 		// THE WEIGHT, by the tick's load, one for all, before a crowd raises a search's own (PathCrowd::Weight).
 		// (The engine keeps one per player, by the slots its budget examined in 150 calls over the units a player may
@@ -2189,11 +2159,10 @@ namespace
 			when, c.compared, c.equal, c.differ, c.spanned, c.spanned_differ, c.overflow, c.refused, c.other_goal, c.patched,
 			c.patch_entries, c.patch_differ, c.patch_refused, c.patch_kept, c.kept_stale);
 		IDDrawSurface::OutptFmtTxt("[Pathfinder] VERIFY %s: our searches beside the game made again on the engine's maps: %u, %u equal, "
-			"%u DIFFERENT; %u not made again, with crowd costs; %u made inside the scheduler; %u carried past their tick, %u a set "
-			"goal or the player's switch overtook running and %u not begun; "
+			"%u DIFFERENT; %u made inside the scheduler; %u carried past their tick, %u a set goal overtook running and %u not begun; "
 			"ticks at the base weight %u, at %d quarters of it %u; ticks searched beside the game %u, inside the scheduler: %u not "
 			"in play, %u with no helper, %u with no copies, %u with no page",
-			when, c.live, c.live_equal, c.live_differ, c.crowd, c.inside, c.carried, c.stale, c.skipped, c.weight[0], PathWeight::kQuarters, c.weight[1],
+			when, c.live, c.live_equal, c.live_differ, c.inside, c.carried, c.stale, c.skipped, c.weight[0], PathWeight::kQuarters, c.weight[1],
 			c.beside[BESIDE], c.beside[BESIDE_NOT_PLAY], c.beside[BESIDE_NO_HELPER], c.beside[BESIDE_NO_COPIES], c.beside[BESIDE_NO_PAGE]);
 		// each engine block against the mean of our blocks either side of it, per tick
 		unsigned slower = 0, pairs = 0;
@@ -2381,25 +2350,6 @@ namespace Pathfinder
 			kCapSearches, 1 + s_helpers, s_cores);
 	}
 
-	void SetCrowdPaths(bool on)
-	{
-		s_crowd_on = on;
-		const std::string paths = on ? "crowd costs" : "original";
-		HudNotifications::GetInstance()->SetLines("paths", { "Paths: " + paths + " (Ctrl+F12 changes)" }, 8000);
-		IDDrawSurface::OutptFmtTxt("[Pathfinder] paths: %s", paths.c_str());
-	}
-
-	bool Message(unsigned msg, unsigned wParam, long lParam)
-	{
-		// the press alone: its release is for whoever else waits for F12's (the whiteboard's key can be any)
-		if (msg != WM_KEYDOWN || wParam != VK_F12 || s_serving != SERVING_OURS || DataShare->TAProgress != TAInGame ||
-			DataShare->PlayingDemo || !(DisplayFrontend::GetAsyncKeyState(VK_CONTROL) & 0x8000))
-			return false;
-		if (!(lParam & (1L << 30)))         // not a repeat
-			SetCrowdPaths(!s_crowd_on);
-		return true;
-	}
-
 #ifdef TADR_DEBUG_PIPE
 	// The paths booked, and the sum over every player's map of what they hold: with no path booked and no search under way, 0.
 	void Describe(char* text, size_t size)
@@ -2415,7 +2365,7 @@ namespace Pathfinder
 				sum += v;
 				most = v > most ? v : most;
 			}
-		_snprintf_s(text, size, _TRUNCATE, "on=%d routes=%u booked=%llu densest=%u bytes=%u serving=%d", s_crowd_on, routes, sum, most,
+		_snprintf_s(text, size, _TRUNCATE, "routes=%u booked=%llu densest=%u bytes=%u serving=%d", routes, sum, most,
 			(unsigned)s_crowd_bytes, (int)s_serving);
 	}
 #endif

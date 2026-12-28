@@ -221,11 +221,6 @@ the default `0x4965CE` without it; with it, it calls the typed-command handler `
 (`0x496390..0x496393`). Impure's drawing board takes the key's `WM_KEYDOWN`, `WM_KEYUP` and
 `WM_CHAR` in the window procedure ([[Impure GitHub] board](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/board.md)), so in play the arm never runs.
 
-**Ctrl+F12 does nothing in play [DISASSEMBLED 2026-12-28].** The keydown translator `0x4C1D50` makes F12 `0xED`, and
-`0xD9` with Ctrl held (`0x4C20D2..0x4C20DD`). In the key switch above `0xED` goes to `0x4963C4` (the byte at `0x496778`)
-and `0xD9` to the default `0x4965CE` (the byte at `0x496764`). TADR's window procedure takes Ctrl+F12 for crowd costs
-(`Pathfinder.cpp`, `Message`).
-
 **Alt+Z and Alt+X do nothing in play [DISASSEMBLED 2026-10-25].** The keydown translator
 `0x4C1D50` (which takes `WM_SYSKEYDOWN` too, `0x4B5DC3`) pushes a letter lower-cased (`0x4C213D`),
 or as `letter + 0x69` with Ctrl held (`0x4C212D`); Alt changes nothing there. The in-game key switch

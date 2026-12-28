@@ -45,12 +45,12 @@
 //   The weight goes by the tick's load: the engine's base, or 1.25 times it (PathWeight.h). A path found is
 //   then made straight where nothing is in the way (PathSearch.cpp, Straighten).
 //
-// CROWD COSTS (the player's Ctrl+F12 turns them off and on). The searches above know nothing of each
-// other, so a group takes one way in single file. With crowd costs each path found books the ground it will use, on a map
-// of its player's own (PathCrowd.h); a search pays extra for booked ground, most of all where paths come against it, and its
-// weight is raised by what it is likely to pay. A helper books the path it has found at once, so the next search that begins
-// pays for it. A unit gives its bookings back as it passes, and all that is left when it dies, has no path any more, is sent
-// elsewhere or is searched for again. Nothing else changes: no unit is moved, held or pushed by it.
+// CROWD COSTS. The engine's searches know nothing of each other, so a group takes one way in single file. Here each path
+// found books the ground it will use, on a map of its player's own (PathCrowd.h); a search pays extra for booked ground,
+// most of all where paths come against it, and its weight is raised by what it is likely to pay. A helper books the path it
+// has found at once, so the next search that begins pays for it. A unit gives its bookings back as it passes, and all that
+// is left when it dies, has no path any more, is sent elsewhere or is searched for again. Nothing else changes: no unit is
+// moved, held or pushed by it.
 //
 // WHAT CHANGES, and what does not. Without crowd costs each search is exactly the engine's on that tick's maps (the check
 // build compares them search by search), before its path is made straight. What differs otherwise is
@@ -103,9 +103,8 @@
 // with what the engine wrote: the exit, the path, the goal cell, the pool's use, the bug walk's answer
 // and the order's flags; a fresh patch is compared with the entries the engine has just recomputed. In our
 // blocks each search made beside the game is made again on the game thread on the engine's own maps
-// and the two results compared; that build begins without crowd costs, and a search with them is not
-// made again. Both kinds of block are timed on the game thread with the checks' own time taken out,
-// and report searches a tick and the units' waits. tdrawlog.txt gets the totals
+// and the two results compared; that build has no crowd costs. Both kinds of block are timed on the
+// game thread with the checks' own time taken out, and report searches a tick and the units' waits. tdrawlog.txt gets the totals
 // periodically and on Shutdown(). Developer measurements only; release builds leave it 0.
 //
 // Other code at these addresses: none in tdraw. TADR writes the budget at 0x40EAD6, inside the init
@@ -121,16 +120,8 @@ namespace Pathfinder
 	// threads, so this runs only as the process ends.
 	void Shutdown();
 
-	// Crowd costs on or off, for the units of this machine's players, at any moment of a game, on the game thread; and said
-	// on the screen. Each unit on its way is searched for again, so the change is seen at once. The process's first game
-	// begins with them on, a later one as the last ended.
-	void SetCrowdPaths(bool on);
-
-	// The window's messages, for the player's key, Ctrl+F12: on, or off. True for a message that is ours.
-	bool Message(unsigned msg, unsigned wParam, long lParam);
-
 #ifdef TADR_DEBUG_PIPE
-	// Whether they are on, and what the crowd's maps hold, in one line.
+	// What the crowd's maps hold, in one line.
 	void Describe(char* text, size_t size);
 #endif
 }

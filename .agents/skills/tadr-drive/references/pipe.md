@@ -119,7 +119,7 @@ These are the commands TADR's own tests drive. The engine-touching ones are queu
 | `set_build_unit <id>` | Any | `BuildUnitID` |
 | `inject_slash_key` | Any | `CUnitRotate::Message(VK_OEM_2)` |
 | `get_game_time` | Any | `GameRunSec()` |
-| `crowd_paths [0\|1]` | Any | Crowd costs for the ground units' paths (`src/DDraw/Pathfinder.h`, `PathCrowd.h`), turned off or on if asked; then `on=`, the paths booked and what the maps hold, 0 when every path has been given back. The player's key is Ctrl+F12. Not there with `FAST_PATHFINDER_ENABLE` 0. |
+| `crowd_paths` | Any | Crowd costs for the ground units' paths (`src/DDraw/Pathfinder.h`, `PathCrowd.h`): the paths booked and what the maps hold, 0 when every path has been given back. Not there with `FAST_PATHFINDER_ENABLE` 0. |
 | `set_game_time <v>` | Any | the GameTimeSec global |
 | `setup_player <slot> <dpid> <name>` | Any | a player slot, for the vote tests |
 | `clear_player <slot>` | Any | |

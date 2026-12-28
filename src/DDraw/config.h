@@ -237,10 +237,9 @@
 // times it above: a higher weight makes a search cheaper and its path worse, and from 1.5 times paths weave or make
 // detours (PathWeight.h). The turns of a path that go round nothing are then taken out. Crowd costs (PathCrowd.h): a
 // path costs more where the player's other units are already going, most of all against them, and its weight rises with
-// that, so a crowd spreads out; no unit is moved, held or pushed by it. They are on when the game starts, and the player's
-// Ctrl+F12 turns them off and on. All this changes when a unit is searched, at which weight and what path it gets, so it
-// changes unit paths; each machine searches only for its own players' units and sends their moves, so it does not desync
-// a peer without it. Independent of FAST_SIMULATION_ENABLE.
+// that, so a crowd spreads out; no unit is moved, held or pushed by it. All this changes when a unit is searched, at which
+// weight and what path it gets, so it changes unit paths; each machine searches only for its own players' units and sends
+// their moves, so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE.
 // Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
 #ifndef FAST_PATHFINDER_ENABLE

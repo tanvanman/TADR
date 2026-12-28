@@ -37,8 +37,7 @@ public:
 
 	// Replace all lines for a named group atomically (for callers that don't
 	// need per-line token control).  Passing an empty vector = ClearLines.
-	// With `ms`, the group goes from the screen by itself after that long.
-	void SetLines(const std::string& key, std::vector<std::string> lines, uint32_t ms = 0);
+	void SetLines(const std::string& key, std::vector<std::string> lines);
 	void ClearLines(const std::string& key);
 
 	void Blit(void* lpSurfaceMem, int dwWidth, int dwHeight, int lPitch);
@@ -55,6 +54,5 @@ private:
 
 	std::map<HudLineId, HudLine>                   m_lines;
 	std::map<std::string, std::vector<HudLineId>>  m_groupTokens;  // for SetLines/ClearLines
-	std::map<std::string, uint32_t>                m_groupEnds;    // the tick count (ms) a timed group ends at
 	HudLineId m_nextId = 1;
 };

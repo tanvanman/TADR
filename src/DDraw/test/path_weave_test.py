@@ -7,7 +7,6 @@
     path_weave_test.py --sizes 12,40 --seed 3
     path_weave_test.py --formation           each unit keeps its place in the group, as with a player's click
     path_weave_test.py --swap                the groups change places two by two, and meet on the way
-    path_weave_test.py --original            without crowd costs, as after the player's Ctrl+F12
 
 Each game is a level made here from path_shape_test.cpp's ground of that name (its heights and obstacles; the pictures are
 plain). Four groups, from a handful to a hundred units, or two of an army's size, are each sent twice across it with one
@@ -20,9 +19,8 @@ than MARGIN paths in 100 weave or fewer than MOST units arrive, the same game is
 control): ours may weave no more than MARGIN beyond it, FEWER less may arrive, and a unit may not wait LATER times as long
 for its next path.
 
-With crowd costs, each game ends with a check of their maps. While every unit walks, by an attack ordered
-twice, they are turned off and on, as with the player's Ctrl+F12: every path must leave the maps and come back. Then every
-unit is stopped, and none may be left.
+Each game of ours ends with a check of the maps of crowd costs (PathCrowd.h): units that walk, by an attack ordered twice,
+have their paths booked, and once every unit is stopped none may be left.
 
 All units of a group are sent to one point, which crowds them more than a player's click does (--formation).
 
@@ -181,11 +179,11 @@ def plain_drawing(games, name):
 class Play:
     """One ground: its level, and games on it in which the groups are made and sent twice."""
 
-    def __init__(self, games, name, shape, work, ground, cls, real, formation=False, swap=False, original=False):
+    def __init__(self, games, name, shape, work, ground, cls, real, formation=False, swap=False):
         from tadrdrive import scenario
         self.games, self.core, self.scenario, self.name, self.inst = games, games.core, scenario, name, games.core.Inst(name)
         self.shape, self.cls, self.unit = shape, cls, UNIT_OF[cls]
-        self.formation, self.swap, self.original = formation, swap, original
+        self.formation, self.swap = formation, swap
         self.file = pathlib.Path(work) / 'ground'
         self.level = self.make_level(ground, real)
 
@@ -255,7 +253,6 @@ class Play:
             except RuntimeError as e:       # never in a game, which says nothing of the paths; a crash is told below
                 raise CannotRun(e) from None
             self.pipe = self.core.Pipe(self.inst)
-            crowd = not engine and self.crowd()
             self.main = self.number(self.core.MAIN_PTR)
             self.units, self.course = self.number(self.main + UNITS), {}
             place = lambda i, unit, owner, x, z: f'unit {i} {unit} {owner} {x} {z} - {seed * 67 % 360} - hold - - hold -'
@@ -266,7 +263,7 @@ class Play:
             for g in plan:
                 g['slots'] = self.apply([place(i, self.unit, 0, x, z) for i, (x, z) in enumerate(g['units'])], units=len(g['units']))
             result = self.judged(*self.walk(plan))
-            if crowd:
+            if not engine:
                 self.check_bookings(plan)
             self.check_served(engine)
             return result
@@ -277,35 +274,26 @@ class Play:
             if report := self.core.ta_report(self.games.errors(self.name)):
                 raise RuntimeError(self.core.crash_summary(self.inst, report))
 
-    def crowd(self):
-        """Whether the game's paths have crowd costs, which --original turns off."""
-        said = self.pipe.ask('crowd_paths 0' if self.original else 'crowd_paths')
-        if said.startswith('ERR unknown command'):
-            return False                    # a build without them
-        if f'on={int(not self.original)} ' not in said:
-            raise CannotRun(f'crowd_paths: {said}')
-        return not self.original
-
     def check_bookings(self, plan):
-        """The paths on the crowd's maps, as the switch is turned and as the units stop."""
-        def booked(ask, until, wrong):
-            said, limit = self.pipe.ask(ask), self.tick() + 600         # an army's searches take their time
-            while not until(now := {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', said)}):
+        """The paths on the crowd's maps, as the units walk and once they stand."""
+        def booked(until, wrong):
+            limit = self.tick() + 600       # an army's searches take their time
+            while True:
+                said = self.pipe.ask('crowd_paths')
+                if not said.startswith('OK '):
+                    raise CannotRun(f'crowd_paths: {said}')
+                if until({k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', said)}):
+                    return
                 if self.tick() > limit:
                     raise RuntimeError(f'{wrong}: {said}')
                 self.wait(self.tick() + 5)
-                said = self.pipe.ask('crowd_paths')
-            return now
-        none = lambda now: now['routes'] == now['booked'] == 0
         units = [(g, s) for g in plan for s in g['slots']]
-        for _ in range(2):          # an attack's goal is wide: the second time set goal keeps the path and asks for no search (0x44F310)
+        for _ in range(2):          # an attack's goal is wide: the second time set goal keeps the path, and its booking (0x44F310)
             self.apply([f"order @{s}:{self.unit} attack pos {g['legs'][1][0]} {g['legs'][1][1]}" for g, s in units])
             self.wait(self.tick() + 30)
-        walking = booked('crowd_paths', lambda now: now['routes'] > len(units) / 3, 'few units have a path booked')['routes']
-        booked('crowd_paths 0', none, 'crowd costs are off, and paths are left on the maps')
-        booked('crowd_paths 1', lambda now: now['routes'] > walking / 2, 'crowd costs are on again, and few units have a path booked')
+        booked(lambda now: now['routes'] > len(units) / 3 and now['booked'], 'few units have a path booked')
         self.apply([f'order @{s}:{self.unit} stop' for _, s in units])
-        booked('crowd_paths', none, 'paths are left on the maps of units that stand')
+        booked(lambda now: now['routes'] == now['booked'] == 0, 'paths are left on the maps of units that stand')
 
     def check_served(self, engine):
         """By the DLL's log, the scheduler asked for served the whole game."""
@@ -377,7 +365,6 @@ def main():
     p.add_argument('--sizes', help=f'units in each group (default {SIZES}, and {ARMY} for the armies)')
     p.add_argument('--formation', action='store_true', help='each unit keeps its place in the group')
     p.add_argument('--swap', action='store_true', help='the groups change places two by two')
-    p.add_argument('--original', action='store_true', help='without crowd costs')
     p.add_argument('--seed', type=int, default=1, help='another choice of places')
     a = p.parse_args()
     grounds = [(*g, a.sizes or SIZES) for g in GROUNDS] + [(*g, ARMY) for g in ARMIES if not a.sizes]
@@ -393,7 +380,7 @@ def main():
             shape = path_shape_test.build(work)
             for ground, cls, sizes in chosen:
                 where = title(ground, cls, sizes)
-                play = Play(games, name, shape, work, ground, cls, bool(a.map), a.formation, a.swap, a.original)
+                play = Play(games, name, shape, work, ground, cls, bool(a.map), a.formation, a.swap)
                 try:
                     ours = play.run(sizes, a.seed)
                     control = play.run(sizes, a.seed, engine=True) if ours['weave'] > MARGIN or ours['arrived'] < MOST else None

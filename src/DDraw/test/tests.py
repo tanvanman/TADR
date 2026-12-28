@@ -214,7 +214,7 @@ TESTS = [
     Test('path-shape', 'g++', 10, 'The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and '
          "wander no more than at the engine's, and none made straight is longer or worse. With crowd costs a group of 200 spreads out, two that change places keep apart, and every booking is given back",
          'path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h PathCrowd.h config*.h', script),
-    Test('path-weave', '1 game', 2700, "Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, as many arrive, and crowd costs turn off and on and leave no path booked",
+    Test('path-weave', '1 game', 2700, "Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, as many arrive, and no path stays booked once the units stand",
          'path_weave_test.py path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h PathCrowd.h Pathfinder.* config*.h', in_game),
     Test('build-rectangle', 'g++', 5, 'The order buildings of a dragged rectangle are laid in',
          'build_rectangle_geometry_test.cpp', 'BuildRectangle*.*', cpp),

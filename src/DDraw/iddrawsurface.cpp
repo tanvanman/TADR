@@ -62,7 +62,6 @@ using namespace std;
 #include "LimitCrack.h"
 #include "TAConfig.h"
 #include "Profiler.h"
-#include "Pathfinder.h"
 
 //---------------------------------------------------------------------------
 //#pragma package(smart_init)
@@ -1455,10 +1454,6 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 			return 0;
 		}
 
-#if FAST_PATHFINDER_ENABLE
-		if (Pathfinder::Message(Msg, wParam, lParam))
-			return 0;
-#endif
 		if((Msg == WM_KEYUP)||(WM_KEYDOWN==Msg))
 		{
 			if((wParam == 120&&(DisplayFrontend::GetAsyncKeyState ( 17) &0x8000)>0)
