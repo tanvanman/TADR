@@ -52,7 +52,10 @@ namespace ModelFile
 		std::uint32_t others;                      // a face's points past 25, names, selections, flags
 		// Values changed that are no damage, which the game's own models have, and not counted in Mended():
 		// the list of a face of fewer points than the draws read, moved to the end and lengthened, and the
-		// selection of a piece without faces.
+		// selection of a piece without faces. The fit of a unit to the ground (0x48A490) reads the root piece's
+		// selection face: none of these changes what it reads for any unit of OTA, Escalation, ProTA, Mayhem,
+		// TA Zero or Twilight, as their 3885 models (model_file_test --files) show. The one root it changes
+		// is a weapon's, which nothing fits to the ground.
 		std::uint32_t harmless;
 		bool Mended() const { return unusable || pieces || vertices || faces || others; }
 	};

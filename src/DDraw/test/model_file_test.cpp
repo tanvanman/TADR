@@ -3,7 +3,10 @@
 //   g++ -std=c++14 -O1 -g -fsanitize=address,undefined model_file_test.cpp -o t && ./t [seed] [rounds]
 //   cl /EHsc /O2 model_file_test.cpp
 //   ./t --files FILE...     each is a real model: nothing mended, and no byte changed but the 4-byte
-//                           values Result::harmless counts (point lists padded, selections without faces)
+//                           values Result::harmless counts (point lists padded, selections without faces),
+//                           and the root piece's fit to the ground (0x48A490) reads the same corners.
+//                           A fit is listed for every model; only a unit's is fitted, so one listed
+//                           that no unit uses (a weapon's, a feature's) changes nothing.
 //
 // Engine below makes the engine's accesses on the block the file is read to, in its order and with its
 // 32-bit pointers (0x4CB4C0, 0x4CB370, 0x4CB590, 0x42A140, the draws). It spells out the offsets
@@ -15,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <string>
 
 using ModelFile::Bytes;
 using ModelFile::Result;
@@ -343,9 +347,31 @@ static u32 ChangedFields(const Bytes& before, const Bytes& after)
 	return fields;
 }
 
+// What the fit to the ground (0x48A490) reads of the root piece: its selection, and the four corners of
+// that face as vertices of the root's own array, "outside" where a read leaves the file. Spelled out
+// with the offsets of Engine, not ModelFile.h's.
+static std::string RootFit(const Bytes& f)
+{
+	const auto get = [&f](u32 at, bool& out) { u32 v = 0; if (at <= f.size() && f.size() - at >= 4) std::memcpy(&v, &f[at], 4); else out = true; return v; };
+	bool out = false;
+	const std::int32_t selection = static_cast<std::int32_t>(get(0xC, out));
+	if (out) return "no root";
+	if (selection < 0) return "no fit";
+	const u32 list = get(get(0x28, out) + static_cast<u32>(selection) * 0x20 + 0xC, out), points = get(0x24, out);
+	std::string fit = "selection " + std::to_string(selection) + ":";
+	for (u32 k = 0; k < 4 && !out; ++k)
+	{
+		const u32 at = list + k * 2;
+		const u32 v = at <= f.size() && f.size() - at >= 2 ? f[at] | (f[at + 1] << 8) : (out = true, 0);
+		for (u32 c = 0; c < 3 && !out; ++c)
+			fit += " " + std::to_string(static_cast<std::int32_t>(get(points + v * 12 + c * 4, out)));
+	}
+	return out ? fit + " outside" : fit;
+}
+
 static int RunFiles(int count, char** names)
 {
-	int changed = 0;
+	int changed = 0, fits = 0;
 	u32 harmless = 0;
 	for (int i = 0; i < count; ++i)
 	{
@@ -367,9 +393,15 @@ static int RunFiles(int count, char** names)
 				Engine(before).Run() ? Engine(before).Run() : "no fault");
 		}
 		if (const char* const fault = Engine(f).Run()) { ++changed; std::printf("%s: still faults: %s\n", names[i], fault); }
+		// A harmless change must not reach the simulation: the unit stands at the same height and tilt.
+		if (!r.unusable && RootFit(before) != RootFit(f))
+		{
+			++fits;
+			std::printf("%s: FIT CHANGED: %s -> %s\n", names[i], RootFit(before).c_str(), RootFit(f).c_str());
+		}
 	}
-	std::printf("%d files, %d changed, %u harmless values changed\n", count, changed, harmless);
-	return changed ? 1 : 0;
+	std::printf("%d files, %d changed, %u harmless values changed, %d fits to the ground changed\n", count, changed, harmless, fits);
+	return changed || fits ? 1 : 0;
 }
 
 int main(int argc, char** argv)

@@ -8,7 +8,8 @@
 // a circle is cut, and a piece keeps its name, which the unit's script finds it by. A file too short
 // to be a model gives a piece with nothing to draw. A missing one still ends the game. A model that is
 // whole is loaded as before, but for a face of few points, whose list is lengthened, and the selection of a
-// piece without faces (ModelFile.h, Result::harmless).
+// piece without faces (ModelFile.h, Result::harmless). Neither changes where a shipped unit stands or how it
+// tilts: the fit to the ground (0x48A490) reads the same corners of every unit's root piece.
 //
 // What depends on the size it is drawn at cannot be told from the file, and is tested there: a
 // polygon that takes more rows than the engine has room for is not drawn; a unit larger than the
