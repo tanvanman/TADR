@@ -1139,7 +1139,10 @@ namespace
 				WaitForSingleObject(s_done, INFINITE);
 	}
 
-	// A searches' record no helper is in: of kThreads, with kHelpers helpers, one.
+	// A searches' record no helper is in, or null. The kHelpers words name kThreads - 1 records at most at any
+	// moment, but the scan reads them one after the other: a helper seen in a record the scan has passed can,
+	// from an old read of s_m->open, name for a moment one it has not reached yet, so the scan may find none.
+	// SchedTick then skips the tick, and its units stay ready for the next.
 	Run* BgTake()
 	{
 		for (unsigned i = 0; i < kThreads; i++)
@@ -1549,8 +1552,8 @@ namespace
 			RunSend(t, helpers < nj - 1 ? helpers : nj - 1);
 			RunWait(t);
 		}
-		// IN PLAY THE RESULTS WAIT FOR THE STEP'S JOIN, wherever the searches were made. The loader's call
-		// ends its own.
+		// IN PLAY THE RESULTS WAIT FOR THE STEP'S JOIN, or the next tick's scheduler (TickEnd), wherever the
+		// searches were made. The loader's call ends its own.
 		if (!e.play)
 			TickEnd();
 		return true;
