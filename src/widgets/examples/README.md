@@ -68,23 +68,24 @@ Your choices are in `hud.ini` beside the exe. Delete it to start again.
 `widgets/hello.lua`:
 
 ```lua
-local widget = TA.Widget{
+local widget = Game.Widget{
     name = "Hello",
     description = "The metal you have, in the top left corner.",
     author = "You",
 }
 
 function widget:Draw()
-    local r = TA.Resources()
-    if not r then return end
-    TA.DrawBox(8, 40, 120, 26, TA.Color(0, 0, 0, 0.6))
-    TA.DrawText("Metal " .. math.floor(r.metal.stored), 16, 46, { size = 14 })
+    local me = Game.me
+    if not me then return end
+    self:DrawBox(8, 40, 120, 26, Game.Color(0, 0, 0, 0.6))
+    self:DrawText("Metal " .. math.floor(me.metal.stored), 16, 46, { size = 14 })
 end
 ```
 
-Every file calls `TA.Widget` once. It returns the table that functions such as `Draw` are added to.
+Every file calls `Game.Widget` once. It returns the table that functions such as `Draw` are added to.
+`Game` is the game: reading it needs no brackets. `self` is the widget, and drawing is something it does.
 Only files directly in `widgets/` are widgets. Shared files go in a folder under it, and
-`TA.Include("widgets/common/look.lua")` runs one.
+`Game.Include("widgets/common/look.lua")` runs one.
 
 ## For mods: ship widgets with your mod
 
@@ -113,7 +114,7 @@ Add `replaces` to a widget, and TA's own part is hidden while the widget runs. N
 there is no function to hide a part. `widgets/mybar.lua`, in place of TA's resource bar:
 
 ```lua
-local widget = TA.Widget{
+local widget = Game.Widget{
     name = "My bar",
     description = "Metal and energy in one line.",
     author = "You",
@@ -121,11 +122,11 @@ local widget = TA.Widget{
 }
 
 function widget:Draw()
-    local r = TA.Resources()
-    if not r then return end
-    local x, y, w, h = TA.ScreenSize() / 2 - 130, 6, 260, 30
-    TA.DrawBox(x, y, w, h, TA.Color(0, 0, 0, 0.6))
-    TA.DrawText(("Metal %d   Energy %d"):format(r.metal.stored, r.energy.stored), x + 12, y + 8, { size = 14 })
+    local me = Game.me
+    if not me then return end
+    local x, y, w, h = Game.screen.w / 2 - 130, 6, 260, 30
+    self:DrawBox(x, y, w, h, Game.Color(0, 0, 0, 0.6))
+    self:DrawText(("Metal %d   Energy %d"):format(me.metal.stored, me.energy.stored), x + 12, y + 8, { size = 14 })
 end
 ```
 

@@ -77,6 +77,44 @@ typedef struct LcFacts
 	int (LC *weaponInfo)(const char *name, LcWeaponInfo *out);  /* NULL where the host's game has no weapons to tell of */
 } LcFacts;
 
+/* Where a unit is. */
+enum { LC_LAYER_GROUND, LC_LAYER_AIR, LC_LAYER_CARRIED };
+
+/* A unit's current order: the engine's name for it, the unit it is about (0: none) and its point. */
+typedef struct LcOrder { char kind[32]; int unit; double x, y, z; } LcOrder;
+
+/* Which units: of this type, of this category in their unit files, within this many map pixels (-1:
+   any distance) of the unit numbered `near` (0: no matter where), built on a piece of the unit of
+   this number (0: by anyone), of whom, seen from the player that asks (0: its own), and selected by
+   it or not (0: no matter). An empty text: any. */
+enum { LC_OWNER_ME = 1, LC_OWNER_ALLY = 2, LC_OWNER_ENEMY = 4 };
+enum { LC_SELECTED = 1, LC_NOT_SELECTED };
+typedef struct LcFilter { char name[32], category[32]; int within, near_, builtBy, owners, selected; } LcFilter;
+
+/* What Game.Units needs of a host. Units go by their numbers in the game.
+   unitGiven: the unit at stack place i; 0: that is none. units: those that pass, into ids while there
+   is room; how many. passes: one unit, seen or not. hostOf: the unit it is on or belongs to, 0: none.
+   roleOf: what it is there, NULL: nothing. typeName: "" for one that hides it. push: a list of units. */
+typedef struct LcUnitsHost
+{
+	const LcFacts *facts;
+	const char *example;                        /* a unit in the words of an error */
+	int selects;                                /* the host knows what the player has selected */
+	int (*unitGiven)(lua_State *L, int i);
+	int (*units)(const LcFilter *f, int *ids, int room);
+	int (*passes)(int id, const LcFilter *f);
+	int (*hostOf)(int id);
+	const char *(*roleOf)(int id);
+	void (*typeName)(int id, char name[32]);
+	void (*push)(lua_State *L, const int *ids, int count);
+} LcUnitsHost;
+/* Game.Units([filter]), its argument at 1. */
+int LC LcUnitsCall(lua_State *L, const LcUnitsHost *h);
+/* One field of a filter that the game answers by itself, its value on top: 1, and it is in f; 0 for
+   any other field. And a text of 1 to 31 bytes on top, for the filter's `key`. */
+int LC LcFilterField(lua_State *L, const LcUnitsHost *h, const char *key, LcFilter *f);
+void LC LcFilterText(lua_State *L, const char *key, char to[32]);
+
 void LC LcPushPlayer(lua_State *L, const LcPlayer *p);          /* a table */
 /* One field of a player, by its name, as LcUnitField below. */
 int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field);

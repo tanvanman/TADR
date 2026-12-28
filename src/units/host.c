@@ -148,6 +148,7 @@ typedef struct Player { int id; } Player;       /* a player, by its number from 
 typedef struct Proxy { int id; } Proxy;         /* player.shared of a player's number, or unit.menu of a unit's */
 
 static int HardAt(const Kind *k, int piece);
+static LcUnitsHost s_units;                     /* what Game.Units asks (facts.h) */
 static int UnitGiven(lua_State *L, int i, const UgUnit *u);
 static int PushField(lua_State *L, UgUnit *u, int id, int f);
 
@@ -1792,63 +1793,6 @@ static int TakeValue(lua_State *L, Wired *r, const UgUnit *to)
 	return !r->bad;
 }
 
-/* The value on top, a text: one of 1 to 31 bytes, for the filter's `key`. */
-static void FilterText(lua_State *L, const char *key, char to[32])
-{
-	size_t n = 0;
-	const char *text = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &n) : NULL;
-	if (!text || !n || n > MSG_NAME || memchr(text, 0, n)) luaL_error(L, "a filter's %s is a text of 1 to 31 bytes", key);
-	memcpy(to, text, n + 1);
-}
-
-/* The value on top: "me", "ally" or "enemy", or a list of them. */
-static int OwnersGiven(lua_State *L)
-{
-	static const char WHO[] = "a filter's owner is \"me\", \"ally\" or \"enemy\", or a list of them";
-	const int list = lua_istable(L, -1), count = list ? (int)lua_objlen(L, -1) : 1;
-	int i, owners = 0;
-	for (i = 1; i <= count; i++)
-	{
-		const char *who;
-		if (list) lua_rawgeti(L, -1, i);
-		else lua_pushvalue(L, -1);
-		who = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
-		if (!strcmp(who, "me")) owners |= UG_OWNER_ME;
-		else if (!strcmp(who, "ally")) owners |= UG_OWNER_ALLY;
-		else if (!strcmp(who, "enemy")) owners |= UG_OWNER_ENEMY;
-		else luaL_error(L, WHO);
-		lua_pop(L, 1);
-	}
-	if (!owners) luaL_error(L, WHO);
-	return owners;
-}
-
-/* One field of a filter that the game answers by itself, its value on top: 1, and it is in f; 0 for
-   any other field. */
-static int FilterField(lua_State *L, const char *key, UgFilter *f, const UgUnit *u)
-{
-	if (!strcmp(key, "category")) FilterText(L, key, f->category);
-	else if (!strcmp(key, "owner")) f->owners = OwnersGiven(L);
-	else if (!strcmp(key, "near"))
-	{
-		f->near_ = UnitGiven(L, -1, u);
-		if (!f->near_) luaL_error(L, "a filter's near is a unit, such as near = self, and within how far from it");
-	}
-	else if (!strcmp(key, "within"))
-	{
-		const double v = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : -1;
-		if (!(v >= 0 && v <= 65535)) luaL_error(L, "a filter's within is a distance from 0 to 65535 map pixels");
-		f->within = (int)v;
-	}
-	else if (!strcmp(key, "builder"))
-	{
-		f->builtBy = UnitGiven(L, -1, u);
-		if (!f->builtBy) luaL_error(L, "a filter's builder is a unit, such as builder = self");
-	}
-	else return 0;
-	return 1;
-}
-
 /* The filter of a message, which every machine answers by itself: what is not of the game's own
    fields is a mistake. */
 static void FilterGiven(lua_State *L, int i, UgFilter *f, const UgUnit *u)
@@ -1860,8 +1804,8 @@ static void FilterGiven(lua_State *L, int i, UgFilter *f, const UgUnit *u)
 	while (lua_next(L, i))
 	{
 		const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "a key that is no text";
-		if (!strcmp(key, "name")) FilterText(L, key, f->name);
-		else if (!FilterField(L, key, f, u))
+		if (!strcmp(key, "name")) LcFilterText(L, key, f->name);
+		else if (!LcFilterField(L, &s_units, key, f))
 			luaL_error(L, "a message goes by name, category, owner, near, within and builder, not by %s: send it to a list from Game.Units", key);
 		lua_pop(L, 1);
 	}
@@ -2800,14 +2744,15 @@ static int PushInfoOf(lua_State *L, const char *name)
 }
 
 /* What the unit `id` is on its host: the word of the hardpoint it was built on; else what it is
-   carried as. The hardpoint's name with it, or "" for a unit away or out of sight. NULL: it has no host. */
-static const char *RoleOf(const UgUnit *u, int id, char hardpoint[32])
+   carried as. The hardpoint's name with it, or "" for a unit away or out of sight. NULL: it has no
+   host. own: it is of the player that asks, who alone is told of a drone away from its mother. */
+static const char *RoleOf(int id, int own, char hardpoint[32])
 {
 	int host, mother = 0, piece = -1, flies = 0, on, h = -1, made = 0;
 	const UgUnit *e;
 	hardpoint[0] = 0;
 	GAME(host = G->carrier(id));
-	if (SamePlayer(u, id)) GAME(mother = G->motherOf(id));
+	if (own) GAME(mother = G->motherOf(id));
 	if (!host) return mother ? HOLDS[UG_HOLDS_DRONE].name : NULL;
 	GAME(on = G->aboard(host, id, &piece, &flies));
 	e = ById(host);
@@ -2917,7 +2862,7 @@ static int PushField(lua_State *L, UgUnit *u, int id, int f)
 		return 1;
 	case FD_ROLE: case FD_HARDPOINT:
 	{
-		const char *role = RoleOf(u, id, text);
+		const char *role = RoleOf(id, SamePlayer(u, id), text);
 		if (f == FD_HARDPOINT) role = text[0] ? text : NULL;
 		if (!role) return 0;
 		lua_pushstring(L, role);
@@ -3223,165 +3168,36 @@ static int T_Players(lua_State *L)
 	return 1;
 }
 
-/* Whether the value at i, a text or a list of texts, has this one, capitals or not. */
-static int AmongTexts(lua_State *L, int i, const char *text)
+/* What Game.Units asks (facts.h), for the unit whose script asks it. */
+static int UnitAsked(lua_State *L, int i) { return UnitGiven(L, i, s_unit); }
+static int UnitsAsked(const LcFilter *f, int *ids, int room)
 {
-	const int list = lua_istable(L, i), count = list ? (int)lua_objlen(L, i) : 1;
-	int n, is = 0;
-	for (n = 1; n <= count && !is; n++)
-	{
-		if (list) lua_rawgeti(L, i, n);
-		else lua_pushvalue(L, i);
-		is = lua_type(L, -1) == LUA_TSTRING && !_stricmp(lua_tostring(L, -1), text);
-		lua_pop(L, 1);
-	}
+	int count;
+	GAME(count = G->units(s_unit->id, f, ids, room));
+	return count;
+}
+static int PassesAsked(int id, const LcFilter *f)
+{
+	int is;
+	GAME(is = G->passes(s_unit->id, id, f));
 	return is;
 }
-
-/* The value on top is a text or a list of texts, each good; else it is a mistake. */
-static void TextsGiven(lua_State *L, const char *key, int (*good)(const char *text))
+static int HostAsked(int id) { return HostOf(s_unit, id); }
+static const char *RoleAsked(int id)
 {
-	const int list = lua_istable(L, -1), count = list ? (int)lua_objlen(L, -1) : 1;
-	int n;
-	for (n = 1; n <= count; n++)
-	{
-		int is;
-		if (list) lua_rawgeti(L, -1, n);
-		else lua_pushvalue(L, -1);
-		is = lua_type(L, -1) == LUA_TSTRING && good(lua_tostring(L, -1));
-		lua_pop(L, 1);
-		if (!is) luaL_error(L, "a filter's %s is one of its words, or a list of them", key);
-	}
-	if (count < 1) luaL_error(L, "a filter's %s is one of its words, or a list of them", key);
+	char hardpoint[32];
+	return RoleOf(id, SamePlayer(s_unit, id), hardpoint);
 }
-static int IsRole(const char *text)
-{
-	int i;
-	for (i = 1; i < HOLDS_COUNT; i++) if (!strcmp(HOLDS[i].name, text)) return 1;
-	return 0;
-}
-static int IsCategory(const char *text) { return *text && strlen(text) <= MSG_NAME; }
-
-/* Whether the unit's type fits the filter at stack place `filter`, each type asked once: what was
-   found is in the table at `known`. */
-static int TypeFits(lua_State *L, const UgUnit *u, int id, int filter, int known)
-{
-	char name[32];
-	int fits;
-	TypeName(u, id, name);
-	if (!name[0]) return 0;                     /* a unit that hides what it is */
-	lua_getfield(L, known, name);
-	if (lua_isnil(L, -1))
-	{
-		LcUnitInfo t;
-		int has;
-		memset(&t, 0, sizeof t);
-		GAME(has = G->facts.unitInfo(name, &t));
-		fits = has && LcInfoFits(L, &G->facts, filter, &t);
-		lua_pushboolean(L, fits);
-		lua_setfield(L, known, name);
-	}
-	else fits = lua_toboolean(L, -1);
-	lua_pop(L, 1);
-	return fits;
-}
+static void TypeAsked(int id, char name[32]) { TypeName(s_unit, id, name); }
+static void PushAsked(lua_State *L, const int *ids, int count) { PushUnits(L, s_unit, ids, count); }
+static const LcUnitsHost UNITS = { NULL, "self", 0, UnitAsked, UnitsAsked, PassesAsked, HostAsked, RoleAsked, TypeAsked, PushAsked };
 
 /* Game.Units([filter]) --> the units that fit it, the player's own unless `owner` says otherwise. The
    filter's fields are owner, near and within, host, role, builder, category, and any of a unit's info. */
 static int T_Units(lua_State *L)
 {
-	enum { FILTER = 1, INFO = 2, KNOWN = 3, ROLE = 4, CATEGORY = 5 };
-	UgUnit *u = Asking(L, "Game.Units");
-	UgFilter f;
-	int few[512], *ids = few, room = sizeof few / sizeof few[0], count, host = 0, info = 0, i, n = 0;
-	lua_settop(L, 1);
-	lua_newtable(L);
-	lua_newtable(L);
-	lua_pushnil(L);
-	lua_pushnil(L);
-	memset(&f, 0, sizeof f);
-	f.within = -1;
-	if (!lua_isnil(L, FILTER))
-	{
-		luaL_checktype(L, FILTER, LUA_TTABLE);
-		lua_pushnil(L);
-		while (lua_next(L, FILTER))
-		{
-			const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
-			if (!*key) return luaL_error(L, "a filter is a table such as { owner = \"enemy\", flies = true }");
-			if (!strcmp(key, "selected")) return luaL_error(L, "filter: what the player has selected is known to widgets alone");
-			if (!strcmp(key, "host"))
-			{
-				host = UnitGiven(L, -1, u);
-				if (!host) return luaL_error(L, "a filter's host is a unit, such as host = self");
-			}
-			else if (!strcmp(key, "role"))
-			{
-				TextsGiven(L, key, IsRole);
-				lua_pushvalue(L, -1);
-				lua_replace(L, ROLE);
-			}
-			else if (!strcmp(key, "category") && lua_istable(L, -1))
-			{
-				TextsGiven(L, key, IsCategory);
-				lua_pushvalue(L, -1);
-				lua_replace(L, CATEGORY);
-			}
-			else if (!strcmp(key, "name") && !lua_istable(L, -1)) FilterText(L, key, f.name);
-			else if (!FilterField(L, key, &f, u))
-			{   /* the types' own fields: a filter of Game.UnitInfo's */
-				lua_pushvalue(L, -2);
-				lua_pushvalue(L, -2);
-				lua_rawset(L, INFO);
-				info = 1;
-			}
-			lua_pop(L, 1);
-		}
-	}
-	if (f.within >= 0 && !f.near_) return luaL_error(L, "a filter's within goes with near: near = self");
-	if (info)
-	{
-		if (!G->facts.unitInfo) return luaL_error(L, "filter: the mod's units are not known here");
-		LcInfoFits(L, &G->facts, INFO, NULL);
-	}
-	GAME(count = G->units(u->id, &f, ids, room));
-	if (count > room)
-	{   /* more than most players have: again, with room for all */
-		room = count;
-		ids = (int *)lua_newuserdata(L, (size_t)room * sizeof *ids);
-		GAME(count = G->units(u->id, &f, ids, room));
-	}
-	if (count > room) count = room;
-	for (i = 0; i < count && !u->gone; i++)
-	{
-		char hardpoint[32];
-		if (host && HostOf(u, ids[i]) != host) continue;
-		if (!lua_isnil(L, ROLE))
-		{
-			const char *role = RoleOf(u, ids[i], hardpoint);
-			if (!role || !AmongTexts(L, ROLE, role)) continue;
-		}
-		if (!lua_isnil(L, CATEGORY))
-		{
-			UgFilter one;
-			int k, is = 0;
-			memset(&one, 0, sizeof one);
-			one.within = -1;
-			one.owners = UG_OWNER_ME | UG_OWNER_ALLY | UG_OWNER_ENEMY;
-			for (k = 1; k <= (int)lua_objlen(L, CATEGORY) && !is; k++)
-			{
-				lua_rawgeti(L, CATEGORY, k);
-				Copy(one.category, sizeof one.category, lua_tostring(L, -1));
-				lua_pop(L, 1);
-				GAME(is = G->passes(u->id, ids[i], &one));
-			}
-			if (!is) continue;
-		}
-		if (info && !TypeFits(L, u, ids[i], INFO, KNOWN)) continue;
-		ids[n++] = ids[i];
-	}
-	PushUnits(L, u, ids, n);
-	return 1;
+	Asking(L, "Game.Units");
+	return LcUnitsCall(L, &s_units);
 }
 
 /* Game.UnitInfo(name [, filter]) --> the facts of a unit type; Game.UnitInfo(filter [, sort]) --> a list of them */
@@ -5170,6 +4986,46 @@ int UG UgHostMenuValue(const UgUnit *u, int i, UgMenuValue *out)
 	return 1;
 }
 
+const char *UG UgHostRole(int id, int own, char hardpoint[32])
+{
+	hardpoint[0] = 0;
+	return s_L ? RoleOf(id, own, hardpoint) : NULL;
+}
+
+typedef struct SharedAsked { int player, has; const char *name; UgMenuValue *out; } SharedAsked;
+static int SharedBody(lua_State *L)
+{
+	SharedAsked *a = (SharedAsked *)lua_touserdata(L, 1);
+	size_t n;
+	lua_rawgeti(L, LUA_REGISTRYINDEX, s_shared);
+	lua_rawgeti(L, -1, a->player);
+	if (!lua_istable(L, -1)) return 0;
+	lua_pushstring(L, a->name);
+	lua_rawget(L, -2);
+	a->has = 1;
+	switch (lua_type(L, -1))
+	{
+	case LUA_TBOOLEAN: a->out->is = lua_toboolean(L, -1) ? UG_MENU_TRUE : UG_MENU_FALSE; break;
+	case LUA_TNUMBER: a->out->is = UG_MENU_NUMBER; a->out->number = lua_tonumber(L, -1); break;
+	case LUA_TSTRING:
+		a->out->is = UG_MENU_WORD;
+		Copy(a->out->text, sizeof a->out->text, lua_tolstring(L, -1, &n));
+		break;
+	default: a->has = 0; break;
+	}
+	return 0;
+}
+int UG UgHostShared(int player, const char *name, UgMenuValue *out)
+{
+	SharedAsked a = { 0 };
+	if (!s_L || player < 1 || player > LC_MAX_PLAYERS) return 0;
+	a.player = player;
+	a.name = name;
+	a.out = out;
+	memset(out, 0, sizeof *out);
+	return Protected(SharedBody, &a, NULL) && a.has;
+}
+
 /* script:Message(from, name, value): the player used the unit's menu, and is who it is from. */
 typedef struct MenuEvent { UgUnit *u; const UgMenuValue *v; int has; } MenuEvent;
 static int MenuBody(lua_State *L)
@@ -5937,6 +5793,8 @@ int UG UgHostStart(const UgGame *game)
 {
 	if (s_L) return 1;
 	G = game;
+	s_units = UNITS;
+	s_units.facts = &G->facts;
 	s_easing = s_including = 0;
 	s_errorCount = s_errorNext = s_newsCount = 0;
 	s_ms = s_msWindow = s_msPerTick = 0;

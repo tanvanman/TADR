@@ -4,57 +4,13 @@
    game: everything a widget can see or do goes through the WgGame functions the game fills in.
    The whole of it runs on the game's main thread, in game and never while a level loads. */
 #include "draw.h"
+#include "../lua/facts.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 enum { WG_MINIMAP = 1, WG_SIDEPANEL = 2, WG_TOPBAR = 4, WG_BOTTOMBAR = 8, WG_ALLPARTS = 15 };
-
-typedef struct WgResource { double stored, storage, income, use; } WgResource;
-
-/* A player, and no more of them than the game would show. What a widget must not know is not here:
-   seesEconomy 0 leaves metal and energy out. */
-enum { WG_NOBODY, WG_ME, WG_ALLY, WG_ENEMY };
-enum { WG_MAX_PLAYERS = 10 };
-typedef struct WgPlayer
-{
-	int id;                                     /* 1.. */
-	char name[32], side[32], prefix[8];         /* prefix: how the names of the side's art begin */
-	unsigned color;                             /* 0xRRGGBB */
-	int relation;                               /* WG_NOBODY: there is no "me" to relate to */
-	int ai, alive, kills, losses;
-	int notInGame;                              /* only owns units here: for TA.Player, not TA.Players */
-	int seesEconomy, knowsRates;                /* knowsRates: income and use are known by now */
-	WgResource metal, energy;
-} WgPlayer;
-
-typedef struct WgUnit
-{
-	int id, player;                             /* player: its owner's id */
-	char name[32], title[32], owner[32];
-	int mine, seesHealth, seesEconomy;          /* what the game would show of it */
-	int health, maxHealth, kills;
-	double metalMake, metalUse, energyMake, energyUse;
-	char building[32];                          /* the type it is building, or "" */
-	double buildDone;                           /* 0..1 of that */
-} WgUnit;
-
-typedef struct WgUnitInfo
-{
-	char name[32], title[32], description[64];
-	double metal, energy, buildTime;
-	int health;
-	int mobile, builds, armed, makesMetal;      /* makesMetal: out of energy */
-	int makes;                                  /* how many types it can build; -1: ask WgGame's builds */
-	double metalMake, energyMake, extractsMetal, windPower, tidalPower, metalStorage, energyStorage;
-	int radar, sonar, jammer;                   /* their reach */
-	int sight, range;                           /* range: of the weapon that reaches farthest */
-	int flies, hovers, water, cloaks;           /* water: it needs some to stand or swim in */
-	double speed;                               /* map pixels a second */
-	int footX, footY;                           /* map squares it stands on */
-	char side[8];
-} WgUnitInfo;
 
 /* What stands on the map and is no unit: a wreck, a tree, a rock, a metal patch, a steam vent. */
 typedef struct WgFeature
@@ -77,9 +33,12 @@ typedef struct WgButton
 	char name[20], text[64], help[128], unit[32];
 } WgButton;
 
-/* A value of the selected unit's menu, which its Lua script set (self:SetMenu). */
-enum { WG_UNIT_MENU = 64 };
+/* A value a unit's Lua script set by a name: of its menu (self:SetMenu), or of its player's shared
+   ones (self:SetShared). */
+enum { WG_UNIT_MENU = 64, WG_QUEUE = 64, WG_WEAPONS = 16 };
 enum { WG_VALUE_FALSE, WG_VALUE_TRUE, WG_VALUE_NUMBER, WG_VALUE_TEXT };
+/* A type a unit has queued, and how many. */
+typedef struct WgQueued { char name[32]; int count; } WgQueued;
 typedef struct WgUnitValue { char name[32]; int is; double number; char text[33]; } WgUnitValue;
 
 typedef struct WgPixels { const unsigned char *bits; int pitch, w, h; } WgPixels;
@@ -102,17 +61,33 @@ typedef struct WgGame
 
 	double (WG *gameTime)(void);                /* seconds of play */
 	int (WG *paused)(void);
-	int (WG *resources)(WgResource *metal, WgResource *energy);
-	int (WG *players)(WgPlayer *players, int max);                  /* without spectators; their number */
-	int (WG *unitUnderMouse)(WgUnit *unit);
+	double (WG *waterLevel)(void);              /* the height of the sea, in map pixels */
+	LcFacts facts;                              /* the unit types and the weapons (../lua/facts.h) */
+
+	/* What the player whose screen this is may know, the one watched in a replay. A unit goes by its
+	   number in the game. Whether it is seen is `unit`'s to say: the rest is asked of no other, and
+	   from `order` on of the player's own alone. */
+	int (WG *players)(LcPlayer *players, int max);                  /* without spectators; their number */
+	int (WG *unit)(int id, LcUnit *out);        /* 0: there is none it sees */
+	int (WG *units)(const LcFilter *f, int *ids, int room);         /* those it sees that pass, into ids while there is room; how many */
+	int (WG *passes)(int id, const LcFilter *f);
+	void (WG *place)(int id, double xyz[3], double *heading, double velocity[3]);   /* map pixels, degrees, and map pixels a second */
+	int (WG *layer)(int id);                    /* LC_LAYER_* */
+	int (WG *hostOf)(int id);                   /* the unit it is on or belongs to; 0: none */
+	const char *(WG *roleOf)(int id, char hardpoint[32]);           /* what it is there, and where; NULL: nothing */
+	int (WG *area)(int id, WgRect *at);         /* the ground it stands on, on the screen or off it; 0: the map is not to be seen */
+	int (WG *order)(int id, LcOrder *out);      /* 0: it has none */
+	int (WG *get)(int id, int what, int *value);                    /* COB's GET; 0: it has no script */
+	int (WG *weaponName)(int id, int slot, char name[32]);          /* slot from 1; 0: it has none there */
+	int (WG *weaponTarget)(int id, int slot, int *other, double xyz[3]);    /* 0 nothing, 1 the unit *other, 2 the point */
+	int (WG *weaponReload)(int id, int slot, int *stock);           /* game ticks until it may fire, -1: no weapon; stock -1: it has no stockpile */
+	int (WG *queue)(int id, WgQueued *out, int max);
+	int (WG *menu)(int id, WgUnitValue *out, int max);              /* how many values its script has set for its menu */
+	int (WG *send)(int id, const WgUnitValue *value);               /* only ever under a real key or click. 1: the unit's script is told */
+	int (WG *shared)(const char *name, WgUnitValue *out);           /* what the player's units share under the name; 0: nothing */
+
+	int (WG *unitUnderMouse)(void);             /* its number; 0: none */
 	int (WG *featureUnderMouse)(WgFeature *feature);
-	int (WG *unitArea)(int id, WgRect *at);     /* the ground it stands on, on the screen or off it; 0: not to be seen */
-	int (WG *selectedUnits)(WgUnit *units, int max);
-	int (WG *unitInfo)(const char *name, WgUnitInfo *out);
-	int (WG *infoCount)(void);
-	int (WG *infoAt)(int i, WgUnitInfo *out);   /* 0 = nothing there */
-	/* whether a builder's menu has the unit; NULL: how many it has. Reads the menu's files once */
-	int (WG *builds)(const char *builder, const char *unit);
 	/* the .GAF whose sprite of the type's name TA's own menu shows for it; 0: use unitPicture */
 	int (WG *unitSprite)(const char *type, char *path, size_t size);
 	WgImage *(WG *unitPicture)(const char *type);   /* freed by the host */
@@ -132,9 +107,6 @@ typedef struct WgGame
 	void (WG *pressMenu)(int id, int right);                        /* as pressButton */
 	int (WG *hasOrders)(void);                                      /* TA's panel can stay on the orders */
 	void (WG *keepOrders)(int on);                                  /* with every frame */
-	/* the menu of the one selected unit, the player's own; how many values, 0 also when it has none */
-	int (WG *unitMenu)(WgUnitValue *out, int max);
-	int (WG *unitMenuPress)(const WgUnitValue *pressed);            /* only ever under a real key or click. 1: the unit's script is told */
 } WgGame;
 
 /* An area a widget has given to one of the game's own controls: the pointer there acts on the

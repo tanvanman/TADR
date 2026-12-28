@@ -1,1 +1,1 @@
-TA.Widget{ name = "badfont", enabled = true, fonts = { a = "widgets/bad.fnt" } }
+Game.Widget{ name = "badfont", enabled = true, fonts = { a = "widgets/bad.fnt" } }

@@ -20,11 +20,14 @@
 #include "HudSettings.h"
 #include "GUIExpand.h"
 #include "fullscreenminimap.h"
+#include "LuaFacts.h"
+#if LUA_UNIT_SCRIPTS_ENABLE
+#include "LuaUnits.h"
+#include "LuaDrones.h"
+#include "../units/host.h"
+#endif
 #include "../widgets/host.h"
 #include "../lua/core.h"
-
-extern PALETTEENTRY TAPalette[];
-bool TenPlayerReplay_IsFunnelPlayer(const PlayerStruct* player);     // its header takes min and max away
 
 namespace
 {
@@ -36,7 +39,8 @@ namespace
 	RECT s_map;                                     // the visible map on TA's frame, or all of the frame
 
 	TAdynmemStruct* Main() { return *TAmainStruct_PtrPtr; }
-	PlayerStruct* Viewed() { return &Main()->Players[(unsigned char)Main()->LOS_Sight_PlayerID % 10]; }
+	int ViewedSlot() { return (unsigned char)Main()->LOS_Sight_PlayerID % 10; }
+	PlayerStruct* Viewed() { return &Main()->Players[ViewedSlot()]; }
 
 	// ------------------------------------------------------------------------ files
 
@@ -235,36 +239,7 @@ namespace
 	double WG GameTime() { return Main()->GameTime / 30.0; }
 	int WG Paused() { return Main()->IsGamePaused & 1; }
 
-	void Stored(const PlayerResourcesStruct& r, WgResource* metal, WgResource* energy)
-	{
-		metal->stored = r.fCurrentMetal;
-		metal->storage = r.fMaxMetalStorage;
-		energy->stored = r.fCurrentEnergy;
-		energy->storage = r.fMaxEnergyStorage;
-	}
-
-	// What the player makes and uses a second; false, with zeros, while that is not known. TA works it
-	// out for the players of this computer alone, also when another one is being watched.
-	bool Rates(const PlayerStruct& p, int slot, WgResource* metal, WgResource* energy)
-	{
-		const PlayerResourcesStruct& r = p.PlayerRes;
-		double made[2] = { r.fMetalProduction, r.fEnergyProducton }, spent[2] = { r.fMetalExpense, r.fEnergyExpense };
-		const bool known = p.My_PlayerType == Player_LocalHuman || p.My_PlayerType == Player_LocalAI
-			|| EconomyPanels::PacketRates(p, slot, made, spent);
-		metal->income = known ? made[0] : 0;
-		metal->use = known ? spent[0] : 0;
-		energy->income = known ? made[1] : 0;
-		energy->use = known ? spent[1] : 0;
-		return known;
-	}
-
-	int WG Resources(WgResource* metal, WgResource* energy)
-	{
-		const PlayerStruct* p = Viewed();
-		Stored(p->PlayerRes, metal, energy);
-		Rates(*p, (int)(p - Main()->Players), metal, energy);
-		return 1;
-	}
+	double WG WaterLevel() { return Main()->SeaLevel; }
 
 	void CopyText(char* to, size_t size, const char* from, size_t fromSize)
 	{
@@ -274,129 +249,118 @@ namespace
 		to[n] = 0;
 	}
 
-	// Everyone who plays or has played, and of each what TA and TADR show: the scoreboard (0x494CE6) has
-	// kills and losses (it drops some defeated players, whose last ones it showed until then), and the
-	// ally resource bars (EconomyPanels) the economy of allies, or of all to who watches. An enemy's
-	// economy is in TA's memory too and must never get out of here.
-	int WG Players(WgPlayer* out, int max_)
+	// Players and units: LuaFacts.cpp has the rules of what the player whose screen this is may know.
+	using LuaFacts::UnitAt;
+	int WG Players(LcPlayer* out, int max_) { return LuaFacts::Players(out, max_, -1, true); }
+	int WG Unit(int id, LcUnit* out)
 	{
-		const TAdynmemStruct* ta = Main();
-		const int viewed = (unsigned char)ta->LOS_Sight_PlayerID % 10;
-		const bool all = EconomyPanels::Observing();
+		UnitStruct* unit = UnitAt(id);
+		return unit && LuaFacts::Unit(unit, Viewed(), out);
+	}
+	int WG Units(const LcFilter* f, int* ids, int room) { return LuaFacts::Units(ViewedSlot(), f, true, ids, room); }
+	int WG Passes(int id, const LcFilter* f) { return LuaFacts::Which(ViewedSlot(), f, true).Passes(UnitAt(id)); }
+
+	bool IsViewed(int id)                           // it is of the player whose screen this is
+	{
+		const UnitStruct* unit = UnitAt(id);
+		return unit && unit->cOwnerID == ViewedSlot();
+	}
+
+	// The host asks of no unit but one that Unit has just told of.
+	void WG Place(int id, double xyz[3], double* heading, double velocity[3])
+	{
+		if (const UnitStruct* unit = UnitAt(id))
+			LuaFacts::Place(unit, xyz, heading, velocity);
+	}
+	int WG Layer(int id) { return LuaFacts::LayerOf(UnitAt(id)); }
+	int WG HostOf(int id)
+	{
+		const UnitStruct* unit = UnitAt(id);
+		if (unit && unit->TransporterUnit_p)
+			return unit->TransporterUnit_p->UnitInGameIndex;
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (IsViewed(id))
+			return LuaDrones::MotherOf(id);
+#endif
+		return 0;
+	}
+	const char* WG RoleOf(int id, char hardpoint[32])
+	{
+		hardpoint[0] = 0;
+#if LUA_UNIT_SCRIPTS_ENABLE
+		return LuaUnits::RoleOf(id, IsViewed(id), hardpoint);
+#else
+		const UnitStruct* unit = UnitAt(id);
+		return !unit || !unit->TransporterUnit_p ? NULL : unit->UnitType && (unit->UnitType->UnitTypeMask_0 & canfly) ? "aircraft" : "passenger";
+#endif
+	}
+	int WG Order(int id, LcOrder* out) { return LuaFacts::OrderOf(UnitAt(id), out); }
+	int WG Get(int id, int what, int* value) { return LuaFacts::CobGet(UnitAt(id), what, value); }
+	int WG WeaponName(int id, int slot, char name[32]) { return LuaFacts::WeaponName(UnitAt(id), slot, name); }
+	int WG WeaponTarget(int id, int slot, int* other, double xyz[3]) { return LuaFacts::WeaponTarget(UnitAt(id), slot, other, xyz); }
+	int WG WeaponReload(int id, int slot, int* stock) { return LuaFacts::WeaponReload(UnitAt(id), slot, stock); }
+	int WG Queue(int id, WgQueued* out, int max_)
+	{
+		const UnitStruct* unit = UnitAt(id);
+		return unit && unit->UnitType ? HudBuildMenu::Queue(unit, out, max_) : 0;
+	}
+
+	// What a Lua unit script shows of its unit (self:SetMenu), and what its player sends it (script:Message).
+#if LUA_UNIT_SCRIPTS_ENABLE
+	static_assert((int)WG_VALUE_TEXT == (int)UG_MENU_WORD && (int)WG_VALUE_NUMBER == (int)UG_MENU_NUMBER && (int)WG_VALUE_TRUE == (int)UG_MENU_TRUE, "one set of kinds");
+	void Tell(const UgMenuValue& v, WgUnitValue* out)
+	{
+		memset(out, 0, sizeof *out);
+		strncpy_s(out->name, v.name, _TRUNCATE);
+		out->is = v.is;
+		out->number = v.number;
+		strncpy_s(out->text, v.text, _TRUNCATE);
+	}
+	int WG UnitMenu(int id, WgUnitValue* out, int max_)
+	{
+		const UnitStruct* unit = UnitAt(id);
+		const UgUnit* host = unit ? LuaUnits::HostOf(unit) : NULL;
+		UgMenuValue v;
 		int n = 0;
-		bool me = false;
-		for (int i = 0; i < 10 && n < max_; i++)
-		{
-			const PlayerStruct& p = ta->Players[i];
-			const PlayerInfoStruct* info = p.PlayerInfo;
-			if (!info || !p.Name[0] || p.My_PlayerType == Player_none)
-				continue;
-			// TA sets WATCH for the defeated who stay, too; a spectator never had a unit
-			if ((info->PropertyMask & WATCH) && !p.WholeUnitsCounters && !TenPlayerReplay_IsFunnelPlayer(&p))
-				continue;
-			WgPlayer* o = &out[n++];
-			memset(o, 0, sizeof *o);
-			o->id = i + 1;
-			// the seat a replay is watched from can have a commander, yet is in no recorded game
-			o->notInGame = DataShare->PlayingDemo && i == LocalShare->OrgLocalPlayerID && !TenPlayerReplay_IsFunnelPlayer(&p);
-			CopyText(o->name, sizeof o->name, p.Name, sizeof p.Name);
-			const unsigned side = (unsigned char)info->RaceSide;
-			if (side < ta->RaceCounter && side < _countof(ta->RaceSideDataAry))
-			{
-				const RaceSideData& race = ta->RaceSideDataAry[side];
-				CopyText(o->side, sizeof o->side, race.name, sizeof race.name);
-				CopyText(o->prefix, sizeof o->prefix, race.nameprefix, sizeof race.nameprefix);
-			}
-			const PALETTEENTRY& c = TAPalette[GetPlayerDotColor(i)];
-			o->color = c.peRed << 16 | c.peGreen << 8 | c.peBlue;
-			o->relation = o->notInGame ? WG_NOBODY : i == viewed ? WG_ME
-				: ta->Players[viewed].AllyFlagAry[i] && p.AllyFlagAry[viewed] ? WG_ALLY : WG_ENEMY;
-			me |= o->relation == WG_ME;
-			o->ai = p.My_PlayerType == Player_LocalAI || p.My_PlayerType == Player_RemoteAI;
-			o->alive = p.PlayerActive && !(p.WholeUnitsCounters > 0 && p.UnitsNumber <= 0);
-			const bool commanders = ta->ActiveCommanderDeath == 2;      // the game counts only those
-			o->kills = commanders ? p.Kills_Last : p.Kills;
-			o->losses = commanders ? p.Losses_Last : p.Losses;
-			if (!all && o->relation == WG_ENEMY)
-				continue;
-			o->seesEconomy = 1;
-			Stored(p.PlayerRes, &o->metal, &o->energy);
-			o->knowsRates = Rates(p, i, &o->metal, &o->energy) || !o->alive;
-			if (i != viewed && !o->alive)                        // TA leaves a defeated player's last ones
-				o->metal.income = o->metal.use = o->energy.income = o->energy.use = 0;
-		}
-		for (int i = 0; i < n && !me; i++)
-			out[i].relation = WG_NOBODY;
+		for (; host && n < max_ && UgHostMenuValue(host, n, &v); n++)
+			Tell(v, &out[n]);
 		return n;
 	}
-
-	// UnitTypeMask_1: such units go by their player's name in a network game. TA's unit bar tests this
-	// bit and the one above it (0x46AF64).
-	const unsigned long SHOWS_PLAYER = UNITINFOMASK_1::showplayername | (UNITINFOMASK_1::showplayername << 1);
-
-	// What TA's own unit bar (0x46A860) would tell of the unit, under the same rules.
-	bool Describe(UnitStruct* u, WgUnit* out)
+	// To a unit of the player at this machine alone, and not from a replay or by who watches.
+	int WG Send(int id, const WgUnitValue* value)
 	{
-		const UnitDefStruct* def = u->UnitType;
-		if (!u->UnitID || !def || !CheckUnitInPlayerLOS(Viewed(), u))
-			return false;
-		const bool mine = u->cOwnerID == (unsigned char)Main()->LOS_Sight_PlayerID;
-		const bool all = mine || (Main()->GameStateMask & 2) != 0;     // bit 1: TA's debug display
-		const bool hides = (def->UnitTypeMask_0 & UNITINFOMASK_0::hidedamage) != 0;
-		memset(out, 0, sizeof *out);
-		out->id = u->UnitInGameIndex;
-		out->player = u->cOwnerID < 10 ? u->cOwnerID + 1 : 0;
-		out->mine = mine;
-		// a decoy must not be told from what it plays
-		if (mine || !hides)
-			CopyText(out->name, sizeof out->name, def->UnitName, sizeof def->UnitName);
-		CopyText(out->title, sizeof out->title, def->Name, sizeof def->Name);
-		if (u->Owner_PlayerPtr0)
-		{
-			CopyText(out->owner, sizeof out->owner, u->Owner_PlayerPtr0->Name, sizeof u->Owner_PlayerPtr0->Name);
-			const GameingState* game = Main()->GameingState_Ptr;
-			if (game && game->State == gameingstate::MULTI && (def->UnitTypeMask_1 & SHOWS_PLAYER))
-				CopyText(out->title, sizeof out->title, out->owner, sizeof out->owner);
-		}
-		out->seesHealth = mine || !hides;
-		out->maxHealth = def->nMaxHP;
-		out->health = max(0, min((int)u->Health, out->maxHealth));
-		out->seesEconomy = all;
-		out->kills = u->Kills;
-		out->energyMake = u->EnergyMake;
-		out->energyUse = u->EnergyUse;
-		out->metalMake = u->MetalMake;
-		out->metalUse = u->MetalUse;
-		if (mine)
-		{   // the unit its order is about, while that is still being built
-			const UnitStruct* job = u->UnitOrders ? u->UnitOrders->AttackTargat : NULL;
-			if (job && job != u && job->UnitID && job->UnitType && job->Nanoframe > 0)
-			{
-				CopyText(out->building, sizeof out->building, job->UnitType->UnitName, sizeof job->UnitType->UnitName);
-				out->buildDone = 1.0 - job->Nanoframe;
-			}
-		}
-		return true;
-	}
-
-	int WG UnitUnderMouse(WgUnit* out)
-	{
-		const unsigned i = Main()->MouseOverUnit;
-		if (!i || i >= Main()->UnitArraySlots)
+		UnitStruct* unit = UnitAt(id);
+		if (!unit || unit->cOwnerID != (unsigned char)Main()->LocalHumanPlayer_PlayerID || !IsViewed(id))
 			return 0;
-		return Describe(&Main()->BeginUnitsArray_p[i], out);
+		UgMenuValue v = {};
+		strncpy_s(v.name, value->name, _TRUNCATE);
+		v.is = value->is;
+		v.number = value->number;
+		strncpy_s(v.text, value->text, _TRUNCATE);
+		return LuaUnits::MenuPress(unit, v);
 	}
+	int WG Shared(const char* name, WgUnitValue* out)
+	{
+		UgMenuValue v;
+		if (!LuaUnits::Shared(ViewedSlot() + 1, name, &v))
+			return 0;
+		Tell(v, out);
+		return 1;
+	}
+#else
+	int WG UnitMenu(int, WgUnitValue*, int) { return 0; }
+	int WG Send(int, const WgUnitValue*) { return 0; }
+	int WG Shared(const char*, WgUnitValue*) { return 0; }
+#endif
+
+	int WG UnitUnderMouse() { return Main()->MouseOverUnit; }
 
 	// The ground it stands on, or flies over at its height.
 	int WG UnitArea(int id, WgRect* at)
 	{
-		const TAdynmemStruct* ta = Main();
-		WgUnit seen;
-		if (id <= 0 || (unsigned)id >= ta->UnitArraySlots)
-			return 0;
-		UnitStruct* u = &ta->BeginUnitsArray_p[id];
+		const UnitStruct* u = UnitAt(id);
 		POINT middle;
-		if (!Describe(u, &seen) || !FloatingHud::MapToScreen((short)u->XPos, (short)u->YPos, (short)u->ZPos, &middle))
+		if (!u || !FloatingHud::MapToScreen((short)u->XPos, (short)u->YPos, (short)u->ZPos, &middle))
 			return 0;
 		at->w = u->SizeFootX * 16;
 		at->h = u->SizeFootZ * 16;
@@ -422,70 +386,6 @@ namespace
 		out->metal = def.Metal;
 		out->energy = def.Energy;
 		return 1;
-	}
-
-	int WG SelectedUnits(WgUnit* out, int max_)
-	{
-		const PlayerStruct* p = Viewed();
-		int n = 0;
-		if (p->Units)
-			for (UnitStruct* u = p->Units; u <= p->UnitsAry_End && n < max_; u++)
-				if (u->UnitID && (u->UnitSelected & UnitSelected_State) && Describe(u, &out[n]))
-					n++;
-		return n;
-	}
-
-	int DescribeInfo(const UnitDefStruct* def, WgUnitInfo* out)
-	{
-		if (!def)
-			return 0;
-		CopyText(out->name, sizeof out->name, def->UnitName, sizeof def->UnitName);
-		CopyText(out->title, sizeof out->title, def->Name, sizeof def->Name);
-		CopyText(out->description, sizeof out->description, def->UnitDescription, sizeof def->UnitDescription);
-		out->metal = def->buildcostmetal;
-		out->energy = def->buildcostenergy;
-		out->buildTime = def->buildtime;
-		out->health = def->nMaxHP;
-		out->mobile = def->bmcode != 0;
-		out->builds = (def->UnitTypeMask_0 & UNITINFOMASK_0::builder) && def->nWorkerTime > 0;
-		// a slot without a weapon may have the null record, whose ID is 0 (read at 0x49E0C2)
-		for (const WeaponStruct* weapon : { def->weapon1, def->weapon2, def->weapon3 })
-			if (weapon && weapon->ID)
-			{
-				out->armed = 1;
-				out->range = max(out->range, (int)weapon->Range);
-			}
-		out->makesMetal = def->makesmetal != 0;
-		out->makes = -1;                                // TypeBuilds tells, from the menu's files
-		out->metalMake = def->metalmake;
-		out->energyMake = def->energymake - min(def->energyuse, 0.0f);     // a solar collector "uses" less than nothing
-		out->extractsMetal = def->extractsmetal;
-		out->windPower = def->windgenerator;
-		out->tidalPower = def->tidalgenerator;
-		out->metalStorage = def->metalstorage;
-		out->energyStorage = def->energystorage;
-		out->radar = def->nRadarDistance;
-		out->sonar = def->nSonarDistance;
-		out->jammer = max(def->radardistancejam, def->sonardistancejam);
-		out->sight = def->nSightDistance;
-		out->flies = (def->UnitTypeMask_0 & canfly) != 0;
-		out->hovers = (def->UnitTypeMask_0 & canhover) != 0;
-		out->water = (short)def->minwaterdepth > 0;
-		out->cloaks = def->cloakcost > 0;
-		out->speed = def->bmcode ? (int)def->lRawSpeed_maxvelocity / 65536.0 * 30 : 0;     // 30 steps a second
-		out->footX = def->FootX;
-		out->footY = def->FootY;
-		CopyText(out->side, sizeof out->side, def->Side, sizeof def->Side);
-		return 1;
-	}
-	int WG UnitInfoOf(const char* name, WgUnitInfo* out) { return DescribeInfo(HudBuildMenu::Type(name), out); }
-
-	int WG InfoCount() { return Main()->UNITINFOCount; }
-	int WG InfoAt(int i, WgUnitInfo* out)
-	{
-		const UnitDefStruct* def = i > 0 && i < InfoCount() ? &Main()->UnitDef[i] : NULL;
-		// of two files with one name TA only ever uses the first
-		return def && HudBuildMenu::Type(def->UnitName) == def ? DescribeInfo(def, out) : 0;
 	}
 
 	// Its menu tells, not whether it is a builder: some mods' reactors build their own upgrade
@@ -740,13 +640,12 @@ namespace
 			HudBuildMenu::KeepOrders(on != 0);
 	}
 
-	int WG UnitMenu(WgUnitValue* out, int max_) { return Panel() ? HudBuildMenu::UnitMenu(out, max_) : 0; }
-	int WG UnitMenuPress(const WgUnitValue* v) { return Panel() ? HudBuildMenu::UnitMenuPress(v) : 0; }
-
-	const WgGame GAME = { Log, ReadFileOf, ReleaseFile, LoadedGaf, ListWidgets, LoadSaved, SaveValue, GameTime, Paused, Resources, Players,
-		UnitUnderMouse, FeatureUnderMouse, UnitArea, SelectedUnits, UnitInfoOf, InfoCount, InfoAt, TypeBuilds, UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton,
+	// facts: filled at the start, with TypeBuilds
+	WgGame s_game = { Log, ReadFileOf, ReleaseFile, LoadedGaf, ListWidgets, LoadSaved, SaveValue, GameTime, Paused, WaterLevel, {},
+		Players, Unit, Units, Passes, Place, Layer, HostOf, RoleOf, UnitArea, Order, Get, WeaponName, WeaponTarget, WeaponReload, Queue, UnitMenu, Send, Shared,
+		UnitUnderMouse, FeatureUnderMouse, UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton,
 		MinimapPixels, MegamapPixels, CameraBox, MousePosition, OriginalArea,
-		BuildMenu, PressMenu, HasOrders, KeepOrders, UnitMenu, UnitMenuPress };
+		BuildMenu, PressMenu, HasOrders, KeepOrders };
 
 	// ------------------------------------------------------------------------ keys
 
@@ -874,7 +773,9 @@ void HudWidgets::Frame(OFFSCREEN* surface, bool floating)
 	if (!s_running)
 	{
 		s_running = true;
-		WgHostStart(&GAME);
+		s_game.facts = *LuaFacts::Facts();
+		s_game.facts.builds = TypeBuilds;
+		WgHostStart(&s_game);
 	}
 	s_map = FloatingHud::VisibleFrame();
 	const int w = s_map.right - s_map.left, h = s_map.bottom - s_map.top;

@@ -1,1 +1,1 @@
-TA.Widget{ name = "nosprite", enabled = true, images = { a = "widgets/art.gaf:NONE" } }
+Game.Widget{ name = "nosprite", enabled = true, images = { a = "widgets/art.gaf:NONE" } }

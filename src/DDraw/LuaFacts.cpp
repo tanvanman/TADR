@@ -4,7 +4,10 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdint.h>
+#include <algorithm>
 #include <initializer_list>
+#include <vector>
 
 #include "oddraw.h"
 #include "tamem.h"
@@ -12,6 +15,16 @@
 #include "iddrawsurface.h"
 #include "LuaFacts.h"
 #include "taHPI.h"
+#if LUA_UNIT_SCRIPTS_ENABLE
+#include "CobInterpreter.h"
+#include "LuaUnits.h"
+#endif
+#if LUA_WIDGETS_ENABLE
+#include "EconomyPanels.h"
+#endif
+#if EXTRA_WEAPONS_ENABLE
+#include "ExtraWeapons.h"
+#endif
 
 extern PALETTEENTRY TAPalette[];
 bool TenPlayerReplay_IsFunnelPlayer(const PlayerStruct* player);     // its header takes min and max away
@@ -37,15 +50,19 @@ namespace
 	}
 
 	// What the player makes and uses a second; false, with zeros, while that is not known. TA works it
-	// out for the players of this computer alone.
-	bool Rates(const PlayerStruct& p, LcResource* metal, LcResource* energy)
+	// out for the players of this computer alone. screen: of others by what their machines send.
+	bool Rates(const PlayerStruct& p, int slot, bool screen, LcResource* metal, LcResource* energy)
 	{
 		const PlayerResourcesStruct& r = p.PlayerRes;
-		const bool known = p.My_PlayerType == Player_LocalHuman || p.My_PlayerType == Player_LocalAI;
-		metal->income = known ? r.fMetalProduction : 0;
-		metal->use = known ? r.fMetalExpense : 0;
-		energy->income = known ? r.fEnergyProducton : 0;
-		energy->use = known ? r.fEnergyExpense : 0;
+		double made[2] = { r.fMetalProduction, r.fEnergyProducton }, spent[2] = { r.fMetalExpense, r.fEnergyExpense };
+		bool known = p.My_PlayerType == Player_LocalHuman || p.My_PlayerType == Player_LocalAI;
+#if LUA_WIDGETS_ENABLE
+		known = known || (screen && EconomyPanels::PacketRates(p, slot, made, spent));
+#endif
+		metal->income = known ? made[0] : 0;
+		metal->use = known ? spent[0] : 0;
+		energy->income = known ? made[1] : 0;
+		energy->use = known ? spent[1] : 0;
 		return known;
 	}
 
@@ -68,9 +85,13 @@ namespace
 // Everyone who plays or has played, and of each what TA shows: the scoreboard (0x494CE6) has kills
 // and losses (it drops some defeated players, whose last ones it showed until then). An enemy's
 // economy is in TA's memory too and must never get out of here.
-int LuaFacts::Players(LcPlayer* out, int most, int viewed)
+int LuaFacts::Players(LcPlayer* out, int most, int viewed, bool screen)
 {
 	const TAdynmemStruct* ta = Main();
+	bool all = false;
+#if LUA_WIDGETS_ENABLE
+	all = screen && EconomyPanels::Observing();
+#endif
 	if (viewed < 0 || viewed > 9)
 		viewed = (unsigned char)ta->LOS_Sight_PlayerID % 10;
 	int n = 0;
@@ -107,11 +128,11 @@ int LuaFacts::Players(LcPlayer* out, int most, int viewed)
 		const bool commanders = ta->ActiveCommanderDeath == 2;      // the game counts only those
 		o->kills = commanders ? p.Kills_Last : p.Kills;
 		o->losses = commanders ? p.Losses_Last : p.Losses;
-		if (o->relation == LC_ENEMY)
+		if (!all && o->relation == LC_ENEMY)
 			continue;
 		o->seesEconomy = 1;
 		Stored(p.PlayerRes, &o->metal, &o->energy);
-		o->knowsRates = Rates(p, &o->metal, &o->energy) || !o->alive;
+		o->knowsRates = Rates(p, i, screen, &o->metal, &o->energy) || !o->alive;
 		if (i != viewed && !o->alive)                        // TA leaves a defeated player's last ones
 			o->metal.income = o->metal.use = o->energy.income = o->energy.use = 0;
 	}
@@ -273,6 +294,293 @@ const LcFacts* LuaFacts::Facts()
 {
 	static const LcFacts facts = { InfoOf, InfoCount, InfoAt, NULL, WeaponInfoOf };
 	return &facts;
+}
+
+// ---- a unit in play ----
+
+// By the test the engine's own readers of a script's unit number make (0x480868..0x4808A4).
+UnitStruct* LuaFacts::UnitAt(int id)
+{
+	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	if (!ta || !ta->BeginUnitsArray_p || id <= 0 || (unsigned)id >= ta->UnitArraySlots)
+		return NULL;
+	UnitStruct* unit = &ta->BeginUnitsArray_p[id];
+	return (unit->UnitSelected & UnitAlive_State) ? unit : NULL;
+}
+
+// The velocity is what the place changed by in the last tick (LuaUnits::Tick), whatever moved the
+// unit: its own drive, a transport, a blast. Of a unit without a Lua script it is what its mover goes
+// at (+0x08, 65536 a map pixel, a tick), or its carrier's.
+void LuaFacts::Place(const UnitStruct* unit, double xyz[3], double* heading, double velocity[3])
+{
+	xyz[0] = (unit->XPos << 16 | unit->XPos__) / 65536.0;
+	xyz[1] = (unit->ZPos << 16 | unit->ZPos__) / 65536.0;       // the height
+	xyz[2] = (unit->YPos << 16 | unit->YPos__) / 65536.0;
+	const UnitStruct* goes = unit;
+	bool counted = false;
+#if LUA_UNIT_SCRIPTS_ENABLE
+	if (unit->TransporterUnit_p && !LuaUnits::HostOf(unit))
+		goes = unit->TransporterUnit_p;
+	counted = LuaUnits::HostOf(goes) != NULL;
+#else
+	if (unit->TransporterUnit_p)
+		goes = unit->TransporterUnit_p;
+#endif
+	for (int i = 0; velocity && i < 3; i++)
+	{
+		int tick = goes->Mover && !counted ? goes->Mover->Velocity[i] : 0;
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (counted)
+			tick = LuaUnits::Step(goes, i);
+#endif
+		velocity[i] = tick / 65536.0 * 30;
+	}
+	// 0 towards +z and 90 towards +x, as unit:AngleTo counts: the engine's word is half a turn on from
+	// that (a unit as it is made faces +z with 0x8000; one that goes towards +x and +z alike has 0xA059)
+	// [MEASURED 2026-12-22, checks/reads.lua]
+	if (heading)
+		*heading = (short)(unit->Turn.Y - 0x8000) * 360.0 / 65536.0;
+}
+
+int LuaFacts::LayerOf(const UnitStruct* unit)
+{
+	if (!unit)
+		return LC_LAYER_GROUND;
+	if (unit->TransporterUnit_p)
+		return LC_LAYER_CARRIED;
+	return (unit->UnitSelected & UnitLayer_Mask) == UnitLayer_Air ? LC_LAYER_AIR : LC_LAYER_GROUND;
+}
+
+// The unit its order is about: a transport's passenger while the engine asks where to carry it
+// (VTOL_Pickup 0x4111B0 reads the order's +0x16 so).
+int LuaFacts::AboutOf(const UnitStruct* unit)
+{
+	const UnitOrdersStruct* order = unit ? unit->UnitOrders : NULL;
+	const UnitStruct* target = order ? order->AttackTargat : NULL;
+	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	if (!target || target < ta->BeginUnitsArray_p || target >= ta->BeginUnitsArray_p + ta->UnitArraySlots)
+		return 0;
+	const int id = (int)(target - ta->BeginUnitsArray_p);
+	return UnitAt(id) == target ? id : 0;
+}
+
+int LuaFacts::OrderOf(const UnitStruct* unit, LcOrder* out)
+{
+	const UnitOrdersStruct* order = unit ? unit->UnitOrders : NULL;
+	const COBHandle* begin = COBSciptHandler_Begin ? *COBSciptHandler_Begin : NULL;
+	const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
+	if (!order || !begin || end <= begin || order->COBHandler_index >= end - begin)
+		return 0;
+	const char* name = begin[order->COBHandler_index].displayName;
+	strncpy_s(out->kind, name ? name : "", _TRUNCATE);
+	out->unit = AboutOf(unit);
+	out->x = (order->Pos.X << 16 | order->Pos.x_) / 65536.0;
+	out->y = (order->Pos.Z << 16 | order->Pos.z_) / 65536.0;
+	out->z = (order->Pos.Y << 16 | order->Pos.y_) / 65536.0;
+	return 1;
+}
+
+int LuaFacts::CobGet(const UnitStruct* unit, int id, int* value)
+{
+#if LUA_UNIT_SCRIPTS_ENABLE
+	if (!unit || !unit->UnkPTR2)
+		return 0;
+	*value = CobInterpreter::Get(unit->UnkPTR2, id, 0, 0, 0, 0);
+	return 1;
+#else
+	return 0;
+#endif
+}
+
+// How far apart two units are on the map, in map pixels, squared.
+double LuaFacts::Apart(const UnitStruct* a, const UnitStruct* b)
+{
+	const double dx = (double)a->XPos - b->XPos, dz = (double)a->YPos - b->YPos;
+	return dx * dx + dz * dz;
+}
+
+// A slot of a unit without a weapon there holds the engine's first weapon type, its "no weapon".
+// The weapon the unit's type gives slot i, from 0; null for none. The unit's own slot holds the
+// same once the engine has filled it (0x49E070), which is after it has started the unit's Create.
+const WeaponStruct* LuaFacts::TypeWeapon(const UnitStruct* unit, int i)
+{
+	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	const UnitDefStruct* def = unit ? unit->UnitType : NULL;
+	const WeaponStruct* weapon = NULL;
+	if (!def || i < 0)
+		return NULL;
+	if (i < 3)
+		weapon = i == 0 ? def->weapon1 : i == 1 ? def->weapon2 : def->weapon3;
+#if EXTRA_WEAPONS_ENABLE
+	else if (ExtraWeapons::Installed())
+		weapon = ExtraWeapons::TypeWeaponOf(unit, i);
+#endif
+	return weapon && weapon->ID ? weapon : NULL;
+}
+
+// Slot `i` of the unit, from 0; null past the unit's last.
+UnitWeaponSlot* LuaFacts::SlotAt(UnitStruct* unit, int i)
+{
+#if EXTRA_WEAPONS_ENABLE
+	if (ExtraWeapons::Installed())
+		return ExtraWeapons::Slot(unit, i);
+#endif
+	return unit && i >= 0 && i < 3 ? &unit->WeaponSlots[i] : NULL;
+}
+
+// The slot's weapon; null for an empty slot, which holds the engine's empty weapon type, the one of
+// ID 0. Its place tells nothing: Total Mayhem's exe keeps the weapon types outside the main block.
+const WeaponStruct* LuaFacts::WeaponAt(UnitStruct* unit, int i)
+{
+	const UnitWeaponSlot* s = SlotAt(unit, i);
+	return s && (s->Flags & UWS_Present) && s->Weapon && s->Weapon->ID ? s->Weapon : NULL;
+}
+
+int LuaFacts::WeaponName(const UnitStruct* unit, int slot, char name[32])
+{
+	const WeaponStruct* w = TypeWeapon(unit, slot - 1);
+	if (!w)
+		return 0;
+	strncpy_s(name, 32, w->WeaponName, _TRUNCATE);
+	_strupr_s(name, 32);
+	return 1;
+}
+
+int LuaFacts::WeaponTarget(UnitStruct* unit, int slot, int* other, double xyz[3])
+{
+	const UnitWeaponSlot* s = SlotAt(unit, slot - 1);
+	if (!s || !WeaponAt(unit, slot - 1))
+		return 0;
+	if (s->TargetSpot == 0x8000u)
+	{
+		if (!s->Target || !UnitAt(s->Target))
+			return 0;
+		*other = s->Target;
+		return 1;
+	}
+	int at[3] = { (int)s->Target << 16, 0, (s->TargetSpot == 0x8001u ? -0x8000 : (short)s->TargetSpot) << 16 };
+	xyz[0] = s->Target;
+	xyz[2] = at[2] >> 16;
+	xyz[1] = GetPosHeight(reinterpret_cast<Position_Dword*>(at));
+	return 2;
+}
+
+int LuaFacts::WeaponReload(UnitStruct* unit, int slot, int* stock)
+{
+	const WeaponStruct* w = WeaponAt(unit, slot - 1);
+	if (!w)
+		return -1;
+	const UnitWeaponSlot* s = SlotAt(unit, slot - 1);
+	*stock = (w->WeaponTypeMask & WTM_Stockpile) ? s->Stockpile : -1;
+	return s->Reload;
+}
+
+// ---- which units ----
+
+// A player's own stretch of the unit array, where it gives one that lies inside the array; else
+// all of it.
+void LuaFacts::StretchOf(const PlayerStruct& player, int* first, int* last)
+{
+	const int slots = (int)(*TAmainStruct_PtrPtr)->UnitArraySlots;
+	*first = player.UnitsIndex_Begin;
+	*last = player.UnitsIndex_End;
+	if (*first < 1 || *last < *first || *last >= slots)
+	{
+		*first = 1;
+		*last = slots - 1;
+	}
+}
+
+// The engine's categories: a sorted array of { name, mask } from *0x51E6B4 to *0x51E6B8, a mask
+// one bit a unit type by the type's row (docs/engine-map/units.md, the unit-category map). Read
+// only: the engine's own lookup 0x488C50 adds a name it does not find. The masks are as long as
+// the engine made them: its `push` at 0x488CC2, 0x40 bytes unless LimitCrack has raised it.
+static const unsigned* CategoryMask(const char* name, unsigned* types)
+{
+	struct Entry { const char* name; const uint32_t* mask; };
+	const Entry* at = *reinterpret_cast<const Entry* const*>(0x51E6B4);
+	const Entry* end = *reinterpret_cast<const Entry* const*>(0x51E6B8);
+	const unsigned char* push = reinterpret_cast<const unsigned char*>(0x488CC2);
+	const unsigned bytes = push[0] == 0x68 ? *reinterpret_cast<const uint32_t*>(push + 1) : 0x40;
+	if (at && end >= at && (size_t)(end - at) <= 4096)
+		for (; at < end; at++)
+			if (at->name && at->mask && !_stricmp(at->name, name))
+				return *types = bytes * 8, reinterpret_cast<const unsigned*>(at->mask);
+	return NULL;
+}
+
+// What a player's units are to another player: an ally is one the first counts as one, as its
+// units' own fire goes by.
+static int OwnerBit(int mine, int theirs)
+{
+	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	if (theirs >= 10)
+		return 0;
+	return mine == theirs ? LC_OWNER_ME : ta->Players[mine].AllyFlagAry[(BYTE)ta->Players[theirs].PlayerAryIndex] ? LC_OWNER_ALLY : LC_OWNER_ENEMY;
+}
+
+LuaFacts::Which::Which(int player_, const LcFilter* f_, bool screen_) : player(player_), screen(screen_), f(f_), near_(UnitAt(f_->near_)), mask(NULL), types(0)
+{
+	if (f->category[0])
+		mask = CategoryMask(f->category, &types);
+}
+
+bool LuaFacts::Which::Passes(const UnitStruct* unit) const
+{
+	if (!unit || !unit->UnitType || !(OwnerBit(player, unit->cOwnerID) & (f->owners ? f->owners : LC_OWNER_ME)))
+		return false;
+	const UnitDefStruct* def = unit->UnitType;
+	if (screen && (f->name[0] || f->category[0]) && unit->cOwnerID != player && (def->UnitTypeMask_0 & UNITINFOMASK_0::hidedamage))
+		return false;
+	if (f->name[0] && _strnicmp(f->name, def->UnitName, sizeof def->UnitName))
+		return false;
+	if (f->selected && (f->selected == LC_SELECTED) != ((unit->UnitSelected & UnitSelected_State) != 0 && unit->cOwnerID == player))
+		return false;
+	if (f->builtBy)
+	{
+		if (screen && unit->cOwnerID != player)      // who built an enemy's unit is not on the screen
+			return false;
+#if LUA_UNIT_SCRIPTS_ENABLE
+		if (LuaUnits::BuiltBy((uint16_t)unit->UnitInGameIndex) != f->builtBy)
+#endif
+			return false;
+	}
+	if (f->category[0] && !(mask && def->UnitTypeID < types && ((mask[def->UnitTypeID >> 5] >> (def->UnitTypeID & 31)) & 1)))
+		return false;
+	return f->within < 0 || (near_ && Apart(near_, unit) <= (double)f->within * f->within);
+}
+
+int LuaFacts::Units(int player, const LcFilter* f, bool screen, int* ids, int room)
+{
+	struct Found { int id; double far2; };
+	static std::vector<Found> found;
+	const UnitStruct* near_ = UnitAt(f->near_);
+	TAdynmemStruct* ta = Main();
+	if (player < 0 || player >= 10 || (f->near_ && !near_))
+		return 0;
+	const Which which(player, f, screen);
+	found.clear();
+	for (int p = 0; p < 10; p++)
+	{
+		const int is = OwnerBit(player, p);
+		if (!(is & (f->owners ? f->owners : LC_OWNER_ME)))
+			continue;
+		int first, last;
+		StretchOf(ta->Players[p], &first, &last);
+		for (int id = first; id <= last; id++)
+		{
+			UnitStruct* unit = UnitAt(id);
+			if (!unit || unit->cOwnerID != p || !which.Passes(unit))
+				continue;
+			if (is != LC_OWNER_ME && (screen || is != LC_OWNER_ALLY) && !CheckUnitInPlayerLOS(&ta->Players[player], unit))
+				continue;
+			found.push_back({ id, near_ ? Apart(near_, unit) : 0 });
+		}
+	}
+	std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.far2 < b.far2 || (a.far2 == b.far2 && a.id < b.id); });
+	for (int i = 0; i < (int)found.size() && i < room; i++)
+		ids[i] = found[i].id;
+	return (int)found.size();
 }
 
 // ---- files ----

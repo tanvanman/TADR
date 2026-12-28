@@ -86,6 +86,17 @@ volatile long LuaUnits::g_news;
 namespace
 {
 	typedef LuaUnits::Unit Unit;
+	// What any host tells of a unit (LuaFacts.h)
+	using LuaFacts::UnitAt;
+	using LuaFacts::TypeWeapon;
+	using LuaFacts::SlotAt;
+	using LuaFacts::WeaponAt;
+	using LuaFacts::AboutOf;
+	using LuaFacts::OrderOf;
+	using LuaFacts::LayerOf;
+	using LuaFacts::CobGet;
+	using LuaFacts::Apart;
+	using LuaFacts::StretchOf;
 
 	// The engine's vtable of a COB object, as its runner calls it (CobInterpreter.cpp, EVERY EFFECT).
 	const int GET_PIECE_XZ = 7, GET_PIECE_Y = 8;        // 0x480811, 0x48083F
@@ -198,37 +209,8 @@ namespace
 		CobInterpreter::Effect(Of(u)->cob, CobVm::VT_SET, id, value, 0);
 	}
 
-	// The unit a COB object is the script of, and the unit of a number: null for a slot that holds
-	// none, by the test the engine's own readers of a script's unit number make (0x480868..0x4808A4).
+	// The unit a COB object is the script of.
 	UnitStruct* UnitOf(void* u) { return CobInterpreter::UnitOf(Of(u)->cob); }
-	UnitStruct* UnitAt(int id)
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		if (!ta || !ta->BeginUnitsArray_p || id <= 0 || (unsigned)id >= ta->UnitArraySlots)
-			return NULL;
-		UnitStruct* unit = &ta->BeginUnitsArray_p[id];
-		return (unit->UnitSelected & UnitAlive_State) ? unit : NULL;
-	}
-
-	// A slot of a unit without a weapon there holds the engine's first weapon type, its "no weapon".
-	// The weapon the unit's type gives slot i, from 0; null for none. The unit's own slot holds the
-	// same once the engine has filled it (0x49E070), which is after it has started the unit's Create.
-	const WeaponStruct* TypeWeapon(const UnitStruct* unit, int i)
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		const UnitDefStruct* def = unit ? unit->UnitType : NULL;
-		const WeaponStruct* weapon = NULL;
-		if (!def || i < 0)
-			return NULL;
-		if (i < 3)
-			weapon = i == 0 ? def->weapon1 : i == 1 ? def->weapon2 : def->weapon3;
-#if EXTRA_WEAPONS_ENABLE
-		else if (ExtraWeapons::Installed())
-			weapon = ExtraWeapons::TypeWeaponOf(unit, i);
-#endif
-		return weapon && weapon->ID ? weapon : NULL;
-	}
-
 	// The first unit another carries, or the next one after `c`: a list from the carrier's +0x8A
 	// through each one's +0x8E. Null at its end, and where it leaves the units or the carrier.
 	UnitStruct* NextCarried(const UnitStruct* carrier, const UnitStruct* c)
@@ -240,18 +222,6 @@ namespace
 
 	int UG Armed(void* u, int slot) { return TypeWeapon(UnitOf(u), slot - 1) != NULL; }
 
-	// The unit its order is about: a transport's passenger while the engine asks where to carry it
-	// (VTOL_Pickup 0x4111B0 reads the order's +0x16 so).
-	int AboutOf(const UnitStruct* unit)
-	{
-		const UnitOrdersStruct* order = unit ? unit->UnitOrders : NULL;
-		const UnitStruct* target = order ? order->AttackTargat : NULL;
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		if (!target || target < ta->BeginUnitsArray_p || target >= ta->BeginUnitsArray_p + ta->UnitArraySlots)
-			return 0;
-		const int id = (int)(target - ta->BeginUnitsArray_p);
-		return UnitAt(id) == target ? id : 0;
-	}
 	int UG About(void* u) { return AboutOf(UnitOf(u)); }
 
 	int UG Carrier(int other)
@@ -273,7 +243,6 @@ namespace
 	void Why(char* why, const char* format, ...);
 	Unit* LuaOf(const UnitStruct* unit);
 	bool Unfinished(const UnitStruct* unit);
-	double Apart(const UnitStruct* a, const UnitStruct* b);
 
 	// As OP_ATTACH and OP_DROP make them (CobVm.cpp): the carried unit keeps the piece as a signed
 	// byte, -1 for out of sight, and reads the carrier's model at it every tick with no bound.
@@ -321,14 +290,10 @@ namespace
 		raw[2] = unit->YPos << 16 | unit->YPos__;
 	}
 
-	// The unit's place, heading and velocity; of another unit, when the unit's owner sees it. The
-	// velocity is what the place changed by in the last tick (LuaUnits::Tick), whatever moved the
-	// unit: its own drive, a transport, a blast. Of a unit without a Lua script it is what its mover
-	// goes at (+0x08, 65536 a map pixel, a tick), or its carrier's.
+	// The unit's place, heading and velocity; of another unit, when the unit's owner sees it.
 	int UG Place(void* u, int other, double xyz[3], double* heading, double velocity[3])
 	{
 		const UnitStruct* unit = UnitOf(u);
-		int raw[3];
 		if (other)
 		{
 			UnitStruct* seen = UnitAt(other);
@@ -339,40 +304,10 @@ namespace
 		}
 		if (!unit)
 			return 0;
-		PlaceOf(unit, raw);
-		const UnitStruct* goes = unit->TransporterUnit_p && !LuaOf(unit) ? unit->TransporterUnit_p : unit;
-		const Unit* counted = LuaOf(goes);
-		for (int i = 0; i < 3; i++)
-		{
-			xyz[i] = raw[i] / 65536.0;
-			if (velocity)
-				velocity[i] = (counted ? counted->moved[i] : goes->Mover ? goes->Mover->Velocity[i] : 0) / 65536.0 * 30;
-		}
-		if (heading)
-		{   // 0 towards +z and 90 towards +x, as unit:AngleTo counts: the engine's word is half a turn on
-			// from that (a unit as it is made faces +z with 0x8000; one that goes towards +x and +z
-			// alike has 0xA059) [MEASURED 2026-12-22, checks/reads.lua]
-			*heading = (short)(unit->Turn.Y - 0x8000) * 360.0 / 65536.0;
-		}
+		LuaFacts::Place(unit, xyz, heading, velocity);
 		return 1;
 	}
 
-	int AboutOf(const UnitStruct* unit);
-	int OrderOf(const UnitStruct* unit, UgOrder* out)
-	{
-		const UnitOrdersStruct* order = unit ? unit->UnitOrders : NULL;
-		const COBHandle* begin = COBSciptHandler_Begin ? *COBSciptHandler_Begin : NULL;
-		const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
-		if (!order || !begin || end <= begin || order->COBHandler_index >= end - begin)
-			return 0;
-		const char* name = begin[order->COBHandler_index].displayName;
-		strncpy_s(out->kind, name ? name : "", _TRUNCATE);
-		out->unit = AboutOf(unit);
-		out->x = (order->Pos.X << 16 | order->Pos.x_) / 65536.0;
-		out->y = (order->Pos.Z << 16 | order->Pos.z_) / 65536.0;
-		out->z = (order->Pos.Y << 16 | order->Pos.y_) / 65536.0;
-		return 1;
-	}
 	int UG Order(void* u, UgOrder* out) { return OrderOf(UnitOf(u), out); }
 	int UG OrderOfUnit(int other, UgOrder* out) { return OrderOf(UnitAt(other), out); }
 
@@ -381,14 +316,7 @@ namespace
 		UnitStruct* seen = id ? UnitAt(id) : UnitOf(u);
 		return seen && LuaFacts::Unit(seen, OwnerOf(UnitOf(u)), out);
 	}
-	int UG GetOf(int other, int id, int* value)
-	{
-		const UnitStruct* unit = UnitAt(other);
-		if (!unit || !unit->UnkPTR2)
-			return 0;
-		*value = CobInterpreter::Get(unit->UnkPTR2, id, 0, 0, 0, 0);
-		return 1;
-	}
+	int UG GetOf(int other, int id, int* value) { return CobGet(UnitAt(other), id, value); }
 
 	double UG WaterLevel() { return (*TAmainStruct_PtrPtr)->SeaLevel; }
 
@@ -419,105 +347,16 @@ namespace
 		return unit && unit->cOwnerID < 10 ? unit->cOwnerID : -1;
 	}
 
-	// A player's own stretch of the unit array, where it gives one that lies inside the array; else
-	// all of it.
-	void StretchOf(const PlayerStruct& player, int* first, int* last)
-	{
-		const int slots = (int)(*TAmainStruct_PtrPtr)->UnitArraySlots;
-		*first = player.UnitsIndex_Begin;
-		*last = player.UnitsIndex_End;
-		if (*first < 1 || *last < *first || *last >= slots)
-		{
-			*first = 1;
-			*last = slots - 1;
-		}
-	}
-
-	// The engine's categories: a sorted array of { name, mask } from *0x51E6B4 to *0x51E6B8, a mask
-	// one bit a unit type by the type's row (docs/engine-map/units.md, the unit-category map). Read
-	// only: the engine's own lookup 0x488C50 adds a name it does not find. The masks are as long as
-	// the engine made them: its `push` at 0x488CC2, 0x40 bytes unless LimitCrack has raised it.
-	struct Category
-	{
-		const uint32_t* mask;       // null: there is no such category, and no type is in it
-		unsigned types;             // how many the mask has a bit for
-		bool Has(const UnitDefStruct* def) const { return mask && def->UnitTypeID < types && ((mask[def->UnitTypeID >> 5] >> (def->UnitTypeID & 31)) & 1); }
-	};
-	Category CategoryNamed(const char* name)
-	{
-		struct Entry { const char* name; const uint32_t* mask; };
-		const Entry* at = *reinterpret_cast<const Entry* const*>(0x51E6B4);
-		const Entry* end = *reinterpret_cast<const Entry* const*>(0x51E6B8);
-		const unsigned char* push = reinterpret_cast<const unsigned char*>(0x488CC2);
-		const unsigned bytes = push[0] == 0x68 ? *reinterpret_cast<const uint32_t*>(push + 1) : 0x40;
-		if (at && end >= at && (size_t)(end - at) <= 4096)
-			for (; at < end; at++)
-				if (at->name && at->mask && !_stricmp(at->name, name))
-					return { at->mask, bytes * 8 };
-		return { NULL, 0 };
-	}
-
-	// What a player's units are to another player: an ally is one the first counts as one, as its
-	// units' own fire goes by.
-	int OwnerBit(int mine, int theirs)
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		if (theirs >= 10)
-			return 0;
-		return mine == theirs ? UG_OWNER_ME : ta->Players[mine].AllyFlagAry[(BYTE)ta->Players[theirs].PlayerAryIndex] ? UG_OWNER_ALLY : UG_OWNER_ENEMY;
-	}
-
-	// All of the filter but its category. near_: the unit it measures from, if it does.
-	bool PassesFilter(const UnitStruct* from, const UnitStruct* other, const UgFilter* f, const UnitStruct* near_)
-	{
-		if (!other || !other->UnitType || !(OwnerBit(from->cOwnerID, other->cOwnerID) & (f->owners ? f->owners : UG_OWNER_ME)))
-			return false;
-		if (f->name[0] && _strnicmp(f->name, other->UnitType->UnitName, sizeof other->UnitType->UnitName))
-			return false;
-		if (f->builtBy && s_builtBy[(uint16_t)other->UnitInGameIndex] != f->builtBy)
-			return false;
-		return f->within < 0 || (near_ && Apart(near_, other) <= (double)f->within * f->within);
-	}
-
+	// Of allies too, wherever they are: a script's own mod is on every machine.
 	int UG Passes(int from, int other, const UgFilter* f)
 	{
 		const UnitStruct* unit = UnitAt(from);
-		const UnitStruct* asked = UnitAt(other);
-		return unit && unit->cOwnerID < 10 && PassesFilter(unit, asked, f, UnitAt(f->near_)) && (!f->category[0] || CategoryNamed(f->category).Has(asked->UnitType));
+		return unit && unit->cOwnerID < 10 && LuaFacts::Which(unit->cOwnerID, f, false).Passes(UnitAt(other));
 	}
-
 	int UG Units(int from, const UgFilter* f, int* ids, int room)
 	{
-		struct Found { int id; double far2; };
-		static std::vector<Found> found;
 		const UnitStruct* unit = UnitAt(from);
-		const UnitStruct* near_ = UnitAt(f->near_);
-		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		if (!unit || unit->cOwnerID >= 10 || (f->near_ && !near_))
-			return 0;
-		const Category category = f->category[0] ? CategoryNamed(f->category) : Category();
-		found.clear();
-		for (int p = 0; p < 10; p++)
-		{
-			const int is = OwnerBit(unit->cOwnerID, p);
-			if (!(is & (f->owners ? f->owners : UG_OWNER_ME)))
-				continue;
-			int first, last;
-			StretchOf(ta->Players[p], &first, &last);
-			for (int id = first; id <= last; id++)
-			{
-				UnitStruct* other = UnitAt(id);
-				if (!other || other->cOwnerID != p || !PassesFilter(unit, other, f, near_) || (f->category[0] && !category.Has(other->UnitType)))
-					continue;
-				if (is == UG_OWNER_ENEMY && !CheckUnitInPlayerLOS(&ta->Players[unit->cOwnerID], other))
-					continue;
-				found.push_back({ id, near_ ? Apart(near_, other) : 0 });
-			}
-		}
-		std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.far2 < b.far2 || (a.far2 == b.far2 && a.id < b.id); });
-		for (int i = 0; i < (int)found.size() && i < room; i++)
-			ids[i] = found[i].id;
-		return (int)found.size();
+		return unit && unit->cOwnerID < 10 ? LuaFacts::Units(unit->cOwnerID, f, false, ids, room) : 0;
 	}
 
 	// A message for units with a COB script, whose function Msg_NAME it starts, as the engine starts
@@ -535,14 +374,14 @@ namespace
 		int a[4] = { 0, 0, 0, 0 };
 		for (int i = 0; i < count && i < 4; i++)
 			a[i] = values[i];
-		const Category category = f && f->category[0] ? CategoryNamed(f->category) : Category();
-		const UnitStruct* near_ = f ? UnitAt(f->near_) : NULL;
 		if (!unit || unit->cOwnerID >= 10)
 			return;
+		const UgFilter any = {};
+		const LuaFacts::Which which(unit->cOwnerID, f ? f : &any, false);
 		for (int id = to ? to : 1, last = to ? to : (int)ta->UnitArraySlots - 1; id <= last; id++)
 		{
 			const UnitStruct* other = UnitAt(id);
-			if (!other || !other->UnkPTR2 || LuaOf(other) || Unfinished(other) || (f && (!PassesFilter(unit, other, f, near_) || (f->category[0] && !category.Has(other->UnitType)))))
+			if (!other || !other->UnkPTR2 || LuaOf(other) || Unfinished(other) || (f && !which.Passes(other)))
 				continue;
 			if (IndexOf(other->UnkPTR2, function) >= 0)
 				StartNamed(other->UnkPTR2, function, NULL, 0, count < 4 ? count : 4, a[0], a[1], a[2], a[3]);
@@ -788,32 +627,7 @@ namespace
 #endif
 	}
 
-	// Slot `i` of the unit, from 0; null past the unit's last.
-	UnitWeaponSlot* SlotAt(UnitStruct* unit, int i)
-	{
-#if EXTRA_WEAPONS_ENABLE
-		if (ExtraWeapons::Installed())
-			return ExtraWeapons::Slot(unit, i);
-#endif
-		return unit && i >= 0 && i < 3 ? &unit->WeaponSlots[i] : NULL;
-	}
-
-	// The slot's weapon; null for an empty slot, which holds the engine's empty weapon type, the one of
-	// ID 0. Its place tells nothing: Total Mayhem's exe keeps the weapon types outside the main block.
-	const WeaponStruct* WeaponAt(UnitStruct* unit, int i)
-	{
-		const UnitWeaponSlot* s = SlotAt(unit, i);
-		return s && (s->Flags & UWS_Present) && s->Weapon && s->Weapon->ID ? s->Weapon : NULL;
-	}
-
 	int* PlaceIn(UnitStruct* unit) { return reinterpret_cast<int*>(&unit->XPos__); }
-
-	// How far apart two units are on the map, in map pixels, squared.
-	double Apart(const UnitStruct* a, const UnitStruct* b)
-	{
-		const double dx = (double)a->XPos - b->XPos, dz = (double)a->YPos - b->YPos;
-		return dx * dx + dz * dz;
-	}
 
 	// The unit of that number when slot i's weapon can shoot at it now: it lives, the unit's owner
 	// sees it, the weapon may engage its kind (0x49ABB0) and reaches it from here (0x49AA80).
@@ -890,46 +704,9 @@ namespace
 		return out;
 	}
 
-	int UG WeaponName(void* u, int slot, char name[32])
-	{
-		const WeaponStruct* w = TypeWeapon(UnitOf(u), slot - 1);
-		if (!w)
-			return 0;
-		strncpy_s(name, 32, w->WeaponName, _TRUNCATE);
-		_strupr_s(name, 32);
-		return 1;
-	}
-
-	int UG WeaponTarget(void* u, int slot, int* other, double xyz[3])
-	{
-		UnitStruct* unit = UnitOf(u);
-		const UnitWeaponSlot* s = SlotAt(unit, slot - 1);
-		if (!s || !WeaponAt(unit, slot - 1))
-			return 0;
-		if (s->TargetSpot == 0x8000u)
-		{
-			if (!s->Target || !UnitAt(s->Target))
-				return 0;
-			*other = s->Target;
-			return 1;
-		}
-		int at[3] = { (int)s->Target << 16, 0, (s->TargetSpot == 0x8001u ? -0x8000 : (short)s->TargetSpot) << 16 };
-		xyz[0] = s->Target;
-		xyz[2] = at[2] >> 16;
-		xyz[1] = GetPosHeight(reinterpret_cast<Position_Dword*>(at));
-		return 2;
-	}
-
-	int UG WeaponReload(void* u, int slot, int* stock)
-	{
-		UnitStruct* unit = UnitOf(u);
-		const WeaponStruct* w = WeaponAt(unit, slot - 1);
-		if (!w)
-			return -1;
-		const UnitWeaponSlot* s = SlotAt(unit, slot - 1);
-		*stock = (w->WeaponTypeMask & WTM_Stockpile) ? s->Stockpile : -1;
-		return s->Reload;
-	}
+	int UG WeaponName(void* u, int slot, char name[32]) { return LuaFacts::WeaponName(UnitOf(u), slot, name); }
+	int UG WeaponTarget(void* u, int slot, int* other, double xyz[3]) { return LuaFacts::WeaponTarget(UnitOf(u), slot, other, xyz); }
+	int UG WeaponReload(void* u, int slot, int* stock) { return LuaFacts::WeaponReload(UnitOf(u), slot, stock); }
 
 	bool SpotOf(const double* xz, Unit::Spot* spot)
 	{
@@ -1468,16 +1245,8 @@ namespace
 		return found ? (unsigned char)*found : 0;
 	}
 
-	int LayerOfUnit(const UnitStruct* unit)
-	{
-		if (!unit)
-			return UG_LAYER_GROUND;
-		if (unit->TransporterUnit_p)
-			return UG_LAYER_CARRIED;
-		return (unit->UnitSelected & UnitLayer_Mask) == UnitLayer_Air ? UG_LAYER_AIR : UG_LAYER_GROUND;
-	}
-	int UG Layer(void* u) { return LayerOfUnit(UnitOf(u)); }
-	int UG LayerOfOther(int other) { return LayerOfUnit(UnitAt(other)); }
+	int UG Layer(void* u) { return LayerOf(UnitOf(u)); }
+	int UG LayerOfOther(int other) { return LayerOf(UnitAt(other)); }
 	int UG MotherOf(int other) { return LuaDrones::MotherOf(other); }
 
 	bool s_moves;                       // the mover's code is the stock one: the limits and Steer work
@@ -3363,6 +3132,8 @@ bool LuaUnits::MenuPress(UnitStruct* unit, const UgMenuValue& pressed)
 	s_presses.push_back({ u, pressed });
 	return true;
 }
+const char* LuaUnits::RoleOf(int unit, bool own, char hardpoint[32]) { return UgHostRole(unit, own, hardpoint); }
+bool LuaUnits::Shared(int player, const char* name, UgMenuValue* out) { return UgHostShared(player, name, out) != 0; }
 int LuaUnits::BuiltBy(int unit) { return s_builtBy[(uint16_t)unit]; }
 int LuaUnits::SetDown(UnitStruct* unit, int other, const double* xz, char* why)
 {

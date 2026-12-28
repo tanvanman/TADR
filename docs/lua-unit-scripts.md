@@ -1224,13 +1224,13 @@ A point off the map, a patrol of no points or of more than 16, and a name that i
 
 ## A menu for the unit
 
-A script gives values to a menu that a mod's widget draws for the unit while it is selected, and is told what the player did there.
+A script gives values to a menu that a mod's [widget](lua-widgets.md#a-units-menu) draws for the unit while it is selected, and is told what the player did there.
 
 `self:SetMenu(name, value) --> true`, or `false` and why
 
 Sets one: `value` is `true`, `false`, a number or a text of up to 32 bytes; nothing takes the value away. A name has 1 to 31 bytes, and a unit has 64 values: `a unit's menu has 64 values`. `self.menu.NAME` reads one.
 
-What the player did comes as a [message](#sending) whose `from` is the player. The script decides what it means, and sets the value the menu is to show.
+What the player did, a widget sends with [`self:Send`](lua-widgets.md#selfsend). It comes as a [message](#sending) whose `from` is the player. The script decides what it means, and sets the value the menu is to show.
 
 ```lua
 function script:Create()
@@ -1712,7 +1712,7 @@ All unit scripts share one Lua state, but each file has its own globals: a globa
 
 - The host is plain C in [`src/units/host.c`](../src/units/host.c), with its interface to the game in `host.h`. `src/DDraw/LuaUnits.cpp` binds it to the engine, and `CobInterpreter.cpp` hands a unit to it when its type has a Lua file. `CobInterpreter.cpp` also makes the script of a type that has no `.cob`, and keeps a unit's table in a saved game (an item `LuaSelfNNNN` a unit, and one `LuaSharNNNN` a player with what its units share, beside the player's first unit).
 - **A type's file is found where the engine loads the type's script, and run once every type is read** (`0x42D926`): the engine reads the types one after the other by name, so `Game.UnitInfo` would know nothing of the later ones before.
-- The guards on what a script may do (memory, the count of instructions, the second, depth, lines written, the libraries it gets) are not the host's own: they are in [`src/lua/core.c`](../src/lua/core.c), written to be shared with whatever runs Lua in the game next, so that a guard added for one is there for the other. It is in the build when `LUA_UNIT_SCRIPTS_ENABLE` is 1.
+- The guards on what a script may do (memory, the count of instructions, the second, depth, lines written, the libraries it gets) are not the host's own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [widgets](lua-widgets.md) run on too, so that a guard added for one is there for the other. It is in the build when either `LUA_UNIT_SCRIPTS_ENABLE` or `LUA_WIDGETS_ENABLE` is 1.
 - What a script is told of players, units and unit types is shared the same way: the tables are made in [`src/lua/facts.c`](../src/lua/facts.c) and filled from the game in `src/DDraw/LuaFacts.cpp`, under one set of names and one set of rules about what a player may see.
 - The host is tested without the game by `python3 src/units/test/host_test.py`.
 - **`src/units/test/ingame/abtest.py` tests it in a running game**: it makes pairs of unit types from stock units, one on a `.cob` and one on the same script in Lua, and compares what the engine saw of each, tick by tick. The scripts are small ones it writes both ways, and the stock units' own, read back from their `.cob` and written in Lua. It also runs Lua check files, the reload steps, a saved game and a network game. Run it after every change to the host. Its [README](../src/units/test/ingame/README.md) says how.

@@ -1,1 +1,1 @@
-TA.Widget{ name = "broken", enabled = true, images = { a = "widgets/art.gaf:BROKEN" } }
+Game.Widget{ name = "broken", enabled = true, images = { a = "widgets/art.gaf:BROKEN" } }

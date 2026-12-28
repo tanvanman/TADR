@@ -106,6 +106,10 @@ namespace LuaUnits
 
 	// The player's press in the unit's menu: script:Menu is told at the unit's next tick.
 	bool MenuPress(UnitStruct* unit, const UgMenuValue& pressed);
+	// What the unit of that number is to the one it is on or belongs to, and the hardpoint it is on;
+	// null: nothing. own: it is of the player that asks.
+	const char* RoleOf(int unit, bool own, char hardpoint[32]);
+	bool Shared(int player, const char* name, UgMenuValue* out);    // what a player's units share (self:SetShared); player: 1..
 
 	// For LuaDrones:
 	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua

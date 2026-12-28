@@ -118,18 +118,12 @@ static void WG Save(const char *widget, const char *key, const char *value)
 static double s_time;
 static double WG GameTime(void) { return 754 + s_time; }
 static int WG Paused(void) { return 0; }
-static int WG Resources(WgResource *metal, WgResource *energy)
-{
-	const WgResource m = { 620, 1000, 14.5, 22 }, e = { 4800, 5000, 310, 150 };
-	*metal = m;
-	*energy = e;
-	return 1;
-}
+static double WG WaterLevel(void) { return 40; }
 /* me, an ally whose rates are not known yet, and an enemy with an economy the host is told not to show;
    before them, the seat a replay is watched from */
-static int WG Players(WgPlayer *p, int max)
+static int WG Players(LcPlayer *p, int max)
 {
-	const WgResource r = { 620, 1000, 14.5, 22 };
+	const LcResource r = { 620, 1000, 14.5, 22 };
 	int i;
 	p->id = 7;
 	strcpy(p->name, "Watcher");
@@ -142,7 +136,7 @@ static int WG Players(WgPlayer *p, int max)
 		strcpy(p[i].side, i ? "CORE" : "ARM");
 		strcpy(p[i].prefix, i ? "cor" : "ARM");
 		p[i].color = 0x1747E7;
-		p[i].relation = WG_ME + i;
+		p[i].relation = LC_ME + i;
 		p[i].ai = i == 2;
 		p[i].alive = i != 2;
 		p[i].kills = 12 + i;
@@ -153,21 +147,90 @@ static int WG Players(WgPlayer *p, int max)
 	}
 	return i + 1;
 }
-static void Unit(WgUnit *u)
+/* 7: a lab of mine, a drone in the dock of 8; 9: an enemy's. All at 100 + id, 5, 200 + id; 10 is not seen. */
+static int WG Unit(int id, LcUnit *u)
 {
-	memset(u, 0, sizeof *u);
-	u->id = 7;
-	u->player = 1;
-	strcpy(u->name, "ARMLAB");
+	if (id < 7 || id > 9) return 0;
+	u->id = id;
+	u->player = id == 9 ? 4 : 1;
+	strcpy(u->name, "armlab");
 	strcpy(u->title, "Kbot Lab");
-	strcpy(u->owner, "Player");
-	u->mine = u->seesHealth = u->seesEconomy = 1;
+	u->mine = u->seesEconomy = id != 9;
+	u->seesHealth = 1;
 	u->health = 1830; u->maxHealth = 2400; u->kills = 3;
+	u->progress = 1;
 	u->metalUse = 5.2; u->energyUse = 61; u->energyMake = 0;
 	strcpy(u->building, "ARMPW");
-	u->buildDone = 0.4;
+	u->buildProgress = 0.4;
+	return 1;
 }
-static int WG UnitUnderMouse(WgUnit *u) { Unit(u); return 1; }
+static int WG Passes(int id, const LcFilter *f)
+{
+	const int owner = id == 9 ? LC_OWNER_ENEMY : LC_OWNER_ME;
+	if (!(owner & (f->owners ? f->owners : LC_OWNER_ME))) return 0;
+	if (f->name[0] && _stricmp(f->name, "ARMLAB")) return 0;
+	if (f->category[0] && _stricmp(f->category, "PLANT")) return 0;
+	if (f->selected && (f->selected == LC_SELECTED) != (id == 7)) return 0;
+	return !f->builtBy || (f->builtBy == 8 && id == 7);
+}
+static int WG Units(const LcFilter *f, int *ids, int room)
+{
+	int id, n = 0;
+	for (id = 7; id <= 9; id++)
+		if (Passes(id, f)) { if (n < room) ids[n] = id; n++; }
+	return n;
+}
+static void WG PlaceOf(int id, double xyz[3], double *heading, double velocity[3])
+{
+	int i;
+	xyz[0] = 100 + id; xyz[1] = 5; xyz[2] = 200 + (id == 9 ? 9 : 7);
+	for (i = 0; i < 3; i++) velocity[i] = i + 1;
+	*heading = 45;
+}
+static int WG Layer(int id) { return id == 7 ? LC_LAYER_CARRIED : id == 8 ? LC_LAYER_AIR : LC_LAYER_GROUND; }
+static int WG HostOf(int id) { return id == 7 ? 8 : 0; }
+static const char *WG RoleOf(int id, char hardpoint[32])
+{
+	hardpoint[0] = 0;
+	if (id != 7) return NULL;
+	strcpy(hardpoint, "dock1");
+	return "drone";
+}
+static void NotMine(const char *what, int id) { if (id == 9) printf("asked %s of an enemy\n", what); }
+static int WG Order(int id, LcOrder *o)
+{
+	NotMine("the order", id);
+	strcpy(o->kind, "Moving");
+	o->unit = 9; o->x = 10; o->y = 20; o->z = 30;
+	return 1;
+}
+static int WG Get(int id, int what, int *value) { NotMine("a GET", id); *value = what == 1 || what == 3 ? 1 : what == 2 ? 2 : 0; return 1; }
+static int WG WeaponName(int id, int slot, char name[32])
+{
+	NotMine("a weapon", id);
+	if (slot != 1 && slot != 3) return 0;
+	strcpy(name, "LIGHTLASER");
+	return 1;
+}
+static int WG WeaponTarget(int id, int slot, int *other, double xyz[3])
+{
+	NotMine("a target", id);
+	*other = 9;
+	xyz[0] = 1; xyz[1] = 2; xyz[2] = 3;
+	return slot == 1 ? 1 : 2;
+}
+static int WG WeaponReload(int id, int slot, int *stock) { NotMine("a reload", id); *stock = slot == 1 ? -1 : 0; return 15; }
+static int WG Queue(int id, WgQueued *q, int max) { NotMine("the queue", id); strcpy(q->name, "armpw"); q->count = 5; return 1; }
+static int WG Shared(const char *name, WgUnitValue *v) { v->is = WG_VALUE_TRUE; return !strcmp(name, "alarm"); }
+static int WG WeaponInfo(const char *name, LcWeaponInfo *w)
+{
+	if (_stricmp(name, "LIGHTLASER")) return 0;
+	strcpy(w->name, "LIGHTLASER");
+	w->range = 180;
+	w->reload = 2;
+	return 1;
+}
+static int WG UnitUnderMouse(void) { return 7; }
 static int WG FeatureUnderMouse(WgFeature *f)
 {
 	strcpy(f->name, "ARMPW_DEAD");
@@ -182,12 +245,11 @@ static int WG UnitArea(int id, WgRect *at)
 	*at = r;
 	return id == 7;
 }
-static int WG SelectedUnits(WgUnit *u, int max) { Unit(u); return 1; }
 static const struct { const char *type, *side; int flies, range, mobile; double metal; } TYPES[] = {
 	{ "ARMLAB", "ARM", 0, 0, 0, 600 }, { "armpw", "ARM", 0, 180, 1, 53 }, { "ARMBRTHA", "ARM", 0, 4600, 0, 4184 },
 	{ "", "", 0, 0, 0, 0 }, { "CORAK", "CORE", 0, 200, 1, 53 }, { "ARMFIG", "ARM", 1, 600, 1, 121 }, { "CORINT", "CORE", 0, 4700, 0, 4286 } };
 static int WG InfoCount(void) { return sizeof TYPES / sizeof TYPES[0]; }
-static int WG InfoAt(int i, WgUnitInfo *t)
+static int WG InfoAt(int i, LcUnitInfo *t)
 {
 	if (!*TYPES[i].type) return 0;
 	strcpy(t->name, TYPES[i].type);
@@ -206,12 +268,12 @@ static int WG TypeBuilds(const char *builder, const char *type)
 	if (_stricmp(builder, "ARMLAB")) return 0;
 	return !type ? 1 : !_stricmp(type, "ARMPW");
 }
-static int WG UnitInfo(const char *type, WgUnitInfo *t)
+static int WG UnitInfo(const char *type, LcUnitInfo *t)
 {
 	int i;
 	for (i = 0; i < InfoCount(); i++)
 		if (*type && !_stricmp(TYPES[i].type, type)) return InfoAt(i, t);
-	if (strncmp(type, "ARM", 3)) return 0;
+	if (strncmp(type, "ARM", 3) && strcmp(type, "MOVE")) return 0;
 	strcpy(t->name, type);
 	strcpy(t->title, "Peewee");
 	strcpy(t->description, "Infantry Kbot");
@@ -254,7 +316,12 @@ static int WG ButtonPixels(int id, const char *name, WgPixels *p)
 	return 1;
 }
 static void WG PressButton(int id, const char *name, int right) { s_presses++; printf("pressed %d %s%s\n", id, name, right ? " right" : ""); }
-static int WG OriginalArea(int part, WgRect *at) { (void)part; (void)at; return 0; }
+static int WG OriginalArea(int part, WgRect *at)
+{
+	const WgRect r = { 128, 568, 896, 32 };
+	*at = r;
+	return part == WG_BOTTOMBAR;
+}
 static int WG HoveredButton(char *name, size_t size) { _snprintf(name, size, "ARMU1"); return 2; }
 static int WG MinimapPixels(WgPixels *p) { p->bits = s_map; p->pitch = 126; p->w = 126; p->h = 100; return 1; }
 /* the map's proportions, half the room: as small as the test can check */
@@ -289,25 +356,28 @@ static int WG BuildMenu(WgButton *b, int max, int *whole)
 static void WG PressMenu(int id, int right) { s_presses++; printf("pressed menu %d%s\n", id - WG_MENU_ID, right ? " right" : ""); }
 static int s_kept;
 static int WG HasOrders(void) { return 1; }
-static int WG UnitMenu(WgUnitValue *out, int max)
+static int WG Menu(int id, WgUnitValue *out, int max)
 {
 	static const WgUnitValue values[] = { { "rebuild", WG_VALUE_TRUE }, { "away", WG_VALUE_FALSE }, { "aa", WG_VALUE_NUMBER, 12.5 }, { "flames", WG_VALUE_TEXT, 0, "shapes" } };
 	int i;
+	NotMine("the menu", id);
+	if (id != 7) return 0;
 	for (i = 0; i < 4 && i < max; i++) out[i] = values[i];
 	return i;
 }
-static int WG UnitMenuPress(const WgUnitValue *v)
+static int WG Send(int id, const WgUnitValue *v)
 {
-	printf("unit menu %s %d %g %s\n", v->name, v->is, v->number, v->text);
+	printf("sent to %d %s %d %g %s\n", id, v->name, v->is, v->number, v->text);
 	return strcmp(v->name, "nobody") != 0;
 }
 static void WG KeepOrders(int on) { s_kept = on; }
 
 int main(int argc, char **argv)
 {
-	static const WgGame game = { LogLine, Read, Release, LoadedGaf, List, Load, Save, GameTime, Paused, Resources, Players, UnitUnderMouse, FeatureUnderMouse, UnitArea, SelectedUnits,
-		UnitInfo, InfoCount, InfoAt, TypeBuilds, UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton, MinimapPixels, MegamapPixels, CameraBox, MousePosition, OriginalArea,
-		BuildMenu, PressMenu, HasOrders, KeepOrders, UnitMenu, UnitMenuPress };
+	static const WgGame game = { LogLine, Read, Release, LoadedGaf, List, Load, Save, GameTime, Paused, WaterLevel, { UnitInfo, InfoCount, InfoAt, TypeBuilds, WeaponInfo },
+		Players, Unit, Units, Passes, PlaceOf, Layer, HostOf, RoleOf, UnitArea, Order, Get, WeaponName, WeaponTarget, WeaponReload, Queue, Menu, Send, Shared, UnitUnderMouse, FeatureUnderMouse,
+		UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton, MinimapPixels, MegamapPixels, CameraBox, MousePosition, OriginalArea,
+		BuildMenu, PressMenu, HasOrders, KeepOrders };
 	const WgSurface s = { s_screen, W, 0, 0, W, H, 0, 0 };
 	const int frames = atoi(argv[2]);
 	int i, x, y, parts = WG_ALLPARTS;

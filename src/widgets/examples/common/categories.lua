@@ -14,7 +14,7 @@ local exceptions = {}
 local known = {}
 
 local function Sort(name)
-	local t = TA.UnitInfo(name)
+	local t = Game.UnitInfo(name)
 	if not t then return UTILITY end
 	if t.mobile then return t.builds and BUILDERS or t.armed and COMBAT or UTILITY end
 	-- in some mods a reactor or a gun builds its own upgrade, which makes no factory of it

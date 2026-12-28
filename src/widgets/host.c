@@ -5,6 +5,7 @@
 #if defined(WG_STANDALONE) || LUA_WIDGETS_ENABLE
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -22,7 +23,11 @@
 #define MAX_IMAGES 512
 #define MEMORY_LIMIT (64u << 20)                /* a widget's Lua memory, and its pictures' */
 
-enum { IMAGE_MINIMAP = -1, IMAGE_MEGAMAP = -2, IMAGE_BUTTON = -1000 };  /* a button's: IMAGE_BUTTON - id */
+/* What a script holds of the game: a unit and a player by their numbers, a weapon by its unit's and
+   its slot, a picture. An image's id: of the widget's own from 1, or one of these. */
+enum { IMAGE_MINIMAP = -1, IMAGE_MEGAMAP = -2, IMAGE_BUTTON = -3 };
+typedef struct Image { int id, frame, button; char name[20]; } Image;   /* button, name: whose picture it is */
+typedef struct Held { int id, slot; } Held;
 
 enum { C_BOX, C_FRAME, C_LINE, C_CIRCLE, C_TEXT, C_IMAGE, C_PANEL, C_MINIMAP, C_MEGAMAP, C_BUTTON, C_CAMERA, C_AREA };
 enum { AREA_MENU = 100 };                       /* a button of the build menu: the host's own, a cover to the game */
@@ -65,17 +70,17 @@ typedef struct Widget
 	char *imageNames[MAX_IMAGES];
 	struct GafFile *gafs[MAX_IMAGES];           /* the file of each, if it is a sprite */
 	int imageCount;
-	char noPicture[1024];                       /* "|NAME|..." of the types TA.UnitImage found nothing for, */
+	char noPicture[1024];                       /* "|NAME|..." of the types whose info.image found nothing, */
 	double noPictureAt;                         /* since then: another unit selected may have them */
 	WgScaled *scaledMap, *scaledMega, *scaledButtons[64];
-	int megaW, megaH;                           /* the room TA.MegamapImage was last asked for, in screen pixels */
+	int megaW, megaH;                           /* the room Game.MapImage was last asked for, in screen pixels */
 	struct { char name[32], face[64]; int rows; } fonts[8];     /* rows: the height of one of TA's own */
 	int fontCount;
 	double ms;
 } Widget;
 
-enum { F_START, F_STOP, F_RESIZE, F_UPDATE, F_DRAW, F_DOWN, F_UP, F_MOVE, F_WHEEL, F_KEYDOWN, F_KEYUP, F_COUNT };
-static const char *const FUNCTIONS[F_COUNT] = { "Start", "Stop", "Resize", "Update", "Draw", "MouseDown", "MouseUp",
+enum { F_ACTIVATE, F_DEACTIVATE, F_RESIZED, F_UPDATE, F_DRAW, F_DOWN, F_UP, F_MOVE, F_WHEEL, F_KEYDOWN, F_KEYUP, F_COUNT };
+static const char *const FUNCTIONS[F_COUNT] = { "Activate", "Deactivate", "Resized", "Update", "Draw", "MouseDown", "MouseUp",
 	"MouseMove", "MouseWheel", "KeyDown", "KeyUp" };
 
 static const WgGame *G;
@@ -90,6 +95,7 @@ static int s_menuPress, s_menuRight;            /* a press on the build menu, fo
 static int s_menuHeld;                          /* the mouse button that made one is still down */
 static int s_drawing, s_running;                /* depth of calls into Lua */
 static GafFile *s_gafs;
+static unsigned s_call;                         /* the call into Lua in progress: the game stands still in one */
 
 /* ---------------------------------------------------------------------------------- small help */
 
@@ -146,7 +152,7 @@ static int Call(Widget *w, int nargs, int nresults)
 	lua_pushcfunction(L, LcTraceback);
 	lua_insert(L, base);
 	LcFpuEnter(&fpu);
-	if (!s_running) s_stack = (const char *)&fpu;
+	if (!s_running) { s_stack = (const char *)&fpu; s_call++; }
 	s_running++;
 	LcEnter(g, s_stack);
 	LcArm(L, 0);
@@ -243,11 +249,71 @@ static int Run(Widget *w, int f, int nargs, int nresults)
 	return 0;
 }
 
-/* ---------------------------------------------------------------------------------- the TA library */
+/* ---------------------------------------------------------------------------------- a widget's own functions */
 
 static Widget *Self(lua_State *L)
 {
 	return (Widget *)((char *)LcGuardOf(L) - offsetof(Widget, guard));
+}
+
+/* The widget a function of self is called on: the one whose script this is. */
+static Widget *Own(lua_State *L)
+{
+	Widget *w = Self(L);
+	int is = lua_istable(L, 1);
+	lua_rawgeti(L, LUA_REGISTRYINDEX, w->self);
+	is = is && lua_rawequal(L, 1, -1);
+	lua_pop(L, 1);
+	if (!is) luaL_error(L, "call it on the widget, with a colon: self:DrawBox(...)");
+	return w;
+}
+
+/* Whether the value at i is one of the kind the host made: "unit", "player", "image" and so on. */
+static int IsA(lua_State *L, int i, const char *kind)
+{
+	int is;
+	if (lua_type(L, i) != LUA_TUSERDATA || !lua_getmetatable(L, i)) return 0;
+	lua_getfield(L, LUA_REGISTRYINDEX, kind);
+	is = lua_rawequal(L, -1, -2);
+	lua_pop(L, 2);
+	return is;
+}
+static void BeA(lua_State *L, const char *kind)
+{
+	lua_getfield(L, LUA_REGISTRYINDEX, kind);
+	lua_setmetatable(L, -2);
+}
+static void PushHeld(lua_State *L, const char *kind, int id, int slot)
+{
+	Held *h = (Held *)lua_newuserdata(L, sizeof *h);
+	h->id = id;
+	h->slot = slot;
+	BeA(L, kind);
+}
+static int IdOf(lua_State *L, int i) { return ((const Held *)lua_touserdata(L, i))->id; }
+
+static int PushImage(lua_State *L, int id, int frame, int button, const char *name)
+{
+	Image *m = (Image *)lua_newuserdata(L, sizeof *m);
+	memset(m, 0, sizeof *m);
+	m->id = id;
+	m->frame = frame;
+	m->button = button;
+	Copy(m->name, sizeof m->name, name);
+	BeA(L, "image");
+	return 1;
+}
+static const Image *ImageAt(lua_State *L, int i)
+{
+	if (!IsA(L, i, "image")) luaL_argerror(L, i, "not an image");
+	return (const Image *)lua_touserdata(L, i);
+}
+/* One of the widget's own pictures or a unit's, not the map's or a button's. */
+static const Image *PictureAt(lua_State *L, int i)
+{
+	const Image *m = ImageAt(L, i);
+	if (m->id < 1 || m->id > Self(L)->imageCount) luaL_argerror(L, i, "not an image of the widget's own");
+	return m;
 }
 
 static int Int(lua_State *L, int i)
@@ -277,7 +343,7 @@ static void Place(Command *c, int x, int y, int w, int h)
 
 static void PushPlace(lua_State *L, double pixels) { lua_pushnumber(L, pixels / s_scale); }
 
-/* 0xRRGGBB, or TA.Color's answer, which holds how see-through it is above those 24 bits */
+/* 0xRRGGBB, or Game.Color's answer, which holds how see-through it is above those 24 bits */
 static WgColor ToColor(lua_State *L, int i, double v)
 {
 	const WgColor c = v >= 0 && v < 4294967296.0 ? (WgColor)v : 0;
@@ -287,7 +353,7 @@ static WgColor ToColor(lua_State *L, int i, double v)
 
 static Command *Add(lua_State *L, int kind)
 {
-	Widget *w = Self(L);
+	Widget *w = Own(L);
 	Command *c;
 	if (s_drawing != 1) luaL_error(L, "only Draw can draw");
 	if (w->commandCount == w->commandRoom)
@@ -327,9 +393,9 @@ static int Keep(lua_State *L, const char *text)
 static int T_DrawBox(lua_State *L)
 {
 	Command c = *Add(L, C_BOX);
-	Place(&c, Int(L, 1), Int(L, 2), Int(L, 3), Int(L, 4));
-	c.color = ToColor(L, 5, luaL_checknumber(L, 5));
-	if (!lua_isnoneornil(L, 6)) { c.kind = C_FRAME; c.n = max(1, Px(min(Int(L, 6), 100))); }
+	Place(&c, Int(L, 2), Int(L, 3), Int(L, 4), Int(L, 5));
+	c.color = ToColor(L, 6, luaL_checknumber(L, 6));
+	if (!lua_isnoneornil(L, 7)) { c.kind = C_FRAME; c.n = max(1, Px(min(Int(L, 7), 100))); }
 	Self(L)->commands[Self(L)->commandCount++] = c;
 	return 0;
 }
@@ -337,8 +403,8 @@ static int T_DrawBox(lua_State *L)
 static int T_DrawLine(lua_State *L)
 {
 	Command c = *Add(L, C_LINE);
-	c.x = Px(Int(L, 1)); c.y = Px(Int(L, 2)); c.w = Px(Int(L, 3)); c.h = Px(Int(L, 4));
-	c.color = ToColor(L, 5, luaL_checknumber(L, 5));
+	c.x = Px(Int(L, 2)); c.y = Px(Int(L, 3)); c.w = Px(Int(L, 4)); c.h = Px(Int(L, 5));
+	c.color = ToColor(L, 6, luaL_checknumber(L, 6));
 	Self(L)->commands[Self(L)->commandCount++] = c;
 	return 0;
 }
@@ -346,12 +412,12 @@ static int T_DrawLine(lua_State *L)
 static int T_DrawCircle(lua_State *L)
 {
 	Command c = *Add(L, C_CIRCLE);
-	const int r = Int(L, 3);
-	c.x = Px(Int(L, 1)); c.y = Px(Int(L, 2));
-	if (r < 0) return luaL_argerror(L, 3, "less than nothing");
-	c.w = Px(lua_tonumber(L, 3));
-	c.color = ToColor(L, 4, luaL_checknumber(L, 4));
-	if (!lua_isnoneornil(L, 5)) c.n = max(1, Px(min(Int(L, 5), 100)));
+	const int r = Int(L, 4);
+	c.x = Px(Int(L, 2)); c.y = Px(Int(L, 3));
+	if (r < 0) return luaL_argerror(L, 4, "less than nothing");
+	c.w = Px(lua_tonumber(L, 4));
+	c.color = ToColor(L, 5, luaL_checknumber(L, 5));
+	if (!lua_isnoneornil(L, 6)) c.n = max(1, Px(min(Int(L, 6), 100)));
 	Self(L)->commands[Self(L)->commandCount++] = c;
 	return 0;
 }
@@ -422,11 +488,12 @@ static int T_DrawText(lua_State *L)
 {
 	WgTextStyle s;
 	Command c;
-	const char *text = luaL_checkstring(L, 1);
+	const char *text;
 	Add(L, C_TEXT);
-	Style(L, 4, &s);
+	text = luaL_checkstring(L, 2);
+	Style(L, 5, &s);
 	c = *Add(L, C_TEXT);
-	c.x = Px(Int(L, 2)); c.y = Px(Int(L, 3));
+	c.x = Px(Int(L, 3)); c.y = Px(Int(L, 4));
 	c.size = (short)s.size;
 	c.bold = (unsigned char)s.bold;
 	c.align = (unsigned char)s.align;
@@ -460,13 +527,14 @@ static int ButtonId(lua_State *L, int i, char name[20])
 	lua_getfield(L, i, "name");
 	id = (int)lua_tointeger(L, -2);
 	n = lua_tostring(L, -1);
-	if (!id || !n) return luaL_argerror(L, i, "not a button from TA.PanelButtons() or TA.BuildMenu()");
+	if (!id || !n) return luaL_argerror(L, i, "not a button from Game.PanelButtons() or Game.BuildButtons()");
 	Copy(name, 20, n);
 	lua_pop(L, 2);
 	return id;
 }
 
-/* The frame and the part of a picture that the table at i asks for; i 0: no table. w, h: its size. */
+/* The frame and the part of a picture that the table at i asks for; i 0: no table. c->frame: the one
+   without it. w, h: its size. */
 static WgImage *Choose(lua_State *L, WgImage *image, int i, Command *c, int *w, int *h)
 {
 	const int table = i && !lua_isnoneornil(L, i);
@@ -475,7 +543,7 @@ static WgImage *Choose(lua_State *L, WgImage *image, int i, Command *c, int *w, 
 	{
 		luaL_checktype(L, i, LUA_TTABLE);
 		lua_getfield(L, i, "frame");
-		c->frame = lua_isnil(L, -1) ? 0 : (int)luaL_checkinteger(L, -1) - 1;
+		if (!lua_isnil(L, -1)) c->frame = (int)luaL_checkinteger(L, -1) - 1;
 		if (c->frame < 0 || c->frame >= WgImageFrames(image))
 			luaL_error(L, "frame %d of a picture with %d", c->frame + 1, WgImageFrames(image));
 		lua_pop(L, 1);
@@ -503,79 +571,77 @@ static WgImage *Choose(lua_State *L, WgImage *image, int i, Command *c, int *w, 
 	return image;
 }
 
-/* TA.DrawImage(image, x, y [, w, h [, opacity or { opacity, frame, part, enlarge, shrink }]]) */
+/* self:DrawImage(image, x, y [, w, h [, opacity or { opacity, frame, part, enlarge, shrink }]]) */
 static int T_DrawImage(lua_State *L)
 {
 	Widget *w = Self(L);
 	Command c = *Add(L, C_IMAGE);
-	const int image = (int)luaL_checkinteger(L, 1);
-	c.n = image;
-	const int options = lua_istable(L, 6);
+	const Image *m = ImageAt(L, 2);
+	const int image = m->id, options = lua_istable(L, 7);
 	double opacity = 1;
+	c.n = image;
+	c.frame = m->frame;
 	if (options)
 	{
-		lua_getfield(L, 6, "opacity");
+		lua_getfield(L, 7, "opacity");
 		if (!lua_isnil(L, -1)) opacity = luaL_checknumber(L, -1);
 		lua_pop(L, 1);
-		c.how = Resizing(L, 6);
+		c.how = Resizing(L, 7);
 	}
-	else opacity = luaL_optnumber(L, 6, 1);
+	else opacity = luaL_optnumber(L, 7, 1);
 	c.m = (int)(max(0, min(opacity, 1)) * 255);
 	if (image > 0 && image <= w->imageCount)
 	{
-		Choose(L, w->images[image - 1], options ? 6 : 0, &c, &c.w, &c.h);
-		if (!lua_isnoneornil(L, 4)) { c.w = Int(L, 4); c.h = Int(L, 5); }
+		Choose(L, w->images[image - 1], options ? 7 : 0, &c, &c.w, &c.h);
+		if (!lua_isnoneornil(L, 5)) { c.w = Int(L, 5); c.h = Int(L, 6); }
 	}
 	else
 	{
 		WgPixels p;
-		if (image == IMAGE_MEGAMAP && lua_isnoneornil(L, 4) && G->megamapPixels(w->megaW, w->megaH, &p))
+		if (image == IMAGE_MEGAMAP && lua_isnoneornil(L, 5) && G->megamapPixels(w->megaW, w->megaH, &p))
 		{   /* at its own size */
 			c.w = (int)(p.w / s_scale + 0.5);
 			c.h = (int)(p.h / s_scale + 0.5);
 		}
-		else { c.w = Int(L, 4); c.h = Int(L, 5); }
+		else { c.w = Int(L, 5); c.h = Int(L, 6); }
 		if (image == IMAGE_MINIMAP) c.kind = C_MINIMAP;
 		else if (image == IMAGE_MEGAMAP) c.kind = C_MEGAMAP;
-		else if (image < IMAGE_BUTTON)
+		else if (image == IMAGE_BUTTON)
 		{
 			c.kind = C_BUTTON;
-			c.n = IMAGE_BUTTON - image;
-			lua_getfield(L, LUA_REGISTRYINDEX, "buttons");
-			lua_rawgeti(L, -1, c.n);
-			c.text = Keep(L, luaL_optstring(L, -1, ""));
+			c.n = m->button;
+			c.text = Keep(L, m->name);
 		}
-		else return luaL_argerror(L, 1, "not an image");
+		else return luaL_argerror(L, 2, "not an image");
 	}
-	Place(&c, Int(L, 2), Int(L, 3), c.w, c.h);
+	Place(&c, Int(L, 3), Int(L, 4), c.w, c.h);
 	w->commands[w->commandCount++] = c;
 	return 0;
 }
 
-/* TA.DrawAnimation(image, x, y [, { time, loop, scale, opacity, enlarge, shrink }]): the frame for that time, its point
+/* self:DrawAnimation(image, x, y [, { time, loop, scale, opacity, enlarge, shrink }]): the frame for that time, its point
    on x, y. False when it is over. */
 static int T_DrawAnimation(lua_State *L)
 {
 	Widget *w = Self(L);
 	Command c = *Add(L, C_IMAGE);
-	const int image = (int)luaL_checkinteger(L, 1);
+	const int image = PictureAt(L, 2)->id;
 	double time = s_now, scale = 1, opacity = 1;
 	int loop = 1, iw, ih, px, py;
-	if (image < 1 || image > w->imageCount) return luaL_argerror(L, 1, "not an image of the widget's own");
-	if (!lua_isnoneornil(L, 4))
+	if (!lua_isnoneornil(L, 5))
 	{
-		luaL_checktype(L, 4, LUA_TTABLE);
-		lua_getfield(L, 4, "time");
+		luaL_checktype(L, 5, LUA_TTABLE);
+		lua_getfield(L, 5, "time");
 		if (!lua_isnil(L, -1)) time = luaL_checknumber(L, -1);
-		if (!(time > -1e9 && time < 1e9)) return luaL_argerror(L, 4, "time is in seconds");
-		lua_getfield(L, 4, "loop");
+		if (!(time > -1e9 && time < 1e9)) return luaL_argerror(L, 5, "time is in seconds");
+		lua_getfield(L, 5, "loop");
 		loop = lua_isnil(L, -1) || lua_toboolean(L, -1);
-		lua_getfield(L, 4, "scale");
+		lua_getfield(L, 5, "scale");
 		if (!lua_isnil(L, -1)) scale = luaL_checknumber(L, -1);
-		if (!(scale >= 0.01 && scale <= 100)) return luaL_argerror(L, 4, "scale is from 0.01 to 100");
-		lua_getfield(L, 4, "opacity");
+		if (!(scale >= 0.01 && scale <= 100)) return luaL_argerror(L, 5, "scale is from 0.01 to 100");
+		lua_getfield(L, 5, "opacity");
 		if (!lua_isnil(L, -1)) opacity = luaL_checknumber(L, -1);
-		c.how = Resizing(L, 4);
+		c.how = Resizing(L, 5);
 	}
 	c.frame = WgImageFrameAt(w->images[image - 1], time, loop);
 	if (c.frame >= 0)
@@ -586,8 +652,8 @@ static int T_DrawAnimation(lua_State *L)
 		scale *= s_scale;
 		c.n = image;
 		c.m = (int)(max(0, min(opacity, 1)) * 255);
-		c.x = Px(Int(L, 2)) - (int)floor(px * scale + 0.5);
-		c.y = Px(Int(L, 3)) - (int)floor(py * scale + 0.5);
+		c.x = Px(Int(L, 3)) - (int)floor(px * scale + 0.5);
+		c.y = Px(Int(L, 4)) - (int)floor(py * scale + 0.5);
 		c.w = max(1, (int)(iw * scale + 0.5));
 		c.h = max(1, (int)(ih * scale + 0.5));
 		w->commands[w->commandCount++] = c;
@@ -596,79 +662,50 @@ static int T_DrawAnimation(lua_State *L)
 	return 1;
 }
 
-/* TA.ImageSize(image [, frame]): w, h, frames, and the point of it TA puts where it draws. */
-static int T_ImageSize(lua_State *L)
-{
-	const Widget *w = Self(L);
-	const int image = (int)luaL_checkinteger(L, 1), frame = (int)luaL_optinteger(L, 2, 1);
-	WgImage *m;
-	int a, b;
-	if (image == IMAGE_MEGAMAP)
-	{
-		WgPixels p;
-		if (!G->megamapPixels(w->megaW, w->megaH, &p)) return 0;
-		PushPlace(L, p.w);
-		PushPlace(L, p.h);
-		lua_pushinteger(L, 1);
-		return 3;
-	}
-	if (image < 1 || image > w->imageCount) return luaL_argerror(L, 1, "not an image of the widget's own");
-	m = w->images[image - 1];
-	lua_settop(L, 0);
-	if (frame < 1 || frame > WgImageFrames(m)) return luaL_error(L, "frame %d of a picture with %d", frame, WgImageFrames(m));
-	WgImageSize(WgImageFrame(m, frame - 1), &a, &b);
-	lua_pushinteger(L, a);
-	lua_pushinteger(L, b);
-	lua_pushinteger(L, WgImageFrames(m));
-	WgImagePoint(WgImageFrame(m, frame - 1), &a, &b);
-	lua_pushinteger(L, a);
-	lua_pushinteger(L, b);
-	return 5;
-}
-
-/* TA.DrawPanel(image, x, y, w, h [, { border = 12 or { left, top, right, bottom }, tile, scale, opacity, frame, part, enlarge, shrink }]) */
+/* self:DrawPanel(image, x, y, w, h [, { border = 12 or { left, top, right, bottom }, tile, scale, opacity, frame, part, enlarge, shrink }]) */
 static int T_DrawPanel(lua_State *L)
 {
 	Widget *w = Self(L);
 	Command c = *Add(L, C_PANEL);
-	const int image = (int)luaL_checkinteger(L, 1);
+	const Image *m = PictureAt(L, 2);
+	const int image = m->id;
 	double opacity = 1;
 	int i, iw, ih;
-	if (image < 1 || image > w->imageCount) return luaL_argerror(L, 1, "not an image of the widget's own");
 	c.n = image;
+	c.frame = m->frame;
 	c.scale = 1;
-	Choose(L, w->images[image - 1], 6, &c, &iw, &ih);
+	Choose(L, w->images[image - 1], 7, &c, &iw, &ih);
 	for (i = 0; i < 4; i++) c.border[i] = (short)((i & 1 ? ih : iw) / 3);
-	if (!lua_isnoneornil(L, 6))
+	if (!lua_isnoneornil(L, 7))
 	{
-		luaL_checktype(L, 6, LUA_TTABLE);
-		lua_getfield(L, 6, "border");
+		luaL_checktype(L, 7, LUA_TTABLE);
+		lua_getfield(L, 7, "border");
 		if (!lua_isnil(L, -1))
 			for (i = 0; i < 4; i++)
 			{
 				const int table = lua_istable(L, -1);
 				double b;
 				if (table) lua_rawgeti(L, -1, i + 1);
-				if (!lua_isnumber(L, -1)) return luaL_argerror(L, 6, "border is a number, or four: left, top, right, bottom");
+				if (!lua_isnumber(L, -1)) return luaL_argerror(L, 7, "border is a number, or four: left, top, right, bottom");
 				b = lua_tonumber(L, -1);
-				if (!(b >= 0 && b <= 4096)) return luaL_argerror(L, 6, "border is from 0 to the size of the picture");
+				if (!(b >= 0 && b <= 4096)) return luaL_argerror(L, 7, "border is from 0 to the size of the picture");
 				c.border[i] = (short)b;
 				if (table) lua_pop(L, 1);
 			}
-		lua_getfield(L, 6, "scale");
+		lua_getfield(L, 7, "scale");
 		if (!lua_isnil(L, -1)) c.scale = luaL_checknumber(L, -1);
-		if (!(c.scale >= 0.01 && c.scale <= 100)) return luaL_argerror(L, 6, "scale is from 0.01 to 100");
-		lua_getfield(L, 6, "opacity");
+		if (!(c.scale >= 0.01 && c.scale <= 100)) return luaL_argerror(L, 7, "scale is from 0.01 to 100");
+		lua_getfield(L, 7, "opacity");
 		if (!lua_isnil(L, -1)) opacity = luaL_checknumber(L, -1);
-		lua_getfield(L, 6, "tile");
+		lua_getfield(L, 7, "tile");
 		c.tile = lua_toboolean(L, -1);
-		c.how = Resizing(L, 6);
+		c.how = Resizing(L, 7);
 	}
 	if (c.border[0] + c.border[2] >= iw || c.border[1] + c.border[3] >= ih)
 		return luaL_error(L, "the borders leave nothing of the picture, which is %d x %d", iw, ih);
 	c.scale *= s_scale;
 	c.m = (int)(max(0, min(opacity, 1)) * 255);
-	Place(&c, Int(L, 2), Int(L, 3), Int(L, 4), Int(L, 5));
+	Place(&c, Int(L, 3), Int(L, 4), Int(L, 5), Int(L, 6));
 	w->commands[w->commandCount++] = c;
 	return 0;
 }
@@ -676,9 +713,9 @@ static int T_DrawPanel(lua_State *L)
 static int T_DrawCameraBox(lua_State *L)
 {
 	Command c = *Add(L, C_CAMERA);
-	Place(&c, Int(L, 1), Int(L, 2), Int(L, 3), Int(L, 4));
+	Place(&c, Int(L, 2), Int(L, 3), Int(L, 4), Int(L, 5));
 	c.n = max(1, Px(1));
-	c.color = ToColor(L, 5, luaL_optnumber(L, 5, 0xFFFFFF));
+	c.color = ToColor(L, 6, luaL_optnumber(L, 6, 0xFFFFFF));
 	Self(L)->commands[Self(L)->commandCount++] = c;
 	return 0;
 }
@@ -693,39 +730,85 @@ static int AddArea(lua_State *L, int kind, int first, int button, const char *na
 	Self(L)->commands[Self(L)->commandCount++] = c;
 	return 0;
 }
-static int T_CoverArea(lua_State *L) { return AddArea(L, WG_AREA_COVER, 1, 0, NULL); }
-static int T_MinimapArea(lua_State *L) { return AddArea(L, WG_AREA_MINIMAP, 1, 0, NULL); }
-static int T_ButtonArea(lua_State *L)
+static int T_Cover(lua_State *L) { return AddArea(L, WG_AREA_COVER, 2, 0, NULL); }
+static int T_PlaceMinimap(lua_State *L) { return AddArea(L, WG_AREA_MINIMAP, 2, 0, NULL); }
+static int T_PlaceButton(lua_State *L)
 {
 	char name[20];
-	const int id = ButtonId(L, 1, name);
-	return AddArea(L, id >= WG_MENU_ID ? AREA_MENU : WG_AREA_BUTTON, 2, id, name);
+	int id;
+	Own(L);
+	id = ButtonId(L, 2, name);
+	return AddArea(L, id >= WG_MENU_ID ? AREA_MENU : WG_AREA_BUTTON, 3, id, name);
 }
 
-static int T_MinimapImage(lua_State *L) { lua_pushinteger(L, IMAGE_MINIMAP); return 1; }
-/* TA.MegamapImage(w, h): the megamap's picture, made for that room on the screen */
-static int T_MegamapImage(lua_State *L)
+/* ---------------------------------------------------------------------------------- images */
+
+/* image.w, image.h in its own pixels, image.frames, and image.x, image.y: the point of it TA puts
+   where it draws. */
+static int ImageIndex(lua_State *L)
+{
+	const Widget *w = Self(L);
+	const Image *m = (const Image *)lua_touserdata(L, 1);
+	const char *key = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+	const int wide = !strcmp(key, "w"), high = !strcmp(key, "h"), px = !strcmp(key, "x"), py = !strcmp(key, "y");
+	int a, b;
+	lua_pushvalue(L, 2);
+	lua_rawget(L, lua_upvalueindex(1));
+	if (!lua_isnil(L, -1)) return 1;
+	if (!strcmp(key, "frames")) { lua_pushinteger(L, m->id > 0 && m->id <= w->imageCount ? WgImageFrames(w->images[m->id - 1]) : 1); return 1; }
+	if (!wide && !high && !px && !py) return 0;
+	if (m->id > 0 && m->id <= w->imageCount)
+	{
+		WgImage *image = WgImageFrame(w->images[m->id - 1], m->frame);
+		if (px || py) WgImagePoint(image, &a, &b);
+		else WgImageSize(image, &a, &b);
+	}
+	else
+	{
+		WgPixels p;
+		if (px || py) return 0;
+		if (m->id == IMAGE_MEGAMAP)
+		{
+			if (!G->megamapPixels(w->megaW, w->megaH, &p)) return 0;
+			PushPlace(L, wide ? p.w : p.h);
+			return 1;
+		}
+		if (!(m->id == IMAGE_MINIMAP ? G->minimapPixels(&p) : G->buttonPixels(m->button, m->name, &p))) return 0;
+		a = p.w;
+		b = p.h;
+	}
+	lua_pushinteger(L, wide || px ? a : b);
+	return 1;
+}
+
+/* image:Frame(n) --> the image of one frame of a sprite, from 1 */
+static int I_Frame(lua_State *L)
+{
+	const Image *m = PictureAt(L, 1);
+	const int n = (int)luaL_checkinteger(L, 2), frames = WgImageFrames(Self(L)->images[m->id - 1]);
+	if (n < 1 || n > frames) return luaL_error(L, "frame %d of a picture with %d", n, frames);
+	return PushImage(L, m->id, n - 1, 0, "");
+}
+
+/* Game.MapImage() --> TA's minimap; Game.MapImage(w, h) --> the megamap's picture, made for that room
+   on the screen. Nothing while there is none. */
+static int T_MapImage(lua_State *L)
 {
 	Widget *w = Self(L);
 	WgPixels p;
-	const int pw = (int)(luaL_checknumber(L, 1) * s_scale + 0.5), ph = (int)(luaL_checknumber(L, 2) * s_scale + 0.5);
+	int pw, ph;
+	if (lua_isnoneornil(L, 1)) return G->minimapPixels(&p) ? PushImage(L, IMAGE_MINIMAP, 0, 0, "") : 0;
+	pw = (int)(luaL_checknumber(L, 1) * s_scale + 0.5);
+	ph = (int)(luaL_checknumber(L, 2) * s_scale + 0.5);
 	if (!G->megamapPixels(pw, ph, &p)) return 0;
 	w->megaW = pw;
 	w->megaH = ph;
-	lua_pushinteger(L, IMAGE_MEGAMAP);
-	return 1;
-}
-static int T_MinimapSize(lua_State *L)
-{
-	WgPixels p;
-	if (!G->minimapPixels(&p)) return 0;
-	lua_pushinteger(L, p.w);
-	lua_pushinteger(L, p.h);
-	return 2;
+	return PushImage(L, IMAGE_MEGAMAP, 0, 0, "");
 }
 static WgButton s_buttons[256];
 
-static int T_ButtonImage(lua_State *L)
+/* button.image: as TA has drawn it, text and state included. The button is at 1. */
+static int ButtonImage(lua_State *L)
 {
 	char name[20];
 	int id = ButtonId(L, 1, name);
@@ -737,11 +820,7 @@ static int T_ButtonImage(lua_State *L)
 		if (i < 0) return 0;
 		id = s_buttons[i].id;
 	}
-	lua_getfield(L, LUA_REGISTRYINDEX, "buttons");
-	lua_pushstring(L, name);
-	lua_rawseti(L, -2, id);
-	lua_pushinteger(L, IMAGE_BUTTON - id);
-	return 1;
+	return PushImage(L, IMAGE_BUTTON, 0, id, name);
 }
 
 static int KeepImage(Widget *w, WgImage *image, const char *name)
@@ -763,13 +842,18 @@ static int FindImage(const Widget *w, const char *name)
 
 static WgImage *LoadSprite(Widget *w, const char *path, const char *sprite, GafFile **file, const char **why);
 
-static int T_UnitImage(lua_State *L)
+/* info.image: a unit's build picture. The info is at 1. */
+static int InfoIndex(lua_State *L)
 {
 	Widget *w = Self(L);
 	char name[40], missing[40], path[MAX_PATH];
 	int id;
 	WgImage *image;
-	_snprintf(name, sizeof name, "*%.31s", luaL_checkstring(L, 1));
+	if (lua_type(L, 2) != LUA_TSTRING || strcmp(lua_tostring(L, 2), "image")) return 0;
+	lua_pushliteral(L, "name");
+	lua_rawget(L, 1);
+	if (lua_type(L, -1) != LUA_TSTRING) return 0;
+	_snprintf(name, sizeof name, "*%.31s", lua_tostring(L, -1));
 	name[sizeof name - 1] = 0;
 	_snprintf(missing, sizeof missing, "|%s|", name + 1);
 	missing[sizeof missing - 1] = 0;
@@ -788,10 +872,10 @@ static int T_UnitImage(lua_State *L)
 	if (!id && (image = G->unitPicture(name + 1)) != NULL) id = KeepImage(w, image, name);
 	if (!id && strlen(w->noPicture) + strlen(missing) < sizeof w->noPicture)
 		strcat(w->noPicture, missing + (w->noPicture[0] != 0));     /* the lists share their bars */
-	if (!id) return 0;
-	lua_pushinteger(L, id);
-	return 1;
+	return id ? PushImage(L, id, 0, 0, "") : 0;
 }
+
+/* ---------------------------------------------------------------------------------- the Game table */
 
 static int T_Color(lua_State *L)
 {
@@ -809,45 +893,23 @@ static int T_Inside(lua_State *L)
 	return 1;
 }
 
-static int T_ScreenSize(lua_State *L) { PushPlace(L, s_screenW); PushPlace(L, s_screenH); return 2; }
-static int T_Scale(lua_State *L) { lua_pushnumber(L, s_scale); return 1; }
-static int T_GameTime(lua_State *L) { lua_pushnumber(L, G->gameTime()); return 1; }
-static int T_Paused(lua_State *L) { lua_pushboolean(L, G->paused()); return 1; }
-static int T_FrameRate(lua_State *L) { lua_pushnumber(L, s_frameRate); return 1; }
-static int T_Time(lua_State *L) { lua_pushnumber(L, s_now); return 1; }
-static int T_ClockTime(lua_State *L)
-{
-	SYSTEMTIME t;
-	GetLocalTime(&t);
-	lua_pushinteger(L, t.wHour);
-	lua_pushinteger(L, t.wMinute);
-	lua_pushinteger(L, t.wSecond);
-	return 3;
-}
-static int T_MousePosition(lua_State *L)
-{
-	int x, y;
-	G->mousePosition(&x, &y);
-	PushPlace(L, x);
-	PushPlace(L, y);
-	return 2;
-}
+/* Game.Part(name) --> { x, y, w, h }: TA's own part, or all that the widget in its place covered when
+   it last drew; with `original`, the same of TA's own while that one shows */
 static int PartsOf(lua_State *L, const char *name);
-static int T_OriginalArea(lua_State *L)
+static void PushArea(lua_State *L, double x, double y, double w, double h)
 {
-	WgRect r;
-	if (!G->originalArea(PartsOf(L, luaL_checkstring(L, 1)), &r)) return 0;
-	PushPlace(L, r.x);
-	PushPlace(L, r.y);
-	PushPlace(L, r.w);
-	PushPlace(L, r.h);
-	return 4;
+	lua_createtable(L, 0, 5);
+	PushPlace(L, x); lua_setfield(L, -2, "x");
+	PushPlace(L, y); lua_setfield(L, -2, "y");
+	PushPlace(L, w); lua_setfield(L, -2, "w");
+	PushPlace(L, h); lua_setfield(L, -2, "h");
 }
-/* TA's own part, or all that the widget in its place covered when it last drew */
-static int T_PartArea(lua_State *L)
+static int T_Part(lua_State *L)
 {
 	const int part = PartsOf(L, luaL_checkstring(L, 1));
 	int i, j, left = INT_MAX, top = INT_MAX, right = INT_MIN, bottom = INT_MIN;
+	WgRect own;
+	const int shown = G->originalArea(part, &own);
 	for (i = 0; i < s_count; i++)
 	{
 		const Widget *w = s_widgets[i];
@@ -862,14 +924,17 @@ static int T_PartArea(lua_State *L)
 			bottom = max(bottom, c->y + c->h);
 		}
 	}
-	if (right <= left) return T_OriginalArea(L);
-	PushPlace(L, left);
-	PushPlace(L, top);
-	PushPlace(L, right - left);
-	PushPlace(L, bottom - top);
-	return 4;
+	if (right > left) PushArea(L, left, top, right - left, bottom - top);
+	else if (shown) PushArea(L, own.x, own.y, own.w, own.h);
+	else return 0;
+	if (shown)
+	{
+		PushArea(L, own.x, own.y, own.w, own.h);
+		lua_setfield(L, -2, "original");
+	}
+	return 1;
 }
-static int T_Redraw(lua_State *L) { Self(L)->redraw = 1; return 0; }
+static int T_Redraw(lua_State *L) { Own(L)->redraw = 1; return 0; }
 
 static void Number(lua_State *L, const char *name, double v) { lua_pushnumber(L, v); lua_setfield(L, -2, name); }
 static void Text(lua_State *L, const char *name, const char *v) { if (*v) { lua_pushstring(L, v); lua_setfield(L, -2, name); } }
@@ -882,133 +947,417 @@ static void Name(lua_State *L, const char *name, const char *v)
 }
 static void Bool(lua_State *L, const char *name, int v) { lua_pushboolean(L, v); lua_setfield(L, -2, name); }
 
-static void PushResource(lua_State *L, const char *name, const WgResource *r, int rates)
-{
-	lua_createtable(L, 0, 4);
-	Number(L, "stored", r->stored);
-	Number(L, "storage", r->storage);
-	if (rates)
-	{
-		Number(L, "income", r->income);
-		Number(L, "use", r->use);
-	}
-	lua_setfield(L, -2, name);
-}
-static int T_Resources(lua_State *L)
-{
-	WgResource metal, energy;
-	if (!G->resources(&metal, &energy)) return 0;
-	lua_createtable(L, 0, 2);
-	PushResource(L, "metal", &metal, 1);
-	PushResource(L, "energy", &energy, 1);
-	return 1;
-}
+/* ---- players: a script holds one by its number, and its fields are read when they are asked for */
 
-static void PushPlayer(lua_State *L, const WgPlayer *p)
+static LcPlayer s_players[LC_MAX_PLAYERS];
+static int Players(void)                        /* asked for once in a call into Lua */
 {
-	static const char *const relations[] = { "", "me", "ally", "enemy" };
-	lua_createtable(L, 0, 12);
-	Number(L, "id", p->id);
-	lua_pushstring(L, p->name);
-	lua_setfield(L, -2, "name");
-	Text(L, "relation", relations[p->relation & 3]);
-	Number(L, "color", p->color);
-	Text(L, "side", p->side);
-	Name(L, "prefix", p->prefix);
-	Bool(L, "ai", p->ai);
-	Bool(L, "alive", p->alive);
-	Number(L, "kills", p->kills);
-	Number(L, "losses", p->losses);
-	if (p->seesEconomy)
+	static unsigned asked;
+	static int count;
+	if (asked != s_call)
 	{
-		PushResource(L, "metal", &p->metal, p->knowsRates);
-		PushResource(L, "energy", &p->energy, p->knowsRates);
+		memset(s_players, 0, sizeof s_players);
+		count = G->players(s_players, LC_MAX_PLAYERS);
+		asked = s_call;
 	}
+	return count;
 }
-static int Players(WgPlayer *players)
+static const LcPlayer *PlayerOf(int id)
 {
-	memset(players, 0, WG_MAX_PLAYERS * sizeof *players);
-	return G->players(players, WG_MAX_PLAYERS);
+	const int n = Players();
+	int i;
+	for (i = 0; i < n; i++) if (s_players[i].id == id) return &s_players[i];
+	return NULL;
 }
+static void PushPlayer(lua_State *L, int id) { PushHeld(L, "player", id, 0); }
+
 static int T_Players(lua_State *L)
 {
-	WgPlayer players[WG_MAX_PLAYERS];
-	const int n = Players(players);
+	const int n = Players();
 	int i, at = 0;
 	lua_createtable(L, n, 0);
 	for (i = 0; i < n; i++)
-		if (!players[i].notInGame) { PushPlayer(L, &players[i]); lua_rawseti(L, -2, ++at); }
+		if (!s_players[i].notInGame) { PushPlayer(L, s_players[i].id); lua_rawseti(L, -2, ++at); }
 	return 1;
 }
 static int T_Player(lua_State *L)
 {
-	WgPlayer players[WG_MAX_PLAYERS];
 	const double id = luaL_checknumber(L, 1);
-	const int n = Players(players);
-	int i;
-	for (i = 0; i < n; i++)
-		if (players[i].id == id) { PushPlayer(L, &players[i]); return 1; }
-	return 0;
+	if (!(id >= 1 && id <= LC_MAX_PLAYERS && id == floor(id)) || !PlayerOf((int)id)) return 0;
+	PushPlayer(L, (int)id);
+	return 1;
 }
-static int T_Me(lua_State *L)
+static int Me(void)
 {
-	WgPlayer players[WG_MAX_PLAYERS];
-	const int n = Players(players);
+	const int n = Players();
 	int i;
-	for (i = 0; i < n; i++)
-		if (players[i].relation == WG_ME) { PushPlayer(L, &players[i]); return 1; }
+	for (i = 0; i < n; i++) if (s_players[i].relation == LC_ME) return s_players[i].id;
 	return 0;
 }
 
-static void PushUnit(lua_State *L, const WgUnit *u)
+static int PushValue(lua_State *L, const WgUnitValue *v)
 {
-	lua_createtable(L, 0, 15);
-	Number(L, "id", u->id);
-	if (u->player) Number(L, "player", u->player);
-	Name(L, "name", u->name);
-	Text(L, "title", u->title);
-	Text(L, "owner", u->owner);
-	Bool(L, "mine", u->mine);
-	if (u->seesHealth)
-	{
-		Number(L, "health", u->health);
-		Number(L, "maxHealth", u->maxHealth);
-	}
-	if (u->seesEconomy)
-	{
-		Number(L, "kills", u->kills);
-		Number(L, "metalMake", u->metalMake);
-		Number(L, "metalUse", u->metalUse);
-		Number(L, "energyMake", u->energyMake);
-		Number(L, "energyUse", u->energyUse);
-		Name(L, "building", u->building);
-		if (*u->building) Number(L, "buildDone", u->buildDone);
-	}
-}
-static int T_UnitUnderMouse(lua_State *L)
-{
-	WgUnit u;
-	memset(&u, 0, sizeof u);
-	if (!G->unitUnderMouse(&u)) return 0;
-	PushUnit(L, &u);
+	if (v->is == WG_VALUE_NUMBER) lua_pushnumber(L, v->number);
+	else if (v->is == WG_VALUE_TEXT) lua_pushstring(L, v->text);
+	else lua_pushboolean(L, v->is == WG_VALUE_TRUE);
 	return 1;
 }
-static int T_UnitArea(lua_State *L)
+
+/* player.shared.NAME: the value the player's units have under the name (self:SetShared) */
+static int SharedIndex(lua_State *L)
+{
+	WgUnitValue v;
+	size_t n;
+	const char *name = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &n) : NULL;
+	if (!name || !n || n >= sizeof v.name || memchr(name, 0, n)) return 0;
+	memset(&v, 0, sizeof v);
+	return IdOf(L, 1) == Me() && G->shared(name, &v) ? PushValue(L, &v) : 0;
+}
+
+static int PlayerIndex(lua_State *L)
+{
+	const int id = IdOf(L, 1);
+	const char *key = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+	const LcPlayer *p;
+	if (!strcmp(key, "id")) { lua_pushinteger(L, id); return 1; }
+	if (!strcmp(key, "shared"))
+	{   /* what a player's own units share, and no other's */
+		if (id != Me()) return 0;
+		PushHeld(L, "shared", id, 0);
+		return 1;
+	}
+	p = PlayerOf(id);
+	return p ? LcPlayerField(L, p, key) : 0;
+}
+static int PlayerText(lua_State *L) { lua_pushfstring(L, "player %d", IdOf(L, 1)); return 1; }
+
+/* ---- units, the same way */
+
+static const LcUnit *Seen(int id)               /* NULL: gone, or out of the player's sight */
+{
+	static LcUnit unit;
+	static unsigned asked;
+	static int of, seen;
+	if (asked != s_call || of != id)
+	{
+		memset(&unit, 0, sizeof unit);
+		seen = id > 0 && G->unit(id, &unit);
+		of = id;
+		asked = s_call;
+	}
+	return seen ? &unit : NULL;
+}
+static void PushUnit(lua_State *L, int id) { PushHeld(L, "unit", id, 0); }
+
+/* The facts of a unit type, one table a type in a widget; 0 and nothing for a name the game has not. */
+static void ShowInfo(lua_State *L) { BeA(L, "info"); }      /* info.image */
+static int PushInfoOf(lua_State *L, const char *name)
+{
+	LcUnitInfo t;
+	char upper[32];
+	if (!*name || strlen(name) >= sizeof upper) return 0;
+	Copy(upper, sizeof upper, name);
+	CharUpperA(upper);
+	lua_getfield(L, LUA_REGISTRYINDEX, "infos");
+	lua_getfield(L, -1, upper);
+	if (lua_istable(L, -1)) return 1;
+	memset(&t, 0, sizeof t);
+	if (!G->facts.unitInfo(upper, &t)) return 0;
+	LcPushUnitInfo(L, &G->facts, &t);
+	ShowInfo(L);
+	lua_pushvalue(L, -1);
+	lua_setfield(L, -4, upper);
+	return 1;
+}
+static int T_UnitInfo(lua_State *L)
+{
+	int i, list;
+	if (lua_type(L, 1) == LUA_TSTRING && lua_isnoneornil(L, 2)) return PushInfoOf(L, lua_tostring(L, 1));     /* the table unit.info is */
+	list = lua_istable(L, 1);
+	if (!LcUnitInfoCall(L, &G->facts)) return 0;
+	if (!list) { ShowInfo(L); return 1; }
+	for (i = 1; i <= (int)lua_objlen(L, -1); i++)
+	{
+		lua_rawgeti(L, -1, i);
+		ShowInfo(L);
+		lua_pop(L, 1);
+	}
+	return 1;
+}
+static int PushWeaponInfo(lua_State *L, const char *name)
+{
+	LcWeaponInfo w;
+	memset(&w, 0, sizeof w);
+	if (!G->facts.weaponInfo || !G->facts.weaponInfo(name, &w)) return 0;
+	LcPushWeaponInfo(L, &w);
+	return 1;
+}
+static int T_WeaponInfo(lua_State *L) { return PushWeaponInfo(L, luaL_checkstring(L, 1)); }
+
+/* What a unit has besides facts.h's fields. From FIELD_ON on COB's numbers for them, of the player's
+   own units, as all that follows. */
+enum { FIELD_INFO, FIELD_OWNER, FIELD_X, FIELD_Y, FIELD_Z, FIELD_VX, FIELD_VY, FIELD_VZ, FIELD_HEADING, FIELD_LAYER, FIELD_HOST,
+	FIELD_ROLE, FIELD_HARDPOINT, FIELD_ON, FIELD_ARMORED, FIELD_BUSY, FIELD_BUILDSTANCE, FIELD_YARDOPEN, FIELD_BUGGEROFF, FIELD_FIRESTATE,
+	FIELD_MOVESTATE, FIELD_ORDER, FIELD_WEAPONS, FIELD_QUEUE, FIELD_MENU, FIELD_LONGESTRELOAD, FIELD_COUNT };
+static const char *const UNIT_FIELDS[FIELD_COUNT] = { "info", "owner", "x", "y", "z", "vx", "vy", "vz", "heading", "layer", "host",
+	"role", "hardpoint", "on", "armored", "busy", "buildStance", "yardOpen", "buggerOff", "fireState",
+	"moveState", "order", "weapons", "queue", "menu", "longestReload" };
+
+static double LongestReload(int id)
+{
+	double most = 0;
+	int slot;
+	for (slot = 1; slot <= WG_WEAPONS && G->facts.weaponInfo; slot++)
+	{
+		char name[32] = "";
+		LcWeaponInfo w;
+		memset(&w, 0, sizeof w);
+		if (G->weaponName(id, slot, name) && G->facts.weaponInfo(name, &w) && w.reload > most) most = w.reload;
+	}
+	return most;
+}
+
+static int PushUnitField(lua_State *L, int id, const LcUnit *u, int f)
+{
+	static const char *const LAYERS[] = { "ground", "air", "carried" };
+	static const char *const MOVES[] = { "hold", "maneuver", "roam" }, *const FIRES[] = { "hold", "return", "atwill" };
+	int i, n, v = 0;
+	if (f >= FIELD_ON && !u->mine) return 0;
+	switch (f)
+	{
+	case FIELD_INFO: return PushInfoOf(L, u->name);
+	case FIELD_OWNER:
+		if (!u->player) return 0;
+		PushPlayer(L, u->player);
+		return 1;
+	case FIELD_X: case FIELD_Y: case FIELD_Z: case FIELD_VX: case FIELD_VY: case FIELD_VZ: case FIELD_HEADING:
+	{
+		double xyz[3] = { 0, 0, 0 }, heading = 0, velocity[3] = { 0, 0, 0 };
+		G->place(id, xyz, &heading, velocity);
+		lua_pushnumber(L, f == FIELD_HEADING ? heading : f >= FIELD_VX ? velocity[f - FIELD_VX] : xyz[f - FIELD_X]);
+		return 1;
+	}
+	case FIELD_LAYER:
+		v = G->layer(id);
+		lua_pushstring(L, LAYERS[v == LC_LAYER_AIR ? 1 : v == LC_LAYER_CARRIED ? 2 : 0]);
+		return 1;
+	case FIELD_HOST:
+		if (!(v = G->hostOf(id))) return 0;
+		PushUnit(L, v);
+		return 1;
+	case FIELD_ROLE: case FIELD_HARDPOINT:
+	{
+		char hardpoint[32] = "";
+		const char *role = G->roleOf(id, hardpoint);
+		if (f == FIELD_HARDPOINT) role = hardpoint[0] ? hardpoint : NULL;
+		if (!role) return 0;
+		lua_pushstring(L, role);
+		return 1;
+	}
+	case FIELD_ON: case FIELD_ARMORED: case FIELD_BUSY: case FIELD_BUILDSTANCE: case FIELD_YARDOPEN: case FIELD_BUGGEROFF: case FIELD_FIRESTATE: case FIELD_MOVESTATE:
+	{
+		static const int GETS[] = { 1, 20, 6, 5, 18, 19, 3, 2 };   /* COB's numbers for them, FIELD_ON on */
+		if (!G->get(id, GETS[f - FIELD_ON], &v)) return 0;
+		if (f != FIELD_FIRESTATE && f != FIELD_MOVESTATE) { lua_pushboolean(L, v != 0); return 1; }
+		if (v < 0 || v > 2) return 0;
+		lua_pushstring(L, f == FIELD_FIRESTATE ? FIRES[v] : MOVES[v]);
+		return 1;
+	}
+	case FIELD_ORDER:
+	{
+		LcOrder o;
+		memset(&o, 0, sizeof o);
+		if (!G->order(id, &o)) return 0;
+		o.kind[sizeof o.kind - 1] = 0;
+		lua_createtable(L, 0, 5);
+		Text(L, "kind", o.kind);
+		if (o.unit) { PushUnit(L, o.unit); lua_setfield(L, -2, "unit"); }
+		Number(L, "x", o.x);
+		Number(L, "y", o.y);
+		Number(L, "z", o.z);
+		return 1;
+	}
+	case FIELD_WEAPONS:
+		lua_createtable(L, 3, 0);
+		for (i = 1; i <= WG_WEAPONS; i++)
+		{
+			char name[32];
+			if (!G->weaponName(id, i, name)) continue;
+			PushHeld(L, "weapon", id, i);
+			lua_rawseti(L, -2, i);
+		}
+		return 1;
+	case FIELD_QUEUE:
+	{
+		static WgQueued q[WG_QUEUE];
+		n = G->queue(id, q, WG_QUEUE);
+		lua_createtable(L, n, 0);
+		for (i = 0; i < n; i++)
+		{
+			lua_createtable(L, 0, 2);
+			Name(L, "name", q[i].name);
+			Number(L, "count", q[i].count);
+			lua_rawseti(L, -2, i + 1);
+		}
+		return 1;
+	}
+	case FIELD_MENU:                            /* nothing for a unit without one */
+	{
+		static WgUnitValue values[WG_UNIT_MENU];
+		n = G->menu(id, values, WG_UNIT_MENU);
+		if (n <= 0) return 0;
+		lua_createtable(L, 0, n);
+		for (i = 0; i < n; i++) { PushValue(L, &values[i]); lua_setfield(L, -2, values[i].name); }
+		return 1;
+	}
+	default:
+		lua_pushnumber(L, LongestReload(id));
+		return 1;
+	}
+}
+
+/* What a unit does (upvalue 1), or a field of it. */
+static int UnitIndex(lua_State *L)
+{
+	const int id = IdOf(L, 1);
+	const char *key = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+	const LcUnit *u;
+	int f;
+	lua_pushvalue(L, 2);
+	lua_rawget(L, lua_upvalueindex(1));
+	if (!lua_isnil(L, -1)) return 1;
+	if (!strcmp(key, "id")) { lua_pushinteger(L, id); return 1; }
+	if (!(u = Seen(id))) return 0;
+	for (f = 0; f < FIELD_COUNT; f++)
+		if (!strcmp(UNIT_FIELDS[f], key)) return PushUnitField(L, id, u, f);
+	return LcUnitField(L, u, key);
+}
+static int UnitText(lua_State *L) { lua_pushfstring(L, "unit %d", IdOf(L, 1)); return 1; }
+
+/* Two of one kind are the same thing. */
+static int SameHeld(lua_State *L)
+{
+	const Held *a = (const Held *)lua_touserdata(L, 1), *b = (const Held *)lua_touserdata(L, 2);
+	lua_pushboolean(L, a && b && a->id == b->id && a->slot == b->slot);
+	return 1;
+}
+
+/* weapon.index, .name, .info, .target and .reloadLeft */
+static int WeaponIndex(lua_State *L)
+{
+	const Held *h = (const Held *)lua_touserdata(L, 1);
+	const char *key = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
+	const LcUnit *u;
+	char name[32] = "";
+	int other = 0, stock = -1, v;
+	if (!strcmp(key, "index")) { lua_pushinteger(L, h->slot); return 1; }
+	if (!(u = Seen(h->id)) || !u->mine) return 0;
+	if (!strcmp(key, "target"))
+	{   /* the unit it aims at, or the point */
+		double xyz[3] = { 0, 0, 0 };
+		v = G->weaponTarget(h->id, h->slot, &other, xyz);
+		if (v == 1) { PushUnit(L, other); return 1; }
+		if (v != 2) return 0;
+		lua_createtable(L, 0, 3);
+		Number(L, "x", xyz[0]);
+		Number(L, "y", xyz[1]);
+		Number(L, "z", xyz[2]);
+		return 1;
+	}
+	if (!strcmp(key, "reloadLeft"))
+	{   /* seconds until it may fire: 0 now, and without end with nothing in its stockpile */
+		if ((v = G->weaponReload(h->id, h->slot, &stock)) < 0) return 0;
+		lua_pushnumber(L, stock == 0 ? HUGE_VAL : v / 30.0);
+		return 1;
+	}
+	if (strcmp(key, "name") && strcmp(key, "info")) return 0;
+	if (!G->weaponName(h->id, h->slot, name)) return 0;
+	if (*key == 'i') return PushWeaponInfo(L, name);
+	lua_pushstring(L, name);
+	return 1;
+}
+
+/* unit:ScreenArea() --> x, y, w, h of the ground under it */
+static int N_ScreenArea(lua_State *L)
 {
 	WgRect r;
-	int id;
-	luaL_checktype(L, 1, LUA_TTABLE);
-	lua_getfield(L, 1, "id");
-	if (!lua_isnumber(L, -1)) return luaL_argerror(L, 1, "not a unit");
-	id = (int)lua_tointeger(L, -1);
-	if (!G->unitArea(id, &r)) return 0;
+	luaL_argcheck(L, IsA(L, 1, "unit"), 1, "not a unit");
+	if (!Seen(IdOf(L, 1)) || !G->area(IdOf(L, 1), &r)) return 0;
 	PushPlace(L, r.x);
 	PushPlace(L, r.y);
 	PushPlace(L, r.w);
 	PushPlace(L, r.h);
 	return 4;
 }
-static int T_FeatureUnderMouse(lua_State *L)
+
+/* The x and z of the unit at i, or of the point at i and i + 1. 0: the player does not see the unit. */
+static int PlaceAt(lua_State *L, int i, double xyz[3])
+{
+	double heading, velocity[3];
+	if (lua_type(L, i) == LUA_TNUMBER)
+	{
+		xyz[0] = lua_tonumber(L, i);
+		xyz[2] = luaL_checknumber(L, i + 1);
+		return 1;
+	}
+	if (!IsA(L, i, "unit")) luaL_argerror(L, i, "a unit, or the x and z of a point, is expected");
+	if (!Seen(IdOf(L, i))) return 0;
+	G->place(IdOf(L, i), xyz, &heading, velocity);
+	return 1;
+}
+/* unit:DistanceTo(unit), unit:DistanceTo(x, z) --> map pixels over the ground; unit:AngleTo(...) -->
+   degrees, as unit.heading counts them. Nothing for a unit that is gone or out of sight. */
+static int Between(lua_State *L, int angle)
+{
+	double from[3], to[3], dx, dz;
+	luaL_argcheck(L, IsA(L, 1, "unit"), 1, "not a unit");
+	if (!PlaceAt(L, 2, to) || !PlaceAt(L, 1, from)) return 0;
+	dx = to[0] - from[0];
+	dz = to[2] - from[2];
+	lua_pushnumber(L, !angle ? sqrt(dx * dx + dz * dz) : dx || dz ? atan2(dx, dz) * (180 / 3.14159265358979323846) : 0);
+	return 1;
+}
+static int N_DistanceTo(lua_State *L) { return Between(L, 0); }
+static int N_AngleTo(lua_State *L) { return Between(L, 1); }
+
+/* What Game.Units asks (facts.h): of the player whose screen this is. */
+static int UnitAsked(lua_State *L, int i) { return IsA(L, i, "unit") ? IdOf(L, i) : 0; }
+static int UnitsAsked(const LcFilter *f, int *ids, int room) { return f->near_ && !Seen(f->near_) ? 0 : G->units(f, ids, room); }
+static int PassesAsked(int id, const LcFilter *f) { return G->passes(id, f); }
+static int HostAsked(int id) { return G->hostOf(id); }
+static const char *RoleAsked(int id)
+{
+	char hardpoint[32];
+	return G->roleOf(id, hardpoint);
+}
+static void TypeAsked(int id, char name[32])
+{
+	const LcUnit *u = Seen(id);
+	Copy(name, 32, u ? u->name : "");
+}
+static void PushAsked(lua_State *L, const int *ids, int count)
+{
+	int i;
+	lua_createtable(L, count, 0);
+	for (i = 0; i < count; i++) { PushUnit(L, ids[i]); lua_rawseti(L, -2, i + 1); }
+}
+static int T_Units(lua_State *L)
+{
+	LcUnitsHost h = { NULL, "unit", 1, UnitAsked, UnitsAsked, PassesAsked, HostAsked, RoleAsked, TypeAsked, PushAsked };
+	h.facts = &G->facts;
+	return LcUnitsCall(L, &h);
+}
+static int T_Unit(lua_State *L)
+{
+	const double id = luaL_checknumber(L, 1);
+	if (!(id >= 1 && id < 65536 && id == floor(id)) || !Seen((int)id)) return 0;
+	PushUnit(L, (int)id);
+	return 1;
+}
+
+/* ---- Game's own fields, Game.screen's and Game.mouse's */
+
+static int PushFeature(lua_State *L)
 {
 	WgFeature f;
 	memset(&f, 0, sizeof f);
@@ -1024,223 +1373,89 @@ static int T_FeatureUnderMouse(lua_State *L)
 	}
 	return 1;
 }
-static int T_SelectedUnits(lua_State *L)
+
+static const char *const GAME_FIELDS[] = { "time", "paused", "waterLevel", "me", "screen", "mouse", NULL };
+static const char *const SCREEN_FIELDS[] = { "w", "h", "scale", "time", "clock", "frameRate", NULL };
+static const char *const MOUSE_FIELDS[] = { "x", "y", "unit", "feature", "button", NULL };
+static int FieldAt(lua_State *L, const char *const *fields)
 {
-	static WgUnit units[500];
-	const int n = G->selectedUnits(units, 500);
+	const char *key = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
 	int i;
-	lua_createtable(L, n, 0);
-	for (i = 0; i < n; i++) { PushUnit(L, &units[i]); lua_rawseti(L, -2, i + 1); }
-	return 1;
-}
-/* ---- TA.UnitInfo: what the mod's files say of a unit, and what a filter can ask for */
-
-enum { K_NAME, K_TEXT, K_INT, K_DOUBLE, K_BOOL, K_MAKES };
-static const struct InfoField { const char *name; int kind; size_t at; } INFO_FIELDS[] = {
-#define FIELD(name, kind) { #name, kind, offsetof(WgUnitInfo, name) }
-	FIELD(name, K_NAME), FIELD(title, K_TEXT), FIELD(description, K_TEXT), FIELD(side, K_TEXT),
-	FIELD(metal, K_DOUBLE), FIELD(energy, K_DOUBLE), FIELD(buildTime, K_DOUBLE), FIELD(health, K_INT),
-	FIELD(mobile, K_BOOL), FIELD(builds, K_BOOL), FIELD(makes, K_MAKES), FIELD(armed, K_BOOL), FIELD(makesMetal, K_BOOL),
-	FIELD(metalMake, K_DOUBLE), FIELD(energyMake, K_DOUBLE), FIELD(extractsMetal, K_DOUBLE),
-	FIELD(windPower, K_DOUBLE), FIELD(tidalPower, K_DOUBLE), FIELD(metalStorage, K_DOUBLE), FIELD(energyStorage, K_DOUBLE),
-	FIELD(radar, K_INT), FIELD(sonar, K_INT), FIELD(jammer, K_INT), FIELD(sight, K_INT), FIELD(range, K_INT),
-	FIELD(flies, K_BOOL), FIELD(hovers, K_BOOL), FIELD(water, K_BOOL), FIELD(cloaks, K_BOOL),
-	FIELD(speed, K_DOUBLE), FIELD(footX, K_INT), FIELD(footY, K_INT) };
-#undef FIELD
-enum { INFO_FIELD_COUNT = sizeof INFO_FIELDS / sizeof INFO_FIELDS[0] };
-
-static const struct InfoField *FieldNamed(const char *name)
-{
-	int i;
-	for (i = 0; i < INFO_FIELD_COUNT; i++)
-		if (!strcmp(INFO_FIELDS[i].name, name)) return &INFO_FIELDS[i];
-	return NULL;
+	for (i = 0; fields[i]; i++) if (!strcmp(fields[i], key)) return i;
+	return -1;
 }
 
-static const char *TextOf(const struct InfoField *f, const WgUnitInfo *t) { return (const char *)t + f->at; }
-static double NumberOf(const struct InfoField *f, WgUnitInfo *t)
+static int GameIndex(lua_State *L)
 {
-	if (f->kind == K_MAKES && t->makes < 0) t->makes = G->builds(t->name, NULL);
-	return f->kind == K_DOUBLE ? *(const double *)((const char *)t + f->at) : *(const int *)((const char *)t + f->at);
-}
-
-static void PushInfo(lua_State *L, WgUnitInfo *t)
-{
-	int i;
-	lua_createtable(L, 0, INFO_FIELD_COUNT);
-	for (i = 0; i < INFO_FIELD_COUNT; i++)
+	const int f = FieldAt(L, GAME_FIELDS);
+	switch (f)
 	{
-		const struct InfoField *f = &INFO_FIELDS[i];
-		if (f->kind == K_NAME) Name(L, f->name, TextOf(f, t));
-		else if (f->kind == K_TEXT) Text(L, f->name, TextOf(f, t));
-		else if (f->kind == K_BOOL) Bool(L, f->name, NumberOf(f, t) != 0);
-		else Number(L, f->name, NumberOf(f, t));
+	case 0: lua_pushnumber(L, G->gameTime()); return 1;
+	case 1: lua_pushboolean(L, G->paused()); return 1;
+	case 2: lua_pushnumber(L, G->waterLevel()); return 1;
+	case 3:
+		if (!Me()) return 0;
+		PushPlayer(L, Me());
+		return 1;
+	case 4: case 5: lua_getfield(L, LUA_REGISTRYINDEX, GAME_FIELDS[f]); return 1;
+	default: return 0;
+	}
+}
+static int GameNew(lua_State *L)
+{
+	const int f = FieldAt(L, GAME_FIELDS);
+	if (f >= 0) return luaL_error(L, "Game.%s is the game's: a widget reads it", GAME_FIELDS[f]);
+	lua_settop(L, 3);
+	lua_rawset(L, 1);
+	return 0;
+}
+
+static int ScreenIndex(lua_State *L)
+{
+	SYSTEMTIME t;
+	switch (FieldAt(L, SCREEN_FIELDS))
+	{
+	case 0: PushPlace(L, s_screenW); return 1;
+	case 1: PushPlace(L, s_screenH); return 1;
+	case 2: lua_pushnumber(L, s_scale); return 1;
+	case 3: lua_pushnumber(L, s_now); return 1;
+	case 4:
+		GetLocalTime(&t);
+		lua_createtable(L, 0, 3);
+		Number(L, "hour", t.wHour);
+		Number(L, "minute", t.wMinute);
+		Number(L, "second", t.wSecond);
+		return 1;
+	case 5: lua_pushnumber(L, s_frameRate); return 1;
+	default: return 0;
 	}
 }
 
-static int IsList(lua_State *L, int i) { return lua_istable(L, i) && lua_objlen(L, i) > 0; }
-
-/* One value a criterion names: a text, or a number to equal. */
-static int Equals(lua_State *L, const char *name, const struct InfoField *f, WgUnitInfo *t)
+static int ButtonUnderMouse(lua_State *L);
+static int MouseIndex(lua_State *L)
 {
-	const int builtBy = !f && !strcmp(name, "builtBy");
-	if (f && f->kind != K_NAME && f->kind != K_TEXT)
+	const int f = FieldAt(L, MOUSE_FIELDS);
+	int x, y;
+	switch (f)
 	{
-		if (lua_type(L, -1) != LUA_TNUMBER) return luaL_error(L, "filter: %s is a number, { min = , max = } or a list of numbers", name);
-		return t && NumberOf(f, t) == lua_tonumber(L, -1);
+	case 0: case 1:
+		G->mousePosition(&x, &y);
+		PushPlace(L, f ? y : x);
+		return 1;
+	case 2:
+		if (!Seen(x = G->unitUnderMouse())) return 0;
+		PushUnit(L, x);
+		return 1;
+	case 3: return PushFeature(L);
+	case 4: return ButtonUnderMouse(L);
+	default: return 0;
 	}
-	if (lua_type(L, -1) != LUA_TSTRING) return luaL_error(L, "filter: %s is a text or a list of texts", name);
-	if (!t) return 0;
-	if (f) return !_stricmp(TextOf(f, t), lua_tostring(L, -1));
-	return builtBy ? G->builds(lua_tostring(L, -1), t->name) : G->builds(t->name, lua_tostring(L, -1));
 }
 
-static int Within(lua_State *L, const char *name, const struct InfoField *f, WgUnitInfo *t)
+/* A write to what is the game's. Upvalue 1: what it is. */
+static int ReadOnly(lua_State *L)
 {
-	const int range = lua_gettop(L);
-	int fits = 1, bounds = 0;
-	lua_pushnil(L);
-	while (lua_next(L, range))
-	{
-		const char *bound = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
-		const int least = !strcmp(bound, "min");
-		if ((!least && strcmp(bound, "max")) || lua_type(L, -1) != LUA_TNUMBER) { bounds = 0; break; }
-		if (t && !(least ? NumberOf(f, t) >= lua_tonumber(L, -1) : NumberOf(f, t) <= lua_tonumber(L, -1))) fits = 0;
-		bounds++;
-		lua_pop(L, 1);
-	}
-	if (!bounds) return luaL_error(L, "filter: %s is a number, { min = , max = } or a list of numbers", name);
-	lua_settop(L, range);
-	return fits;
-}
-
-/* Whether the unit fits the filter at stack place i: every criterion of it. t NULL only looks for
-   mistakes in it, all of it, so that they show whatever units there are. What is slow comes after
-   what is not, and the widget's own test last. */
-static int Fits(lua_State *L, int i, WgUnitInfo *t, int depth)
-{
-	int step, fits = 1;
-	if (depth > 8) return luaL_error(L, "filter: more than 8 filters inside each other");
-	luaL_checkstack(L, 10, "filter");
-	for (step = 0; step < 3 && fits; step++)
-	{
-		lua_pushnil(L);
-		while (fits && lua_next(L, i))
-		{
-			const int value = lua_gettop(L);
-			const char *name = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : NULL;
-			const struct InfoField *f = name ? FieldNamed(name) : NULL;
-			const int any = name && !strcmp(name, "any"), none = name && !strcmp(name, "none"), test = name && !strcmp(name, "test");
-			const int menus = name && (!strcmp(name, "builtBy") || !strcmp(name, "canBuild"));
-			int one = 0, n;
-			if (!name) return luaL_error(L, "a filter is a table such as { flies = true }");
-			if (!f && !any && !none && !test && !menus) return luaL_error(L, "filter: a unit's info has no \"%s\"", name);
-			if (step != (test ? 2 : any || none || menus || f->kind == K_MAKES)) { lua_settop(L, value - 1); continue; }
-			if (test)
-			{
-				if (!lua_isfunction(L, value)) return luaL_error(L, "filter: test is a function");
-				one = 1;
-				if (t)
-				{
-					lua_pushvalue(L, value);
-					PushInfo(L, t);
-					lua_call(L, 1, 1);
-					one = lua_toboolean(L, -1);
-				}
-			}
-			else if (any || none)
-			{
-				if (!lua_istable(L, value) || (!lua_objlen(L, value) && (lua_pushnil(L), lua_next(L, value))))
-					return luaL_error(L, "filter: %s is a list of filters, such as { { flies = true }, { hovers = true } }", name);
-				for (n = 1; n <= (int)lua_objlen(L, value) && (!one || !t); n++)
-				{
-					lua_rawgeti(L, value, n);
-					if (!lua_istable(L, -1)) return luaL_error(L, "filter: %s is a list of filters, such as { { flies = true }, { hovers = true } }", name);
-					one = Fits(L, lua_gettop(L), t, depth + 1);
-					lua_settop(L, value);
-				}
-				if (none) one = !one;
-			}
-			else if (f && f->kind == K_BOOL)
-			{
-				if (!lua_isboolean(L, value)) return luaL_error(L, "filter: %s is true or false", name);
-				one = t && (NumberOf(f, t) != 0) == lua_toboolean(L, value);
-			}
-			else if (IsList(L, value))
-				for (n = 1; n <= (int)lua_objlen(L, value) && (!one || !t); n++)
-				{
-					lua_rawgeti(L, value, n);
-					one = Equals(L, name, f, t);
-					lua_settop(L, value);
-				}
-			else if (lua_istable(L, value) && f && f->kind != K_NAME && f->kind != K_TEXT) one = Within(L, name, f, t);
-			else one = Equals(L, name, f, t);
-			if (t) fits = one;
-			lua_settop(L, value - 1);
-		}
-		if (!fits) lua_settop(L, lua_gettop(L) - 1);    /* the key lua_next would have taken */
-	}
-	return fits;
-}
-
-typedef struct FoundInfo { WgUnitInfo info; int order; } FoundInfo;
-static const struct InfoField *s_sortBy;
-static int s_sortDown;
-static int BySort(const void *a, const void *b)
-{
-	FoundInfo *x = (FoundInfo *)a, *y = (FoundInfo *)b;
-	int way;
-	if (s_sortBy->kind == K_NAME || s_sortBy->kind == K_TEXT) way = _stricmp(TextOf(s_sortBy, &x->info), TextOf(s_sortBy, &y->info));
-	else
-	{
-		const double p = NumberOf(s_sortBy, &x->info), q = NumberOf(s_sortBy, &y->info);
-		way = p < q ? -1 : p > q;
-	}
-	return way ? (s_sortDown ? -way : way) : x->order - y->order;
-}
-
-/* TA.UnitInfo(filter [, "range" or "-range"]) */
-static int AllInfo(lua_State *L)
-{
-	const int count = G->infoCount();
-	const char *sort = luaL_optstring(L, 2, NULL);
-	const int down = sort && *sort == '-';
-	const struct InfoField *by = sort ? FieldNamed(sort + down) : NULL;
-	FoundInfo *found;
-	int i, n = 0;
-	if (sort && !by) return luaL_error(L, "sort: a unit's info has no \"%s\"", sort + down);
-	Fits(L, 1, NULL, 0);
-	found = (FoundInfo *)lua_newuserdata(L, (count + 1) * sizeof *found);   /* Lua's, for an error may end this anywhere */
-	for (i = 0; i < count; i++)
-	{
-		memset(&found[n], 0, sizeof found[n]);
-		found[n].order = i;
-		if (G->infoAt(i, &found[n].info) && Fits(L, 1, &found[n].info, 0)) n++;
-	}
-	s_sortBy = by;
-	s_sortDown = down;
-	if (by) qsort(found, n, sizeof *found, BySort);
-	lua_createtable(L, n, 0);
-	for (i = 0; i < n; i++) { PushInfo(L, &found[i].info); lua_rawseti(L, -2, i + 1); }
-	return 1;
-}
-
-/* TA.UnitInfo(name [, filter]): that unit's, or nothing. With a filter first, a list of all that fit. */
-static int T_UnitInfo(lua_State *L)
-{
-	WgUnitInfo t;
-	const int filtered = !lua_isnoneornil(L, 2);
-	if (lua_istable(L, 1)) return AllInfo(L);
-	if (!lua_isstring(L, 1)) return luaL_argerror(L, 1, "a unit's name or a filter is needed");
-	if (filtered)
-	{
-		luaL_checktype(L, 2, LUA_TTABLE);
-		Fits(L, 2, NULL, 0);
-	}
-	memset(&t, 0, sizeof t);
-	if (!G->unitInfo(lua_tostring(L, 1), &t) || (filtered && !Fits(L, 2, &t, 0))) return 0;
-	PushInfo(L, &t);
-	return 1;
+	return luaL_error(L, "%s.%s is the game's: a widget reads it", lua_tostring(L, lua_upvalueindex(1)), lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "?");
 }
 
 static void PushButton(lua_State *L, const WgButton *b)
@@ -1264,6 +1479,7 @@ static void PushButton(lua_State *L, const WgButton *b)
 	Number(L, "y", b->y);
 	Number(L, "w", b->w);
 	Number(L, "h", b->h);
+	BeA(L, "button");
 }
 
 static int T_PanelButtons(lua_State *L)
@@ -1281,7 +1497,7 @@ static int T_PanelButtons(lua_State *L)
 	return 2;
 }
 
-static int T_BuildMenu(lua_State *L)
+static int T_BuildButtons(lua_State *L)
 {
 	int whole = 1, i;
 	const int n = G->buildMenu(s_buttons, 256, &whole);
@@ -1295,62 +1511,56 @@ static int T_BuildMenu(lua_State *L)
 	return 2;
 }
 
-/* TA.UnitMenu() --> { name = value, ... }, or nothing when the selected unit has no menu */
-static int T_UnitMenu(lua_State *L)
-{
-	static WgUnitValue values[WG_UNIT_MENU];
-	const int n = G->unitMenu ? G->unitMenu(values, WG_UNIT_MENU) : 0;
-	int i;
-	if (n <= 0) return 0;
-	lua_createtable(L, 0, n);
-	for (i = 0; i < n; i++)
-	{
-		const WgUnitValue *v = &values[i];
-		if (v->is == WG_VALUE_NUMBER) lua_pushnumber(L, v->number);
-		else if (v->is == WG_VALUE_TEXT) lua_pushstring(L, v->text);
-		else lua_pushboolean(L, v->is == WG_VALUE_TRUE);
-		lua_setfield(L, -2, v->name);
-	}
-	return 1;
-}
-
-/* TA.UnitMenuPress(name, value) --> true when the selected unit's script is told (script:Menu) */
-static int T_UnitMenuPress(lua_State *L)
+/* self:Send(unit, name, value) --> true when the unit's script is told (script:Message) */
+static int T_Send(lua_State *L)
 {
 	WgUnitValue v;
 	size_t n;
-	const char *name = luaL_checklstring(L, 1, &n);
-	const int type = lua_type(L, 2);
-	luaL_argcheck(L, n >= 1 && n < sizeof v.name && !memchr(name, 0, n), 1, "a name of 1 to 31 bytes is expected");
-	luaL_argcheck(L, type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING, 2, "true, false, a number or a text is expected");
+	const char *name;
+	const int type = lua_type(L, 4);
+	Own(L);
+	luaL_argcheck(L, IsA(L, 2, "unit"), 2, "a unit is expected");
+	name = luaL_checklstring(L, 3, &n);
+	luaL_argcheck(L, n >= 1 && n < sizeof v.name && !memchr(name, 0, n), 3, "a name of 1 to 31 bytes is expected");
+	luaL_argcheck(L, type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING, 4, "true, false, a number or a text is expected");
 	memset(&v, 0, sizeof v);
 	Copy(v.name, sizeof v.name, name);
-	if (type == LUA_TBOOLEAN) v.is = lua_toboolean(L, 2) ? WG_VALUE_TRUE : WG_VALUE_FALSE;
+	if (type == LUA_TBOOLEAN) v.is = lua_toboolean(L, 4) ? WG_VALUE_TRUE : WG_VALUE_FALSE;
 	else if (type == LUA_TNUMBER)
 	{
 		v.is = WG_VALUE_NUMBER;
-		v.number = lua_tonumber(L, 2);
-		luaL_argcheck(L, v.number > -1e15 && v.number < 1e15, 2, "a number is expected");
+		v.number = lua_tonumber(L, 4);
+		luaL_argcheck(L, v.number > -1e15 && v.number < 1e15, 4, "a number is expected");
 	}
 	else
 	{
-		const char *text = lua_tolstring(L, 2, &n);
-		luaL_argcheck(L, n < sizeof v.text && !memchr(text, 0, n), 2, "a text of up to 32 bytes is expected");
+		const char *text = lua_tolstring(L, 4, &n);
+		luaL_argcheck(L, n < sizeof v.text && !memchr(text, 0, n), 4, "a text of up to 32 bytes is expected");
 		v.is = WG_VALUE_TEXT;
 		Copy(v.text, sizeof v.text, text);
 	}
-	if (!s_mayMenu) return luaL_error(L, "a unit's menu can be pressed once for one key or click of the player, inside KeyDown, MouseDown or MouseUp");
+	if (!s_mayMenu) return luaL_error(L, "a widget can send to a unit once for one key or click of the player, inside KeyDown, MouseDown or MouseUp");
 	s_mayMenu = 0;
-	lua_pushboolean(L, G->unitMenuPress && G->unitMenuPress(&v));
+	lua_pushboolean(L, G->send(IdOf(L, 2), &v));
 	return 1;
 }
 
 static int T_KeepOrders(lua_State *L)
 {
-	if (!s_drawing) return luaL_error(L, "TA.KeepOrders belongs in Draw");
+	Own(L);
+	if (!s_drawing) return luaL_error(L, "self:KeepOrders belongs in Draw");
 	Self(L)->keepsOrders = 1;
 	lua_pushboolean(L, G->hasOrders());
 	return 1;
+}
+
+/* button.image, and what a button does (upvalue 1) */
+static int ButtonIndex(lua_State *L)
+{
+	lua_pushvalue(L, 2);
+	lua_rawget(L, lua_upvalueindex(1));
+	if (!lua_isnil(L, -1)) return 1;
+	return lua_type(L, 2) == LUA_TSTRING && !strcmp(lua_tostring(L, 2), "image") ? ButtonImage(L) : 0;
 }
 
 /* What a widget has put under a point, other than a cover. */
@@ -1365,8 +1575,8 @@ static const Command *AreaAt(const Widget *w, int x, int y)
 	return NULL;
 }
 
-/* on TA's panel, or on an area a widget gave to the button */
-static int T_ButtonUnderMouse(lua_State *L)
+/* Game.mouse.button: on TA's panel, or on an area a widget gave to the button */
+static int ButtonUnderMouse(lua_State *L)
 {
 	char name[20], panel[32];
 	int id = G->hoveredButton(name, sizeof name), i, n, x, y;
@@ -1385,7 +1595,8 @@ static int T_ButtonUnderMouse(lua_State *L)
 	return 0;
 }
 
-static int T_PressButton(lua_State *L)
+/* button:Press([right]) */
+static int B_Press(lua_State *L)
 {
 	char name[20];
 	const int id = ButtonId(L, 1, name), right = lua_toboolean(L, 2);
@@ -1398,38 +1609,42 @@ static int T_PressButton(lua_State *L)
 
 static const char *SaveName(lua_State *L)
 {
-	const char *key = luaL_checkstring(L, 1);
+	const char *key = luaL_checkstring(L, 2);
 	if (!*key || strlen(key) > 60 || strspn(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_. -") != strlen(key))
-		luaL_argerror(L, 1, "the name of a saved value is 1 to 60 letters, digits, spaces, dots, - and _");
-	if (!_stricmp(key, "enabled")) luaL_argerror(L, 1, "the HUD settings keep whether the widget is on as \"enabled\"");
+		luaL_argerror(L, 2, "the name of a saved value is 1 to 60 letters, digits, spaces, dots, - and _");
+	if (!_stricmp(key, "enabled")) luaL_argerror(L, 2, "the HUD settings keep whether the widget is on as \"enabled\"");
 	return key;
 }
 
+/* self:Save(name, value) */
 static int T_Save(lua_State *L)
 {
 	char value[1024];
-	const char *key = SaveName(L);
+	const char *key;
 	size_t len;
-	switch (lua_type(L, 2))
+	Own(L);
+	key = SaveName(L);
+	switch (lua_type(L, 3))
 	{
 	case LUA_TNIL: value[0] = 0; break;
-	case LUA_TBOOLEAN: _snprintf(value, sizeof value, "b%d", lua_toboolean(L, 2)); break;
-	case LUA_TNUMBER: _snprintf(value, sizeof value, "n%.14g", lua_tonumber(L, 2)); break;
+	case LUA_TBOOLEAN: _snprintf(value, sizeof value, "b%d", lua_toboolean(L, 3)); break;
+	case LUA_TNUMBER: _snprintf(value, sizeof value, "n%.14g", lua_tonumber(L, 3)); break;
 	case LUA_TSTRING:
-		lua_tolstring(L, 2, &len);
-		if (len > 1000 || strlen(lua_tostring(L, 2)) != len || strpbrk(lua_tostring(L, 2), "\r\n"))
-			return luaL_argerror(L, 2, "a saved text is one line of at most 1000 letters");
-		_snprintf(value, sizeof value, "s%s", lua_tostring(L, 2));
+		lua_tolstring(L, 3, &len);
+		if (len > 1000 || strlen(lua_tostring(L, 3)) != len || strpbrk(lua_tostring(L, 3), "\r\n"))
+			return luaL_argerror(L, 3, "a saved text is one line of at most 1000 letters");
+		_snprintf(value, sizeof value, "s%s", lua_tostring(L, 3));
 		break;
-	default: return luaL_argerror(L, 2, "only texts, numbers, true, false and nil can be saved");
+	default: return luaL_argerror(L, 3, "only texts, numbers, true, false and nil can be saved");
 	}
 	G->save(Self(L)->file, key, value);
 	return 0;
 }
-static int T_Load(lua_State *L)
+/* self.saved.NAME */
+static int SavedIndex(lua_State *L)
 {
 	char value[1024];
-	if (!G->load(Self(L)->file, SaveName(L), value, sizeof value) || !value[0]) { lua_settop(L, 2); return 1; }
+	if (!G->load(Self(L)->file, SaveName(L), value, sizeof value) || !value[0]) return 0;
 	if (value[0] == 'n') lua_pushnumber(L, atof(value + 1));
 	else if (value[0] == 'b') lua_pushboolean(L, value[1] == '1');
 	else lua_pushstring(L, value + 1);
@@ -1459,7 +1674,7 @@ static int T_Include(lua_State *L)
 	return 1;
 }
 
-/* ---- TA.Widget: the file's one description of itself */
+/* ---- Game.Widget: the file's one description of itself */
 
 static int PartsOf(lua_State *L, const char *name)
 {
@@ -1562,7 +1777,7 @@ static int T_Widget(lua_State *L)
 {
 	Widget *w = Self(L);
 	luaL_checktype(L, 1, LUA_TTABLE);
-	if (w->self) return luaL_error(L, "TA.Widget can be called once in a file");
+	if (w->self) return luaL_error(L, "Game.Widget can be called once in a file");
 	lua_settop(L, 1);
 	CopyField(L, "name", w->name, sizeof w->name);
 	CopyField(L, "description", w->description, sizeof w->description);
@@ -1589,9 +1804,12 @@ static int T_Widget(lua_State *L)
 		}
 	}
 	lua_settop(L, 1);
+	RawField(L, 1, "saved");
+	if (!lua_isnil(L, -1)) return luaL_error(L, "self.saved is the game's: a widget reads it, and self:Save changes it");
+	lua_settop(L, 1);
+	BeA(L, "widget");
 	lua_pushvalue(L, 1);
 	w->self = luaL_ref(L, LUA_REGISTRYINDEX);
-	lua_pushvalue(L, 1);
 	return 1;
 }
 
@@ -1620,7 +1838,7 @@ static int LoadFiles(lua_State *L)
 			else LeaveGaf(from);
 			if (!id) return luaL_error(L, "image %s: this widget's images take too much memory", path);
 			lua_pushvalue(L, -2);
-			lua_pushinteger(L, id);
+			PushImage(L, id, 0, 0, "");
 			lua_rawset(L, 3);
 			lua_pop(L, 1);
 		}
@@ -1655,39 +1873,130 @@ static int LoadFiles(lua_State *L)
 	return 0;
 }
 
+/* A widget's own table: `saved` stays the game's. */
+static int WidgetNew(lua_State *L)
+{
+	if (lua_type(L, 2) == LUA_TSTRING && !strcmp(lua_tostring(L, 2), "saved"))
+		return luaL_error(L, "self.saved is the game's: a widget reads it, and self:Save changes it");
+	lua_settop(L, 3);
+	lua_rawset(L, 1);
+	return 0;
+}
+static int SavedNew(lua_State *L) { return luaL_error(L, "self.saved is the game's: a widget reads it, and self:Save changes it"); }
+
 static const luaL_Reg LIBRARY[] = {
-	{ "Widget", T_Widget }, { "Include", T_Include }, { "Log", T_Log }, { "Save", T_Save }, { "Load", T_Load },
-	{ "Redraw", T_Redraw }, { "Color", T_Color }, { "Inside", T_Inside }, { "ScreenSize", T_ScreenSize }, { "Scale", T_Scale },
-	{ "DrawBox", T_DrawBox }, { "DrawLine", T_DrawLine }, { "DrawCircle", T_DrawCircle }, { "DrawText", T_DrawText }, { "TextSize", T_TextSize },
-	{ "DrawImage", T_DrawImage }, { "DrawAnimation", T_DrawAnimation }, { "ImageSize", T_ImageSize }, { "DrawPanel", T_DrawPanel }, { "DrawCameraBox", T_DrawCameraBox },
-	{ "CoverArea", T_CoverArea }, { "MinimapArea", T_MinimapArea }, { "ButtonArea", T_ButtonArea },
-	{ "MinimapImage", T_MinimapImage }, { "MegamapImage", T_MegamapImage }, { "MinimapSize", T_MinimapSize }, { "ButtonImage", T_ButtonImage }, { "UnitImage", T_UnitImage },
-	{ "GameTime", T_GameTime }, { "Paused", T_Paused }, { "FrameRate", T_FrameRate }, { "Time", T_Time }, { "ClockTime", T_ClockTime },
-	{ "MousePosition", T_MousePosition }, { "OriginalArea", T_OriginalArea }, { "PartArea", T_PartArea }, { "Resources", T_Resources },
-	{ "Players", T_Players }, { "Player", T_Player }, { "Me", T_Me }, { "UnitUnderMouse", T_UnitUnderMouse },
-	{ "UnitArea", T_UnitArea }, { "FeatureUnderMouse", T_FeatureUnderMouse },
-	{ "SelectedUnits", T_SelectedUnits }, { "UnitInfo", T_UnitInfo }, { "PanelButtons", T_PanelButtons },
-	{ "ButtonUnderMouse", T_ButtonUnderMouse }, { "PressButton", T_PressButton }, { "BuildMenu", T_BuildMenu }, { "KeepOrders", T_KeepOrders },
-	{ "UnitMenu", T_UnitMenu }, { "UnitMenuPress", T_UnitMenuPress },
-	{ NULL, NULL } };
+	{ "Widget", T_Widget }, { "Include", T_Include }, { "Log", T_Log }, { "Color", T_Color }, { "Inside", T_Inside }, { "TextSize", T_TextSize },
+	{ "Part", T_Part }, { "MapImage", T_MapImage }, { "PanelButtons", T_PanelButtons }, { "BuildButtons", T_BuildButtons },
+	{ "Unit", T_Unit }, { "Units", T_Units }, { "UnitInfo", T_UnitInfo }, { "WeaponInfo", T_WeaponInfo },
+	{ "Player", T_Player }, { "Players", T_Players }, { NULL, NULL } };
+static const luaL_Reg WIDGET[] = {
+	{ "DrawBox", T_DrawBox }, { "DrawLine", T_DrawLine }, { "DrawCircle", T_DrawCircle }, { "DrawText", T_DrawText },
+	{ "DrawImage", T_DrawImage }, { "DrawAnimation", T_DrawAnimation }, { "DrawPanel", T_DrawPanel }, { "DrawCameraBox", T_DrawCameraBox },
+	{ "Cover", T_Cover }, { "PlaceMinimap", T_PlaceMinimap }, { "PlaceButton", T_PlaceButton },
+	{ "Redraw", T_Redraw }, { "KeepOrders", T_KeepOrders }, { "Save", T_Save }, { "Send", T_Send }, { NULL, NULL } };
+static const luaL_Reg UNIT[] = { { "DistanceTo", N_DistanceTo }, { "AngleTo", N_AngleTo }, { "ScreenArea", N_ScreenArea }, { NULL, NULL } };
+static const luaL_Reg BUTTON[] = { { "Press", B_Press }, { NULL, NULL } };
+static const luaL_Reg IMAGE[] = { { "Frame", I_Frame }, { NULL, NULL } };
 
 /* ---------------------------------------------------------------------------------- loading */
 
+static void Functions(lua_State *L, const luaL_Reg *list)       /* a table of them, on the stack */
+{
+	lua_newtable(L);
+	for (; list->name; list++) { lua_pushcfunction(L, list->func); lua_setfield(L, -2, list->name); }
+}
+
+/* The metatable of a kind of thing, in the registry under its name; scripts neither see nor replace
+   it. index is given what is on the stack as its upvalue, and writes go to `write`, or are errors
+   that say `what`. */
+static void Meta(lua_State *L, const char *kind, lua_CFunction index, lua_CFunction write, const char *what, lua_CFunction text)
+{
+	lua_pushcclosure(L, index, 1);
+	lua_createtable(L, 0, 5);
+	lua_insert(L, -2);
+	lua_setfield(L, -2, "__index");
+	if (write) lua_pushcfunction(L, write);
+	else
+	{
+		lua_pushstring(L, what);
+		lua_pushcclosure(L, ReadOnly, 1);
+	}
+	lua_setfield(L, -2, "__newindex");
+	if (text)
+	{
+		lua_pushcfunction(L, text);
+		lua_setfield(L, -2, "__tostring");
+		lua_pushcfunction(L, SameHeld);
+		lua_setfield(L, -2, "__eq");
+	}
+	lua_pushboolean(L, 0);
+	lua_setfield(L, -2, "__metatable");
+	lua_setfield(L, LUA_REGISTRYINDEX, kind);
+}
+
+static int Plain(lua_State *L)                  /* a table a widget is given may be written to */
+{
+	lua_settop(L, 3);
+	lua_rawset(L, 1);
+	return 0;
+}
+
 static int Prepare(lua_State *L)
 {
-	int i;
 	LcOpenLibraries(L);
 	lua_newtable(L);
-	lua_setfield(L, LUA_REGISTRYINDEX, "buttons");
+	lua_setfield(L, LUA_REGISTRYINDEX, "infos");
+	Functions(L, UNIT);
+	Meta(L, "unit", UnitIndex, NULL, "unit", UnitText);
+	lua_pushnil(L);
+	Meta(L, "player", PlayerIndex, NULL, "player", PlayerText);
+	lua_pushnil(L);
+	Meta(L, "shared", SharedIndex, NULL, "player.shared", NULL);
+	lua_pushnil(L);
+	Meta(L, "weapon", WeaponIndex, NULL, "weapon", NULL);
+	lua_pushnil(L);
+	Meta(L, "info", InfoIndex, Plain, NULL, NULL);
+	Functions(L, BUTTON);
+	Meta(L, "button", ButtonIndex, Plain, NULL, NULL);
+	Functions(L, IMAGE);
+	Meta(L, "image", ImageIndex, NULL, "image", NULL);
+	/* Game.screen and Game.mouse: one table each, which has nothing itself */
+	lua_pushnil(L);
+	Meta(L, "screen of", ScreenIndex, NULL, "Game.screen", NULL);
 	lua_newtable(L);
-	for (i = 0; LIBRARY[i].name; i++) { lua_pushcfunction(L, LIBRARY[i].func); lua_setfield(L, -2, LIBRARY[i].name); }
-	lua_setglobal(L, "TA");
+	BeA(L, "screen of");
+	lua_setfield(L, LUA_REGISTRYINDEX, "screen");
+	lua_pushnil(L);
+	Meta(L, "mouse of", MouseIndex, NULL, "Game.mouse", NULL);
+	lua_newtable(L);
+	BeA(L, "mouse of");
+	lua_setfield(L, LUA_REGISTRYINDEX, "mouse");
+	/* self: the widget's functions, with self.saved among them */
+	lua_pushnil(L);
+	Meta(L, "saved", SavedIndex, SavedNew, NULL, NULL);
+	lua_createtable(L, 0, 3);
+	Functions(L, WIDGET);
+	lua_newtable(L);
+	BeA(L, "saved");
+	lua_setfield(L, -2, "saved");
+	lua_setfield(L, -2, "__index");
+	lua_pushcfunction(L, WidgetNew);
+	lua_setfield(L, -2, "__newindex");
+	lua_pushboolean(L, 0);
+	lua_setfield(L, -2, "__metatable");
+	lua_setfield(L, LUA_REGISTRYINDEX, "widget");
+
+	Functions(L, LIBRARY);
+	lua_pushnil(L);
+	Meta(L, "game", GameIndex, GameNew, NULL, NULL);
+	BeA(L, "game");
+	lua_setglobal(L, "Game");
 	lua_pushcfunction(L, T_Log);
 	lua_setglobal(L, "print");
 	return 0;
 }
 
-/* Reads the file and runs it once, which describes the widget. Start and the images wait. */
+/* Reads the file and runs it once, which describes the widget. Activate and the images wait. */
 static void LoadWidget(Widget *w)
 {
 	size_t size = 0;
@@ -1714,7 +2023,7 @@ static void LoadWidget(Widget *w)
 	bad = LcLoadText(w->L, data, size, w->file);
 	G->release(data);
 	if (bad || !Call(w, 0, 0)) { Fail(w, "loading", lua_tostring(w->L, -1)); return; }
-	if (!w->self) { Fail(w, "loading", "the file never called TA.Widget"); return; }
+	if (!w->self) { Fail(w, "loading", "the file never called Game.Widget"); return; }
 	lua_settop(w->L, 0);
 	lua_rawgeti(w->L, LUA_REGISTRYINDEX, w->self);
 	for (i = 0; i < F_COUNT; i++)
@@ -1773,7 +2082,7 @@ int WG WgHostStart(const WgGame *game)
 
 static void StopWidget(Widget *w)
 {
-	if (w->state == WG_RUNNING && Push(w, F_STOP)) Run(w, F_STOP, 0, 0);
+	if (w->state == WG_RUNNING && Push(w, F_DEACTIVATE)) Run(w, F_DEACTIVATE, 0, 0);
 }
 
 static void FreeWidget(Widget *w)
@@ -1809,7 +2118,7 @@ void WG WgHostReload(void)
 /* ---------------------------------------------------------------------------------- frames */
 
 static void Begin(Widget *w)
-{   /* from waiting to running: files, Start */
+{   /* from waiting to running: files, Activate */
 	if (!w->filesLoaded)
 	{
 		lua_settop(w->L, 0);
@@ -1817,7 +2126,7 @@ static void Begin(Widget *w)
 		if (!Call(w, 0, 0)) { Fail(w, "loading its files", lua_tostring(w->L, -1)); return; }
 		w->filesLoaded = 1;
 	}
-	if (Push(w, F_START) && !Run(w, F_START, 0, 0)) return;
+	if (Push(w, F_ACTIVATE) && !Run(w, F_ACTIVATE, 0, 0)) return;
 	w->state = WG_RUNNING;
 	w->ready = 0;
 	w->redraw = 1;
@@ -1946,11 +2255,11 @@ void WG WgHostFrame(const WgSurface *s, int screenW, int screenH, double scale, 
 			w->sizeH = screenH;
 			w->sizeScale = s_scale;
 			w->redraw = 1;
-			if (Push(w, F_RESIZE))
+			if (Push(w, F_RESIZED))
 			{
 				PushPlace(w->L, screenW);
 				PushPlace(w->L, screenH);
-				if (!Run(w, F_RESIZE, 2, 0)) continue;
+				if (!Run(w, F_RESIZED, 2, 0)) continue;
 			}
 		}
 		if (Push(w, F_UPDATE))

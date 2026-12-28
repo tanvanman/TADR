@@ -1,9 +1,9 @@
--- TA.UnitInfo, on the units of host_test.c: by name, by name and filter, and all that fit a filter.
-local widget = TA.Widget{ name = "Unit info", enabled = true }
+-- Game.UnitInfo, on the units of host_test.c: by name, by name and filter, and all that fit a filter.
+local widget = Game.Widget{ name = "Unit info", enabled = true }
 
 local function Names(filter, sort)
 	local names = {}
-	for i, t in ipairs(TA.UnitInfo(filter, sort)) do names[i] = t.name end
+	for i, t in ipairs(Game.UnitInfo(filter, sort)) do names[i] = t.name end
 	return table.concat(names, " ")
 end
 
@@ -11,29 +11,29 @@ local function Is(wanted, filter, sort)
 	local got = Names(filter, sort)
 	assert(got == wanted, ("wanted %s, got %s"):format(wanted, got))
 	-- one unit at a time must agree
-	for _, t in ipairs(TA.UnitInfo({})) do
-		local info = TA.UnitInfo(t.name:lower(), filter)
+	for _, t in ipairs(Game.UnitInfo({})) do
+		local info = Game.UnitInfo(t.name:lower(), filter)
 		assert((info ~= nil) == ((" " .. wanted .. " "):find(" " .. t.name .. " ", 1, true) ~= nil), t.name)
 		assert(not info or info.name == t.name and info.metal == t.metal, t.name)
 	end
 end
 
 local function Refuses(words, filter, sort)
-	local ok, why = pcall(TA.UnitInfo, filter, sort)
+	local ok, why = pcall(Game.UnitInfo, filter, sort)
 	assert(not ok and why:find(words, 1, true), words .. " / " .. tostring(why))
 end
 
 function widget:Draw()
-	local x, y, w, h = TA.UnitArea(TA.UnitUnderMouse())
+	local unit = Game.mouse.unit
+	local x, y, w, h = unit:ScreenArea()
 	assert(x == 300 and y == 200 and w == 96 and h == 96)
-	assert(TA.UnitArea({ id = 8 }) == nil)
-	for _, wrong in ipairs{ { {} }, { 7 }, { { id = "x" } } } do assert(not pcall(TA.UnitArea, wrong[1])) end
-	local f = TA.FeatureUnderMouse()
+	for _, wrong in ipairs{ { {} }, { 7 }, { { id = 7 } }, { Game.me } } do assert(not pcall(unit.ScreenArea, wrong[1])) end
+	local f = Game.mouse.feature
 	assert(f.name == "ARMPW_DEAD" and f.title == "Peewee Wreckage" and f.reclaimable and f.metal == 34 and f.energy == 0)
-	assert(not pcall(TA.DrawCircle, 5, 5, -1, 0))
+	assert(not pcall(self.DrawCircle, self, 5, 5, -1, 0))
 end
 
-function widget:Start()
+function widget:Activate()
 	Is("ARMLAB ARMPW ARMBRTHA CORAK ARMFIG CORINT", {})
 	Is("ARMFIG", { flies = true })
 	Is("ARMLAB ARMPW ARMBRTHA CORAK CORINT", { flies = false })
@@ -56,12 +56,12 @@ function widget:Start()
 	Is("ARMLAB", { makes = { min = 1 } })
 	Is("", { builtBy = "NOSUCH" })
 	Is("ARMPW CORAK", { test = function(t) return t.metal < 60 end })
-	assert(TA.UnitInfo("NOSUCH") == nil and TA.UnitInfo("NOSUCH", {}) == nil, "a unit there is not")
-	assert(TA.UnitInfo("armpw").name == "ARMPW" and TA.UnitInfo("ARMPW", nil).metal == 53, "by name")
-	assert(select("#", TA.UnitInfo("ARMPW", { flies = true })) == 0, "nothing, not false")
-	assert(#TA.UnitInfo({ flies = true, mobile = false }) == 0, "an empty list")
+	assert(Game.UnitInfo("NOSUCH") == nil and Game.UnitInfo("NOSUCH", {}) == nil, "a unit there is not")
+	assert(Game.UnitInfo("armpw").name == "ARMPW" and Game.UnitInfo("ARMPW", nil).metal == 53, "by name")
+	assert(select("#", Game.UnitInfo("ARMPW", { flies = true })) == 0, "nothing, not false")
+	assert(#Game.UnitInfo({ flies = true, mobile = false }) == 0, "an empty list")
 	for _, wrong in ipairs({ { nil }, { 5, "x" }, { true }, { "ARMPW", "-range" }, { "ARMPW", true }, { {}, {} }, { "ARMPW", { rnage = 1 } } }) do
-		assert(not pcall(TA.UnitInfo, wrong[1], wrong[2]), "a wrong kind of argument")
+		assert(not pcall(Game.UnitInfo, wrong[1], wrong[2]), "a wrong kind of argument")
 	end
 
 	assert(Names({ armed = true }, "range") == "ARMPW CORAK ARMFIG ARMBRTHA CORINT", "lowest first")
@@ -69,7 +69,7 @@ function widget:Start()
 	assert(Names({ armed = true }, "metal") == "ARMPW CORAK ARMFIG ARMBRTHA CORINT", "equal ones stay in order")
 	assert(Names({ armed = true }, "-metal") == "CORINT ARMBRTHA ARMFIG ARMPW CORAK", "also from the highest")
 	assert(Names({}, "name") == "ARMBRTHA ARMFIG ARMLAB ARMPW CORAK CORINT", "by text")
-	assert(TA.UnitInfo({ builds = true })[1].makes == 1, "makes")
+	assert(Game.UnitInfo({ builds = true })[1].makes == 1, "makes")
 
 	-- a mistake shows even when no unit gets as far as it
 	local rest = { flies = true, hovers = true }
@@ -88,8 +88,10 @@ function widget:Start()
 	circle.any = { circle }
 	Refuses("more than 8", circle)
 	Refuses("from the test", { test = function() error("from the test") end })
-	assert(not pcall(TA.Save, "Enabled", 1), "the HUD settings' own name")
+	assert(Game.UnitInfo("ARMPW") == Game.UnitInfo("armpw") and Game.UnitInfo("ARMPW").image == nil, "one table a unit type")
+	assert(Game.WeaponInfo("lightlaser").range == 180 and Game.WeaponInfo("NOSUCH") == nil, "a weapon's facts")
+	assert(not pcall(self.Save, self, "Enabled", 1), "the HUD settings' own name")
 	self.good = true
 end
 
-function widget:Draw() assert(self.good, "Start") end
+function widget:Draw() assert(self.good, "Activate") end

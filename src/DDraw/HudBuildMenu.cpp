@@ -17,8 +17,6 @@
 #include "Gaf.h"
 #include "../widgets/gaf.h"
 #include "../widgets/menu.h"
-#include "LuaUnits.h"
-#include "../units/host.h"
 
 namespace
 {
@@ -49,6 +47,13 @@ namespace
 		UnitStruct* u = &ta->BeginUnitsArray_p[i];
 		return u->UnitID && u->UnitType && (u->UnitSelected & UnitSelected_State)
 			&& u->cOwnerID == (unsigned char)ta->LocalHumanPlayer_PlayerID ? u : NULL;
+	}
+
+	// What the unit has queued of the type, as TA's own buttons count it.
+	int Queued(const UnitStruct* unit, int type)
+	{
+		typedef int(__stdcall* QueuedFn)(const UnitStruct* unit, int type);
+		return ((QueuedFn)0x439D80)(unit, type);
 	}
 
 	// Whether TA's own button places the type on the map or queues it. The stock exe places a building
@@ -272,7 +277,6 @@ int HudBuildMenu::Key(unsigned char quickkey)
 
 int HudBuildMenu::Buttons(WgButton* out, int max_, bool* whole)
 {
-	typedef int(__stdcall* QueuedFn)(const UnitStruct* unit, int type);
 	const UnitStruct* u = Shown();
 	*whole = true;
 	if (!u)
@@ -293,7 +297,7 @@ int HudBuildMenu::Buttons(WgButton* out, int max_, bool* whole)
 		b->kind = WG_BUTTON_BUILD;
 		_snprintf_s(b->unit, sizeof b->unit, _TRUNCATE, "%.31s", def->UnitName);
 		strncpy_s(b->name, sizeof b->name, b->unit, _TRUNCATE);
-		b->queued = ((QueuedFn)0x439D80)(u, e.type);
+		b->queued = Queued(u, e.type);
 		b->held = ta->PrepareOrder_Type == ordertype::BUILD && (unsigned short)ta->BuildUnitID == e.type;
 		b->key = Key(e.at.key);
 		b->page = e.page;
@@ -354,40 +358,18 @@ void HudBuildMenu::Press(int id, bool right)
 	((RelabelFn)0x41C150)(u);                       // the numbers on TA's own buttons
 }
 
-int HudBuildMenu::UnitMenu(WgUnitValue* out, int max_)
+int HudBuildMenu::Queue(const UnitStruct* u, WgQueued* out, int max_)
 {
 	int n = 0;
-#if LUA_UNIT_SCRIPTS_ENABLE
-	static_assert((int)WG_VALUE_TEXT == (int)UG_MENU_WORD && (int)WG_VALUE_NUMBER == (int)UG_MENU_NUMBER && (int)WG_VALUE_TRUE == (int)UG_MENU_TRUE, "one set of kinds");
-	const UnitStruct* u = Shown();
-	const UgUnit* host = u ? LuaUnits::HostOf(u) : NULL;
-	UgMenuValue v;
-	for (; host && n < max_ && UgHostMenuValue(host, n, &v); n++)
+	for (const Entry& e : MenuOf(u->UnitType).builds)
 	{
-		WgUnitValue* o = &out[n];
-		memset(o, 0, sizeof *o);
-		strncpy_s(o->name, v.name, _TRUNCATE);
-		o->is = v.is;
-		o->number = v.number;
-		strncpy_s(o->text, v.text, _TRUNCATE);
+		const int count = Queued(u, e.type);
+		if (count <= 0 || n >= max_)
+			continue;
+		_snprintf_s(out[n].name, sizeof out[n].name, _TRUNCATE, "%.31s", Main()->UnitDef[e.type].UnitName);
+		out[n++].count = count;
 	}
-#endif
 	return n;
-}
-
-int HudBuildMenu::UnitMenuPress(const WgUnitValue* pressed)
-{
-#if LUA_UNIT_SCRIPTS_ENABLE
-	UnitStruct* u = Shown();
-	UgMenuValue v = {};
-	strncpy_s(v.name, pressed->name, _TRUNCATE);
-	v.is = pressed->is;
-	v.number = pressed->number;
-	strncpy_s(v.text, pressed->text, _TRUNCATE);
-	return u && LuaUnits::MenuPress(u, v);
-#else
-	return 0;
-#endif
 }
 
 bool HudBuildMenu::HasOrdersPage()

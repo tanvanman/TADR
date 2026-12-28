@@ -1,10 +1,10 @@
 -- Everything the selected unit can build, from all of TA's build pages, and the orders it takes under
 -- it: twelve to a page, or with every button where TA has it and the pages side by side. Each cell is one of TA's own buttons: a click here is a click there,
 -- with Shift for five, the right button to take one away, and so on.
-local look = TA.Include("widgets/common/look.lua")
-local categories = TA.Include("widgets/common/categories.lua")
+local look = Game.Include("widgets/common/look.lua")
+local categories = Game.Include("widgets/common/categories.lua")
 
-local widget = TA.Widget{
+local widget = Game.Widget{
 	name = "Build and order panel",
 	description = "Large pictures, twelve to a page, sorted in groups, with keys if you turn them on.",
 	author = "TADR",
@@ -27,8 +27,8 @@ local tab = { size = 12, shadow = true, align = "center" }
 local tip = { size = 13, shadow = true }
 local name = { size = 15, bold = true, shadow = true, color = look.text }
 
-function widget:Start()
-	self.gridKeys, self.asTA = TA.Load("keys", false), TA.Load("pages", false)
+function widget:Activate()
+	self.gridKeys, self.asTA = self.saved.keys or false, self.saved.pages or false
 	self.tabs, self.groups, self.own = {}, {}, {}
 	self.sets, self.set = {}, 1         -- what each letter presses; the keys are on one set at a time
 	self.page, self.pages = 1, 1
@@ -38,7 +38,7 @@ end
 function widget:Pick(category)
 	if category and self.groups[category] == 0 then return end
 	self.category, self.set, self.page = category, 1, 1
-	TA.Redraw()
+	self:Redraw()
 end
 
 function widget:Filter(builds)
@@ -61,7 +61,7 @@ function widget:Turn(by)
 	for i = #self.sets, 1, -1 do
 		if self.sets[i].page == self.page then self.set = i end
 	end
-	TA.Redraw()
+	self:Redraw()
 end
 
 -- The panel stands in the lower left corner. The room there is: as high as up to the minimap, as
@@ -70,26 +70,24 @@ end
 local infoX, infoY
 local function Room(left, bottom, freeY, freeW)
 	local top, w = freeY + TIP_H, freeW * 0.4
-	local _, mapY, _, mapH = TA.PartArea("minimap")
-	if mapY then top = math.max(top, mapY + mapH) end
-	local x, y = TA.PartArea("bottombar")
-	if x then infoX, infoY = x, y end
+	local map, info = Game.Part("minimap"), Game.Part("bottombar")
+	if map then top = math.max(top, map.y + map.h) end
+	if info then infoX, infoY = info.x, info.y end
 	if infoX and infoY < bottom and infoX > left then w = math.min(w, infoX - left - 8) end
 	return w, bottom - top - 8
 end
 
 local function Over(x, y, w, h)
-	local mx, my = TA.MousePosition()
-	return TA.Inside(mx, my, x, y, w, h)
+	return Game.Inside(Game.mouse.x, Game.mouse.y, x, y, w, h)
 end
 
 -- TA's own picture of the button: an order's name and state ("FIRE AT WILL") are only there.
 local function Picture(b, x, y)
-	TA.DrawImage(TA.ButtonImage(b), x, y, b.w, b.h, b.disabled and 0.5 or 1)
+	widget:DrawImage(b.image, x, y, b.w, b.h, b.disabled and 0.5 or 1)
 	if not b.disabled and Over(x, y, b.w, b.h) then
-		TA.DrawBox(x, y, b.w, b.h, look.accent, 1)
+		widget:DrawBox(x, y, b.w, b.h, look.accent, 1)
 	end
-	TA.ButtonArea(b, x, y, b.w, b.h)
+	widget:PlaceButton(b, x, y, b.w, b.h)
 end
 
 -- Side by side, as many to a row as fit. draw is false to only measure. Returns the height.
@@ -107,24 +105,25 @@ end
 
 local function Build(b, x, y, w, h, hotkey)
 	local size = math.min(w, h)
-	local picture = TA.UnitImage(b.unit) or TA.ButtonImage(b)
+	local info = Game.UnitInfo(b.unit)
+	local picture = info and info.image or b.image
 	if picture then
-		if w ~= h then TA.DrawBox(x, y, w, h, look.edge) end
-		TA.DrawImage(picture, x + math.floor((w - size) / 2), y + math.floor((h - size) / 2), size, size, b.disabled and 0.35 or 1)
+		if w ~= h then widget:DrawBox(x, y, w, h, look.edge) end
+		widget:DrawImage(picture, x + math.floor((w - size) / 2), y + math.floor((h - size) / 2), size, size, b.disabled and 0.35 or 1)
 	else
-		TA.DrawBox(x, y, w, h, look.edge)
-		TA.DrawText(b.unit, x + 2, y + 2, { size = 10, color = look.text })
+		widget:DrawBox(x, y, w, h, look.edge)
+		widget:DrawText(b.unit, x + 2, y + 2, { size = 10, color = look.text })
 	end
 	local over = Over(x, y, w, h)
 	if b.held or (over and not b.disabled) then
-		TA.DrawBox(x, y, w, h, b.held and 0xFFFFFF or look.accent, 2)
+		widget:DrawBox(x, y, w, h, b.held and 0xFFFFFF or look.accent, 2)
 	end
 	if hotkey then
-		TA.DrawBox(x + w - 18, y + 1, 17, 17, look.back)
-		TA.DrawText(hotkey, x + w - 9, y + 1, key)
+		widget:DrawBox(x + w - 18, y + 1, 17, 17, look.back)
+		widget:DrawText(hotkey, x + w - 9, y + 1, key)
 	end
-	if b.queued > 0 then TA.DrawText(tostring(b.queued), x + w - 4, y + h - 19, count) end
-	TA.ButtonArea(b, x, y, w, h)
+	if b.queued > 0 then widget:DrawText(tostring(b.queued), x + w - 4, y + h - 19, count) end
+	widget:PlaceButton(b, x, y, w, h)
 	return over
 end
 
@@ -132,8 +131,7 @@ end
 -- the screen's height, and less where the orders below leave no room for it. Returns the pages, each
 -- a list of cells, their width and height, and what the letters press: here the same lists.
 local function OneGrid(builds, w, h)
-	local _, screenH = TA.ScreenSize()
-	local pitch = math.floor(math.min(screenH * CELL + GAP, w / COLUMNS, h / ROWS))
+	local pitch = math.floor(math.min(Game.screen.h * CELL + GAP, w / COLUMNS, h / ROWS))
 	local pages = {}
 	for i, b in ipairs(builds) do
 		local page, at = math.ceil(i / #KEYS), (i - 1) % #KEYS
@@ -195,17 +193,17 @@ end
 
 -- What the cell under the pointer would build, over the panel.
 local function Tip(unit, x, y, w)
-	local t = TA.UnitInfo(unit)
+	local t = Game.UnitInfo(unit)
 	if not t then return end
 	local costs = ("Metal %s   Energy %s"):format(look.Short(t.metal), look.Short(t.energy))
-	w = math.max(w, 2 * PAD + math.max(TA.TextSize(t.title or unit, name), TA.TextSize(t.description or "", tip), TA.TextSize(costs, tip)))
+	w = math.max(w, 2 * PAD + math.max(Game.TextSize(t.title or unit, name), Game.TextSize(t.description or "", tip), Game.TextSize(costs, tip)))
 	y = y - TIP_H - GAP
-	look.Panel(x, y, w, TIP_H)
-	TA.DrawText(t.title or unit, x + PAD, y + 5, name)
+	look.Panel(widget, x, y, w, TIP_H)
+	widget:DrawText(t.title or unit, x + PAD, y + 5, name)
 	tip.color = look.text
-	TA.DrawText(costs, x + PAD, y + 24, tip)
+	widget:DrawText(costs, x + PAD, y + 24, tip)
 	tip.color = look.dim
-	TA.DrawText(t.description or "", x + PAD, y + 41, tip)
+	widget:DrawText(t.description or "", x + PAD, y + 41, tip)
 end
 
 -- What the keys do now, or that there are some. Clicking it turns them on and off.
@@ -225,22 +223,22 @@ function widget:Head(x, y, w)
 		w = w - PAGER_W
 		local a = { x = x + w + 4, y = y - 2, w = PAGER_W - 4, h = HEAD_H - 2 }
 		self.next = a
-		TA.DrawBox(a.x, a.y, a.w, a.h, look.edge, 1)
+		self:DrawBox(a.x, a.y, a.w, a.h, look.edge, 1)
 		tab.color = Over(a.x, a.y, a.w, a.h) and 0xFFFFFF or look.text
-		TA.DrawText(("%sPage %d/%d >"):format(self.gridKeys and not self.asTA and "B  " or "", self.page, self.pages), a.x + a.w / 2, y, tab)
+		self:DrawText(("%sPage %d/%d >"):format(self.gridKeys and not self.asTA and "B  " or "", self.page, self.pages), a.x + a.w / 2, y, tab)
 	end
 	-- two little pages: every button where TA has it, or twelve to a page
 	w = w - SWITCH_W
 	local a = { x = x + w + 2, y = y, w = SWITCH_W - 4, h = HEAD_H - 4 }
 	local over = Over(a.x, a.y, a.w, a.h)
 	for i = 0, 11 do
-		TA.DrawBox(a.x + i % 4 * 4 + math.floor(i % 4 / 2) * 2, a.y + 3 + math.floor(i / 4) * 4, 3, 3, self.asTA and look.accent or over and look.text or look.dim)
+		self:DrawBox(a.x + i % 4 * 4 + math.floor(i % 4 / 2) * 2, a.y + 3 + math.floor(i / 4) * 4, 3, 3, self.asTA and look.accent or over and look.text or look.dim)
 	end
 	self.layout = a
 	if over then text = self.asTA and "TA's pages: on" or "TA's pages: off" end
 	self.switch = { x = x, y = y, w = w, h = HEAD_H - 4 }
 	head.color = (self.gridKeys or Over(x, y, w, HEAD_H - 4)) and look.text or look.dim
-	TA.DrawText(text, x, y, head)
+	self:DrawText(text, x, y, head)
 end
 
 function widget:Tabs(x, y, w)
@@ -250,9 +248,9 @@ function widget:Tabs(x, y, w)
 		self.tabs[i] = t
 		local on, text = self.category == i, c.name
 		if self.gridKeys and not self.category then text = c.key .. " " .. text end
-		TA.DrawBox(t.x, t.y, t.w, t.h, on and look.accent or look.edge, not on and 1 or nil)
+		self:DrawBox(t.x, t.y, t.w, t.h, on and look.accent or look.edge, not on and 1 or nil)
 		tab.color = self.groups[i] == 0 and look.edge or (on or Over(t.x, t.y, t.w, t.h)) and 0xFFFFFF or look.dim
-		TA.DrawText(text, t.x + t.w / 2, t.y + 3, tab)
+		self:DrawText(text, t.x + t.w / 2, t.y + 3, tab)
 	end
 end
 
@@ -274,12 +272,12 @@ function widget:Own(page, builds, taken)
 end
 
 function widget:Draw()
-	local builds, whole = TA.BuildMenu()
+	local builds, whole = Game.BuildButtons()
 	local shown = self:Filter(builds)
 	-- with every build in the grid, TA's panel can stay on the orders
 	local orders, pages, taken = {}, {}, {}
-	local arrows = not (TA.KeepOrders() or (whole and #builds > 0))
-	for _, b in ipairs(TA.PanelButtons()) do
+	local arrows = not (self:KeepOrders() or (whole and #builds > 0))
+	for _, b in ipairs(Game.PanelButtons()) do
 		if b.kind == "page" then
 			if arrows then pages[#pages + 1] = b end
 		-- PATCH, EMPTY: the plates mods put where a page has no button
@@ -307,7 +305,7 @@ function widget:Draw()
 	local pagesH, ordersH = Flow(pages, 0, 0, inner), Flow(orders, 0, 0, inner)
 	local w, h = inner + 2 * PAD, pagesH + buildH + ordersH + 2 * PAD - GAP
 	local top = bottom - h
-	look.Panel(left, top, w, h)
+	look.Panel(widget, left, top, w, h)
 	self.area = { x = left, y = top, w = w, h = h }
 	local x, y, under = left + PAD, top + PAD, nil
 
@@ -333,25 +331,25 @@ end
 function widget:MouseDown(x, y, button)
 	if button ~= "left" then return end
 	local s = self.switch
-	if s and TA.Inside(x, y, s.x, s.y, s.w, s.h) then
+	if s and Game.Inside(x, y, s.x, s.y, s.w, s.h) then
 		self.gridKeys = not self.gridKeys
-		TA.Save("keys", self.gridKeys)
+		self:Save("keys", self.gridKeys)
 		return true
 	end
 	s = self.layout
-	if s and TA.Inside(x, y, s.x, s.y, s.w, s.h) then
+	if s and Game.Inside(x, y, s.x, s.y, s.w, s.h) then
 		self.asTA = not self.asTA
-		TA.Save("pages", self.asTA)
+		self:Save("pages", self.asTA)
 		self:Pick(nil)
 		return true
 	end
 	s = self.next
-	if s and TA.Inside(x, y, s.x, s.y, s.w, s.h) then
+	if s and Game.Inside(x, y, s.x, s.y, s.w, s.h) then
 		self:Turn(1)
 		return true
 	end
 	for i, t in ipairs(self.tabs) do
-		if TA.Inside(x, y, t.x, t.y, t.w, t.h) then
+		if Game.Inside(x, y, t.x, t.y, t.w, t.h) then
 			self:Pick(self.category ~= i and i or nil)
 			return true
 		end
@@ -360,7 +358,7 @@ end
 
 function widget:MouseWheel(x, y, notches)
 	local a = self.area
-	if self.pages > 1 and a and TA.Inside(x, y, a.x, a.y, a.w, a.h) then
+	if self.pages > 1 and a and Game.Inside(x, y, a.x, a.y, a.w, a.h) then
 		self:Turn(notches > 0 and -1 or 1)
 		return true
 	end
@@ -372,7 +370,7 @@ function widget:KeyDown(pressed, shift, ctrl, alt)
 	if ctrl or alt or #self.sets == 0 then return end
 	if not self.gridKeys then
 		local b = self.own[pressed]
-		if b then TA.PressButton(b) end
+		if b then b:Press() end
 		return b ~= nil
 	end
 	if pressed == "B" and self.pages > 1 and not self.asTA then
@@ -395,13 +393,13 @@ function widget:KeyDown(pressed, shift, ctrl, alt)
 	if pressed == "B" and #self.sets > 1 then
 		self.set = self.set % #self.sets + 1
 		self.page = self.sets[self.set].page
-		TA.Redraw()
+		self:Redraw()
 		return true
 	end
 	for i, letter in ipairs(KEYS) do
 		if letter == pressed then
 			local cell = self.sets[self.set][i]
-			if cell and not cell.button.disabled then TA.PressButton(cell.button) end
+			if cell and not cell.button.disabled then cell.button:Press() end
 			return true
 		end
 	end

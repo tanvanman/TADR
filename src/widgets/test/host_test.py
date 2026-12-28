@@ -30,6 +30,7 @@ EXPECTED = {
     "ok.lua": (RUNNING, ""),
     "menu.lua": (RUNNING, ""),
     "unitmenu.lua": (RUNNING, ""),
+    "units.lua": (RUNNING, ""),
     "info.lua": (RUNNING, ""),
     "players.lua": (RUNNING, ""),
     "sandbox.lua": (RUNNING, ""),
@@ -44,9 +45,9 @@ EXPECTED = {
     "threads.lua": (FAILED, "too deep"),
     "flood.lua": (FAILED, "lines written in one call"),
     "memory.lua": (FAILED, "not enough memory"),
-    "meta.lua": (FAILED, "from a metatable"),
+    "meta.lua": (FAILED, "cannot change a protected metatable"),
     "order.lua": (FAILED, "pressed once for one key or click of the player"),
-    "silent.lua": (FAILED, "never called TA.Widget"),
+    "silent.lua": (FAILED, "never called Game.Widget"),
     "syntax.lua": (FAILED, "'}' expected"),
 }
 
@@ -58,7 +59,7 @@ def build(folder):
         cl = os.path.join(env.get("MSVC_BIN") or os.path.expanduser("~/.local/opt/msvc/bin/x86"), "cl")
         env["WINEPREFIX"] = env.get("MSVC_WINEPREFIX") or os.path.expanduser("~/.local/opt/msvc-wineprefix")
         env["WINEDEBUG"] = "-all"
-    sources = [WIDGETS / "host.c", WIDGETS.parent / "lua" / "core.c", WIDGETS / "draw.c", WIDGETS / "png.c", WIDGETS / "menu.c", WIDGETS / "gaf.c", HERE / "host_test.c"]
+    sources = [WIDGETS / "host.c", WIDGETS.parent / "lua" / "core.c", WIDGETS.parent / "lua" / "facts.c", WIDGETS / "draw.c", WIDGETS / "png.c", WIDGETS / "menu.c", WIDGETS / "gaf.c", HERE / "host_test.c"]
     command = [cl, "/nologo", "/W3", "/O2", "/MT", "/Gd", "/TC", "/D_WIN32_WINNT=0x0601", "/DWG_STANDALONE", "/DLC_STANDALONE",
                f"/I{LUAJIT / 'src'}", f"/I{LUAJIT / 'out'}", *map(str, sources), "/Fe:host_test.exe",
                "/link", str(LUAJIT / "out" / "lua51.lib"), "user32.lib", "gdi32.lib"]
@@ -178,18 +179,29 @@ def wrong_pixels(ppm, scale):
     return bad
 
 
+# host.c's lists of functions, and what the reference calls them on
+CALLED = {"LIBRARY": "Game.", "WIDGET": "self:", "UNIT": "unit:", "BUTTON": "button:", "IMAGE": "image:"}
+
+
 def undocumented():
     """What host.c gives a widget and docs/lua-widgets.md does not name, and the other way round."""
     code, page = (WIDGETS / "host.c").read_text(), REFERENCE.read_text(encoding="utf-8")
+    facts = (WIDGETS.parent / "lua" / "facts.c").read_text()
     headings = re.findall(r"^#+ (.+)$", re.sub(r"```.*?```", "", page, flags=re.S), re.M)
-    functions = re.findall(r'{ "(\w+)", T_\w+ }', code)
-    callbacks = re.findall(r'"(\w+)"', re.search(r"FUNCTIONS\[F_COUNT\] = {(.*?)}", code, re.S)[1])
-    fields = re.findall(r'(?:Number|Text|Name|Bool|PushResource)\(L, "(\w+)"', code) + re.findall(r"FIELD\((\w+), K_", code)
-    entries = [f"TA.{f}" for f in functions] + [f"widget:{c}" for c in callbacks]
+
+    def listed(name):
+        return re.search(rf"{name}\[\w*\] = {{(.*?)}};", code + facts, re.S)[1]
+
+    functions = [on + f for name, on in CALLED.items() for f in re.findall(r'{ "(\w+)", \w+ }', listed(name))]
+    callbacks = [f"widget:{c}" for c in re.findall(r'"(\w+)"', listed("FUNCTIONS"))]
+    fields = re.findall(r'(?:Number|Text|Name|Bool)\(L, "(\w+)"', code + facts) + re.findall(r"(?:FIELD|FLAG)\((\w+)(?:, K_|\);)", facts)
+    fields += [f for name in ("GAME_FIELDS", "SCREEN_FIELDS", "MOUSE_FIELDS", "PLAYER_FIELDS", "UNIT_FIELDS") for text in re.findall(rf"{name}\[\w*\] = {{(.*?)}};", code + facts, re.S)
+               for f in re.findall(r'"(\w+)"', text)]
+    entries = functions + callbacks
     bad = [f"no entry for {e}" for e in entries if e not in headings]
-    bad += [f"{h} is not in host.c" for h in headings if re.match(r"TA\.|widget:", h) and h not in entries]
-    bad += [f"`TA.{f}` is not in the list of every function" for f in functions if f"| [`TA.{f}`](#ta{f.lower()}) |" not in page]
-    bad += [f"the field {f} is not named" for f in sorted(set(fields)) if f"`{f}`" not in page]
+    bad += [f"{h} is not in host.c" for h in headings if re.match(r"(Game\.|\w+:)[A-Z]\w*$", h) and h not in entries]
+    bad += [f"`{f}` is not in the list of every function" for f in functions if f"| [`{f}`](#{re.sub('[.:]', '', f).lower()}) |" not in page]
+    bad += [f"the field {f} is not named" for f in sorted(set(fields)) if f"`{f}`" not in page and not re.search(rf"\b{f} = [,}}]", page)]       # `count`, or `{ count = , }`
     anchors = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings}
     bad += [f"a link to #{a}, which is not there" for a in sorted(set(re.findall(r"\]\(#([^)]+)\)", page)) - anchors)]
     bad += [f"a link to {f}, which is not there" for f in sorted(set(re.findall(r"\]\(([^)#]+)\)", page))) if not (REFERENCE.parent / f).exists()]
@@ -244,9 +256,10 @@ def main():
     pressed = [line for line in done.stdout.splitlines() if line.startswith("pressed ")]
     if pressed != ["pressed menu 3", "pressed menu 4"]:     # the key and the click that asked for it
         bad.append(f"pressed without the player, or not at all: {pressed}")
-    told = [line for line in done.stdout.splitlines() if line.startswith("unit menu ")]
-    if [t.split() for t in told] != [["unit", "menu", "aa", "2", "7.5"], ["unit", "menu", "nobody", "1", "0"], ["unit", "menu", "flames", "3", "0", "both"]]:
-        bad.append(f"the unit's menu: {told}")
+    told = [line for line in done.stdout.splitlines() if line.startswith("sent to ")]
+    if [t.split() for t in told] != [["sent", "to", "7", "aa", "2", "7.5"], ["sent", "to", "7", "nobody", "1", "0"], ["sent", "to", "7", "flames", "3", "0", "both"]]:
+        bad.append(f"sent to a unit: {told}")
+    bad += [line for line in done.stdout.splitlines() if line.startswith("asked ")]
     if "orders kept 1" not in done.stdout:
         bad.append("TA's panel was not kept on its orders")
     seen = {}

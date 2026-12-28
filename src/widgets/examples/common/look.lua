@@ -1,7 +1,7 @@
--- Colours and small helpers the example widgets share. TA.Include("widgets/common/look.lua")
+-- Colours and small helpers the example widgets share. Game.Include("widgets/common/look.lua")
 -- gives this table; only files directly in widgets/ are widgets of their own.
 local look = {
-	back = TA.Color(10, 13, 17, 0.72),
+	back = Game.Color(10, 13, 17, 0.72),
 	edge = 0x3D4A57,
 	text = 0xE6EAEE,
 	dim = 0x95A1AD,
@@ -12,29 +12,27 @@ local look = {
 	bad = 0xE56B5D,
 }
 
--- A see-through panel. The map under it takes no clicks.
-function look.Panel(x, y, w, h)
-	TA.DrawBox(x, y, w, h, look.back)
-	TA.DrawBox(x, y, w, h, look.edge, 1)
-	TA.CoverArea(x, y, w, h)
+-- A see-through panel. The map under it takes no clicks. widget: the one that draws it.
+function look.Panel(widget, x, y, w, h)
+	widget:DrawBox(x, y, w, h, look.back)
+	widget:DrawBox(x, y, w, h, look.edge, 1)
+	widget:Cover(x, y, w, h)
 end
 
 -- The part of the screen TA's own parts leave free: x, y, w, h.
 function look.Free()
-	local w, h = TA.ScreenSize()
+	local w, h = Game.screen.w, Game.screen.h
 	local x, y, bottom = 0, 0, h
-	local _, top, _, topH = TA.OriginalArea("topbar")
-	if top then y = top + topH end
-	local _, info = TA.OriginalArea("bottombar")
-	if info then bottom = info end
-	local _, _, panelW = TA.OriginalArea("sidepanel")
-	if panelW then x = panelW end
+	local top, info, panel = Game.Part("topbar"), Game.Part("bottombar"), Game.Part("sidepanel")
+	if top and top.original then y = top.original.y + top.original.h end
+	if info and info.original then bottom = info.original.y end
+	if panel and panel.original then x = panel.original.w end
 	return x, y, w - x, bottom - y
 end
 
-function look.Bar(x, y, w, h, part, color)
-	TA.DrawBox(x, y, w, h, 0x1A2027)
-	TA.DrawBox(x, y, math.floor(w * math.max(0, math.min(part, 1)) + 0.5), h, color)
+function look.Bar(widget, x, y, w, h, part, color)
+	widget:DrawBox(x, y, w, h, 0x1A2027)
+	widget:DrawBox(x, y, math.floor(w * math.max(0, math.min(part, 1)) + 0.5), h, color)
 end
 
 -- 950, 12.4k, 3.1M

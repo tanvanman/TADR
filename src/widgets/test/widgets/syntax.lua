@@ -1,1 +1,1 @@
-local w = TA.Widget{ name = "Syntax"
+local w = Game.Widget{ name = "Syntax"

@@ -8,6 +8,7 @@
 #include "../widgets/host.h"
 
 struct UnitDefStruct;
+struct UnitStruct;
 
 namespace HudBuildMenu
 {
@@ -31,9 +32,8 @@ namespace HudBuildMenu
 	// something, or there is no such choice.
 	bool HasOrdersPage();
 	void KeepOrders(bool on);
-	// What a Lua unit script shows of its unit there (self:SetMenu), and the player's press (script:Menu).
-	int UnitMenu(WgUnitValue* out, int max);
-	int UnitMenuPress(const WgUnitValue* pressed);
+	// What a unit of the player's has queued of its build menu, in the order of the menu. How many types.
+	int Queue(const UnitStruct* unit, WgQueued* out, int max);
 	void GameEnded();
 }
 #endif
