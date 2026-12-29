@@ -176,8 +176,13 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 	out->metalMake = u->MetalMake;
 	out->metalUse = u->MetalUse;
 	if (mine)
-	{   // the unit its order is about, while that is still being built
+	{   // the unit its order is about, while that is still being built; else the one it began first of those on
+		// its pieces: a carrier's list has the newest at its front (0x48AC7C)
 		const UnitStruct* job = u->UnitOrders ? u->UnitOrders->AttackTargat : NULL;
+		if (!job || !(job->Nanoframe > 0))
+			for (const UnitStruct* c = NextCarried(u, NULL); c; c = NextCarried(u, c))
+				if (c->Nanoframe > 0)
+					job = c;
 		if (job && job != u && job->UnitID && job->UnitType && job->Nanoframe > 0)
 		{
 			CopyText(out->building, sizeof out->building, job->UnitType->UnitName, sizeof job->UnitType->UnitName);

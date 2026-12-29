@@ -42,7 +42,7 @@ of the network game among them. Keep them out of the repository.
 
 Run on Linux under Wine. The Windows build line is written and has not been run.
 
-The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 492 checks.
+The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 491 checks.
 
 ## What it tests
 

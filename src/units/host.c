@@ -2914,17 +2914,6 @@ static int PushField(lua_State *L, UgUnit *u, int id, int f)
 			PushPlayer(L, o.player);
 			return 1;
 		}
-		if ((f == FD_BUILDING || f == FD_BUILDPROGRESS) && !o.building[0] && e && SamePlayer(u, id))
-		{   /* what a Lua unit builds on its pieces is under no order of its */
-			UgJob now;
-			GAME(v = G->jobs(e->unit, &now, 1));
-			if (v > 0)
-			{
-				TypeName(u, now.id, o.building);
-				o.buildProgress = now.left < 0 ? 1 : now.left > 1 ? 0 : 1 - now.left;
-				o.seesEconomy = 1;
-			}
-		}
 		return LcUnitField(L, &o, FIELDS[f].name);
 	}
 }
