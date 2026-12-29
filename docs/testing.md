@@ -44,6 +44,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `lua-units` | `src/lua/*`, `src/units/host.*`, `src/3rdparty/luajit/*` | MSVC | 20 s | Lua unit scripts without the game: every function and every deliberate fault of a script |
 | `lua-units-game` | `src/lua/*`, `src/units/host.*`, `LuaUnits.*`, `LuaDrones.*`, `LuaFacts.*`, `CobInterpreter.*`, `UnitMessageGuard.cpp` | 1 game | 5 min | Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved games. With `-- --join INSTANCE` network games too |
+| `lua-widgets` | `src/lua/*`, `src/widgets/*.c`, `src/widgets/*.h`, `src/3rdparty/luajit/*` | MSVC | 20 s | HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
 | `tnt-file` | `TntFile.h`, `LeBytes.h` | g++ | 5 s | What the map file check passes, the engine can load |
 | `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
@@ -133,6 +134,9 @@ machine in a live vote, and capturing a unit in a network game.
 - **Lua unit scripts** (`lua-units`, `lua-units-game`), in `src/units/test`: [the in-game half's
   README](../src/units/test/ingame/README.md) says what each check is for and how to add one. Two options it has:
   `-- --join INSTANCE` for the games of two machines, and `-- --three` for a build with three weapons a unit.
+- **HUD widgets in Lua** (`lua-widgets`): [its README](../src/widgets/test/README.md) says what its folders of widgets
+  check: `src/widgets/test/widgets`, `src/widgets/test/panel` (pictures in `src/widgets/test/panel/images`),
+  `src/widgets/test/scale` and `src/widgets/test/art`.
 - **More than three weapons a unit** (`extra-weapons`): [its README](../src/DDraw/test/extra_weapons/README.md) says what
   each of its twelve games checks and how to play its scenarios by hand.
 - **Drawn move formations**: [DRAWN_MOVE_TESTING.md](../src/DDraw/test/DRAWN_MOVE_TESTING.md), with a checklist to

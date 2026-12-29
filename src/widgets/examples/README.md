@@ -5,7 +5,7 @@ mod's archives. It can draw anywhere on the screen, and it can take the place of
 parts. TA's part is hidden only while such a widget runs: switch the widget off, or let it fail, and
 the original is back in the same frame.
 
-**The feature is off in every mod's build for now.** It works in a `tdraw.dll` built with
+**The feature is on in Total Mayhem's build and off in the other mods'.** It works in a `tdraw.dll` built with
 `LUA_WIDGETS_ENABLE 1`, see [for mods](#for-mods-ship-widgets-with-your-mod).
 
 **TADR comes with no widgets.** They come from a mod, or from a player for single-player games. The

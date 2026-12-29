@@ -195,6 +195,9 @@ TESTS = [
     Test('lua-units-game', '1 game', 330, 'Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved '
          'games. With `-- --join INSTANCE` network games too',
          'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaFacts.* CobInterpreter.* UnitMessageGuard.cpp', unit_scripts),
+    Test('lua-widgets', 'MSVC', 20, 'HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code',
+         'src/widgets/test/host_test.py src/widgets/test/host_test.c src/widgets/test/README.md src/widgets/test/*/*',
+         'src/lua/* src/widgets/*.c src/widgets/*.h src/3rdparty/luajit/*', script),
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',

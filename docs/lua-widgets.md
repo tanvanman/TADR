@@ -4,7 +4,7 @@ Every function, callback and field a HUD widget has, by topic: what it takes, wh
 
 https://github.com/user-attachments/assets/2dbeddd2-1b19-4d20-9e02-9f3f26ef8b9e
 
-*Escalation with its widgets and the Minimalistic Left Sidebar, in a build with `LUA_WIDGETS_ENABLE 1`. The feature is off in every mod's build for now: a mod turns it on in its `config_*.h`.*
+*Escalation with its widgets and the Minimalistic Left Sidebar, in a build with `LUA_WIDGETS_ENABLE 1`. It is on in Total Mayhem's build; another mod turns it on in its `config_*.h`.*
 
 New to this? Start with [the guide and the example widgets](../src/widgets/examples/README.md), then come back to look things up. A unit's own script has [a reference of its own](lua-unit-scripts.md), and shares its names with this one: units, players, filters and facts are the same in both.
 
