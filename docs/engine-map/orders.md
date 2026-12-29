@@ -1492,6 +1492,13 @@ resets; the `0x10000` flag skips that call for non-heads [DISASSEMBLED 2026-10-2
 `0x489650` at `0x43A2C1` releases the target reference at `node+0x12`. Thus cancellation
 can re-enter engine handlers, and retaining an order-node pointer across the root is unsafe.
 
+**`0x43A020(unit, node)`: a patrol gets a point where it begins** [DIS and MEASURED 2026-12-29,
+`checks/patrol.lua`]. State 0 of Patrol (`0x40347A`) and VTOL_Patrol (`0x4110E7`) calls it. When no node
+of the unit's list has bit `0x8000` in `+0x42`, it makes one more node of the same action at the
+unit's place (`+0x6A`), appends it (`0x43A054..0x43A0A2`), and marks the running node `0x8000`
+(`0x43A0A9..0x43A0B0`). So a patrol of one click goes to and fro, and one of several points also goes
+back to where the unit was. TADR's Lua units mark the first node themselves (`LuaUnits::OwnPoints`).
+
 **Exact removal `0x439F80(unit,node)`** is stdcall, `ret 8`. Its two direct callers are
 `0x43BA7C` (order controller) and `0x49646F` (Ctrl+D cancellation). `0x439F89` reads the main
 head, `0x439F8F` selects the sub-list for flags `0x40000`, and `0x439FA1`..`0x439FAD`

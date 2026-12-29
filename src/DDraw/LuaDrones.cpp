@@ -23,6 +23,8 @@
 namespace
 {
 	using LuaFacts::TypeWeapon;
+	using LuaFacts::OnMap;
+	using LuaFacts::PointOf;
 
 	//   0x48CE15  in the search for the unit under the pointer (0x48CD80), its only call of the hit test
 	//             0x48C6A0(unit, point). A drone of this machine's player answers no: the pointer finds
@@ -76,7 +78,6 @@ namespace
 
 	struct Drone
 	{
-		int mother;
 		std::string type;
 		UgTask task;                    // what it is to do; UG_TASK_NONE: nothing
 		const UnitOrdersStruct* order;  // the engine's order for it, by its address and its own time; null: none was given yet
@@ -112,15 +113,21 @@ namespace
 		memset(s_mother, 0, sizeof s_mother);
 	}
 	// From now on it is that mothership's.
-	Drone& Take(int mother, int id, const Drone& d)
+	void Take(int mother, int id, const Drone& d)
 	{
 		if (s_mother[(uint16_t)id])
 			s_of[s_mother[(uint16_t)id]].erase(id);
 		s_mother[(uint16_t)id] = (uint16_t)mother;
-		Drone& taken = s_of[mother][id];
-		taken = d;
-		taken.mother = mother;
-		return taken;
+		s_of[mother][id] = d;
+	}
+	// They are no one's from now on.
+	Drones LetGo(int mother)
+	{
+		Drones hers = std::move(s_of[mother]);
+		s_of.erase(mother);
+		for (const auto& each : hers)
+			s_mother[(uint16_t)each.first] = 0;
+		return hers;
 	}
 
 	int Now() { return (*TAmainStruct_PtrPtr)->GameTime; }
@@ -140,20 +147,6 @@ namespace
 		const double dx = ((double)a[0] - b[0]) / 65536.0, dz = ((double)a[2] - b[2]) / 65536.0;
 		return std::sqrt(dx * dx + dz * dz);
 	}
-	void PointOf(const double xz[2], int out[3])
-	{
-		out[0] = (int)(xz[0] * 65536.0);
-		out[2] = (int)(xz[1] * 65536.0);
-		out[1] = 0;
-		const int ground = GetPosHeight(reinterpret_cast<Position_Dword*>(out));
-		out[1] = (ground > 0 ? ground : 0) << 16;
-	}
-	bool OnMap(const double xz[2])
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		return xz[0] >= 0 && xz[1] >= 0 && xz[0] < ta->FeatureMapSizeX * 16.0 && xz[1] < ta->FeatureMapSizeY * 16.0;
-	}
-
 	// What 0x49ABB0 asks before it lets a weapon engage a unit, less its last question, whether the
 	// target is within the weapon's range now: a drone flies there.
 	bool MayHit(const WeaponStruct* w, const UnitStruct* target)
@@ -180,13 +173,7 @@ namespace
 		return reach > 0 ? reach : 640;
 	}
 
-	bool Enemies(const UnitStruct* a, const UnitStruct* b)
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		if (a->cOwnerID >= 10 || b->cOwnerID >= 10 || a->cOwnerID == b->cOwnerID)
-			return false;
-		return !ta->Players[a->cOwnerID].AllyFlagAry[(BYTE)ta->Players[b->cOwnerID].PlayerAryIndex];
-	}
+	bool Enemies(const UnitStruct* a, const UnitStruct* b) { return LuaFacts::OwnerBit(a->cOwnerID, b->cOwnerID) == LC_OWNER_ENEMY; }
 	bool Sees(const UnitStruct* unit, UnitStruct* other)
 	{
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
@@ -262,6 +249,7 @@ namespace
 			}
 			if (d.task.count == 1)          // between it and where the drone is now, as the player's own patrol
 				Give(d, unit, COMMAND_PATROL, NULL, here, true);
+			LuaUnits::OwnPoints(unit);
 			return true;
 		}
 		}
@@ -485,10 +473,11 @@ namespace
 		if (d.task.what == UG_TASK_REPAIR && d.piece < 0)
 		{	// in the line: the first in it takes the first pad that is free
 			bool first = true;
-			Drones& hers = s_of[d.mother];
+			const int her = (uint16_t)mother->UnitInGameIndex;
+			Drones& hers = s_of[her];
 			for (const auto& each : hers)
 				first = first && !(each.second.line && each.second.piece < 0 && each.second.line < d.line);
-			d.piece = first ? PadFor(d.mother, mother, host, id) : -1;
+			d.piece = first ? PadFor(her, mother, host, id) : -1;
 			if (d.piece >= 0)
 				d.since = Now();
 			else if (first)
@@ -499,7 +488,7 @@ namespace
 					if (!on || on->TransporterUnit_p != mother || !Mends(host, on->CarrierPiece, on))
 						continue;
 					each.second.task.what = UG_TASK_GUARD;
-					each.second.task.target = d.mother;
+					each.second.task.target = her;
 					break;
 				}
 		}
@@ -653,7 +642,7 @@ bool LuaDrones::Height(const UnitStruct* unit, int* height)
 	const UnitOrdersStruct* order = unit->UnitOrders;
 	if (order && order->State < 2)
 		return false;
-	const UnitStruct* mother = Living(d->mother);
+	const UnitStruct* mother = Living(LuaDrones::MotherOf((uint16_t)unit->UnitInGameIndex));
 	int at[3] = { 0, 0, 0 };
 	if (!mother)
 		return false;
@@ -679,7 +668,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	Drone* const found = DroneAt(drone);
 	const int id = (uint16_t)mother->UnitInGameIndex;
 	UnitStruct* unit = Living(drone);
-	if (!found || found->mother != id || !unit)
+	if (!found || MotherOf(drone) != id || !unit)
 		return Why(why, "the unit is not a drone of this unit");
 	Drone& d = *found;
 	if (Unfinished(unit))
@@ -853,10 +842,7 @@ void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 {
 	if (!Of(mother))
 		return;
-	const Drones hers = std::move(s_of[mother]);
-	s_of.erase(mother);
-	for (const auto& each : hers)
-		s_mother[(uint16_t)each.first] = 0;
+	const Drones hers = LetGo(mother);
 	for (const auto& each : hers)
 	{
 		UnitStruct* unit = Living(each.first);
@@ -873,17 +859,15 @@ void LuaDrones::Passed(int from, int to, const UgUnit* heir)
 {
 	if (!Of(from))
 		return;
-	const Drones hers = std::move(s_of[from]);
-	s_of.erase(from);
-	for (const auto& each : hers)
+	for (const auto& each : LetGo(from))
 	{
-		s_mother[(uint16_t)each.first] = 0;
 		if (heir && UgHostDroneType(heir, each.second.type.c_str()))
 		{
-			Drone& d = Take(to, each.first, each.second);
+			Drone d = each.second;
 			d.piece = d.home = -1;
 			if (d.task.what == UG_TASK_DOCK)
 				d.task.what = UG_TASK_NONE;
+			Take(to, each.first, d);
 		}
 		else if (UnitStruct* unit = Living(each.first))
 			unit->UnitSelected |= UnitValid2_State;
@@ -953,12 +937,7 @@ void LuaDrones::Restore(int mother, const unsigned char* bytes, size_t size)
 		Saved k;
 		memcpy(&k, bytes + at, sizeof k);
 		if (k.drone <= 0 || k.drone > 0xFFFF || k.task.what < UG_TASK_NONE || k.task.what > UG_TASK_REPAIR
-			|| k.task.count < 0 || k.task.count > UG_PATROL || k.piece < -1 || k.piece > 126 || k.home < -1 || k.home > 126)
-			continue;
-		bool points = k.task.what == UG_TASK_GOTO || k.task.what == UG_TASK_STRIKE ? k.task.count == 1 : k.task.what != UG_TASK_PATROL || k.task.count > 0;
-		for (int i = 0; i < k.task.count; i++)
-			points = points && OnMap(k.task.points[i]);
-		if (!points)
+			|| !LuaUnits::PointsHold(k.task) || k.piece < -1 || k.piece > 126 || k.home < -1 || k.home > 126)
 			continue;
 		Drone d = {};
 		k.type[sizeof k.type - 1] = 0;

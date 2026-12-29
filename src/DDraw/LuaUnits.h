@@ -39,6 +39,7 @@ struct UnitWeaponSlot;
 struct WeaponStruct;
 struct UgUnit;
 struct LcValue;
+struct UgTask;
 
 namespace LuaUnits
 {
@@ -122,6 +123,8 @@ namespace LuaUnits
 	int BuiltBy(int unit);                      // the number of the Lua unit it was built on a piece of, 0 for none
 	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Detach does
 	void Spray(UnitStruct* unit, const UnitStruct* on);     // the nano spray of one step of its work
+	void OwnPoints(UnitStruct* unit);           // the patrol it was just given goes round the points given, and the engine adds none
+	bool PointsHold(const UgTask& task);        // of a saved task: as many points as its kind has, all on the map
 	int Step(const UnitStruct* unit, int axis);     // how far it came in the last tick, 65536 a map pixel: 0 x, 1 up, 2 z
 
 	void __stdcall Command(char* argv[]);   // +units

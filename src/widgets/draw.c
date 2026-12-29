@@ -327,6 +327,13 @@ static unsigned char *FntMask(const Fnt *f, const WCHAR *wide, int n, int size, 
 	return mask;
 }
 
+static void FreeRun(Run *run)
+{
+	free(run->text);
+	free(run->mask);
+	memset(run, 0, sizeof *run);
+}
+
 static int FontFor(const WgTextStyle *style)
 {
 	const char *face = style->face && *style->face ? style->face : "Tahoma";
@@ -357,11 +364,7 @@ static int FontFor(const WgTextStyle *style)
 		for (at = 0, i = 1; i < 48; i++) if (s_fonts[i].used < s_fonts[at].used) at = i;
 		for (i = 0; i < 512; i++)               /* what is drawn in it goes too */
 			if (s_runs[i].text && s_runs[i].font == at)
-			{
-				free(s_runs[i].text);
-				free(s_runs[i].mask);
-				memset(&s_runs[i], 0, sizeof s_runs[i]);
-			}
+				FreeRun(&s_runs[i]);
 		if (s_fonts[at].font) DeleteObject(s_fonts[at].font);
 	}
 	f = &s_fonts[at];
@@ -422,9 +425,7 @@ static Run *RunFor(const char *text, const WgTextStyle *style)
 	if (!n) return NULL;
 	if (s_fonts[font].fnt)
 	{
-		free(run->text);
-		free(run->mask);
-		memset(run, 0, sizeof *run);
+		FreeRun(run);
 		run->text = _strdup(text);
 		run->mask = run->text ? FntMask(s_fonts[font].fnt, wide, n, s_fonts[font].size, how, &run->w, &run->h) : NULL;
 		if (!run->mask) { free(run->text); run->text = NULL; return NULL; }
@@ -437,9 +438,7 @@ static Run *RunFor(const char *text, const WgTextStyle *style)
 	GetTextExtentPoint32W(s_dc, wide, n, &size);
 	size.cx = min(size.cx + 4, 4096);           /* a slanted last letter reaches past its advance */
 	size.cy = min(size.cy, 256);
-	free(run->text);
-	free(run->mask);
-	memset(run, 0, sizeof *run);
+	FreeRun(run);
 	if (Canvas(size.cx, size.cy))
 	{
 		RECT all = { 0, 0, size.cx, size.cy };
@@ -461,12 +460,7 @@ static Run *RunFor(const char *text, const WgTextStyle *style)
 			run->font = font;
 			run->used = ++s_tick;
 		}
-		else
-		{
-			free(run->text);
-			free(run->mask);
-			memset(run, 0, sizeof *run);
-		}
+		else FreeRun(run);
 	}
 	SelectObject(s_dc, oldFont);
 	return run->text ? run : NULL;
@@ -1017,8 +1011,7 @@ void WG WgDrawPixelsSmooth(const WgSurface *s, WgScaled *k, const unsigned char 
 void WG WgDrawShutdown(void)
 {
 	int i;
-	for (i = 0; i < 512; i++) { free(s_runs[i].text); free(s_runs[i].mask); }
-	memset(s_runs, 0, sizeof s_runs);
+	for (i = 0; i < 512; i++) FreeRun(&s_runs[i]);
 	for (i = 0; i < s_fontCount; i++) if (s_fonts[i].font) DeleteObject(s_fonts[i].font);
 	s_fontCount = 0;
 	for (i = 0; i < s_fntCount; i++) free(s_fnts[i].data);

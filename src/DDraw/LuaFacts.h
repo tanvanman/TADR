@@ -12,6 +12,7 @@ struct UnitStruct;
 struct UnitDefStruct;
 struct UnitWeaponSlot;
 struct WeaponStruct;
+typedef struct _COBHandle COBHandle;
 
 namespace LuaFacts
 {
@@ -41,7 +42,10 @@ namespace LuaFacts
 	// one's +0x8E. Null at its end, and where it leaves the units or the carrier.
 	UnitStruct* NextCarried(const UnitStruct* carrier, const UnitStruct* c);
 	int OrderOf(const UnitStruct* unit, LcOrder* out);
-	int CobGet(const UnitStruct* unit, int id, int* value);     // COB's GET; 0: it has no script, or this build runs none in Lua
+	const COBHandle* HandleOf(int action);      // what the engine knows of an order's action; null: no such one
+	int CobGet(const UnitStruct* unit, int id, int* value);     // COB's GET; 0: it has no script
+	bool OnMap(const double xz[2]);             // a point in map pixels
+	void PointOf(const double xz[2], int out[3]);       // the engine's: 65536 a map pixel, on the ground or the water
 	double Apart(const UnitStruct* a, const UnitStruct* b);     // on the map, in map pixels, squared
 	// Its weapons. i from 0: the one its type gives slot i, the slot, and what is in it; null for none.
 	const WeaponStruct* TypeWeapon(const UnitStruct* unit, int i);
@@ -55,6 +59,7 @@ namespace LuaFacts
 
 	// ---- which units: a filter as a player, 0..9, asks it. screen: for what is shown on its screen, where
 	// a unit that hides its type (a commander, a decoy) must not be told by it, nor an ally's out of sight.
+	int OwnerBit(int mine, int theirs);         // LC_OWNER_...: what a player's units are to another's; 0: no player's
 	void StretchOf(const PlayerStruct& player, int* first, int* last);      // its own part of the unit array
 	class Which
 	{

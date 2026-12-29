@@ -351,9 +351,23 @@ static WgColor ToColor(lua_State *L, int i, double v)
 	return c >> 24 ? c : c | 0xFF000000u;
 }
 
-/* Where the next command goes, with room for it. */
-static Command *Next(lua_State *L, Widget *w)
+/* A command of that kind, for Draw alone. */
+static Command New(lua_State *L, int kind)
 {
+	Command c;
+	Own(L);
+	if (s_drawing != 1) luaL_error(L, "only Draw can draw");
+	memset(&c, 0, sizeof c);
+	c.kind = (unsigned char)kind;
+	c.text = c.face = -1;
+	return c;
+}
+
+/* The command with all its values, drawn after those before. The room is asked for here: reading a
+   table of options runs the widget's __index, which can draw too. */
+static void Drawn(lua_State *L, const Command *c)
+{
+	Widget *w = Self(L);
 	if (w->commandCount >= w->commandRoom)
 	{
 		Command *more;
@@ -364,28 +378,7 @@ static Command *Next(lua_State *L, Widget *w)
 		w->commands = more;
 		w->commandRoom = room;
 	}
-	return &w->commands[w->commandCount];
-}
-
-static Command *Add(lua_State *L, int kind)
-{
-	Widget *w = Own(L);
-	Command *c;
-	if (s_drawing != 1) luaL_error(L, "only Draw can draw");
-	c = Next(L, w);
-	memset(c, 0, sizeof *c);
-	c->kind = (unsigned char)kind;
-	c->text = c->face = -1;
-	return c;
-}
-
-/* The command Add began, with all its values. The room is asked for again: reading a table of options
-   runs the widget's __index, which can have drawn meanwhile. */
-static void Drawn(lua_State *L, const Command *c)
-{
-	Widget *w = Self(L);
-	*Next(L, w) = *c;
-	w->commandCount++;
+	w->commands[w->commandCount++] = *c;
 }
 
 static int Keep(lua_State *L, const char *text)
@@ -407,7 +400,7 @@ static int Keep(lua_State *L, const char *text)
 
 static int T_DrawBox(lua_State *L)
 {
-	Command c = *Add(L, C_BOX);
+	Command c = New(L, C_BOX);
 	Place(&c, Int(L, 2), Int(L, 3), Int(L, 4), Int(L, 5));
 	c.color = ToColor(L, 6, luaL_checknumber(L, 6));
 	if (!lua_isnoneornil(L, 7)) { c.kind = C_FRAME; c.n = max(1, Px(min(Int(L, 7), 100))); }
@@ -417,7 +410,7 @@ static int T_DrawBox(lua_State *L)
 
 static int T_DrawLine(lua_State *L)
 {
-	Command c = *Add(L, C_LINE);
+	Command c = New(L, C_LINE);
 	c.x = Px(Int(L, 2)); c.y = Px(Int(L, 3)); c.w = Px(Int(L, 4)); c.h = Px(Int(L, 5));
 	c.color = ToColor(L, 6, luaL_checknumber(L, 6));
 	Drawn(L, &c);
@@ -426,7 +419,7 @@ static int T_DrawLine(lua_State *L)
 
 static int T_DrawCircle(lua_State *L)
 {
-	Command c = *Add(L, C_CIRCLE);
+	Command c = New(L, C_CIRCLE);
 	const int r = Int(L, 4);
 	c.x = Px(Int(L, 2)); c.y = Px(Int(L, 3));
 	if (r < 0) return luaL_argerror(L, 4, "less than nothing");
@@ -504,7 +497,7 @@ static int T_DrawText(lua_State *L)
 	WgTextStyle s;
 	Command c;
 	const char *text;
-	c = *Add(L, C_TEXT);
+	c = New(L, C_TEXT);
 	text = luaL_checkstring(L, 2);
 	Style(L, 5, &s);
 	c.x = Px(Int(L, 3)); c.y = Px(Int(L, 4));
@@ -589,7 +582,7 @@ static WgImage *Choose(lua_State *L, WgImage *image, int i, Command *c, int *w, 
 static int T_DrawImage(lua_State *L)
 {
 	Widget *w = Self(L);
-	Command c = *Add(L, C_IMAGE);
+	Command c = New(L, C_IMAGE);
 	const Image *m = ImageAt(L, 2);
 	const int image = m->id, options = lua_istable(L, 7);
 	double opacity = 1;
@@ -638,7 +631,7 @@ static int T_DrawImage(lua_State *L)
 static int T_DrawAnimation(lua_State *L)
 {
 	Widget *w = Self(L);
-	Command c = *Add(L, C_IMAGE);
+	Command c = New(L, C_IMAGE);
 	const int image = PictureAt(L, 2)->id;
 	double time = s_now, scale = 1, opacity = 1;
 	int loop = 1, iw, ih, px, py;
@@ -680,7 +673,7 @@ static int T_DrawAnimation(lua_State *L)
 static int T_DrawPanel(lua_State *L)
 {
 	Widget *w = Self(L);
-	Command c = *Add(L, C_PANEL);
+	Command c = New(L, C_PANEL);
 	const Image *m = PictureAt(L, 2);
 	const int image = m->id;
 	double opacity = 1;
@@ -726,7 +719,7 @@ static int T_DrawPanel(lua_State *L)
 
 static int T_DrawCameraBox(lua_State *L)
 {
-	Command c = *Add(L, C_CAMERA);
+	Command c = New(L, C_CAMERA);
 	Place(&c, Int(L, 2), Int(L, 3), Int(L, 4), Int(L, 5));
 	c.n = max(1, Px(1));
 	c.color = ToColor(L, 6, luaL_optnumber(L, 6, 0xFFFFFF));
@@ -736,7 +729,7 @@ static int T_DrawCameraBox(lua_State *L)
 
 static int AddArea(lua_State *L, int kind, int first, int button, const char *name)
 {
-	Command c = *Add(L, C_AREA);
+	Command c = New(L, C_AREA);
 	c.area = (unsigned char)kind;
 	Place(&c, Int(L, first), Int(L, first + 1), Int(L, first + 2), Int(L, first + 3));
 	c.n = button;

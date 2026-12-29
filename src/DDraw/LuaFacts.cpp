@@ -19,9 +19,7 @@
 #include "CobInterpreter.h"
 #include "LuaUnits.h"
 #include "EconomyPanels.h"
-#if EXTRA_WEAPONS_ENABLE
 #include "ExtraWeapons.h"
-#endif
 
 extern PALETTEENTRY TAPalette[];
 bool TenPlayerReplay_IsFunnelPlayer(const PlayerStruct* player);     // its header takes min and max away
@@ -83,8 +81,7 @@ namespace
 int LuaFacts::Players(LcPlayer* out, int most, int viewed, bool screen)
 {
 	const TAdynmemStruct* ta = Main();
-	bool all = false;
-	all = screen && EconomyPanels::Observing();
+	const bool all = screen && EconomyPanels::Observing();
 	if (viewed < 0 || viewed > 9)
 		viewed = (unsigned char)ta->LOS_Sight_PlayerID % 10;
 	int n = 0;
@@ -316,16 +313,11 @@ void LuaFacts::Place(const UnitStruct* unit, double xyz[3], double* heading, dou
 	xyz[0] = (unit->XPos << 16 | unit->XPos__) / 65536.0;
 	xyz[1] = (unit->ZPos << 16 | unit->ZPos__) / 65536.0;       // the height
 	xyz[2] = (unit->YPos << 16 | unit->YPos__) / 65536.0;
-	const UnitStruct* goes = unit;
-	bool counted = false;
-	if (unit->TransporterUnit_p && !LuaUnits::HostOf(unit))
-		goes = unit->TransporterUnit_p;
-	counted = LuaUnits::HostOf(goes) != NULL;
+	const UnitStruct* goes = unit->TransporterUnit_p && !LuaUnits::HostOf(unit) ? unit->TransporterUnit_p : unit;
+	const bool counted = LuaUnits::HostOf(goes) != NULL;
 	for (int i = 0; velocity && i < 3; i++)
 	{
-		int tick = goes->Mover && !counted ? goes->Mover->Velocity[i] : 0;
-		if (counted)
-			tick = LuaUnits::Step(goes, i);
+		const int tick = counted ? LuaUnits::Step(goes, i) : goes->Mover ? goes->Mover->Velocity[i] : 0;
 		velocity[i] = tick / 65536.0 * 30;
 	}
 	// 0 towards +z and 90 towards +x, as unit:AngleTo counts: the engine's word is half a turn on from
@@ -342,6 +334,21 @@ int LuaFacts::LayerOf(const UnitStruct* unit)
 	if (unit->TransporterUnit_p)
 		return LC_LAYER_CARRIED;
 	return (unit->UnitSelected & UnitLayer_Mask) == UnitLayer_Air ? LC_LAYER_AIR : LC_LAYER_GROUND;
+}
+
+bool LuaFacts::OnMap(const double xz[2])
+{
+	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	return xz[0] >= 0 && xz[1] >= 0 && xz[0] < ta->FeatureMapSizeX * 16.0 && xz[1] < ta->FeatureMapSizeY * 16.0;
+}
+
+void LuaFacts::PointOf(const double xz[2], int out[3])
+{
+	out[0] = (int)(xz[0] * 65536.0);
+	out[2] = (int)(xz[1] * 65536.0);
+	out[1] = 0;
+	const int ground = GetPosHeight(reinterpret_cast<Position_Dword*>(out));
+	out[1] = (ground > 0 ? ground : 0) << 16;
 }
 
 // The unit its order is about: a transport's passenger while the engine asks where to carry it
@@ -364,15 +371,20 @@ UnitStruct* LuaFacts::NextCarried(const UnitStruct* carrier, const UnitStruct* c
 	return next && next >= ta->BeginUnitsArray_p && next < ta->BeginUnitsArray_p + ta->UnitArraySlots && next->TransporterUnit_p == carrier ? next : NULL;
 }
 
+const COBHandle* LuaFacts::HandleOf(int action)
+{
+	const COBHandle* begin = COBSciptHandler_Begin ? *COBSciptHandler_Begin : NULL;
+	const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
+	return begin && action >= 0 && action < end - begin ? begin + action : NULL;
+}
+
 int LuaFacts::OrderOf(const UnitStruct* unit, LcOrder* out)
 {
 	const UnitOrdersStruct* order = unit ? unit->UnitOrders : NULL;
-	const COBHandle* begin = COBSciptHandler_Begin ? *COBSciptHandler_Begin : NULL;
-	const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
-	if (!order || !begin || end <= begin || order->COBHandler_index >= end - begin)
+	const COBHandle* handle = order ? HandleOf(order->COBHandler_index) : NULL;
+	if (!handle)
 		return 0;
-	const char* name = begin[order->COBHandler_index].displayName;
-	strncpy_s(out->kind, name ? name : "", _TRUNCATE);
+	strncpy_s(out->kind, handle->displayName ? handle->displayName : "", _TRUNCATE);
 	out->unit = AboutOf(unit);
 	out->x = (order->Pos.X << 16 | order->Pos.x_) / 65536.0;
 	out->y = (order->Pos.Z << 16 | order->Pos.z_) / 65536.0;
@@ -417,11 +429,7 @@ const WeaponStruct* LuaFacts::TypeWeapon(const UnitStruct* unit, int i)
 // Slot `i` of the unit, from 0; null past the unit's last.
 UnitWeaponSlot* LuaFacts::SlotAt(UnitStruct* unit, int i)
 {
-#if EXTRA_WEAPONS_ENABLE
-	if (ExtraWeapons::Installed())
-		return ExtraWeapons::Slot(unit, i);
-#endif
-	return unit && i >= 0 && i < 3 ? &unit->WeaponSlots[i] : NULL;
+	return unit ? ExtraWeapons::Slot(unit, i) : NULL;
 }
 
 // The slot's weapon; null for an empty slot, which holds the engine's empty weapon type, the one of
@@ -498,23 +506,29 @@ static const unsigned* CategoryMask(const char* name, unsigned* types)
 	const Entry* end = *reinterpret_cast<const Entry* const*>(0x51E6B8);
 	const unsigned char* push = reinterpret_cast<const unsigned char*>(0x488CC2);
 	const unsigned bytes = push[0] == 0x68 ? *reinterpret_cast<const uint32_t*>(push + 1) : 0x40;
-	static const Entry* last;                       // where the name before was: a filter asks for one again and again
 	if (!at || end < at || (size_t)(end - at) > 4096)
 		return NULL;
-	const auto is = [name](const Entry* e) { return e->name && e->mask && !_stricmp(e->name, name); };
-	if (!(last >= at && last < end && is(last)))
-		for (last = at; last < end && !is(last); last++)
-			;
 	*types = bytes * 8;
-	return last < end ? reinterpret_cast<const unsigned*>(last->mask) : NULL;
+	while (at < end)                                // the halves, as 0x488C50 does
+	{
+		const Entry* half = at + (end - at) / 2;
+		const int off = half->name ? _stricmp(half->name, name) : 0;
+		if (!off)
+			return half->name ? reinterpret_cast<const unsigned*>(half->mask) : NULL;
+		if (off < 0)
+			at = half + 1;
+		else
+			end = half;
+	}
+	return NULL;
 }
 
 // What a player's units are to another player: an ally is one the first counts as one, as its
 // units' own fire goes by.
-static int OwnerBit(int mine, int theirs)
+int LuaFacts::OwnerBit(int mine, int theirs)
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-	if (theirs >= 10)
+	if (mine >= 10 || theirs >= 10)
 		return 0;
 	return mine == theirs ? LC_OWNER_ME : ta->Players[mine].AllyFlagAry[(BYTE)ta->Players[theirs].PlayerAryIndex] ? LC_OWNER_ALLY : LC_OWNER_ENEMY;
 }
@@ -642,8 +656,6 @@ void* LuaFacts::ReadArchived(const char* path, unsigned* size)
 	return data;
 }
 
-// The archives' own directories, as the engine holds them (docs/engine-map/process.md, the directory
-// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too.
 bool LuaFacts::InArchives(const char* path)
 {
 	OPENTAFILE* file = OpenInArchives(path);
@@ -652,6 +664,8 @@ bool LuaFacts::InArchives(const char* path)
 	return file != NULL;
 }
 
+// The archives' own directories, as the engine holds them (docs/engine-map/process.md, the directory
+// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too.
 void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const char* path, int depth))
 {
 	const TAProgramStruct* program = *TAProgramStruct_PtrPtr;
