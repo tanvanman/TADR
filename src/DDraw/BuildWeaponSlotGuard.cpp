@@ -44,7 +44,7 @@ namespace
 	const BYTE  kFix1ExpectedBytes[6] = { 0x55, 0xE8, 0xF7, 0xEC, 0x06, 0x00 };
 
 	// Offsets into WeaponStruct. Not named fields in tamem.h (they fall inside its
-	// filler arrays -- +0xE4 is the first two bytes of `data6[0x26]`) -- ReloadBars.cpp
+	// filler arrays -- +0xE4 is `data6a`) -- ReloadBars.cpp
 	// already reads both under these exact names for its own, unrelated draw feature;
 	// matched here rather than re-guessed.
 	const size_t kWeaponReloadTimeOffset = 0xE4u;  // WORD: (int)(reloadtime*30), 0x42E561

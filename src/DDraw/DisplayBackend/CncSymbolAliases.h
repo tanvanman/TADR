@@ -1,0 +1,20 @@
+#pragma once
+#include "../config.h"
+// Isolate embedded provider entry points from the TDraw exports.
+#define DllMain TDrawCnc_DllMain
+#define AcquireDDThreadLock TDrawCnc_AcquireDDThreadLock
+#define CompleteCreateSysmemSurface TDrawCnc_CompleteCreateSysmemSurface
+#define D3DParseUnknownCommand TDrawCnc_D3DParseUnknownCommand
+#define DDInternalLock TDrawCnc_DDInternalLock
+#define DDInternalUnlock TDrawCnc_DDInternalUnlock
+#define DirectDrawCreate TDrawCnc_DirectDrawCreate
+#define DirectDrawCreateClipper TDrawCnc_DirectDrawCreateClipper
+#define DirectDrawCreateEx TDrawCnc_DirectDrawCreateEx
+#define DirectDrawEnumerateA TDrawCnc_DirectDrawEnumerateA
+#define DirectDrawEnumerateExA TDrawCnc_DirectDrawEnumerateExA
+#define DirectDrawEnumerateExW TDrawCnc_DirectDrawEnumerateExW
+#define DirectDrawEnumerateW TDrawCnc_DirectDrawEnumerateW
+#define ReleaseDDThreadLock TDrawCnc_ReleaseDDThreadLock
+#define DDIsWindowed TDrawCnc_DDIsWindowed
+#define DDGetProcAddress TDrawCnc_DDGetProcAddress
+#define DDEnableZoom TDrawCnc_DDEnableZoom

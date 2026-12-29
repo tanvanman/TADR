@@ -105,15 +105,14 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <DebugInformationFormat>EditAndContinue</DebugInformationFormat>
       <CallingConvention>StdCall</CallingConvention>
-      <AdditionalIncludeDirectories>
-      </AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>Vulkan\inc;Vulkan\shaders;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ResourceCompile>
       <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions);$(TDRAW_CONFIG)</PreprocessorDefinitions>
       <Culture>0x041d</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(ProjectDir)Debug\owned-backend\tdraw-display-core.lib;imm32.lib;avifil32.lib;winmm.lib;winspool.lib;comdlg32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>.\Debug/tdraw.dll</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ModuleDefinitionFile>.\ddraw.def</ModuleDefinitionFile>
@@ -187,15 +186,14 @@ echo ====== POST-BUILD EVENT FINISHED ======</Command>
       <WarningLevel>Level3</WarningLevel>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <CallingConvention>StdCall</CallingConvention>
-      <AdditionalIncludeDirectories>
-      </AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>Vulkan\inc;Vulkan\shaders;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ResourceCompile>
       <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions);$(TDRAW_CONFIG)</PreprocessorDefinitions>
       <Culture>0x041d</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>imm32.lib;user32.lib;kernel32.lib;gdi32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(ProjectDir)Release\owned-backend\tdraw-display-core.lib;imm32.lib;user32.lib;kernel32.lib;gdi32.lib;advapi32.lib;avifil32.lib;winmm.lib;winspool.lib;comdlg32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>.\private\tdraw.dll</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ModuleDefinitionFile>.\ddraw.def</ModuleDefinitionFile>
@@ -273,13 +271,14 @@ echo ====== POST-BUILD EVENT FINISHED ======</Command>
       <WarningLevel>Level3</WarningLevel>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <CallingConvention>StdCall</CallingConvention>
+      <AdditionalIncludeDirectories>Vulkan\inc;Vulkan\shaders;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ResourceCompile>
       <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions);$(TDRAW_CONFIG)</PreprocessorDefinitions>
       <Culture>0x0409</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>imm32.lib;user32.lib;kernel32.lib;gdi32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(ProjectDir)Release\owned-backend\tdraw-display-core.lib;imm32.lib;user32.lib;kernel32.lib;gdi32.lib;advapi32.lib;avifil32.lib;winmm.lib;winspool.lib;comdlg32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>.\Public\tdraw.dll</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ModuleDefinitionFile>.\tdraw.def</ModuleDefinitionFile>
@@ -316,6 +315,20 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <Exec Command="call ..\3rdparty\luajit\build.bat" />
   </Target>
   <ItemGroup>
+    <ClCompile Include="UnitPose.cpp" />
+    <ClCompile Include="GpuModels.cpp" />
+    <ClCompile Include="ModelCapture.cpp" />
+    <ClCompile Include="ModelRenderer.cpp" />
+    <ClCompile Include="HardwareFrameBridge.cpp" />
+    <ClCompile Include="FastParticles.cpp" />
+    <ClCompile Include="FastProjectiles.cpp" />
+    <ClCompile Include="DisplayBackend\OwnedBackend.cpp" />
+    <ClCompile Include="Vulkan\IndexedBase.cpp" />
+    <ClCompile Include="Vulkan\OverlayPass.cpp" />
+    <ClCompile Include="Vulkan\ModelTile.cpp" />
+    <ClCompile Include="Vulkan\Swapchain.cpp" />
+    <ClCompile Include="Vulkan\WorldRenderer.cpp" />
+    <ClCompile Include="Vulkan\LiveDevice.cpp" />
     <ClCompile Include="EconomyPanels.cpp" />
     <ClCompile Include="AutoTeam.cpp" />
     <ClCompile Include="BattleroomCommands.cpp" />
@@ -341,16 +354,42 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="HealthBarColors.cpp" />
     <ClCompile Include="NanoframeNoLos.cpp" />
     <ClCompile Include="BallisticDivZeroGuard.cpp" />
+    <ClCompile Include="UnitMessageGuard.cpp" />
     <ClCompile Include="GuardStandingOrders.cpp" />
     <ClCompile Include="CobStatics.cpp" />
+    <ClCompile Include="MapGuard.cpp" />
+    <ClCompile Include="FeatureGuard.cpp" />
+    <ClCompile Include="AiProfileGuard.cpp" />
+    <ClCompile Include="MissionGuard.cpp" />
+    <ClCompile Include="GuiGuard.cpp" />
+    <ClCompile Include="DataGuard.cpp" />
+    <ClCompile Include="TranslationGuard.cpp" />
+    <ClCompile Include="PathGuard.cpp" />
+    <ClCompile Include="SoundGuard.cpp" />
+    <ClCompile Include="FontGuard.cpp" />
+    <ClCompile Include="ListGuard.cpp" />
+    <ClCompile Include="PaletteGuard.cpp" />
+    <ClCompile Include="ModelGuard.cpp" />
+    <ClCompile Include="PictureGuard.cpp" />
+    <ClCompile Include="ArchiveGuard.cpp" />
+    <ClCompile Include="SpriteGuard.cpp" />
+    <ClCompile Include="SitePatches.cpp" />
+    <ClCompile Include="UnitGuard.cpp" />
+    <ClCompile Include="WeaponGuard.cpp" />
+    <ClCompile Include="TdfGuard.cpp" />
     <ClCompile Include="TntGuard.cpp" />
+    <ClCompile Include="PlayerInfoGuard.cpp" />
     <ClCompile Include="StaleAttackerGuard.cpp" />
+    <ClCompile Include="NetTransportGuard.cpp" />
+    <ClCompile Include="test\NetFuzz.cpp" />
     <ClCompile Include="SavedGameLoad.cpp" />
     <ClCompile Include="CommanderInitialSync.cpp" />
+    <ClCompile Include="UnitStateGuard.cpp" />
     <ClCompile Include="VtolPickupContentionFix.cpp" />
     <ClCompile Include="TransportQueueCapacity.cpp" />
     <ClCompile Include="LoadedVtolStopFix.cpp" />
     <ClCompile Include="TransportUnloadOrientationFix.cpp" />
+    <ClCompile Include="FactoryPadFacing.cpp" />
     <ClCompile Include="MultiTransportOrders.cpp" />
     <ClCompile Include="FactoryControl.cpp" />
     <ClCompile Include="UnitStatusCounters.cpp" />
@@ -459,6 +498,57 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="Widgets\TextField.cpp" />
     <ClCompile Include="Widgets\VirtualKeyField.cpp" />
     <ClCompile Include="Widgets\Widget.cpp" />
+    <ClInclude Include="UnitPose.h" />
+    <ClInclude Include="GpuModels.h" />
+    <ClInclude Include="ModelSolidTessellation.inl" />
+    <ClInclude Include="GpuCaptureBytes.inl" />
+    <ClInclude Include="ModelAssetCache.inl" />
+    <ClInclude Include="GpuBoundsCache.inl" />
+    <ClInclude Include="GpuInstanceBatch.inl" />
+    <ClInclude Include="GpuRecoveryGeometry.inl" />
+    <ClInclude Include="ModelFrameArchive.inl" />
+    <ClInclude Include="ModelCapture.h" />
+    <ClInclude Include="ModelOwnershipMask.inl" />
+    <ClInclude Include="ModelRenderer.h" />
+    <ClInclude Include="ModelReplayState.h" />
+    <ClInclude Include="ModelOptions.h" />
+    <ClInclude Include="NativeModelDispatch.h" />
+    <ClInclude Include="HardwareFrameBridge.h" />
+    <ClInclude Include="ModelGlCore.h" />
+    <ClInclude Include="PostSimulationScene.h" />
+    <ClInclude Include="NativeStockDraws.h" />
+    <ClInclude Include="NativeOverlaySurface.h" />
+    <ClInclude Include="NativeDrawGate.h" />
+    <ClInclude Include="NativeGafDispatch.h" />
+    <ClInclude Include="NativeShadowCut.h" />
+    <ClInclude Include="NativeShadowPolicy.h" />
+    <ClInclude Include="NativeSolidPolygon.h" />
+    <ClInclude Include="NativeSolidRectDispatch.h" />
+    <ClInclude Include="NativeUnitOwnership.h" />
+    <ClInclude Include="OrderedBattleEffects.h" />
+    <ClInclude Include="StockPolygonBounds.h" />
+    <ClInclude Include="VisualMotion.h" />
+    <ClInclude Include="CpuWorldSprites.inl" />
+    <ClInclude Include="ModelAirOrder.inl" />
+    <ClInclude Include="ModelContextLifecycle.inl" />
+    <ClInclude Include="ModelCoverageBits.inl" />
+    <ClInclude Include="NativeWorldPlan.inl" />
+    <ClInclude Include="RecoveryCopySpans.inl" />
+    <ClInclude Include="SpriteBlendPalette.inl" />
+    <ClInclude Include="WorldBaseCache.inl" />
+    <ClInclude Include="FastParticles.h" />
+    <ClInclude Include="FastProjectiles.h" />
+    <ClInclude Include="DisplayBackend\FrontendWinApi.h" />
+    <ClInclude Include="DisplayBackend\OwnedBackend.h" />
+    <ClInclude Include="DisplayBackend\OwnedPresent.h" />
+    <ClInclude Include="DisplayBackend\OwnedSettings.h" />
+    <ClInclude Include="Vulkan\IndexedBase.h" />
+    <ClInclude Include="Vulkan\LiveDevice.h" />
+    <ClInclude Include="Vulkan\ModelTile.h" />
+    <ClInclude Include="Vulkan\ModelTileInput.h" />
+    <ClInclude Include="Vulkan\OverlayPass.h" />
+    <ClInclude Include="Vulkan\Swapchain.h" />
+    <ClInclude Include="Vulkan\WorldRenderer.h" />
     <ClInclude Include="AutoTeam.h" />
     <ClInclude Include="BattleroomCommands.h" />
     <ClInclude Include="ChallengeResponse.h" />
@@ -469,22 +559,67 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="DialogBase.h" />
     <ClInclude Include="ShadingFix.h" />
     <ClInclude Include="PacketChatRouter.h" />
+    <ClInclude Include="PeerMessageChecks.h" />
     <ClInclude Include="ReloadBars.h" />
     <ClInclude Include="HealthBarColors.h" />
     <ClInclude Include="NanoframeNoLos.h" />
     <ClInclude Include="BallisticDivZeroGuard.h" />
+    <ClInclude Include="UnitMessage.h" />
+    <ClInclude Include="UnitMessageGuard.h" />
     <ClInclude Include="GuardStandingOrders.h" />
     <ClInclude Include="CobStatics.h" />
+    <ClInclude Include="MapGuard.h" />
+    <ClInclude Include="FeatureGuard.h" />
+    <ClInclude Include="AiProfileGuard.h" />
+    <ClInclude Include="MissionGuard.h" />
+    <ClInclude Include="GuiGuard.h" />
+    <ClInclude Include="DataGuard.h" />
+    <ClInclude Include="TranslationGuard.h" />
+    <ClInclude Include="WordWrap.h" />
+    <ClInclude Include="PathGuard.h" />
+    <ClInclude Include="SoundGuard.h" />
+    <ClInclude Include="WavFile.h" />
+    <ClInclude Include="FontGuard.h" />
+    <ClInclude Include="FntFile.h" />
+    <ClInclude Include="ListGuard.h" />
+    <ClInclude Include="ListFile.h" />
+    <ClInclude Include="PaletteGuard.h" />
+    <ClInclude Include="PaletteFile.h" />
+    <ClInclude Include="ModelFile.h" />
+    <ClInclude Include="ModelGuard.h" />
+    <ClInclude Include="PcxFile.h" />
+    <ClInclude Include="PictureGuard.h" />
+    <ClInclude Include="ArchiveGuard.h" />
+    <ClInclude Include="HpiFile.h" />
+    <ClInclude Include="SpriteGuard.h" />
+    <ClInclude Include="GafFile.h" />
+    <ClInclude Include="EngineFiles.h" />
+    <ClInclude Include="LeBytes.h" />
+    <ClInclude Include="ByteClaims.h" />
+    <ClInclude Include="TellOnce.h" />
+    <ClInclude Include="SitePatches.h" />
+    <ClInclude Include="UnitGuard.h" />
+    <ClInclude Include="WeaponGuard.h" />
+    <ClInclude Include="TdfGuard.h" />
+    <ClInclude Include="OtaFile.h" />
+    <ClInclude Include="TdfParse.h" />
     <ClInclude Include="TntFile.h" />
     <ClInclude Include="TntGuard.h" />
+    <ClInclude Include="PlayerInfoGuard.h" />
+    <ClInclude Include="PlayerInfoRules.h" />
     <ClInclude Include="StaleAttackerGuard.h" />
+    <ClInclude Include="NetFrame.h" />
+    <ClInclude Include="NetTransportGuard.h" />
     <ClInclude Include="SavedGameLoad.h" />
     <ClInclude Include="CommanderInitialSync.h" />
     <ClInclude Include="CommanderInitialSyncLogic.h" />
+    <ClInclude Include="UnitStateGuard.h" />
+    <ClInclude Include="UnitStateMessage.h" />
     <ClInclude Include="VtolPickupContentionFix.h" />
     <ClInclude Include="TransportQueueCapacity.h" />
     <ClInclude Include="LoadedVtolStopFix.h" />
     <ClInclude Include="TransportUnloadOrientationFix.h" />
+    <ClInclude Include="FactoryPadFacing.h" />
     <ClInclude Include="MultiTransportOrders.h" />
     <ClInclude Include="MultiTransportOrdersCore.h" />
     <ClInclude Include="FactoryControl.h" />
@@ -531,6 +666,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="StockCode.h" />
     <ClInclude Include="Pathfinder.h" />
     <ClInclude Include="PathSearch.h" />
+    <ClInclude Include="PathWeight.h" />
     <ClInclude Include="GridClaimTieBreak.h" />
     <ClInclude Include="SharePercent.h" />
     <ClInclude Include="GroundToAirGuard.h" />
@@ -704,7 +840,6 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="Widgets\Widget.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="BMP.h" />
     <ClInclude Include="bookmarks.h" />
     <ClInclude Include="cgraphic.h" />
     <ClInclude Include="changequeue.h" />
@@ -815,6 +950,13 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     </ResourceCompile>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="BuildOwnedDisplayCore" BeforeTargets="Link">
+    <PropertyGroup>
+      <_OwnedCoreConfig Condition="'$(Configuration)'=='Debug'">Debug</_OwnedCoreConfig>
+      <_OwnedCoreConfig Condition="'$(Configuration)'!='Debug'">Release</_OwnedCoreConfig>
+    </PropertyGroup>
+    <MSBuild Projects="$(ProjectDir)DisplayBackend\CncCore.vcxproj" Targets="Build" Properties="Configuration=$(_OwnedCoreConfig);Platform=Win32;TDRAW_CONFIG=$(TDRAW_CONFIG)" />
+  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

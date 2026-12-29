@@ -45,6 +45,7 @@ Exit status: 0 when every case and check passed, 1 when one failed, 2 when the r
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -74,13 +75,15 @@ MORE_WEAPONS = "EXTRA_WEAPONS_ENABLE"       # on beside it, but with --three: a 
 GAME_TICK = "*0x511DE8+0x38A47:4"        # TAdynmemStruct::GameTime
 TRACE_FILE = "abtrace.txt"
 SAVE = "abtest"                          # the saved game's name
-MADE = r"z[aknr]\d\d+[clp-s]?(\.(fbi|cob|lua|tdf)|\d\.(gui|gaf))|zchecklib\.lua|zninclude\.lua"      # the files this test writes into a game folder
+MADE = r"armcom\.lua|z[aknr]\d\d+[clp-s]?(\.(fbi|cob|lua|tdf)|\d\.(gui|gaf))|zchecklib\.lua|zninclude\.lua"      # the files this test writes into a game folder
 PAUSED = "*0x511DE8+0x38A51:1"           # IsGamePaused
 INTERFACE = "*0x511DE8+0x37EFA:1"        # the Interface Type; at 1 the right button gives the order under the pointer
 UNITS = "*0x511DE8+0x14357:4"            # the units, one after the other: BeginUnitsArray_p, and in each its
 UNIT_SIZE, UNIT_CARRIER, UNIT_STATE, UNIT_SELECTED = 0x118, 0x86, 0x110, 0x10     # TransporterUnit_p, and UnitSelected's bit
 MAPS = ("Red River", "Moon Quartet")     # land and sea; land alone (both The Core Contingency's)
 NEAR_PLANT = 400                         # map pixels: a plant's unit is first seen within this of it
+SHORE = 352                              # map pixels from the water where the unit that crosses a shore starts to dry land (checks/formshore.lua)
+OPEN = 800                               # how far east of the unit that patrols at sea the water goes on (checks/forms.lua)
 SECOND_ACT = 300                         # game ticks after the units are made: the second orders, all in one pause
 LAST_ACT = 600                           # and the last ones, in another
 ORDER_BUTTONS, ATTACK_LIT = "*0x511DE8+0x37EC1:1", 2     # which order buttons the selection lights (docs/engine-map/ui.md)
@@ -165,12 +168,12 @@ def roster(name) -> list:
     return json.loads(cli("roster", name, "--json"))["units"]
 
 
-def start_game(name, map_name, dll):
+def start_game(name, map_name, dll, mapping="mapped", los="permanent"):
     """The skirmish these tests are played in, its toggles set, with the DLL."""
     cli("launch", name, "--headless", "--res", "1024x768", "--map", map_name, "--speed", "10", "--dll", dll,
         "--player", "0:1:0:0", "--player", "1:2:1:1")
     # The computer's commander walks where it likes, now and then into a test, and dies there.
-    cli("skirmish", name, "--mapping", "mapped", "--los", "permanent", "--commander", "continues")
+    cli("skirmish", name, "--mapping", mapping, "--los", los, "--commander", "continues")
 
 
 def dll_of(copy: Path, mod) -> Path:
@@ -389,7 +392,8 @@ class Ground:
         self.rows = [good[y * self.w:(y + 1) * self.w] for y in range(self.h)]
         deep = bytes(height <= sea - DEEP and a == 0xFF and b == 0xFF for height, a, b in zip(heights, feature_low, feature_high))
         self.sea_rows = [deep[y * self.w:(y + 1) * self.w] for y in range(self.h)]
-        self.heights, self.level, self.bumps = heights, level, None
+        self.heights, self.level, self.bumps, self.sea = heights, level, None, sea
+        self.bare = bytes(a == 0xFF and b == 0xFF for a, b in zip(feature_low, feature_high))
 
     def plain(self, x, y) -> bool:
         """Whether the land around the spot is all of one height, as far as an aircraft that flies from it
@@ -452,12 +456,26 @@ class Layout:
                 if self.ground.flat(x - 40, y - 40, x + 40, y + 40) and self._clear(x, y, CLEAR):
                     yield x, y
 
-    def _sea(self):
+    def _sea(self, east=256):
         """Spots in deep water with room to sail to where "move" sends a unit, each clear of the next."""
         for y in range(160, self.ground.h * 16, ROOM):
             for x in range(160, self.ground.w * 16, ROOM):
-                if self.ground.deep(x - 96, y - 96, x + 256, y + 160) and self._clear(x, y, CLEAR):
+                if self.ground.deep(x - 96, y - 96, x + east, y + 160) and self._clear(x, y, CLEAR):
                     yield x, y
+
+    def _shore(self):
+        """A spot in deep water with a bare, gentle way to dry land straight beside it, SHORE away."""
+        g, sea = self.ground, self.ground.sea
+        height = lambda x, y: g.heights[y * g.w + x] if 8 <= x < g.w - 8 and 8 <= y < g.h - 8 and g.bare[y * g.w + x] else None
+        for y in range(16, g.h - 16, 4):
+            for x in range(16, g.w - 16, 4):
+                if not g.deep(x * 16 - 64, y * 16 - 64, x * 16 + 64, y * 16 + 64) or not self._clear(x * 16, y * 16, CLEAR):
+                    continue
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    lanes = [[height(x + dx * n + dy * side, y + dy * n + dx * side) for n in range(SHORE // 16 + 4)] for side in range(-3, 4)]
+                    if all(None not in lane and all(-2 <= b - a <= 9 for a, b in zip(lane, lane[1:])) and min(lane[-7:]) > sea + 1 for lane in lanes):
+                        return x * 16, y * 16
+        return None
 
     def _busy(self, reach, plain=False):
         mine = self.apart(reach)
@@ -476,9 +494,21 @@ class Layout:
         """A spot for each (stimulus, reach, sea) of the list, in its order: [(x, y)]. The units that
         stand alone are placed first and the long reaches before the short, which packs best."""
         spots = [None] * len(wanted)
+        shore = self._shore() if any(stimulus == "shore" for stimulus, _, _ in wanted) else None
+        open_sea = next((spot for spot in self._sea(OPEN) if not shore or math.dist(spot, shore) > 3 * ROOM), None) if ("room", True) in [(w[0], w[2]) for w in wanted] else None
+        apart = lambda x, y: ((not shore or math.dist((x, y), shore) > 2 * ROOM) and
+                              (not open_sea or not (-ROOM < x - open_sea[0] < OPEN + ROOM and abs(y - open_sea[1]) < ROOM)))
         for i, (stimulus, _, sea) in enumerate(wanted):
-            if sea:
-                spots[i] = next(self.sea, None)
+            if stimulus == "room" and sea:
+                spots[i] = open_sea
+                if not open_sea:
+                    die("the map has no wide water for the unit that patrols at sea")
+            elif stimulus == "shore":
+                spots[i] = shore
+                if not shore:
+                    die("the map has no gentle shore for the unit that crosses one")
+            elif sea:
+                spots[i] = next((spot for spot in self.sea if apart(*spot)), None)
                 if not spots[i]:
                     die("the map has no more deep water for the units of the sea")
             elif stimulus in (None, "hurt"):
@@ -589,6 +619,26 @@ def second_act(name, acts, where) -> list:
                 if lit != (then[0] == "armed"):
                     wrong.append(f"{unit_type}: its Attack button is {'lit' if lit else 'grey'} while it is {then[0]}")
                 cli("order", name, "--unit", me["engine_index"], "--expect", unit_type, "attack", "pos", x + 200, y, check=False)
+            elif then[0] == "untouched":        # the mouse takes no unit of the type, on the unit or beside it
+                cli("eye", name, max(0, x - 500), max(0, y - 400))
+                time.sleep(0.3)
+                first = peek(name, UNITS)[1]
+                seen = [u for u in roster(name) if u["type"].upper() == then[1]]
+                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                taken = lambda u: bool(peek(name, f"0x{first + UNIT_SIZE * u['engine_index'] + UNIT_STATE:X}:1")[1] & UNIT_SELECTED)
+                sx, sy = me["screen"]
+                ways = [(f"a click on it at {u['screen']}", (f"pclick:{u['screen'][0]},{u['screen'][1]}",)) for u in seen]
+                ways.append(("a box", (f"ddown:{sx - 200},{sy - 150}", f"dmove:{sx + 200},{sy + 150}", f"dup:{sx + 200},{sy + 150}")))
+                ways.append(("select-all", ("ctrl+a",)))
+                if len(seen) != 2:
+                    wrong.append(f"{unit_type}: there are {len(seen)} {then[1]}, not two")
+                for what, keys in ways:
+                    cli("keys", name, *keys)
+                    time.sleep(0.3)
+                    wrong += [f"{unit_type}: {what} selects {then[1]}" for u in seen if taken(u)]
+                    if not what.startswith("a click") and not taken(me):
+                        wrong.append(f"{unit_type}: {what} does not select the unit itself, and shows nothing")
+                cli("keys", name, f"pclick:{sx},{sy}")      # and nothing but this unit stays selected
             elif then[0] == "shoot":            # the enemy beside the unit is ordered to attack a type, such as what is on it
                 near = lambda of, px, py: min(of, key=lambda u: (u["world"][0] - px) ** 2 + (u["world"][1] - py) ** 2, default=None)
                 seen = roster(name)
@@ -695,14 +745,17 @@ def reload_steps(a, inst, types, traced_cob) -> list:
     return results
 
 
-def saved_step(a, inst, dll, lua_types, loaded) -> list:
+def saved_step(a, inst, dll, lua_types, loaded, checks) -> list:
     """Saves the running game from its menu, ends it, loads the save in a game started afresh.
     lua_types: the types whose Lua file must load again; loaded: [(check, type)], the check files
     that make their checks a second time in the loaded game (their header's `-- loaded: N`).
+    checks: every [(check, type)] of the game.
     [(name, passed, [why])]."""
     name, results = a.instance, []
     save = inst.gamedir / "SAVEGAME" / (SAVE + ".SAV")
-    alive = {u["type"].upper() for u in roster(name)}
+    form_of = {part[0]: check_type for check, check_type in checks for part in check["parts"] if part[2] == "none"}
+    there = lambda: {form_of.get(t, t) for t in (u["type"].upper() for u in roster(name))}      # a unit in another form is its script's
+    alive = there()
     cli("keys", name, "tab")
     time.sleep(0.5)
     if "SAVEGAME" not in cli("ui", name):       # a mod's Tab menu with the options one step further (Escalation's)
@@ -744,7 +797,7 @@ def saved_step(a, inst, dll, lua_types, loaded) -> list:
         if not playing:
             return results
         logged = log_lines(inst)                # the new game's: the log starts over with each launch
-        back = {u["type"].upper() for u in roster(name)}
+        back = there()
         why = [f"{t} is not in the loaded game" for t in sorted(alive - back) if t.startswith("Z")]
         results.append(("every unit of the tests is in the loaded game", not why, why))
         mine = [t for t in lua_types if t in back]
@@ -762,6 +815,88 @@ def saved_step(a, inst, dll, lua_types, loaded) -> list:
             results.append((f"in the loaded game, checks/{check['name']}.lua: {check['title']} ({len(passed)} checks)", not why, why))
     finally:
         save.unlink(missing_ok=True)
+    return results
+
+
+# The sight game's two scripts: a unit whose forms see 200 and 500 map pixels far, and a commander.
+SIGHT_TYPE, SIGHT_FORM, COMMANDER = "ZR02", "ZR03", "ARMCOM"
+SIGHT_LUA = f'''local script = Game.UnitScript{{}}
+script.forms = {{ near = {{ unit = "{SIGHT_TYPE}", seconds = 0 }}, far = {{ unit = "{SIGHT_FORM}", seconds = 0 }} }}
+function script:Create()
+	self:Sleep(5)
+	Game.Log("SIGHT first")
+	self:Sleep(20)
+	self:Become("far")
+	self:Sleep(5)
+	Game.Log("SIGHT far")
+	self:Sleep(20)
+	for _ = 1, 5 do
+		self:Become("near")
+		self:Sleep(1)
+		self:Become("far")
+		self:Sleep(1)
+	end
+	self:Become("near")
+	self:Sleep(5)
+	Game.Log("SIGHT last")
+end
+return script
+'''
+COMMANDER_LUA = f'''local script = Game.UnitScript{{}}
+script.forms = {{ other = {{ unit = "{SIGHT_TYPE}" }} }}
+function script:Create()
+	self:Sleep(2)
+	local made, why = self:Become("other")
+	Game.Log("COMMANDER form " .. tostring(made) .. " " .. tostring(why))
+	made, why = self:Become("{SIGHT_TYPE}")
+	Game.Log("COMMANDER unit " .. tostring(made) .. " " .. tostring(why))
+end
+return script
+'''
+
+
+def sight_step(a, inst, dll, ground) -> list:
+    """A short game of its own, for what needs true line of sight and a real commander.
+    [(name, passed, [why])]."""
+    name, results = a.instance, []
+    lua = inst.gamedir / "scripts" / f"{COMMANDER}.lua"
+    lua.write_text(COMMANDER_LUA, encoding="latin-1", newline="\n")
+    said = lambda what: [line for line in log_lines(inst) if what in line]
+
+    def grid():
+        """The player's sight, a byte for each 32 map pixels: 20 of them each way round the unit (PlayerStruct +0x7C)."""
+        first, wide = peek(name, "*0x511DE8+0x1BDF:4")[1], ground.w // 2
+        left, top = max(0, x // 32 - 20), max(0, y // 32 - 20)
+        rows = cli("peek", name, *(f"0x{first + wide * row + left:X}:x40" for row in range(top, top + 40))).splitlines()
+        return [re.sub(r"^\S+\s+\S+\s+", "", row) for row in rows]
+
+    def when(what):
+        deadline = time.time() + 90
+        while not said("SIGHT " + what) and time.time() < deadline:
+            time.sleep(0.1)
+        return grid()
+
+    try:
+        start_game(name, a.map, dll, "unmapped", "true")
+        stand = [tuple(u["world"]) for u in roster(name)]
+        x, y = Layout(ground, stand).place([(None, 600, False)])[0]
+        scenario = inst.dir / "abtest" / "sight.json"
+        scenario.write_text(json.dumps({"format": "ta-scenario/1", "description": "abtest: sight", "on_error": "abort",
+                                        "units": placed("s0", SIGHT_TYPE, x, y, None), "setup": {"clear_existing": False}}))
+        cli("scenario", "apply", name, scenario)
+        first, far, last = when("first"), when("far"), when("last")
+        lit = lambda rows: sum(word != "00" for row in rows for word in re.findall("..", re.sub(r"\W", "", row)))
+        why = [] if said("SIGHT last") else ["the unit's script did not run to its end"]
+        why += [] if lit(first) and lit(far) > lit(first) + 30 else [f"the other form does not see further: {lit(first)} and {lit(far)} squares"]
+        why += [] if first == last else [f"{sum(p != q for p, q in zip(first, last))} rows of the sight are not as before: {lit(first)} squares lit, then {lit(last)}"]
+        results.append(("a unit that changed its form ten times lights no more of the map than before", not why, why))
+        why = [f"never logged: {want}" for want in ("script.forms: other cannot be " + SIGHT_TYPE + ": the game knows a commander by its type", "COMMANDER form false", "COMMANDER unit false the unit is its player's commander")
+               if not said(want)]
+        why += [] if any(u["type"].upper() == COMMANDER for u in roster(name)) else ["the commander is gone"]
+        results.append(("a commander changes to no form and to no other unit", not why, why))
+    finally:
+        cli("quit", name, check=False, timeout=120)
+        lua.unlink(missing_ok=True)
     return results
 
 
@@ -858,8 +993,8 @@ def main():
         if not own or not chosen(stem):
             continue
         # Other types a check needs, such as what its unit builds on itself: `-- part: GUN ARMSTUMP gun.lua`
-        # makes one from that stock unit with checks/parts/gun.lua (`-` for the stock .cob alone, `cob:NAME`
-        # for that script of cases.parts and no Lua), and
+        # makes one from that stock unit with checks/parts/gun.lua (`-` for the stock .cob alone, `none` for
+        # no script file at all, `cob:NAME` for that script of cases.parts and no Lua), and
         # @GUN@ stands for its name in the check's text and in the parts'; @SELF@ for the check's own.
         parts = [(word, base, file, dict(pair.split("=", 1) for pair in more.split()))
                  for word, base, file, more in re.findall(r"(?m)^-- part: *(\w+) +(\w+) +(\S+)((?: +\w+=\S+)*) *$", text)]
@@ -887,13 +1022,14 @@ def main():
                                     **dict(word.split("=", 1) for word in lists.get("set", ()))},
                        "sea": head.get("sea") == "yes", "menus": head.get("menus"), "builds": lists.get("builds", ()),
                        "buttons": dict(word.split("=", 1) for word in lists.get("buttons", ())),
-                       "parts": [(names[word], base, None if file == "-" else file if file.startswith("cob:") else named((HERE / "checks" / "parts" / file).read_text(encoding="utf-8")),
+                       "parts": [(names[word], base, None if file == "-" else file if file == "none" or file.startswith("cob:") else named((HERE / "checks" / "parts" / file).read_text(encoding="utf-8")),
                                   {key: named(value) for key, value in more.items()})
                                  for word, base, file, more in parts],
                        "stimulus": head.get("stimulus"), "ticks": int(float(head.get("seconds", 10)) * 30),
                        "expect": re.findall(r"(?m)^-- expect: *(.+?) *$", text)})
     reloads = own and chosen("reload")
     saves = own and chosen("saved")
+    sight = own and chosen("sight")
     nets = own and bool(a.join) and any(map(chosen, ("network", "library", "replay")))      # the last two go by the network game's files
     if wanted and any(step in wanted for step in ("network", "library", "replay")) and not a.join:
         die("the network step needs --join <a second instance>")
@@ -902,6 +1038,8 @@ def main():
             print(f"steps  {'reload':18} on {steps_module.BASE}, {len(steps_module.STEPS)} steps")
         if saves:
             print(f"steps  {'saved':18} the game saved, and loaded in a game started afresh")
+        if sight:
+            print(f"steps  {'sight':18} a short game with true line of sight and a commander that has a script")
         if nets:
             print(f"steps  {'network':18} a game of two machines with {a.join}")
         for c in all_cases:
@@ -909,7 +1047,7 @@ def main():
         for c in checks:
             print(f"check  {c['name']:18} on {c['carrier']}{', ' + c['stimulus'] if c['stimulus'] else ''}")
         return 0
-    if not all_cases and not checks and not reloads and not nets:
+    if not all_cases and not checks and not reloads and not sight and not nets:
         die("nothing to run")
     for unit in (STURDY, WEAK, TOWER, FRAME, PASSENGER, FLYER):
         if not types.has(unit):
@@ -958,6 +1096,8 @@ def main():
                    label=check["name"], settings=check["settings"], menus=check["menus"], builds=check["builds"], buttons=check["buttons"])
         for part, base, lua, more in check["parts"]:
             cob = types.stock(f"scripts/{base}.cob")
+            if lua == "none":                   # a form of the check's unit (script.forms)
+                cob = lua = None
             if lua and lua.startswith("cob:"):
                 functions = cases_module.parts(lua[4:], types.pieces(base))
                 cob, lua = script_of(cases_module.Case(lua, functions, statics=("jam",)), types.pieces(base)).cob(), None
@@ -969,6 +1109,10 @@ def main():
         marked = program.Script(pieces)
         marked.function("Create", [], [("turn", pieces[2], "y", steps_module.COB_MARK, None)])
         types.make(steps_module.TYPE, steps_module.BASE, marked.cob(), steps_module.BROKEN_AT_START, label="reload")
+        types.make(steps_module.FORM, steps_module.BASE, None, label="reload form")
+    if sight:
+        types.make(SIGHT_TYPE, "ARMSTUMP", types.stock("scripts/ARMSTUMP.cob"), SIGHT_LUA, label="sight", settings={"SightDistance": "200"})
+        types.make(SIGHT_FORM, "ARMSTUMP", None, label="sight form", settings={"SightDistance": "500"})
     net_pairs = []
     if nets:                                    # its own types, which it packs into an archive for both machines
         every = {c.name: c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has)}
@@ -1088,11 +1232,13 @@ def main():
             logged = log_lines(inst)                # before the saved step's new game starts the log over
             if saves:
                 stepped += saved_step(a, inst, dll, [on_lua for _, _, on_lua in pairs] + [name for _, name in singles],
-                                      [(check, name) for check, name in singles if check["loaded"]])
+                                      [(check, name) for check, name in singles if check["loaded"]], singles)
         finally:
             if not a.keep:
                 cli("quit", a.instance, check=False, timeout=120)
     (out / "log.txt").write_text("\n".join(logged) + "\n")
+    if sight and not (a.keep and solo):
+        stepped += sight_step(a, inst, dll, ground)
     if nets and a.keep and solo:
         stepped.append(("the network game", False, ["not played: --keep left the first game running in the instance"]))
     elif nets:

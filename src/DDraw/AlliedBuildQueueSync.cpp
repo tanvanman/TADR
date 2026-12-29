@@ -1,3 +1,5 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "AlliedBuildQueueSync.h"
 #if ALLIED_BUILD_QUEUE_ENABLE
 #include "ChatHijackIds.h"
@@ -66,7 +68,7 @@ namespace
 	}
 	bool WantsQueues()
 	{
-		return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0
+		return (DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0
 			&& (!LocalShare || !LocalShare->Dialog
 				|| reinterpret_cast<Dialog*>(LocalShare->Dialog)->GetShowAlliedBuildQueuesEnabled());
 	}

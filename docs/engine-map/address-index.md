@@ -16,12 +16,12 @@
 | [`0x450000`](index/45.md) | [render](render.md), [network](network.md), [ui](ui.md) |
 | [`0x460000`](index/46.md) | [recorder](recorder.md), [ui](ui.md), [render](render.md) |
 | [`0x470000`](index/47.md) | [weapons](weapons.md), [map](map.md), [orders](orders.md) |
-| [`0x480000`](index/48.md) | [map](map.md), [recorder](recorder.md), [units](units.md) |
+| [`0x480000`](index/48.md) | [map](map.md), [units](units.md), [recorder](recorder.md) |
 | [`0x490000`](index/49.md) | [weapons](weapons.md), [recorder](recorder.md), [input](input.md) |
 | [`0x4A0000`](index/4A.md) | [ui](ui.md), [orders](orders.md), [sim](sim.md) |
 | [`0x4B0000`](index/4B.md) | [cob](cob.md), [ui](ui.md), [render](render.md) |
 | [`0x4C0000`](index/4C.md) | [ui](ui.md), [render](render.md), [input](input.md) |
-| [`0x4D0000`](index/4D.md) | [memory](memory.md), [process](process.md), [network](network.md) |
+| [`0x4D0000`](index/4D.md) | [process](process.md), [memory](memory.md), [network](network.md) |
 | [`0x4E0000`](index/4E.md) | [process](process.md), [weapons](weapons.md), [recorder](recorder.md) |
 | [`0x4F0000`](index/4F.md) | [process](process.md), [cob](cob.md), [orders](orders.md) |
 | [`0x500000`](index/50.md) | [ui](ui.md), [process](process.md), [cob](cob.md) |
@@ -60,6 +60,7 @@ The best explained ones: these are named in a heading.
 | `0x424C00` | [A saved game's features on the map's border — `0x4833B0` before `0x424C00`, wrapped at `0x43265A` [DISASSEMBLED + MEASURED 2026-09-25]](map.md#a-saved-games-features-on-the-maps-border--0x4833b0-before-0x424c00-wrapped-at-0x43265a-disassembled--measured-2026-09-25) |
 | `0x4250C0` | [A saved feature's state and the wreck record its cell names — `0x4250C0`, `0x425185` [DISASSEMBLED + MEASURED 2026-09-25]](map.md#a-saved-features-state-and-the-wreck-record-its-cell-names--0x4250c0-0x425185-disassembled--measured-2026-09-25) |
 | `0x425185` | [A saved feature's state and the wreck record its cell names — `0x4250C0`, `0x425185` [DISASSEMBLED + MEASURED 2026-09-25]](map.md#a-saved-features-state-and-the-wreck-record-its-cell-names--0x4250c0-0x425185-disassembled--measured-2026-09-25) |
+| `0x429330` | [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](ui.md#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330) |
 | `0x429660` | [The map file — `LoadTNTFile 0x429660`, and on Vulkan the tiles it no longer hands over [DISASSEMBLED 2026-12-03]](map.md#the-map-file--loadtntfile-0x429660-and-on-vulkan-the-tiles-it-no-longer-hands-over-disassembled-2026-12-03) |
 | `0x42A816` | [Lua unit scripts between machines — `0x42A816`, the `0x10` start, chat message `0x05`](cob.md#lua-unit-scripts-between-machines--0x42a816-the-0x10-start-chat-message-0x05) |
 | `0x42BEAF` | [A builder's build list, `TEMP UTYPE LIST` — `0x42DA58`, `0x42DAC7`, `0x42BEAF..0x42BED3` [DISASSEMBLED + MEASURED 2026-09-24]](units.md#a-builders-build-list-temp-utype-list--0x42da58-0x42dac7-0x42beaf0x42bed3-disassembled--measured-2026-09-24) |
@@ -111,6 +112,8 @@ The best explained ones: these are named in a heading.
 | `0x446020` | [`0x446020` — the "reject this player?" dialog's handler](tadr-sites.md#0x446020--the-reject-this-player-dialogs-handler) |
 | `0x4464D0` | [`0x4464D0` — the handler of `CONTROL.GUI`](tadr-sites.md#0x4464d0--the-handler-of-controlgui) |
 | `0x4469C0` | [`0x4469C0` — next player on the same team](tadr-sites.md#0x4469c0--next-player-on-the-same-team) |
+| `0x44B140` | [The lists of unit limits: `0x44B3C0`, `0x44B140`](ui.md#the-lists-of-unit-limits-0x44b3c0-0x44b140) |
+| `0x44B3C0` | [The lists of unit limits: `0x44B3C0`, `0x44B140`](ui.md#the-lists-of-unit-limits-0x44b3c0-0x44b140) |
 | `0x44E6C0` | [`0x44E6C0` — set an aircraft's cruise altitude](tadr-sites.md#0x44e6c0--set-an-aircrafts-cruise-altitude) |
 | `0x45544D` | [A weapon's ID, and the messages that carry it — `0x42E440`, `0x49D270`, `0x45544D`, `0x42454B` [DISASSEMBLED + MEASURED 2026-09-24]](weapons.md#a-weapons-id-and-the-messages-that-carry-it--0x42e440-0x49d270-0x45544d-0x42454b-disassembled--measured-2026-09-24) |
 | `0x456DE0` | [The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]](network.md#the-load-progress-packet--0x456de0-disassembled-2026-12-21) |
@@ -144,6 +147,8 @@ The best explained ones: these are named in a heading.
 | `0x469F23` | [`0x469DB4..0x469F23` — the post-fog build cursor and band box, and why no capture can reach them](render.md#0x469db40x469f23--the-post-fog-build-cursor-and-band-box-and-why-no-capture-can-reach-them) |
 | `0x46D6C0` | [The unit sync's keys, and the join's pace — `0x4B6BA0`, def `+0x13E`, `0x46D6C0..0x46DEC8` [DISASSEMBLED + MEASURED 2026-09-24]](network.md#the-unit-syncs-keys-and-the-joins-pace--0x4b6ba0-def-0x13e-0x46d6c00x46dec8-disassembled--measured-2026-09-24) |
 | `0x46DEC8` | [The unit sync's keys, and the join's pace — `0x4B6BA0`, def `+0x13E`, `0x46D6C0..0x46DEC8` [DISASSEMBLED + MEASURED 2026-09-24]](network.md#the-unit-syncs-keys-and-the-joins-pace--0x4b6ba0-def-0x13e-0x46d6c00x46dec8-disassembled--measured-2026-09-24) |
+| `0x476A60` | [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](ui.md#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60) |
+| `0x476EF0` | [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](ui.md#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60) |
 | `0x4797E0` | [The SKIRMISH screen's handler `0x47AE60`: the seat button `Player<N>`, its cycle `0x4797E0` and the Difficulty gadget [DISASSEMBLED 2026-11-11]](ui.md#the-skirmish-screens-handler-0x47ae60-the-seat-button-playern-its-cycle-0x4797e0-and-the-difficulty-gadget-disassembled-2026-11-11) |
 | `0x47AE60` | [The SKIRMISH screen's handler `0x47AE60`: the seat button `Player<N>`, its cycle `0x4797E0` and the Difficulty gadget [DISASSEMBLED 2026-11-11]](ui.md#the-skirmish-screens-handler-0x47ae60-the-seat-button-playern-its-cycle-0x4797e0-and-the-difficulty-gadget-disassembled-2026-11-11) |
 | `0x47C856` | [The footprint contest's rule — `0x47C856`, `0x47C95F`, `0x47CA3B`, `0x47CDD9`, `0x47CF0F`, `0x47CFE9` [DISASSEMBLED + MEASURED 2026-10-12]](map.md#the-footprint-contests-rule--0x47c856-0x47c95f-0x47ca3b-0x47cdd9-0x47cf0f-0x47cfe9-disassembled--measured-2026-10-12) |
@@ -229,11 +234,16 @@ The best explained ones: these are named in a heading.
 | `0x49E8AB` | [TA's single-instance test — `0x49E877..0x49E8AB` [DISASSEMBLED + MEASURED 2026-09-27]](process.md#tas-single-instance-test--0x49e8770x49e8ab-disassembled--measured-2026-09-27) |
 | `0x49E977` | [WinMain's exit with code 0 before a window — `0x49E977..0x49E98C`, `0x4B5BDA..0x4B5CA2` [DISASSEMBLED + MEASURED 2026-11-12]](process.md#winmains-exit-with-code-0-before-a-window--0x49e9770x49e98c-0x4b5bda0x4b5ca2-disassembled--measured-2026-11-12) |
 | `0x49E98C` | [WinMain's exit with code 0 before a window — `0x49E977..0x49E98C`, `0x4B5BDA..0x4B5CA2` [DISASSEMBLED + MEASURED 2026-11-12]](process.md#winmains-exit-with-code-0-before-a-window--0x49e9770x49e98c-0x4b5bda0x4b5ca2-disassembled--measured-2026-11-12) |
+| `0x4A08F0` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
+| `0x4A0D00` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
 | `0x4A16F0` | [`0x4A16F0` draws SIX rectangles, not one: the focus glow [DISASSEMBLED 2026-09-21]](render.md#0x4a16f0-draws-six-rectangles-not-one-the-focus-glow-disassembled-2026-09-21) |
+| `0x4A5D50` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
+| `0x4A7960` | [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](ui.md#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960) |
 | `0x4A81E0` | [The GUI is retained: `GUI_StageUpdateDraw 0x4A81E0` builds, `0x4AB0B0` blits [VERIFIED]](ui.md#the-gui-is-retained-gui_stageupdatedraw-0x4a81e0-builds-0x4ab0b0-blits-verified) |
 | `0x4A96D0` | [`0x4A96D0` — slider back one step](tadr-sites.md#0x4a96d0--slider-back-one-step) |
 | `0x4A9780` | [`0x4A9780` — slider forward one step](tadr-sites.md#0x4a9780--slider-forward-one-step) |
 | `0x4AB0B0` | [The GUI is retained: `GUI_StageUpdateDraw 0x4A81E0` builds, `0x4AB0B0` blits [VERIFIED]](ui.md#the-gui-is-retained-gui_stageupdatedraw-0x4a81e0-builds-0x4ab0b0-blits-verified) |
+| `0x4AC4C0` | [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](ui.md#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60) |
 | `0x4B0B86` | [What a Lua port of the stock scripts showed — `0x4B0B86`, `0x4B191D`, `0x4B0DEF`, `0x4069A3`, `0x47DA51`](cob.md#what-a-lua-port-of-the-stock-scripts-showed--0x4b0b86-0x4b191d-0x4b0def-0x4069a3-0x47da51) |
 | `0x4B0DA0` | [The runner `0x4B0DA0` and the opcode handlers](cob.md#the-runner-0x4b0da0-and-the-opcode-handlers) |
 | `0x4B0DEF` | [What a Lua port of the stock scripts showed — `0x4B0B86`, `0x4B191D`, `0x4B0DEF`, `0x4069A3`, `0x47DA51`](cob.md#what-a-lua-port-of-the-stock-scripts-showed--0x4b0b86-0x4b191d-0x4b0def-0x4069a3-0x47da51) |
@@ -259,7 +269,9 @@ The best explained ones: these are named in a heading.
 | `0x4C69F0` | [The OFFSCREEN object [VERIFIED, `0x4C69F0`]](render.md#the-offscreen-object-verified-0x4c69f0) |
 | `0x4C7580` | [`GAF_DrawTransformed 0x4C7580` — the vertex roles, and the half-open span [MEASURED 2026-09-21]](render.md#gaf_drawtransformed-0x4c7580--the-vertex-roles-and-the-half-open-span-measured-2026-09-21) |
 | `0x4C8760` | [How `0x4C8760` lays a texture on a quad [DISASSEMBLED 2026-09-26]](render.md#how-0x4c8760-lays-a-texture-on-a-quad-disassembled-2026-09-26) |
+| `0x4CAA40` | [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](ui.md#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330) |
 | `0x4CAF30` | [`0x4CAF30 PCXLoadToSurface(const char* path)` — where that tag comes from [VERIFIED]](ui.md#0x4caf30-pcxloadtosurfaceconst-char-path--where-that-tag-comes-from-verified) |
+| `0x4CB080` | [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](ui.md#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330) |
 | `0x4CCF60` | [`0x4CCF60` — the blitter, which takes its destination directly](ui.md#0x4ccf60--the-blitter-which-takes-its-destination-directly) |
 | `0x4D8360` | [`0x4D8360` `MEM_Size` — the allocator knows a block's size](memory.md#0x4d8360-mem_size--the-allocator-knows-a-blocks-size) |
 | `0x4D83B0` | [`0x4D83B0` `MEM_Alloc` — the named allocator `[MEM_AllocNamed]`](memory.md#0x4d83b0-mem_alloc--the-named-allocator-mem_allocnamed) |

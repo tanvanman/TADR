@@ -1,0 +1,157 @@
+{
+  "format": "ta-scenario/1",
+  "description": "A skirmish as it is played: the computer's player runs, both commanders live, and two armies of kbots with a fourth gun and stock ones walk into each other between towers. After the Impure Patch's warlordex-vs-fleet, with units made from stock ones. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": false,
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "arm",
+      "owner": 0,
+      "at": [
+        6228,
+        7040
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 8,
+        "spacing": 40,
+        "jitter": 6
+      },
+      "composition": [
+        {
+          "type": "ZXK4",
+          "count": 24
+        },
+        {
+          "type": "ARMPW",
+          "count": 16
+        }
+      ],
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            6828,
+            7040
+          ]
+        }
+      ],
+      "fire": "at_will",
+      "facing": 90
+    },
+    {
+      "id": "core",
+      "owner": 1,
+      "at": [
+        6828,
+        7040
+      ],
+      "pattern": {
+        "kind": "grid",
+        "cols": 8,
+        "spacing": 40,
+        "jitter": 6
+      },
+      "composition": [
+        {
+          "type": "ZXA4",
+          "count": 24
+        },
+        {
+          "type": "CORAK",
+          "count": 16
+        }
+      ],
+      "orders": [
+        {
+          "cmd": "attack",
+          "to": [
+            6228,
+            7040
+          ]
+        }
+      ],
+      "fire": "at_will",
+      "facing": 270
+    }
+  ],
+  "units": [
+    {
+      "id": "a_tower",
+      "type": "ZXT8",
+      "owner": 0,
+      "pos": [
+        6328,
+        6800
+      ]
+    },
+    {
+      "id": "a_tower16",
+      "type": "ZXT16",
+      "owner": 0,
+      "pos": [
+        6328,
+        7280
+      ]
+    },
+    {
+      "id": "c_tower",
+      "type": "ZXT8",
+      "owner": 1,
+      "pos": [
+        6728,
+        6800
+      ]
+    },
+    {
+      "id": "c_tower16",
+      "type": "ZXT16",
+      "owner": 1,
+      "pos": [
+        6728,
+        7280
+      ]
+    }
+  ],
+  "camera": {
+    "at": [
+      6528,
+      7040
+    ],
+    "pin": true
+  }
+}

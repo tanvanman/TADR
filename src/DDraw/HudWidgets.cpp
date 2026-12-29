@@ -10,6 +10,7 @@
 
 #include "tamem.h"
 #include "tafunctions.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "taHPI.h"
 #include "iddrawsurface.h"
 #include "whiteboard.h"
@@ -536,7 +537,7 @@ namespace
 			return;
 		const RECT r = ButtonOnFrame(g);
 		const LPARAM at = MAKELPARAM((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-		const WPARAM keys = (GetKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) | (GetKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0);
+		const WPARAM keys = (DisplayFrontend::GetKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) | (DisplayFrontend::GetKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0);
 		HWND hwnd = (*TAProgramStruct_PtrPtr)->TAClass_Hwnd;
 		LocalShare->TAWndProc(hwnd, right ? WM_RBUTTONDOWN : WM_LBUTTONDOWN, keys | (right ? MK_RBUTTON : MK_LBUTTON), at);
 		LocalShare->TAWndProc(hwnd, right ? WM_RBUTTONUP : WM_LBUTTONUP, keys, at);
@@ -898,7 +899,7 @@ bool HudWidgets::Key(UINT msg, WPARAM wParam)
 		taken = false;
 	if (!name || Typing())
 		return false;
-	const bool result = WgHostKey(msg == WM_KEYDOWN, name, GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_MENU) < 0) != 0;
+	const bool result = WgHostKey(msg == WM_KEYDOWN, name, DisplayFrontend::GetKeyState(VK_SHIFT) < 0, DisplayFrontend::GetKeyState(VK_CONTROL) < 0, DisplayFrontend::GetKeyState(VK_MENU) < 0) != 0;
 	if (msg == WM_KEYDOWN)
 		taken = result;
 	return result;

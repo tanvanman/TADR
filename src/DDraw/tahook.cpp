@@ -1,4 +1,5 @@
 #include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "oddraw.h"
 #include "dialog.h"
 #include "tamem.h"
@@ -464,7 +465,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
             // dragging keep priority.
             const bool press = Msg == WM_LBUTTONDOWN || Msg == WM_RBUTTONDOWN
                 || Msg == WM_LBUTTONDBLCLK || Msg == WM_RBUTTONDBLCLK;
-            const bool allowFormation = press && (GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
+            const bool allowFormation = press && (DisplayFrontend::GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
                 && DraggingUnitOrdersState == DraggingOrderStateEnum::IDLE
                 && !(Msg == WM_LBUTTONDOWN && (wParam & MK_SHIFT)
                     && !DrawnMove::WantsPress()
@@ -480,7 +481,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					if ((*TAmainStruct_PtrPtr)->SoftwareDebugMode & softwaredebugmode::CheatsEnabled)
 					{
 						/*
-						if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
+						if (DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000) {
 							// cycle through map debug modes
 							TAdynmem->mapDebugMode = (TAdynmem->mapDebugMode + 1) % 8;
 						}
@@ -500,7 +501,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					return true;
 
 				case VK_PRIOR: //pageup
-					if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+					if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 					{
 						Spacing++;
 						if(Spacing>MAX_SPACING)
@@ -510,7 +511,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					}
 
 				case VK_NEXT:  //pagedown
-					if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+					if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 					{
 						Spacing--;
 						if(Spacing<0)
@@ -533,7 +534,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 
 
 			case WM_CHAR:
-				if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0 && WriteLine==true)
+				if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0 && WriteLine==true)
 					return true;
 				break;
 
@@ -562,7 +563,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					WriteDTLine();
 					return true;
 				}
-				else if(WriteLine==true && (GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+				else if(WriteLine==true && (DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 				{
 					FootPrintX = GetFootX();
 					if(FootPrintX == 0)
@@ -607,7 +608,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					return true;
 				}
 				else if((ordertype::BUILD==TAdynmem->PrepareOrder_Type)
-					&&(GetAsyncKeyState(VirtualKeyCode)&0x8000)>0 && LOWORD(lParam)>127)
+					&&(DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0 && LOWORD(lParam)>127)
 				{
 					FootPrintX = GetFootX();
 					if(FootPrintX == 0)
@@ -657,7 +658,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				// snapping there fires a build on button-DOWN that doubles up
 				// with the megamap's own placement, and snapping to metal spots
 				// from the zoomed-out overview is not what the player wants.
-				if (!megamapBlitingSnap && (GetAsyncKeyState(ClickSnapOverrideKey) & 0x8000) == 0) // hold down assigned VK to temporarily disable
+				if (!megamapBlitingSnap && (DisplayFrontend::GetAsyncKeyState(ClickSnapOverrideKey) & 0x8000) == 0) // hold down assigned VK to temporarily disable
 				{
 					RECT& gameScreenRect = (*TAmainStruct_PtrPtr)->GameSreen_Rect;
 					int mouseScreenX = LOWORD(lParam);
@@ -666,7 +667,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					{
 						if (ClickSnapPreviewBuild)
 						{
-							ClickBuilding(ClickSnapPreviewPosXY[0] * 16, ClickSnapPreviewPosXY[1] * 16, (GetAsyncKeyState(VK_SHIFT) & 0x8000));
+							ClickBuilding(ClickSnapPreviewPosXY[0] * 16, ClickSnapPreviewPosXY[1] * 16, (DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000));
 							return true;
 						}
 						else if (ClickSnapPreviewWreck)
@@ -683,7 +684,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 							TAdynmem->MouseMapPos.Y = 8 + int(WreckSnapPreviewMouseMapPosXY[1] * 16.0 + 0.5);
 							TAdynmem->MouseMapPos.Z = (f->maxHeight2x2 + f->minHeight2x2) / 2;
 							msgstruct mu;
-							mu.shiftstatus = (GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 5 : 0;
+							mu.shiftstatus = (DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 5 : 0;
 							TAMapClick(&mu);
 
 							// fiddle the position of the reclaim order to match the centre of the mouse click capture region
@@ -708,7 +709,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 							return true;
 						}
 						else if ((ordertype::STOP == TAdynmem->PrepareOrder_Type) && 
-							(GetAsyncKeyState(VK_SHIFT) & 0x8000) &&
+							(DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000) &&
 #if USEMEGAMAP
 							!GUIExpander->myMinimap->Controler->IsBliting() &&
 #endif
@@ -735,7 +736,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					// TA and the megamap never saw this press. Without Shift TA has left build
 					// mode by now, and the megamap would take a lone button-up as a click.
 					LinePressOwned = false;
-					if ((GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
+					if ((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
 						EndLineTool();
 					return true;
 				}
@@ -753,7 +754,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				{
 					return true;
 				}
-				if((GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
+				if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)==0)
 				{
 					WriteLine = false;
 					EnableTABuildRect();
@@ -761,7 +762,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				break;
 
 			case WM_RBUTTONDOWN:
-				if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+				if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 				{
 #if GRID_BUILDING_ENABLE
 					// In build mode a right click cancels it, line key held or not, in
@@ -790,7 +791,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 
 				if (DraggingUnitOrders &&
 					ordertype::STOP == TAdynmem->PrepareOrder_Type &&
-					GetAsyncKeyState(VK_SHIFT) & 0x8000 &&
+					DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000 &&
 					DraggingUnitOrders->AttackTargat == NULL &&
 					IsAnOrder(DraggingUnitOrders->Unit_ptr->UnitOrders, DraggingUnitOrders)
 #if USEMEGAMAP
@@ -815,7 +816,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 					CalculateLine();
 				}
 				else if((ordertype::BUILD==TAdynmem->PrepareOrder_Type)
-					&&(GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+					&&(DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 				{
 					MouseOverUnit = FindMouseUnit ( );
 #if GRID_BUILDING_ENABLE
@@ -855,7 +856,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 #endif
 					// No mex/wreck snap preview over the megamap overview (see
 					// the matching guard in the WM_LBUTTONDOWN handler).
-					if (!megamapBlitingSnap && (GetAsyncKeyState(ClickSnapOverrideKey) & 0x8000) == 0) // hold down assigned VK to temporarily disable
+					if (!megamapBlitingSnap && (DisplayFrontend::GetAsyncKeyState(ClickSnapOverrideKey) & 0x8000) == 0) // hold down assigned VK to temporarily disable
 					{
 						RECT& gameScreenRect = (*TAmainStruct_PtrPtr)->GameSreen_Rect;
 						int mouseScreenX = LOWORD(lParam);
@@ -978,10 +979,10 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				int snapOverrideKey = VK_MENU;
 				if (LocalShare && LocalShare->Dialog)
 					snapOverrideKey = reinterpret_cast<Dialog*>(LocalShare->Dialog)->GetClickSnapOverrideKey();
-				if ((GetAsyncKeyState(snapOverrideKey) & 0x8000) != 0
+				if ((DisplayFrontend::GetAsyncKeyState(snapOverrideKey) & 0x8000) != 0
 #if GRID_BUILDING_ENABLE
 					// While a grid is being drawn the wheel sets its spacing, although Alt is held.
-					&& !(WriteLine && GridRequested() && (GetAsyncKeyState(VirtualKeyCode) & 0x8000))
+					&& !(WriteLine && GridRequested() && (DisplayFrontend::GetAsyncKeyState(VirtualKeyCode) & 0x8000))
 #endif
 					)
 				{
@@ -999,7 +1000,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 
 				if(HIWORD(wParam)>120)
 				{
-					if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+					if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 					{
 						Spacing--;
 						if(Spacing<0)
@@ -1010,7 +1011,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 				}
 				else if(HIWORD(wParam)<=120)
 				{
-					if((GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
+					if((DisplayFrontend::GetAsyncKeyState(VirtualKeyCode)&0x8000)>0)
 					{
 						Spacing++;
 						if(Spacing>MAX_SPACING)
@@ -1360,7 +1361,7 @@ bool CTAHook::LineKeyIsAlt() const
 bool CTAHook::GridRequested() const
 {
 	// A line key bound to Alt cannot also choose the shape: it keeps drawing rows.
-	return !LineKeyIsAlt() && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+	return !LineKeyIsAlt() && (DisplayFrontend::GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 }
 #endif
 
@@ -1369,7 +1370,7 @@ bool CTAHook::GridRequested() const
 bool CTAHook::LineToolTakesPress(LPARAM lParam) const
 {
 	return TAdynmem->PrepareOrder_Type == ordertype::BUILD
-		&& (GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0
+		&& (DisplayFrontend::GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0
 		&& (WriteLine || LOWORD(lParam) > 127);
 }
 #endif
@@ -1433,7 +1434,7 @@ bool CTAHook::GridButtonReleased(LPARAM lParam)
 	// GetAsyncKeyState runs ahead of the queue. The preview on screen decides; the key-up then
 	// reshapes it (GridKeyMessage), so Alt let go first still gives no grid.
 	if (!WriteLine || !(GridRequested() || GridShape) || TAdynmem->PrepareOrder_Type != ordertype::BUILD
-		|| (GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
+		|| (DisplayFrontend::GetAsyncKeyState(VirtualKeyCode) & 0x8000) == 0
 		|| (dx >= -4 && dx <= 4 && dy >= -4 && dy <= 4))
 		return false; // a click only sets the first corner
 	PlaceGrid();
@@ -1449,7 +1450,7 @@ bool CTAHook::GridKeyMessage(UINT Msg, WPARAM wParam)
 	{
 		// Alt+<line key> would otherwise reach Windows as a menu shortcut.
 		return TAdynmem->PrepareOrder_Type == ordertype::BUILD
-			&& (GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0;
+			&& (DisplayFrontend::GetAsyncKeyState(VirtualKeyCode) & 0x8000) != 0;
 	}
 	if (Msg != WM_KEYDOWN && Msg != WM_KEYUP && Msg != WM_SYSKEYDOWN && Msg != WM_SYSKEYUP)
 		return false;
@@ -2160,7 +2161,7 @@ void CTAHook::VisualizeAlliedQueuedBuilds()
 {
 	if (!AlliedBuildQueueSync::Enabled() || !TAdynmem || (LocalShare && LocalShare->Dialog
 		&& !reinterpret_cast<Dialog*>(LocalShare->Dialog)->GetShowAlliedBuildQueuesEnabled())
-		|| (GetAsyncKeyState(VK_SHIFT) & 0x8000) == 0
+		|| (DisplayFrontend::GetAsyncKeyState(VK_SHIFT) & 0x8000) == 0
 		|| !IsNativeBuildQueueContext(TAdynmem))
 	{
 		return;

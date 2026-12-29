@@ -16,6 +16,7 @@ The unit and player records, creation, the unit cap, build lists, death, transpo
   - [A create refused during the load, and the dirty create's position — the load state `0x497F40`, `0x48BA00` [DISASSEMBLED + MEASURED 2026-09-25]](#a-create-refused-during-the-load-and-the-dirty-creates-position--the-load-state-0x497f40-0x48ba00-disassembled--measured-2026-09-25)
   - [A builder's build list, `TEMP UTYPE LIST` — `0x42DA58`, `0x42DAC7`, `0x42BEAF..0x42BED3` [DISASSEMBLED + MEASURED 2026-09-24]](#a-builders-build-list-temp-utype-list--0x42da58-0x42dac7-0x42beaf0x42bed3-disassembled--measured-2026-09-24)
   - [A yardmap parsed past its string — `0x42CF5E` [DISASSEMBLED + MEASURED 2026-09-25]](#a-yardmap-parsed-past-its-string--0x42cf5e-disassembled--measured-2026-09-25)
+  - [A live unit's type, and what is derived from it — mapped for TADR's unit forms [DISASSEMBLED + MEASURED 2026-12-28]](#a-live-units-type-and-what-is-derived-from-it--mapped-for-tadrs-unit-forms-disassembled--measured-2026-12-28)
 - [A unit's death, its transport and its explosion — mapped for TADR section C, landing C4 [DISASSEMBLED + MEASURED 2026-09-26]](#a-units-death-its-transport-and-its-explosion--mapped-for-tadr-section-c-landing-c4-disassembled--measured-2026-09-26)
   - [The death explosion — `0x49B000(unit, selfd)`, stdcall, `ret 8`](#the-death-explosion--0x49b000unit-selfd-stdcall-ret-8)
   - [`Send_UnitDeath 0x4864B0(unit, kind)`, stdcall, `ret 8`](#send_unitdeath-0x4864b0unit-kind-stdcall-ret-8)
@@ -419,9 +420,10 @@ at most 25, `0x44F205`), the waypoints shift down by one, and a count that falls
 2026-11-20], after it abandons the course's search and flags the old goal's order `0x80`: bit 0 is
 cleared and bit 1 set (`0x44F2D2..0x44F2EA`); a path of 3 waypoints or more whose last one is in the
 new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`); else,
-when the goal's `+0x20` gives a point: a path of 3 or more is kept by a comparison of two angles, the
-unit's to that point and the path's end's (`0x44F347..0x44F3D4`, two `0x4FB440` calls) [INFERRED:
-the path's end lies nearly the same way]; and with no path kept, when the unit's `+0x5C` object has
+when the goal's `+0x20` gives a point: a path of 3 or more is kept, bit 0 set, when its end is less than
+half as far from that point as the unit is (`0x44F347..0x44F3D4`: two `_hypot` `0x4FB440` calls, the
+end's doubled at `0x44F3CE`, which wraps for an end 16 384 px away or more: kept too)
+[DISASSEMBLED 2026-12-26]; and with no path kept, when the unit's `+0x5C` object has
 bit 23 of its `+0x42` clear, the path becomes two points, the unit and the goal's point, with bit 0
 set and bit 1 left set (`0x44F3DF..0x44F41D`) — the unit starts straight for the goal while it waits
 for its search; then the 10-tick rule. MEASURED 2026-11-20 on a battle of 13 500 units, 3600 ticks,
@@ -832,12 +834,32 @@ index `+0xA6` holds.
 | 30 | 0 | def `+0x241` bit 9 | create `0x485B03` | as the carrier's bit in the usable gates (`0x43EB4A..`) |
 | 31 | 94.4 % | def `+0x241` bit 16 | create `0x485AC5` | |
 
+**The camera-track mode's unit cycle `0x48D790` can keep a selected unit** [DISASSEMBLED 2026-12-24]. Its only caller is
+the 90-tick countdown on `main+0x14371` (`0x48B04E..0x48B06D`), which runs while `main+0x14373` bit 1 is set (the console's
+`+bigbrother`, `0x4174E0`) and Shift is up (`0x48B034..0x48B047`). It walks the player's units and runs its clearing sweep,
+with the menu refresh `0x491D70(0)`, only when it meets one that is selected, selectable, finished and not a passenger
+(`0x48D7CF..0x48D85E`). With only an unfinished unit selected it clears nothing and still selects the first unit it
+accepts, or keeps the old menu if the flag was cleared for it. The stock game never selects an unfinished unit; TADR's
+`FactoryPrequeue.cpp` does, and hooks `0x48D7E8` for this. MEASURED 2026-12-24 (Escalation 10.3): `+bigbrother` with a
+clicked unfinished lab selects a constructor, a lab, the commander and a kbot in turn. The next-unit key is another
+routine, `0x48D4D0`.
+
+**Same type, `0x48BE00` (Ctrl+Z), takes the type of an unfinished unit too** [DISASSEMBLED 2026-12-24]. Its first walk
+(`0x48BE41..0x48BE7E`) notes the type of every selected unit and tests nothing else. The second (`0x48BE89..0x48BEF8`) selects
+the units of those types that are selectable, finished (`0x48BE94..0x48BEA5`), out of their transfer cooldown and not
+passengers, and clears no flag. So an unfinished unit that has the flag brings in the finished ones of its type and keeps
+its own until its next tick (`0x48AE13..0x48AE59`), which a paused game doesn't run. TADR's megamap double-click sets the
+flag on the unit under the mouse and then calls this (`MegamapControl.cpp`). MEASURED 2026-12-24 (Escalation 10.3): that
+double-click on an unfinished kbot left it selected while the game was paused, and not while it ran.
+
 **The create keeps bits 6, 7, 12, 13 and 15.** Every one of its twelve stores to `+0x110`
 (`0x485A7B..0x486171`) masks them through, so a unit created into a slot a death freed starts
 with its predecessor's; the level fill zeroed them (`0x485557`). Of the five only bit 12 has a
 simulation reader before its next writer, the economy pass, for a unit with bit 11 [DISASSEMBLED
 2026-11-12]. The scenario applier clears them at each create ([[Impure GitHub] hook-map](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/hook-map.md),
 *fields we write*).
+
+**The unit tick's end sits 4 bytes later in some mods.** Escalation's exe, on disk, and Total Mayhem's, once the game runs (its own files hold the stock bytes), have a longer self-repair in the unit tick: `0x48AF3D..0x48AF9A` tests `GameTime & HealTime` and the build fraction `+0x104`, where the stock block `0x48AF3D..0x48AF96` tests `GameTime & 7`. So the calls after it are at `0x48AF9C`, `0x48AFA2`, `0x48AFAE` and `0x48AFB4` in place of `0x48AF98`, `0x48AF9E`, `0x48AFAA` and `0x48AFB0`, and the code is the stock one again from `0x48AFC7`. The other calls that `LuaUnits.cpp` takes over are where they are in the stock exe [MEASURED 2026-12-28: the two exes compared, and Total Mayhem's bytes read in a running game].
 
 **The hover wave ran on the wall clock; Impure runs it on GameTime.** `0x48A870(unit)` — from the
 unit tick (`0x48AFB0`), the `0x2C` receiver (`0x48BA4C`) and the creates (`0x486109`, `0x486306`) —
@@ -846,8 +868,15 @@ clears bit 16, and acts only on a unit with a mover on layer 1. With def `+0x241
 `0x48A8C5..0x48A8CD`) it sets the altitude `+0x6E` to the terrain height `0x485070(pos)`, or with bit 12
 also set to the larger of that and the sea level less the waterline def `+0x22C` (`0x48A8CF..0x48A935`);
 with bit 19 (`floater`) to the sea level less the waterline (`0x48A938..0x48A966`); otherwise it calls `0x48A490(unit)` (`0x48A969`). `0x48A490` fits the unit to the
-heights at its footprint's four corners and writes the altitude word `+0x70` (`0x48A797`) and the
-tilts `+0x68` (`0x48A7B7`) and `+0x64` (`0x48A7DB`). For a def with bit 12, alive and not dying
+heights at four corners and writes the altitude word `+0x70` (`0x48A797`) and the
+tilts `+0x68` (`0x48A7B7`) and `+0x64` (`0x48A7DB`). The corners are the model's, not the footprint's: the
+root piece of the unit's model (`+0xA6` into the table at `+0x14377` of `0x511DE8`) gives its selection
+`+0xC`, and a negative one returns at `0x48A4CD` with nothing written; otherwise the first four points
+of that face (`+0x28` plus `0x20` a face, its point list `+0xC`) are read as vertices of the root's own
+array `+0x24`, x and z only, each passed with the unit's `+0x66` to `0x4B7173` (`0x48A4F5..0x48A527`)
+[DISASSEMBLED 2026-12-28]. So a selection face of fewer than four points has the fit read past its list;
+TADR's model check lengthens such a list (`ModelFile.h`), and no shipped unit's corners change by it.
+For a def with bit 12, alive and not dying
 (`0x48A60C..0x48A630`), each corner's height is first raised to the sea level (`0x48A643..0x48A664`;
 any other unit keeps the terrain's, so one at sea fits the sea floor [DISASSEMBLED 2026-11-14]) and then
 gets a wave `sin(phase) · amplitude` (`0x4B7123`: the 512-entry table `0x509F00`, `>> 13`). The phase is `((clock & 0x1F) + 8·corner) << 11` plus `+0xAA`
@@ -1596,6 +1625,48 @@ build:
 - `B6YARD0` and `B6YARD1` read all `0x2F` on both launches, with the log lines `25 of its 25
   cells` and `23 of its 25 cells ... take 0x2F`.
 
+### A live unit's type, and what is derived from it — mapped for TADR's unit forms [DISASSEMBLED + MEASURED 2026-12-28]
+
+A unit names its type twice: `+0xA6` the index, `+0x92` the pointer to the def. Both are written as
+the unit is made (`0x485A75`, `0x486086`, `0x4862A2`) and let go (`0x486DC7`, `0x486DF6`), and nowhere
+else on a unit in play; `0x421FE2` and `0x422009` write them on a scratch record. No count of units
+by type is kept: the create's build limit counts the player's block each time (`0x485FB0..0x485FE4`).
+So a live unit goes on as another type when both are written and what the create derives from the
+type is made again. MEASURED with 40-odd changes in play between hovercraft, ship, submarine and
+aircraft: same number, no fault, and a saved game loads such a unit as any other.
+
+- **From the init `0x485A40`**: the footprint `+0x7E`/`+0x80` from def `+0x14A`; `+0x110` bit 30 from
+  def `+0x241` bit 9 and bit 31 from bit 16; the grid position, `(pos - (foot << 19) + 0x80000) >> 20`.
+  The unit is to be off the map's squares (`0x47D0E0`) before the footprint changes and filed again
+  (`0x47CC30`) after.
+- **The weapon slots, `0x49E070(unit)`**: all three at once, each with its reload and stockpile
+  zeroed. A slot's target (`+0x00`, `+0x02`) is left.
+- **The mover**: `0x43DC00` reads the def (`+0x1B6` movement class, `+0x241` bit 11 `canfly`) and the
+  owner's `+0x73` (3: the proxy kinds), and can be run again on the memory the unit has once
+  `0x43DD10` has ended its course. It zeroes the velocity, the speed and the claim stamp `+0x26` and
+  sets layer 1; `0x43D210(mover; unit, layer)` sets another, zeroing the velocity for layer 1. An
+  order node holds its goal on the old course: the orders are to come off before and go on after.
+- **The sight**: the removal `0x482090` takes away a circle of the radius the def says *now*, at the
+  place that was stored. It is to run before the type changes, and the stamp `0x482AC0` after, or
+  blocks stay lit for good. MEASURED under true line of sight: twelve changes between radius 200 and
+  500 left the player's grid (`+0x7C`) byte for byte as it was.
+- **The commander is known by the type's name** (`0x486460`, def `+0x20` against the side's): a
+  commander of another type is none, and its death does not end the player's game.
+- **The def array is read-only in play** ([network](network.md), *The engine write-protects the def
+  array*): a script pointer written to def `+0x18E` by a reload is an access violation [MEASURED].
+  Only whole pages are sealed, so the types on the last, partly filled one can be written, and a
+  small test does not fault. TADR opens the four bytes for its write alone.
+- **An aircraft without an order has no goal**, and another machine's copy of it stays on the
+  ground: a move order to where it is gives it one [MEASURED].
+
+**On the other machines** the owner's `0x2C` brings a unit's type beside its number. Where it is
+another than the copy's (`0x48B9AD`; in the round robin's status `0x48B3F0`), the receiver builds a create
+record from the copy itself with the new type (`{9, type, number, position, turn}`) and calls
+`0x4861D0(player number, record)` at `0x48BA00` or `0x48B497`, which kills the copy
+(`0x4864B0`, at `0x486244`) and makes a new one. The first argument is the byte `+0xFF` of the copy,
+pushed as a whole register: only its low byte counts (`0x4861D8`). After the call the message goes on
+in the unit's mover (`0x48BA05`), so a hook that changes the copy in place must leave it the mover of the new type.
+
 ## A unit's death, its transport and its explosion — mapped for TADR section C, landing C4 [DISASSEMBLED + MEASURED 2026-09-26]
 
 Every address transported explosions (C4) touch or read
@@ -1819,6 +1890,9 @@ the map's edge an aircraft can fly was not derived [not established].
   `0x48CA20` at `0x493401`, takes the player record `main+0x1B63 + k·0x14B` and the `"Commander"`
   category (`0x49342D`), and for each unit not in state 2 (`+0x110 & 3`), not carried (`+0x8A`), not
   carrying (`+0x86`) and not a commander calls GiveUnit `0x488570(unit, player, NULL)` at `0x493486`.
+  Neither it nor GiveUnit tests the build work left (`+0x104`) before giving [DISASSEMBLED 2026-12-24]; TADR's
+  `FactoryPrequeue.cpp` skips unfinished units at `0x493441`. MEASURED 2026-12-24 in a two-peer game: with that hook an
+  unfinished ARMLAB stayed with its owner and a finished one changed hands.
   It frees the list with `0x4B4F20` (cdecl, `ret`) at `0x49349C` on every path, the empty list's
   included (`0x49343C` jumps to `0x49349B`), just before its epilogue.
 - **GiveUnit** (stdcall, `ret 0xC`, returns nothing the callers read) does nothing when the target is
@@ -1999,6 +2073,17 @@ unit's carrier: `0x48B58B` attaches to the carrier the stream names (a 15-bit id
 `[edi+0x86] != 0` when the stream says the owner's unit has no carrier. Detaching is "attach to
 nobody", and it happens in one step, so there is no state in which a unit is still in the chain but
 positioned away from its carrier (DISASSEMBLED 2026-09-25).
+
+**An attach does not turn the child** [DISASSEMBLED + MEASURED 2026-12-22]: nothing in
+`0x48AB70..0x48AD2D` writes the child's `+0x64..+0x69`. A carried unit gets its carrier's turn plus the
+piece's (`0x43E180`) only from the placement `0x43D6D0` (`0x43D78E..0x43D7A1`), in its own movement pass.
+So a unit a factory has just made keeps the heading its create gave it, def `+0x210` (`BuildAngle`, 0,
+north, for most mobile types; `0x4860ED`, or `0x486301` from the network), until that pass: the next tick
+for a local unit whose slot is below the factory's, and the owner's next `0x2C` (`0x48BA46`) for a
+remote one. A frame drawn in that gap shows it. Measured in ProTA: `ARMPT` on a south-facing `ARMSY`,
+child slot 1 and yard slot 20, was drawn (`Object3do+0x18`) at `0x0` and then at `0x8000`; on a joiner,
+six builds in six on west-facing yards stood at `0x0` for one to three ticks before `0x4000`. TADR's
+`FactoryPadFacing` turns the child at `0x48ACA7`, in the attach.
 
 **Neither id is bounded here.** Both are scaled into the array as they come (`0x48AB8A..0x48AB9F`,
 `0x48ABAF..0x48ABC4`). The two callers that take an id off the wire are bounded before the call,

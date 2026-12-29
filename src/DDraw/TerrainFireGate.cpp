@@ -17,9 +17,6 @@ static const DWORD kAutoAimHookAddr = 0x49E1D6u;
 static const DWORD kAutoAimHookLen  = 8u;
 static const DWORD kNextSlotAddr    = 0x49E541u;  // loop increment
 
-static const DWORD kSeaLevelOff = 0x1427Fu;   // TAdynmemStruct::SeaLevel (byte)
-static const DWORD kTADynMemPtr = 0x00511DE8u;
-
 static const char kNotOverWaterKey[] = "notoverwater";
 static const char kNotOverLandKey[]  = "notoverland";
 
@@ -75,7 +72,7 @@ bool TerrainFireGate::Blocks(const WeaponStruct* weapon, const UnitStruct* unit)
     if (h < 0)
         return false;   // off-map: GetPosHeight returns -1, which would read as water
 
-    const int seaLevel = *(BYTE*)(*(DWORD*)kTADynMemPtr + kSeaLevelOff);
+    const int seaLevel = (*(TAdynmemStruct**)0x00511DE8)->SeaLevel;
     const uint32_t blocking = (h <= seaLevel) ? (uint32_t)WeaponTags::NotOverWater
                                               : (uint32_t)WeaponTags::NotOverLand;
     return (tags & blocking) != 0;

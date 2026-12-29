@@ -6,6 +6,7 @@
 --   -- carrier: ARMSTUMP     the stock unit whose model, weapons and .cob it runs on (the default)
 --   -- stimulus: attack      what the game does to the unit, as in cases.py (the default: nothing)
 --                            `room` and `sky` give a unit that drives or flies room of its own, `guard` a builder that guards it
+--                            `shore`, with sea: yes, puts it in deep water beside a gentle shore
 --   -- fire: at_will         the unit's fire state (the default: hold)
 --   -- reach: 450            for a unit that fires at will, its longest range: other tests' units are kept out of it
 --   -- weapons: 8            the unit file's Weapon2 to Weapon8 are its Weapon1: left out of a build with three weapons a unit
@@ -22,7 +23,7 @@
 --                            `queue ARMPT` clicks it and says nothing of what is built;
 --                            `box 0` drags a selection box over the unit, which must take it and none it carries
 --   -- part: GUN ARMSTUMP gun.lua   another type, made from that stock unit with checks/parts/gun.lua (`-`: its
---                            stock .cob alone; `cob:NAME`: that script of cases.parts in its place); @GUN@ is its name in this file, its headers and its parts
+--                            stock .cob alone; `none`: no script file; `cob:NAME`: that script of cases.parts in its place); @GUN@ is its name in this file, its headers and its parts
 --                            lines of its unit file to change or add may follow: Builder=1 MaxDamage=4000
 --   -- buttons: ARMSTUMP=@GUN@     that button of the build menu builds the other type
 --   -- last: leave           a last order, 20 seconds in: the aircraft on the unit is sent away

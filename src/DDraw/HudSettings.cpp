@@ -10,6 +10,7 @@
 
 #include "tamem.h"
 #include "tafunctions.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "iddrawsurface.h"
 #include "hook/etc.h"
 #include "hook/hook.h"
@@ -364,7 +365,7 @@ bool HudSettings::Mouse(UINT msg, WPARAM wParam, int x, int y)
 bool HudSettings::Key(UINT msg, WPARAM wParam)
 {
 	static bool eat;
-	if (msg == WM_KEYDOWN && wParam == VK_F3 && GetKeyState(VK_CONTROL) < 0 && Allowed())
+	if (msg == WM_KEYDOWN && wParam == VK_F3 && DisplayFrontend::GetKeyState(VK_CONTROL) < 0 && Allowed())
 	{
 		Toggle();
 		return eat = true;

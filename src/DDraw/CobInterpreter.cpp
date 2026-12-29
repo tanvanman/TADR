@@ -31,6 +31,8 @@
 #include <cstdlib>
 #include <intrin.h>
 #include <vector>
+#include <algorithm>
+#include <utility>
 #endif
 
 using namespace CobVm;
@@ -66,8 +68,13 @@ namespace
 #endif
 	const DWORD VA_SAVE_CALL = 0x0048773Du;     // the saved game's save of the object 0x4B1EC0, its one caller
 	const DWORD VA_SAVE      = 0x004B1EC0u;
+	const DWORD VA_SCRIPT_LOAD = 0x004B2450u;   // the script file's load (stdcall: path), for a type's
 	const DWORD VA_LOAD_CALL = 0x00487600u;     // and its load 0x4B2040
 	const DWORD VA_LOAD      = 0x004B2040u;
+	const DWORD VA_SECTION_FIND  = 0x004B4A80u; // thiscall(saved, name, make): the section's index, -1 for none
+	const DWORD VA_SECTION_SEEK  = 0x004B4C10u; // thiscall(saved, position), in the open section
+	const DWORD VA_SECTION_READ  = 0x004B4C80u; // thiscall(saved, to, bytes): the bytes read
+	const DWORD VA_SECTION_WRITE = 0x004B4CF0u; // thiscall(saved, from, bytes): the bytes written
 	const DWORD VA_CREATE_GATE    = 0x00485FA0u;    // the create 0x485F50's availability test: test [eax+0x241], 0x800000
 	const DWORD VA_CREATE_REFUSED = 0x004861BDu;    // where its je goes: the create returns null
 	const DWORD VA_CREATE        = 0x00485F50u;
@@ -243,6 +250,16 @@ namespace
 #endif
 	};
 
+	// Whether objects get records past the engine's eight. The check build compares every call with the
+	// engine's interpreter, which has eight.
+#if EXTRA_WEAPONS_ENABLE && !TDRAW_COB_VERIFY
+#define COB_MORE_THREADS 1
+	const unsigned kTailRecords = kSpareThreads;
+#else
+#define COB_MORE_THREADS 0
+	const unsigned kTailRecords = 0;
+#endif
+
 	// After the object's engine bytes, 0x544, which VA_SIZE's push makes kObjectBytes + sizeof(Tail).
 	struct Tail
 	{
@@ -252,11 +269,17 @@ namespace
 		uint8_t bound;      // the first entry looked its script up (Bind(), once): BOUND_RUNS or BOUND_IDLE
 		Schedule schedule;
 		int32_t* deep;      // a deep program's extension (CobVm::DeepBytes), from the first entry on
+		Record* more;       // the records past the eighth, from the first entry on: `spare`, or in `block`
+		uint32_t* block;    // an object with more than `spare` holds: their Vm::waits, then the records
+		uint32_t threads;   // all the object's records, the engine's eight with them; 0 before the first entry
 #if LUA_UNIT_SCRIPTS_ENABLE
 		LuaUnits::Unit* lua;    // the unit's Lua script, which then runs in place of the program
 #endif
+#if COB_MORE_THREADS
+		Record spare[kTailRecords];
+#endif
 	};
-	static_assert(sizeof(Tail) == 68 + 4 * LUA_UNIT_SCRIPTS_ENABLE, "CobInterpreter.h gives the tail's size");
+	static_assert(sizeof(Tail) == 88 + 4 * LUA_UNIT_SCRIPTS_ENABLE + kTailRecords * sizeof(Record), "a unit's tail grew: every unit pays for it");
 
 	DWORD s_bytes;                              // the object with its tail: VA_SIZE's push
 	__forceinline Tail* TailOf(unsigned char* cob) { return reinterpret_cast<Tail*>(cob + s_bytes - sizeof(Tail)); }
@@ -315,7 +338,7 @@ namespace
 	typedef void (__cdecl *FreeFn)(void* block);
 	typedef void* (__cdecl *AllocFn)(const char* name, unsigned bytes);
 	typedef unsigned (__stdcall *LengthFn)(const char* path);
-	typedef int  (__thiscall *StreamFn)(void* cob, void* stream);
+	typedef int  (__thiscall *StreamFn)(void* cob, SavedGameReader* saved);
 	typedef int32_t (__stdcall *RandFn)(int32_t n);
 
 	// ---- the engine's vtable, as the runner calls it -----------------------------------------------
@@ -353,8 +376,8 @@ namespace
 		if (!s || s->stopped)
 			return;
 		s->stopped = true;
-		IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: EXACT stopped a thread at word %u, where the engine's interpreter "
-			"would reach memory that is not the unit's or call through a word a script wrote", s->path, pc);
+		IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: stopped a thread at word %u, where the engine's interpreter "
+			"would reach memory that is not the unit's, call through a word a script wrote or never return", s->path, pc);
 	}
 
 	// THE UNIT BOUND. The engine's calls out take a script's unit id as an index into the unit
@@ -467,9 +490,10 @@ namespace
 
 	// ---- a refused script's unit type -------------------------------------------------------------
 	// A unit made without a script has no COB object (0x485D6C skips the setup), and the engine reads
-	// through that null pointer without a test at the unit's first weapon start (0x406823 into
-	// 0x4B0A71) and at its death (0x4865B8 into 0x4B0BC1). So the type of a script ReadScript() refuses
-	// is disabled: the create 0x485F50 refuses it at its availability test (CreateGate()), for every
+	// through that null pointer without a test as the unit is made (0x49E070 at 0x4860AC, which calls
+	// 0x43E2E0 at 0x49E0F6, which calls 0x4B0BC0 at 0x43E32C, into 0x4B0BC1), at its first weapon start
+	// (0x406823 into 0x4B0A71) and at its death (0x4865B8 into 0x4B0BC1). So the type of a script
+	// ReadScript() refuses is disabled: the create 0x485F50 refuses it at its availability test (CreateGate()), for every
 	// caller but one. Its eleven callers: the four builders (0x4028EA, 0x403D5B, 0x405104, 0x41409B) hand
 	// the null to 0x489690, which stores it, and test what it stored, and say "Unable to create any more
 	// units." (0x501310, through 0x47F780): the mobile builders retry after 300 ticks (0x40290C), the
@@ -615,6 +639,7 @@ namespace
 	// script is then loaded as any other's, and runs every unit; where it does not run (a file with a
 	// mistake, a network game) the units stand still, and die as other units do.
 	const unsigned kMadePieces = 1024;
+	bool s_sharing;                             // the read is of a second copy of a script, for ShareLua()
 	unsigned s_madeBytes;                       // the made script's size, for the length the load asks next (0x4B2470)
 	std::unique_ptr<SingleHook> s_length;
 	BYTE s_length_rel[4];
@@ -739,7 +764,18 @@ namespace
 			blob = MakeScript(type, path, &size);
 #endif
 		if (!blob)
+		{
+			// No file: the engine's unit has no script either, and the game crashes as it is made. MEASURED
+			// 2026-12-21 with a kbot, a solar collector, a metal store, a mine and a factory, all at
+			// 0x4B0BC1. Mods ship such types on purpose, for what is bought and never made, so only the
+			// log tells.
+			if (type != kNoType)
+			{
+				s_disabled[type] = 1;
+				IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s is not there: unit type %u cannot be made", path, type);
+			}
 			return blob;
+		}
 		EnterCriticalSection(&s_lock);
 		Retire(blob);                       // a script still mapped here is another file's, freed unreleased
 		LeaveCriticalSection(&s_lock);
@@ -788,7 +824,7 @@ namespace
 		if (!p->fast)
 			LogExact(path, why);
 #if LUA_UNIT_SCRIPTS_ENABLE
-		if (type != kNoType && s_layout != LAYOUT_ENGINE)       // the engine's interpreter gives no unit a Lua script
+		if (type != kNoType && s_layout != LAYOUT_ENGINE && !s_sharing)       // the engine's interpreter gives no unit a Lua script
 			s->lua = LuaUnits::LoadKind(path, blob, p->pieces, false);
 #endif
 		return blob;
@@ -888,6 +924,9 @@ namespace
 			}
 			free(t->deep);
 			t->deep = nullptr;
+			free(t->block);
+			t->block = nullptr;
+			t->more = nullptr;
 		}
 		reinterpret_cast<DtorFn>(VA_DTOR)(cob);
 	}
@@ -933,6 +972,34 @@ namespace
 		return t->bound == BOUND_RUNS && !t->script->released ? t->script->program : nullptr;
 	}
 
+	// The object's records past the eighth, made once, zeroed (free). Where the heap has no room for the
+	// block the object keeps the tail's two: like every allocation that fails here, that machine then
+	// runs differently from its peers.
+	void MakeThreads(Tail* t, const Program* p)
+	{
+		t->threads = kThreads;
+#if COB_MORE_THREADS
+		t->more = t->spare;
+		t->threads = kThreads + kTailRecords;
+		const unsigned past = p->threads - kThreads;
+		if (past <= kTailRecords)
+			return;
+		t->block = static_cast<uint32_t*>(calloc(past, sizeof(uint32_t) + sizeof(Record)));
+		if (!t->block)
+			return;
+		t->more = reinterpret_cast<Record*>(t->block + past);
+		t->threads = p->threads;
+#else
+		(void)p;
+#endif
+	}
+
+	__forceinline Vm VmOf(unsigned char* cob, Tail* t, const Program* p, Host* host)
+	{
+		Vm vm = { cob, p, &t->schedule, host, t->deep, t->more, t->block, t->threads };
+		return vm;
+	}
+
 	// FAST when the program runs on the object as it is (CobVm::Uncovered), EXACT otherwise. A deep
 	// program's extension is made here, once, zeroed, so a word read before it is written reads the same
 	// on every machine. Without one the object runs EXACT and stops a thread at its 33rd word: a machine
@@ -944,18 +1011,15 @@ namespace
 		if (t->bound == BOUND_NOT)
 			Bind(cob, t);
 		const Program* p = ProgramOf(t);
+		if (p && !t->threads)
+			MakeThreads(t, p);
 		if (p && p->deep && !t->deep)
-			t->deep = static_cast<int32_t*>(calloc(1, DeepBytes(*p)));
-		const char* why = p ? Uncovered(cob, *p, t->schedule, t->deep) : "no program";
+			t->deep = static_cast<int32_t*>(calloc(1, DeepBytes(*p, t->threads)));
+		const Vm vm = VmOf(cob, t, p, nullptr);
+		const char* why = p ? Uncovered(vm) : "no program";
 		if (why && !t->schedule.exact)
-			HandOver(cob, &t->schedule);
+			HandOver(vm);
 		t->schedule.exact = why ? 1 : 0;
-	}
-
-	__forceinline Vm VmOf(unsigned char* cob, Tail* t, const Program* p, Host* host)
-	{
-		Vm vm = { cob, p, &t->schedule, host, t->deep };
-		return vm;
 	}
 
 	// ---- the entries -------------------------------------------------------------------------------
@@ -1285,49 +1349,90 @@ namespace
 
 	// ---- the saved game ------------------------------------------------------------------------------
 
-#if LUA_UNIT_SCRIPTS_ENABLE
-	// A Lua unit's own table in the saved game. The engine's load takes a unit's Script%i item at the
-	// one size its .cob gives and no other (0x4B2072..0x4B207F), so the table is an item of its own
-	// beside it: LuaSelf and the unit's number, which a load keeps (0x487080 makes each unit of a save
-	// at its saved number, and the items of its orders are found by it: u%04xm%04x, 0x487553). The
-	// engine asks for every item by its name, so a build without Lua units never meets this one.
-	const DWORD VA_ITEM       = 0x004B4A80u;    // thiscall(file; name, make): the item's index in the current section, -1 for none
-	const DWORD VA_ITEM_SEEK  = 0x004B4C10u;    // thiscall(file; position): in the current item
-	const DWORD VA_ITEM_WRITE = 0x004B4CF0u;    // thiscall(file; bytes, count): into it, which grows
-	typedef int  (__thiscall *ItemFn)(SavedGameReader* file, const char* name, int make);
-	typedef void (__thiscall *SeekFn)(SavedGameReader* file, int position);
-	typedef int  (__thiscall *WriteFn)(SavedGameReader* file, const void* bytes, int count);
+	//
+	// THE SAVED GAME. The engine writes an object in a section "Script%i" (0x48771F): the file's checksum,
+	// the eight records, the count, the statics and the pieces, in exactly the bytes its load wants
+	// (0x4B207E), or it leaves the unit as its Create made it. So that section stays the engine's, its
+	// count that of the eight and none of them waiting on a record past them. Those go in a section of
+	// their own, "Script%i threads", which a build without them never asks for: SavedThreads, then the
+	// records, their completions 0 as the engine saves its own (0x4B1F05). It is written only while one
+	// of them is busy.
 
-	SavedGameSection* SectionOf(SavedGameReader* file)
+	struct SavedThreads
+	{
+		uint32_t version;           // 1
+		uint32_t records;           // how many follow
+		uint32_t callers;           // FreeCallers(): the eight's that wait on one of these
+	};
+
+	typedef int (__thiscall *SectionFindFn)(SavedGameReader* saved, const char* name, int make);
+	typedef void (__thiscall *SectionSeekFn)(SavedGameReader* saved, int position);
+	typedef int (__thiscall *SectionMoveFn)(SavedGameReader* saved, void* data, int bytes);
+
+	// Opens the section beside the open one, "<its name> threads", and opens that one again at the end.
+	class ThreadsSection
+	{
+	public:
+		ThreadsSection(SavedGameReader* saved, bool make)
+			: m_account(&saved->Bank->Accounts[saved->Bank->OpenAccount]), m_before(m_account->OpenSection), m_open(false)
+		{
+			char name[64];
+			if (m_before < 0 || _snprintf_s(name, _TRUNCATE, "%s threads", m_account->Sections[m_before].Name) < 0)
+				return;
+			const int at = reinterpret_cast<SectionFindFn>(VA_SECTION_FIND)(saved, name, make ? 1 : 0);
+			if (at < 0)
+				return;
+			m_account->OpenSection = at;
+			m_open = true;
+			reinterpret_cast<SectionSeekFn>(VA_SECTION_SEEK)(saved, 0);
+		}
+		~ThreadsSection() { m_account->OpenSection = m_before; }
+		bool Open() const { return m_open; }
+
+	private:
+		ThreadsSection(const ThreadsSection&) = delete;
+		ThreadsSection& operator=(const ThreadsSection&) = delete;
+		SavedGameAccount* m_account;
+		int m_before;
+		bool m_open;
+	};
+
+#if LUA_UNIT_SCRIPTS_ENABLE
+	// A Lua unit's own table in the saved game. The engine's load takes a unit's Script%i section at the
+	// one size its .cob gives and no other (0x4B2072..0x4B207F), so the table is a section of its own
+	// beside it: LuaSelf and the unit's number, which a load keeps (0x487080 makes each unit of a save
+	// at its saved number, and the sections of its orders are found by it: u%04xm%04x, 0x487553). The
+	// engine asks for every section by its name, so a build without Lua units never meets this one.
+	SavedGameAccount* AccountOf(SavedGameReader* file)
 	{
 		SavedGameBank* bank = file ? file->Bank : nullptr;
-		return bank && bank->Sections && bank->CurrentSection >= 0 ? &bank->Sections[bank->CurrentSection] : nullptr;
+		return bank && bank->Accounts && bank->OpenAccount >= 0 ? &bank->Accounts[bank->OpenAccount] : nullptr;
 	}
 
 	// LuaSelf: a unit's own table. LuaShar: what its player's units share, beside one unit of the player.
-	bool ItemName(const unsigned char* cob, const char* what, char (&name)[16])
+	bool SectionName(const unsigned char* cob, const char* what, char (&name)[16])
 	{
 		const UnitStruct* unit = CobInterpreter::UnitOf(cob);
 		return unit && _snprintf_s(name, _TRUNCATE, "%s%04x", what, (unsigned)(unsigned short)unit->UnitInGameIndex) > 0;
 	}
 
-	// After the engine has written the unit's Script item, which stays the current one: the engine
-	// writes the unit's next items by their own names, and this is not to rely on it.
-	void KeepItem(unsigned char* cob, SavedGameReader* file, const char* what, const void* bytes, size_t size)
+	// After the engine has written the unit's Script section, which stays the current one: the engine
+	// writes the unit's next sections by their own names, and this is not to rely on it.
+	void KeepSection(unsigned char* cob, SavedGameReader* file, const char* what, const void* bytes, size_t size)
 	{
 		char name[16];
-		SavedGameSection* section = SectionOf(file);
-		if (!bytes || !section || !ItemName(cob, what, name))
+		SavedGameAccount* account = AccountOf(file);
+		if (!bytes || !account || !SectionName(cob, what, name))
 			return;
-		const int script = section->CurrentItem;
-		const int item = reinterpret_cast<ItemFn>(VA_ITEM)(file, name, 1);
-		if (item >= 0)
+		const int script = account->OpenSection;
+		const int at = reinterpret_cast<SectionFindFn>(VA_SECTION_FIND)(file, name, 1);
+		if (at >= 0)
 		{
-			section->CurrentItem = item;
-			reinterpret_cast<SeekFn>(VA_ITEM_SEEK)(file, 0);
-			reinterpret_cast<WriteFn>(VA_ITEM_WRITE)(file, bytes, (int)size);
+			account->OpenSection = at;
+			reinterpret_cast<SectionSeekFn>(VA_SECTION_SEEK)(file, 0);
+			reinterpret_cast<SectionMoveFn>(VA_SECTION_WRITE)(file, const_cast<void*>(bytes), (int)size);
 		}
-		section->CurrentItem = script;
+		account->OpenSection = script;
 	}
 
 	void KeepSelf(unsigned char* cob, SavedGameReader* file)
@@ -1336,59 +1441,114 @@ namespace
 		if (LuaUnits::Unit* lua = TailOf(cob)->lua)
 		{
 			const void* bytes = LuaUnits::Keep(lua, &size);
-			KeepItem(cob, file, "LuaSelf", bytes, size);
+			KeepSection(cob, file, "LuaSelf", bytes, size);
 		}
 		const void* shared = LuaUnits::KeepShared(CobInterpreter::UnitOf(cob), &size);
-		KeepItem(cob, file, "LuaShar", shared, size);
+		KeepSection(cob, file, "LuaShar", shared, size);
 	}
 
-	// The item is read where the file holds it. Null: the file has none.
-	const SavedGameItem* KeptItem(unsigned char* cob, SavedGameReader* file, const char* what)
+	// The section is read where the file holds it. Null: the file has none.
+	const SavedGameSection* KeptSection(unsigned char* cob, SavedGameReader* file, const char* what)
 	{
 		char name[16];
-		const SavedGameSection* section = SectionOf(file);
-		const int item = section && ItemName(cob, what, name) ? reinterpret_cast<ItemFn>(VA_ITEM)(file, name, 0) : -1;
-		const SavedGameItem* kept = item >= 0 && item < section->ItemCount ? &section->Items[item] : nullptr;
+		const SavedGameAccount* account = AccountOf(file);
+		const int at = account && SectionName(cob, what, name) ? reinterpret_cast<SectionFindFn>(VA_SECTION_FIND)(file, name, 0) : -1;
+		const SavedGameSection* kept = at >= 0 && at < account->SectionCount ? &account->Sections[at] : nullptr;
 		return kept && kept->Data && kept->Size > 0 ? kept : nullptr;
 	}
 
-	// After the engine's load of the unit's Script item.
+	// After the engine's load of the unit's Script section.
 	void RestoreSelf(unsigned char* cob, SavedGameReader* file)
 	{
-		if (const SavedGameItem* shared = KeptItem(cob, file, "LuaShar"))
+		if (const SavedGameSection* shared = KeptSection(cob, file, "LuaShar"))
 			LuaUnits::RestoreShared(CobInterpreter::UnitOf(cob), shared->Data, (size_t)shared->Size);
 		if (LuaUnits::Unit* lua = TailOf(cob)->lua)
 		{
-			const SavedGameItem* kept = KeptItem(cob, file, "LuaSelf");
+			const SavedGameSection* kept = KeptSection(cob, file, "LuaSelf");
 			LuaUnits::Restore(lua, kept ? kept->Data : nullptr, kept ? (size_t)kept->Size : 0);
 		}
 	}
 #endif
 
 	// The saved game reads the records: the sleeps the skipped turns owe, taken off first.
-	int __fastcall SaveScripts(unsigned char* cob, void*, void* stream)
+	int __fastcall SaveScripts(unsigned char* cob, void*, SavedGameReader* saved)
 	{
-		if (s_layout == LAYOUT_OURS)
-			Settle(cob, &TailOf(cob)->schedule);
-		const int r = reinterpret_cast<StreamFn>(VA_SAVE)(cob, stream);
+		if (s_layout != LAYOUT_OURS)
+			return reinterpret_cast<StreamFn>(VA_SAVE)(cob, saved);
+		Tail* t = TailOf(cob);
+		const Vm vm = VmOf(cob, t, nullptr, nullptr);
+		Settle(vm);
+		const unsigned busy = BusyMore(vm);
+		uint32_t& count = *reinterpret_cast<uint32_t*>(cob + kCount);
+		const uint32_t callers = t->threads > kThreads ? FreeCallers(vm) : 0;
+		count -= busy;
+		const int r = reinterpret_cast<StreamFn>(VA_SAVE)(cob, saved);
+		count += busy;
+		RejoinCallers(vm, callers);
+		if (busy)
+		{
+			ThreadsSection section(saved, true);
+			if (section.Open())
+			{
+				const SectionMoveFn write = reinterpret_cast<SectionMoveFn>(VA_SECTION_WRITE);
+				SavedThreads head = { 1, t->threads - kThreads, callers };
+				write(saved, &head, sizeof head);
+				for (unsigned k = 0; k < head.records; k++)
+				{
+					Record rec = t->more[k];
+					rec.callback = 0;
+					write(saved, &rec, sizeof rec);
+				}
+			}
+		}
 #if LUA_UNIT_SCRIPTS_ENABLE
-		if (s_layout == LAYOUT_OURS)
-			KeepSelf(cob, static_cast<SavedGameReader*>(stream));
+		KeepSelf(cob, saved);
 #endif
 		return r;
 	}
 
-	// A saved game wrote the records: covered again at the next entry.
-	int __fastcall LoadScripts(unsigned char* cob, void*, void* stream)
+	// The records past the eight as the saved game has them: none of them busy without its section, or
+	// with one this does not know. One a file has more of than the object is dropped.
+	// Returns the callers among the eight.
+	uint32_t LoadThreads(Tail* t, SavedGameReader* saved)
 	{
-		const int r = reinterpret_cast<StreamFn>(VA_LOAD)(cob, stream);
+		const unsigned past = t->threads - kThreads;
+		std::memset(t->more, 0, past * sizeof(Record));
+		ThreadsSection section(saved, false);
+		SavedThreads head;
+		const SectionMoveFn read = reinterpret_cast<SectionMoveFn>(VA_SECTION_READ);
+		if (!section.Open() || read(saved, &head, sizeof head) != sizeof head || head.version != 1)
+			return 0;
+		for (unsigned k = 0; k < past && k < head.records; k++)
+		{
+			Record rec;
+			if (read(saved, &rec, sizeof rec) != sizeof rec)
+				break;
+			rec.callback = 0;
+			t->more[k] = rec;
+		}
+		return head.callers;
+	}
+
+	// A saved game wrote the records: covered again at the next entry. Where the engine refuses the
+	// section (0), the unit keeps the scripts its Create started, in every record.
+	int __fastcall LoadScripts(unsigned char* cob, void*, SavedGameReader* saved)
+	{
+		const int r = reinterpret_cast<StreamFn>(VA_LOAD)(cob, saved);
 		if (s_layout == LAYOUT_OURS)
 		{
 			Tail* t = TailOf(cob);
 			t->schedule = Schedule();
 			t->cover = 1;
+			if (r && t->more)
+			{
+				const uint32_t callers = LoadThreads(t, saved);
+				const Vm vm = VmOf(cob, t, nullptr, nullptr);
+				*reinterpret_cast<uint32_t*>(cob + kCount) += BusyMore(vm);
+				RejoinCallers(vm, callers);
+			}
 #if LUA_UNIT_SCRIPTS_ENABLE
-			RestoreSelf(cob, static_cast<SavedGameReader*>(stream));
+			RestoreSelf(cob, saved);
 #endif
 		}
 		return r;
@@ -2016,7 +2176,8 @@ namespace
 	int Verified(unsigned char* cob, Tail* t, const Call& k)
 	{
 		Check& s = *s_check;
-		Settle(cob, &t->schedule);          // the engine's records are the settled ones
+		const Vm own = VmOf(cob, t, nullptr, nullptr);
+		Settle(own);                        // the engine's records are the settled ones
 		Ctx* outer = Top();
 		if (outer && outer->cob == cob)
 			return NestedEngine(outer, cob, k);
@@ -2035,7 +2196,7 @@ namespace
 			if (InterlockedCompareExchange(&s.owner, me, 0) != 0)
 			{
 				InterlockedIncrement(reinterpret_cast<volatile LONG*>(&s.foreign));
-				HandOver(cob, &t->schedule);
+				HandOver(own);
 				return Engine(cob, k);
 			}
 			claimed = true;
@@ -2049,7 +2210,7 @@ namespace
 			if (claimed)
 				InterlockedExchange(&s.owner, 0);
 			s.foreign++;
-			HandOver(cob, &t->schedule);
+			HandOver(own);
 			return Engine(cob, k);
 		}
 		std::memcpy(copy, cob, ob);
@@ -2084,6 +2245,7 @@ namespace
 			rh.vm.schedule = &sched;
 			rh.vm.host = &rh;
 			rh.vm.deep = nullptr;           // a deep program is not checked (Checked())
+			rh.vm.more = nullptr;           // the check build has the engine's eight records
 			const int cr = Core(rh.vm, k, in);
 			if (k.kind != TICK && cr != r)
 				rh.Fail("ours answered %d, the engine's %d", cr, r);
@@ -2096,7 +2258,7 @@ namespace
 					}
 			if (c->at != c->n)
 				rh.Fail("the engine logged %u entries ours never asked (the next %c)", c->n - c->at, kKindLetters[c->log[c->at].kind]);
-			Settle(copy, &sched);
+			Settle(rh.vm);
 			if (!rh.Bad())
 				Compare(rh, cob, copy, stat, anim, model);
 			t->schedule = sched;
@@ -2104,7 +2266,7 @@ namespace
 				t->schedule.quiet = 0;
 		}
 		else
-			HandOver(cob, &t->schedule);
+			HandOver(own);
 		Report(cob, k, p, c, rh.Bad());
 		free(copy);
 		if (claimed)
@@ -2147,7 +2309,7 @@ namespace
 			else
 			{
 				if (t)
-					HandOver(cob, &t->schedule);
+					HandOver(VmOf(cob, t, nullptr, nullptr));
 				r = Engine(cob, k);
 			}
 			if (t)
@@ -2323,6 +2485,33 @@ namespace CobInterpreter
 #endif
 	}
 
+	bool ThreadFree(const void* cob)
+	{
+		unsigned char* const object = static_cast<unsigned char*>(const_cast<void*>(cob));
+		for (unsigned k = 0; k < kThreads; k++)
+			if (!RecordAt(object, k)->status)
+				return true;
+		if (s_layout != LAYOUT_OURS)
+			return false;
+		const Tail* t = TailOf(object);
+		for (unsigned k = kThreads; k < t->threads; k++)
+			if (!t->more[k - kThreads].status)
+				return true;
+		return false;
+	}
+
+	unsigned Threads(const void* cob, unsigned* busy)
+	{
+		unsigned char* const object = static_cast<unsigned char*>(const_cast<void*>(cob));
+		const Tail* t = s_layout == LAYOUT_OURS ? TailOf(object) : nullptr;
+		const unsigned threads = t && t->more ? t->threads : kThreads;
+		*busy = 0;
+		for (unsigned k = 0; k < threads; k++)
+			if ((k < kThreads ? RecordAt(object, k) : t->more + (k - kThreads))->status)
+				++*busy;
+		return threads;
+	}
+
 #if LUA_UNIT_SCRIPTS_ENABLE
 	void* ReadFile(const char* path, unsigned* size) { return reinterpret_cast<ReadFn>(VA_READ)(path, size); }
 	void FreeFile(void* blob) { reinterpret_cast<FreeFn>(VA_FREE)(blob); }
@@ -2340,11 +2529,16 @@ namespace CobInterpreter
 		if (s_layout != LAYOUT_OURS || !s_scripts)
 			return;
 		EnterCriticalSection(&s_lock);
-		for (auto& entry : *s_scripts)
+		// A reload can read a script for a form of the unit (ShareLua()), which the map then has too.
+		std::vector<std::pair<const void*, Script*>> all(s_scripts->begin(), s_scripts->end());
+		std::vector<int> done;                  // a unit's forms run its one script
+		for (auto& entry : all)
 		{
 			Script* s = entry.second;
 			const unsigned type = TypeOf(s->path);
 			if (type == kNoType || (name && _stricmp(name, (*TAmainStruct_PtrPtr)->UnitDef[type].UnitName)))
+				continue;
+			if (s->lua && std::find(done.begin(), done.end(), s->lua) != done.end())
 				continue;
 			const bool ran = s->lua && LuaUnits::KindRuns(s->lua);
 			bool good;
@@ -2357,11 +2551,74 @@ namespace CobInterpreter
 					continue;
 				good = LuaUnits::KindRuns(s->lua);
 			}
+			done.push_back(s->lua);
 			++*(good ? loaded : failed);
 			if (good && !ran)
 				s->adopt = true;
 		}
 		LeaveCriticalSection(&s_lock);
+	}
+
+	// The type's script in its unit file. The game keeps those read-only in play (0x4D8710), where a
+	// reload can name a form; while a level loads they are not.
+	bool SetScript(UnitDefStruct* def, void* blob)
+	{
+		DWORD was;
+		if (!VirtualProtect(&def->cobDataPtr, sizeof def->cobDataPtr, PAGE_READWRITE, &was))
+			return false;
+		def->cobDataPtr = static_cast<CobHeader*>(blob);
+		VirtualProtect(&def->cobDataPtr, sizeof def->cobDataPtr, was, &was);
+		return true;
+	}
+
+	const char* ShareLua(unsigned main, unsigned form, int kind)
+	{
+		UnitDefStruct* defs = (*TAmainStruct_PtrPtr)->UnitDef;
+		const char* no = nullptr;
+		EnterCriticalSection(&s_lock);
+		const Script* own = Find(defs[main].cobDataPtr);
+		if (!own)
+			no = "the unit's own script file is gone";
+		else if (!defs[form].cobDataPtr)
+		{   // as the level's load reads one (0x42D8EF), and the level's end releases it with the type (0x42DC3C)
+			char path[sizeof own->path];
+			strncpy_s(path, own->path, _TRUNCATE);
+			s_sharing = true;
+			void* blob = reinterpret_cast<void* (__stdcall*)(const char*)>(VA_SCRIPT_LOAD)(path);
+			s_sharing = false;
+			if (Script* made = blob && SetScript(&defs[form], blob) ? Find(blob) : nullptr)
+			{
+				s_disabled[form] = 0;
+				const char* file = FileName(path);
+				_snprintf_s(made->path, _TRUNCATE, "%.*s%.31s.cob", (int)(file - path), path, defs[form].UnitName);
+				IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: %s is read for it, whose Lua script names it as a form of its unit", made->path, path);
+			}
+			else
+				no = "its unit's script file could not be read for it";
+		}
+		Script* s = no ? nullptr : Find(defs[form].cobDataPtr);
+		own = Find(defs[main].cobDataPtr);
+		if (!no && (!s || !own))
+			no = "it has no script file that runs";
+		else if (s && s->lua && s->lua != kind)
+			no = "it has a Lua script of its own, or is a form of another unit";
+		else if (s && !s->lua)
+		{   // both files are past the engine's load: their tables are pointers
+			const CobHeader *a = defs[main].cobDataPtr, *b = defs[form].cobDataPtr;
+			bool same = own->program->pieces == s->program->pieces;
+			for (uint32_t i = 0; same && i < own->program->pieces; i++)
+				same = !_stricmp(reinterpret_cast<const char* const*>(a->PieceNameOffsets)[i], reinterpret_cast<const char* const*>(b->PieceNameOffsets)[i]);
+			if (!same)
+				no = "its .cob lists other pieces, or in another order: leave it out, and the form uses its unit's";
+			else
+			{
+				LuaUnits::HoldKind(kind);
+				s->lua = kind;
+				s->adopt = true;                // units of it that are on the map already
+			}
+		}
+		LeaveCriticalSection(&s_lock);
+		return no;
 	}
 #endif
 

@@ -19,6 +19,7 @@ The retained GUI, its leaves, popups and chat, screens and their lifecycle, gadg
   - [The in-game bitmap font, and how to rasterise TA's glyphs into a buffer of your own](#the-in-game-bitmap-font-and-how-to-rasterise-tas-glyphs-into-a-buffer-of-your-own)
 - [The UI surfaces and their writers — mapped by us (Phase E, G15a, 2026-09-07)](#the-ui-surfaces-and-their-writers--mapped-by-us-phase-e-g15a-2026-09-07)
   - [The GUI is retained: `GUI_StageUpdateDraw 0x4A81E0` builds, `0x4AB0B0` blits [VERIFIED]](#the-gui-is-retained-gui_stageupdatedraw-0x4a81e0-builds-0x4ab0b0-blits-verified)
+  - [PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`](#pcx-pictures-and-the-palette-files-0x4caa40-0x4cb080-0x429330)
   - [The leaves — every function that writes UI pixels [VERIFIED; MEASURED complete]](#the-leaves--every-function-that-writes-ui-pixels-verified-measured-complete)
   - [The popups, chat and the HUD painter [VERIFIED call graphs]](#the-popups-chat-and-the-hud-painter-verified-call-graphs)
   - [The resource bar tiles in a loop, and the readouts are not screen-relative [BINARY-VERIFIED 2026-09-11]](#the-resource-bar-tiles-in-a-loop-and-the-readouts-are-not-screen-relative-binary-verified-2026-09-11)
@@ -31,6 +32,9 @@ The retained GUI, its leaves, popups and chat, screens and their lifecycle, gadg
   - [The in-game quit, YESORNO, a button's frame [DISASSEMBLED + MEASURED 2026-10-01, 2026-10-09]](#the-in-game-quit-yesorno-a-buttons-frame-disassembled--measured-2026-10-01-2026-10-09)
   - [The pump's entry, the pointer it reads, and what a list scroll is [DISASSEMBLED 2026-09-26]](#the-pumps-entry-the-pointer-it-reads-and-what-a-list-scroll-is-disassembled-2026-09-26)
   - [SELMAP's map preview — `0x444A20` [DISASSEMBLED + MEASURED 2026-09-26]](#selmaps-map-preview--0x444a20-disassembled--measured-2026-09-26)
+  - [Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`](#briefings-and-campaigns-the-wrap-0x4ac4c0-the-page-0x476ef0-the-campaign-list-0x476a60)
+  - [A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`](#a-gadgets-text-and-what-holds-it-0x4a0d00-0x4a08f0-0x4a5d50-0x4a7960)
+  - [The lists of unit limits: `0x44B3C0`, `0x44B140`](#the-lists-of-unit-limits-0x44b3c0-0x44b140)
   - [The GAF banks a screen can reach [VERIFIED 2026-09-09]](#the-gaf-banks-a-screen-can-reach-verified-2026-09-09)
   - [Setting a gadget's state: the engine writes the field [VERIFIED 2026-09-09]](#setting-a-gadgets-state-the-engine-writes-the-field-verified-2026-09-09)
   - [Which screen is on top in game, and what owns the top bar [LIVE 2026-09-09]](#which-screen-is-on-top-in-game-and-what-owns-the-top-bar-live-2026-09-09)
@@ -190,7 +194,9 @@ seat takes three steps, `ImpAI:Economy`, `ImpAI:Rush` then `OTA AI`, the engine'
 `impure.cfg`'s `seatai` and `seatrush` bits saying which ([[Impure GitHub] ImpAI in the engine](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/impai.md), *The seat choice*).
 
 **The other per-seat buttons** step the entry's other fields: `Side<N>` `+0x04` modulo the side
-count `main+0x37F39` (`0x47B1D3..0x47B1F6`); `Allies<N>` `+0x08` modulo 6 (`0x47B24E..0x47B271`;
+count `main+0x37F39` (`0x47B1D3..0x47B1F6`; `0x47A8E0`, no arguments, does the same for the clicked
+seat `+0x224`, its `idiv` at `0x47A8FE`, after `0x47A8FA` loads the side: with no side both divide by
+zero [DISASSEMBLED 2026-12-21]); `Allies<N>` `+0x08` modulo 6 (`0x47B24E..0x47B271`;
 [sim](sim.md) shows equal groups start allied and group 5 allies nobody [INFERRED: 5 is "no
 alliance"]); `Metal<N>` `+0x0C` and `Energy<N>` `+0x10` in steps of 500 up to 10000
 (`0x47B510..0x47B5F4` for metal) [the lower bounds by mouse button, 500 and 200, not each traced].
@@ -205,7 +211,8 @@ entry can hold no fourth value (3 is a replay puppet's type); `+0x224` the click
 **The Difficulty gadget** is one global, not per seat. A click (`0x47B939..0x47B9C6`) steps
 `main+0x37EEE` 0 → 1 → 2 → 0 and writes the settings' `+0x228` with it; the sound is `SKirmish`
 (`0x502A6C`). The screen's init copies `+0x228` into `main+0x37EEE` (`0x47BBF7..0x47BC03`), then
-for the value v writes the gadget's byte `+0x137` = v and calls `0x4A1110(main+0x519, name, 1)` with
+looks the gadget up (`0x49FF10` at `0x47BC19`, in `0x47BBB0`, which opens the screen; the answer is
+not tested [DISASSEMBLED 2026-12-21]) and for the value v writes the gadget's byte `+0x137` = v and calls `0x4A1110(main+0x519, name, 1)` with
 0 `Easy` (`0x504EA8`), 1 `Medium` (`0x504EA0`), 2 `Hard` (`0x504E98`) (`0x47BC26..0x47BCAA`)
 [INFERRED: `+0x137` is the button's stage]. **The label shown is the gadget's own**: the stage's part of the `.GUI`'s `text` key (*The stage button*), not the exe's string, so a mod's file decides what each value reads as -- MEASURED 2026-12-04 on a private display, retail's `Easy|Medium|Hard` reads Hard at stage 2 and Escalation's `guiE` `Hard|Medium|Easy` reads Hard at stage 0 and Easy at stage 2, the value written the stage's in both; and TA Twilight's `Gentle|Moderate|Suicide` reads Suicide at stage 2. Escalation's exe swaps the strings at `0x504EA8` and `0x504E98` as well ([sim](sim.md), *Escalation's exe reverses the Difficulty*), so its screen alone does not say which source is shown; Twilight's does [what the call does with its name: not read]. What the value scales, and its other writers: [sim](sim.md),
 *Difficulty and the AI handicap*.
@@ -677,7 +684,32 @@ TDF the exe reads (26 call sites).
       it). The getters (`0x4C46C0`, an `atoi` with a default) find the same entry.
 - **The parse proper** is `0x4C3E40`, which builds one node per section by recursive descent.
 - **Errors.** A missing `]`, `{`, `=` or `;`, or the end of the text inside a section, shows
-  "Parse error in .TDF File!" and exits (`0x4B6290`).
+  "Parse error in .TDF File!" and exits (`0x4B6290`). The five reasons are the strings
+  `0x50A6A8..0x50A730` ("End of file - nextblock not zero" first, "Data field - '=' not found"
+  last), loaded at `0x4C411F..0x4C41ED`; the prefix is `0x50A74C` [DISASSEMBLED 2026-12-21].
+- **The tree** [DISASSEMBLED 2026-12-21]. `0x4C3E40` is a constructor, `thiscall(section; name,
+  text, end, file)`, with a section of `0x29` bytes: the name at `+0x00`, the child sections'
+  vector `+0x08..+0x10`, the key/value pairs' vector `+0x19..+0x21` (sorted, see the getters in
+  [keys](keys.md)) and the checksum `+0x25`. `end` is only for its calls of itself: both outside
+  callers push 0 (`0x4C30C7` in `0x4C2F60`, `0x4C3218` in `0x4C3120`).
+    - `0x4C3120(text, length, arg3, file)`, `thiscall` on the TDF reader, `ret 0x10`: the same
+      parse for a text in memory. It frees the reader's old tree, copies `length` bytes into a
+      `TDF file` block with a NUL (`0x4D83B0`), blanks the comments (`0x4C33A0`), parses into a
+      new section named `root` (`0x50A604`) and frees the copy. One caller, `0x42AC63`, the unit
+      pre-scan.
+    - `0x4C32F0(flags)`, `thiscall`, `ret 4`: a section's destructor. It frees the name
+      (`0x4D85A0`), destroys each child with flag 1, releases each value and key (`0x4C9390`), frees
+      both arrays (`0x4B4F20`) and, with bit 0 of `flags`, the section itself. `0x4C42A0`
+      (`thiscall`, no argument) is the same without freeing the section; it deletes its children
+      itself.
+    - The getters start at `0x4C4440` (the name, `+0x00`); `0x4C4450` counts the children and
+      `0x4C4470(name)` finds one by name, linearly, with `_stricmp`.
+    - **Keys and values are counted strings**: the count is the dword before the text, and the
+      empty string is one shared copy, `0x50A77C`, whose count is `0x50A778` (1 in the file).
+      `0x4C9180` (`thiscall`, no argument) makes an empty one and counts it; `0x4C91A0(other)`
+      (`ret 4`) copies one and counts it; `0x4C91B0(text)` (`ret 4`) makes one from a C string,
+      `malloc(length + 5)` (`0x4E8890`) with a count of 1, or the shared empty one for NULL or "".
+      `0x4C9390` releases one (the [survey](survey.md)).
 - **The reader.** `0x4AEAC0` (one caller, GUI_Load `0x4AAA9E`) walks the top-level sections by
   index, `0x4C3490(i)`, which is bounded by the child count. It fills one `0x15B`-byte gadget
   record per section: COMMON comes from the section's first child named COMMON (`0x4AD355` →
@@ -708,6 +740,11 @@ positional reader agrees with an instruction-for-instruction emulation of `0x4C2
 - **What the teardown frees of a record** (stage 2, `0x4A9562..0x4A95C0`): `+0x2B` when `+0xB4` bit 0
   is set, an id 0's `+0xC0` and the `+0xD6` of ids 7 and 8. Not `+0x2F`, nor an id 12's `+0xB8`: a
   pointer written there after stage 1 is the writer's own for as long as the screen stands.
+  An id 7 is a font, and the one chosen (program `+0x204`) stays chosen when it is freed (`0x4A95A7`). A next
+  screen whose own font could not be read has null there, which `SetFont 0x4C1420` ignores
+  (`0x4C1425..0x4C1427`), so it draws with the freed one; a screen with no such gadget takes the default,
+  `**0x51FBA4` (`0x4A189A..0x4A18A3`). TADR's `FontGuard.cpp` chooses the default when it frees the chosen one
+  [DISASSEMBLED 2026-12-26].
 - **A download slot** (`+0xB4` bit 0, set by the fill above or by `gaffile=1;` in COMMON,
   `0x4AD4C1`) takes `<anims>\<NAME>_gadget.GAF`'s sequence named `<NAME>` (`_gadget` is
   `0x509970`), with no fallback (`0x4A83E2..0x4A84D8`).
@@ -1436,7 +1473,7 @@ variants, `0x20` skip the snapshot, `0x100/0x1000` recentre. Observed callers: `
 `esi|0x40` at `0x494210` (the in-game panel loader). 76 sites, **none in DrawGameScreen**.
 
 **THE OK BOX `TA_DialogBox_fn 0x4ABD90(gi, text, width, a, b)`**, stdcall, `ret 0x14` at `0x4AC056` [DISASSEMBLED 2026-11-06]. It loads `MSGBOX.GUI` by `GUI_Load 0x4AA8F0` with flags `0x800` (`0x4ABDAA`), puts the text through
-`0x4C5740` (`0x4ABDC7`) and returns with the box on the stack: nothing from `0x4AC01B` to its return loops, so a caller inside an OnCommand goes on. Of its 73 callers 69 pass an immediate width: `0x1F4` 26, `0xC8` 20, `0x140` 12, `0x1E0` 8, `0x96`, `0xFA` and `0x190` once each; 4 compute it. They pass `gi` = `main+0x519` at those read, and `a` = `b` = 1 where the box takes an OK: `0x426725`, in the builder, passes `ebp`, 1 there. `0x44153D` passes `a` = 0, `b` = 1 and `0x443789` `a` = 1, `b` = 0. MEASURED: with `a` = `b` = 0 the box's OK gadget is inactive and nothing closes it. **The text has no bound:** `0x4ABDD3`..`0x4ABDF3` copies it with `rep movs` into a 256-byte buffer on the stack, so a caller must keep it shorter. tagpu_replays.c calls it from the main menu's OnCommand for the MODS button's two refusals.
+`0x4C5740` (`0x4ABDC7`) and returns with the box on the stack: nothing from `0x4AC01B` to its return loops, so a caller inside an OnCommand goes on. Of its 73 callers 69 pass an immediate width: `0x1F4` 26, `0xC8` 20, `0x140` 12, `0x1E0` 8, `0x96`, `0xFA` and `0x190` once each; 4 compute it. They pass `gi` = `main+0x519` at those read, and `a` = `b` = 1 where the box takes an OK: `0x426725`, in the builder, passes `ebp`, 1 there. `0x44153D` passes `a` = 0, `b` = 1 and `0x443789` `a` = 1, `b` = 0. MEASURED: with `a` = `b` = 0 the box's OK gadget is inactive and nothing closes it. **The text has no bound:** `0x4ABDD3`..`0x4ABDF3` copies it with `rep movs` into a 256-byte buffer on the stack, so a caller must keep it shorter. Then it wraps that copy (`0x4AC4C0`, gadget −1, at `0x4ABDFF`), copies the wrapped lines with `0x4E4760(dst, src, 0xFE)` [INFERRED: `strncpy`, from its calls] into the next 256 bytes, `esp+0x11C` (`0x4ABE12..0x4ABE20`), which leaves them unterminated when they are 254 characters or more, and splits them on `"\n"` (`0x50319C`) with `0x4E5280` [INFERRED: `strtok`] at `0x4ABE3B` and `0x4ABE80`, which then reads on into the frame. The wrap's block is freed by `MEM_Free 0x4D85A0` (`0x4AC03F`). So a text is shown soundly when it and its wrapped lines are at most 253 characters [DISASSEMBLED 2026-12-22]; TADR's `MapGuard` measures its refusals with the same wrap. tagpu_replays.c calls it from the main menu's OnCommand for the MODS button's two refusals. **Its height** is 25 pixels a line of the wrapped text, plus the OK button's height (`+0x174`), plus `0x28` (`0x4ABEEE..0x4ABF02`), and nothing caps the lines; a panel taller than the display is left without its picture (`cmp` of `+0x19` at `0x4A8354`, in `GUI_StageUpdateDraw 0x4A81E0`), and its button lies below the screen [DISASSEMBLED 2026-12-22; MEASURED 2026-12-22, OTA at 640x480: a reason of 50 line breaks put OK at y 683 with no picture; with spaces for them, three lines and OK at 282].
 
 **THE GADGET DRAW LOOP, AND WHY A SECOND CALL LEAKS** [DISASSEMBLED 2026-09-18, this project, for
 the vulkan-only plan's landing 9]. The dispatcher `0x4A9176` sits at the top of a loop over the
@@ -1721,6 +1758,13 @@ glyph blits, and `0x4CCF60` is only reached through `DrawTextCustomFont 0x4C14F0
 callers `0x4C16D4`, `0x4C1744`); MEASURED, in-game option screens still take that path for some
 labels (`text 1572` ops on `PREFS.GUI`).
 
+**`0x4A2480(gi, index)`**, `stdcall`, `ret 8`, would draw gadget `index` from the first three
+frames of its sequence `+0x13A`, on the panel's surface `+0xBC`: frame 0 at its `xpos`, frame 1
+again and again while it fits before `xpos + width` (`0x4A252F..0x4A2548`), frame 2 against that
+edge; each through `0x4B7F30` (`0x4A24C0`, `0x4A251B`, `0x4A2551`). A missing frame 0 or 1 is read
+anyway, and a frame 1 of width 0 never fills the row. **Nothing calls it**: no call or jump in
+`.text` reaches it and no dword in the image holds its address [DISASSEMBLED 2026-12-21].
+
 **The GUI font is registered by `0x4AEDD0(GUIInfo* gi, const char* name, int slot)`**
 [VERIFIED 2026-09-09]. An `E8` scan of `.text` finds exactly **two** call sites, both in the
 in-game GUI init and both passing `main+0x519`: `0x491564` with `"hattfont12"` (`0x509250`)
@@ -1749,6 +1793,46 @@ overlaps. Two callers: `0x49FA28` in the **message-box loop `0x49F9C0(gi, untilS
 `0x46A303` with `(main+0x519, &[esp+0x34], main+0x37E27)` after `0x4C69C0(&ctx)` resets the
 clip.
 
+### PCX pictures and the palette files: `0x4CAA40`, `0x4CB080`, `0x429330`
+
+[DISASSEMBLED 2026-12-21]
+
+**The reader `0x4CAA40(file, out)`**, `stdcall`, `ret 8`, for the picture load `0x4CAF30`
+(`0x4CAFD0`) and the palette load `0x4CB080` (`0x4CB0DE`). `out` is four dwords: the pixels, the
+palette, the width and the height.
+- It reads the 0x80 bytes of the header and answers 0 unless it got them all, with `0x0A` at 0 and
+  5 at 1. The size is `xmax − xmin + 1` by `ymax − ymin + 1`, from the words at `+4..+0xA`, so a
+  corner past the other gives a size of 0 or less.
+- It takes width × height bytes (`PCX BODY`, `0x50B4C8`; the product an `imul` at `0x4CAACE`) and
+  0x300 (`COLOR MAP`, `0x50B4BC`), reads the palette from the file's last 0x300 bytes
+  (`0x4CAAF7..0x4CAB12`) and goes back to `0x80`.
+- **The pixels**, `0x4CAB2E..0x4CAC13`: row by row, a byte at a time. A byte with both top bits set
+  is a run, of its low 6 bits, of the next byte; any other is one pixel. A run goes no further
+  than its row (`0x4CAB7B..0x4CAB87`). The header's bytes a row are not read: a row is the width.
+- **It never looks at what a read returned.** Past the end of the file the byte read last stays
+  in the one buffer, so the rest of the picture is made of it; when that byte is `0xC0`, a run of
+  0, the row never fills and the loop never ends. It answers 1 (`0x4CAC19`).
+
+**The palette load `0x4CB080(path, out)`**, `stdcall`, `ret 8`, opens the file (`0x4BB5B0`), tests
+the header as above, decodes the whole picture with `0x4CAA40` for its palette, writes that into
+`out` as 256 entries of red, green, blue and 0, frees both blocks and answers 1. It answers 0 for a
+missing file or one that is not a PCX. One caller, `0x4293CA`.
+
+**The game's palette, `0x429330(name)`**, `stdcall`, `ret 4`. Its one caller is `0x42A400`
+(`0x42A407`, *Who writes the engine's own table* below), which copies 0x400 bytes of the answer
+into `main+0x143A7` (`0x42A420`).
+- It builds `palettes\<name>.PAL` (`0x5031BC`, `0x5031D0`). When that has a length (`0x4BBC40`) it
+  reads it whole (`0x4BBE50`), with no look at its size, and a file it cannot read ends the game
+  (`0x429389`).
+- Without one (`0x42939B`) it takes 0x400 bytes (`PALETTE`, `0x5033A4`) and loads the palette of
+  `palettes\<name>.PCX` (`0x502974`) through `0x4CB080`; no file ends the game (`0x4293D8`). It
+  writes the result as the `.PAL` (`0x4BC290(path, block, 0x400)`, mode `wb` `0x50A528`) and
+  deletes `palettes\PALETTE.ALP`, `.LHT` and `.SHD` (`0x4BBC30`, through `DeleteFileA` in
+  `0x4E7990`), so the colour tables are made again from it.
+
+TADR: `PictureGuard.cpp` replaces `0x4CAF30` and `0x4CB080`; `PaletteGuard.cpp` the call at
+`0x42A407`.
+
 ### The leaves — every function that writes UI pixels [VERIFIED; MEASURED complete]
 
 | VA | name | convention, `ret` | arguments | destination and box | prologue stolen |
@@ -1756,16 +1840,19 @@ clip.
 | `0x4B7F90` | `CopyGafToContext` | stdcall `0x10` | `(ctx, GAFFrame*, x, y)` | `{x−HotX, y−HotY, +w−1, +h−1}`, hotspot **signed** (`movsx` at `0x4B802C/0x4B803F`), clipped by `0x4C6AE0`+`0x4B7E60`; leaf `0x4CBE70` (raw), `0x4CC51D` (RLE). **A frame whose `+0x0A` (the sub-frame count) is non-zero is a STACK and draws nothing itself**: the loop `0x4B7FE9..0x4B801A` hands each sub-frame of `+0x10` to `0x4B8500` when that sub-frame's `+0x0B` is non-zero and back to `0x4B7F90` otherwise, then jumps to the exit at `0x4B8128` without a write of its own [DISASSEMBLED 2026-09-26]. SKIRMISH's side buttons are two-frame stacks whose sub-frames take the `0x4B8500` arm [MEASURED 2026-09-26] | `81 EC 94 00 00 00` (6) |
 | `0x4B8500` | `AlphaCompsteBuf2OFFScreen` | stdcall `0x10` | same | same, blended through `[globals+0xC0]`; 24 callers, none in the GUI's own code — its GUI draws arrive through `0x4B7F90`'s stack loop (`0x4B7FFE`). A stack hands each sub-frame to itself (`0x4B8561..0x4B8586`) and writes nothing of its own [DISASSEMBLED 2026-09-26]. Impure calls it too: the formation move's GDI dots (`tagpu_formation_gdi`, inside markown's hook 9 on the game thread) blit the move cursor's frame with it, as the order sprite `0x439740` does at `0x4399BB` | `81 EC 94 00 00 00` (6) |
 | `0x4B8310` | the blit `DrawText` takes when its sixth argument, the shade, is non-zero (`0x4A5179..0x4A517F`, and the shade becomes `a5`); also called directly by the gadget painters at `0x4A5EED` and `0x4A619C`. A **blended** GAF blit, not a copy. *[CORRECTED 2026-09-23 by the landing review: this said "the blit DrawText takes under `globals+0xF0` bit 7"; bit 7 is tested only inside this function.]* | stdcall **`0x14`** (`ret 0x14` at `0x4B84F1`) | `(ctx, GAFFrame*, x, y, a5)` — **five**, not the four the call-site inference said | **draws nothing unless `globals+0xF0` bit 7 is set** (tested at `0x4B8329`, `jne 0x4B84E7` at `0x4B832D`, before any write). Sub-frames: each to `0x4B8500` (the loop `0x4B8379..0x4B8397`, the call at `0x4B838A`). Raw frame (`+0x9 == 0`): `0x4CBF2C(ctx, desc, srcR, dstR, key = a5, table = [globals+0xC8])`, whose loop (`0x4CBF96..0x4CBFBC`) skips `src == a5` and writes **`dst = table[src·256 + dst]`** — it reads the destination. RLE frame: `0x4CC3D0(base, pitch, &dstXY, rle, &srcRect, row)` cdecl (`add esp,0x18` at `0x4B84D2`, shared with the raw arm), `row = [globals+0xC8] + a5·256` built at `0x4B84AB`..`0x4B84B7` with **`a5` shifted unmasked** (the table is 32 rows). Its decode is TA-RLE — bit 0 a skip of `b>>1`, bit 1 a run of `(b>>2)+1` copies of one byte, else `(b>>2)+1` literals — and **every texel it draws is `row[src]`** (`mov dl,[esi]` at `0x4CC4AD`, `add edx,[ebp+0x1C]`, then after an `xor eax,eax` `mov al,[edx]` and `mov [edi],al` at `0x4CC4B7`; the other run arm and both literal arms, `0x4CC4C4`/`0x4CC4E5`/`0x4CC500`, are the same load, add, load and store): a remap of the frame through one row, which **never reads the destination**; skips are left alone. [DISASSEMBLED 2026-09-23.] MEASURED 2026-09-23: the post-game screen's player names (`Player`, `Core`) are drawn through it, 18 ops per repaint, and **every one takes the RLE arm** — 6×8..6×10 font glyphs, `+0x9 == 1`, key 9, `a5 == 15`, bit 7 set (caps `0x07E6`); so the names are a remap, not a blend. The raw arm's destination read is real but was not reached on that screen | `81 EC 94 00 00 00` (6) |
+| `0x4B86E0` | the grey remap of a frame, for the fog's edges | stdcall `0x10` | `(ctx, GAFFrame*, x, y)` | clipped as `0x4B7F90` is; leaf `0x4CBFC4`, which writes `T[dst]` through the 256 bytes at `globals+0xCC` wherever the frame's pixel is not its key. Draws nothing unless `globals+0xF1` bit 0 is set (`0x4B86EF`) or for a packed frame (`+0x09`, `0x4B8709`). A stack hands each sub-frame to itself (`0x4B8760`). One caller, the fog draw, at `0x484A98` [DISASSEMBLED 2026-12-26] | `81 EC 94 00 00 00` (6) |
+| `0x4B88D0` | the same edges, dithered | stdcall `0x14` | `(ctx, GAFFrame*, x, y, parity)` | clipped the same way, then in place: every second pixel, chosen by the parity of `x + y + parity` (`0x4B8A18..0x4B8A2C`), is set to colour 0 wherever the frame's pixel is not its key. Nothing for a packed frame (`0x4B88DB`); a stack hands each sub-frame to itself (`0x4B8932`). One caller, `0x484A81`, taken in place of `0x4B86E0` when `main+0x37F06` bit 6 is set (`0x484A5E`) [DISASSEMBLED 2026-12-26] | `83 EC 60 53 55` (5) |
 | `0x4B8150` | opaque GAF blit | stdcall `0x10` | `(ctx, GAFFrame*, x, y)` — a **frame**, not a descriptor | leaf `0x4CBDD1`, no key; 4 callers, **all terrain** (`0x484110`, `0x48415C`, `0x484228`, `0x484274`) — not a UI leaf. `0x4CBDD1(dst, src, srcRect*, dstPoint*)` (`0x4CBDD1..0x4CBE6F`, cdecl, a plain `ret`) — three call sites, `0x4B82BD` here and `0x4C6D4D`/`0x4C6DA7` in `0x4C6D20` — copies the inclusive source rect row by row with one element size for the whole rect, chosen from the width at `0x4CBE33..0x4CBE3C`: an odd width copies bytes (`rep movsb` at `0x4CBE61`), a width of 2 mod 4 words (`rep movsw` at `0x4CBE52`), any other dwords (`rep movsd` at `0x4CBE44`, the loop through `0x4CBE4B`); the source at `src+0xC` + y·`src+0x8` + x, with no clip of its own [DISASSEMBLED 2026-09-24]: the terrain fault in "Engine defects we patch" is its source read | |
 | `0x4C6D20` | descriptor blit — a RECT COPY between two contexts | stdcall `0x10` | `(ctx, src {…, pitch +0x8, pixels +0xC}, RECT* srect, RECT* drect)` | all four go to `0x4CBDD1(ctx, src, srect, drect)` (`0x4C6DA7`; a NULL `ctx` is first acquired through `0x4C5E70` and passed as the local, `0x4C6D4D`), which takes **the size from `srect` alone** (`r−l+1` by `b−t+1`, `0x4CBDE2..0x4CBDF2`) and **only the top-left of `drect`** — its right and bottom are never read — and clips nothing [DISASSEMBLED 2026-09-26]. So the box written is `drect.l,t` by `srect`'s extent. Four callers: `0x4A1C08` (listbox) and `0x4A4EC0` (textfield), each restoring its own rect (`srect == drect`, one local passed twice) from a background surface — the listbox's is `[GUIMEM+0x24]`, else `[gi+0xCD2]` (`0x4A1BCD..0x4A1BDC`), and with neither it repaints through `0x4B0230` instead — then `0x4B9433` and `0x4B9586`. `0x4C6DC0` is the keyed twin with no callers | `8B 44 24 04 83 EC 30` (7) |
 | **`0x4C7580`** | **textured-quad stamp** (`GAF_DrawTransformed` [CORPUS]) | stdcall `0x10` | `(ctx, src, int xy[8], int uv[8])` — **FOUR** screen vertices and their texture coordinates (`cmp ecx,0x4` at `0x4C7676`, stride 8; `uv == NULL` synthesises `(0,0)(w-1,0)(w-1,h-1)(0,h-1)`), **MEASURED** `(214,94)(233,94)(233,113)…` with uv `(1,1)(31,1)(31,31)…` — *the first three only; the count was corrected from three to four 2026-09-21* | the vertices' bounding box; **the in-game option screens' wide dark backdrop right of the 128-px panel is drawn as these** (13–37 per build), which is why that region has slanted edges | `B8 8C 7D 00 00` (5, the stack probe) |
-| `0x4CCF60` | glyph blitter | cdecl, 9 args | `(base, pitch, font, str, x, y, fg, bg, transparent)` | row `y − (s8)font[2]`, width the sum of `font[off]` per glyph, stops at `\0` **or `\n`**; 2 callers, both in `0x4C14F0` | `55 8B EC 83 C4 F0` (6) |
+| `0x4CCF60` | glyph blitter | cdecl, 9 args | `(base, pitch, font, str, x, y, fg, bg, transparent)` | row `y − (s8)font[2]`, width the sum of `font[off]` per glyph, stops at `\0` **or `\n`**; 2 callers, both in `0x4C14F0`. TADR: `ModelRenderer.cpp` hooks the prologue, and `FontGuard.cpp` takes over just past it, at `0x4CCF66` | `55 8B EC 83 C4 F0` (6) |
 | `0x4BE950` | `DrawLine` | stdcall `0x18` | `(ctx, x0, y0, x1, y1, colour)` | bbox after `0x4BEA20`; 83 callers | `83 EC 30 56 8B 74 24 38` (8) |
 | `0x4BF6F0` | `DrawBar` | stdcall `0xC` | `(ctx, RECT*, colour)` | the rect, inclusive, via `0x4BF620` + `0x4CCDEA`; 47 callers; a NULL ctx is the back buffer, through `0x4C5E70` (`0x4BF70E`) [DISASSEMBLED 2026-11-14] | `83 EC 40 8B 44 24 48` (7) |
 | `0x4BF8C0` | `DrawTranspRectangle` | stdcall `0xC` | `(ctx, RECT*, colour)` | hollow rect; 12 callers incl. the minimap view box `0x466B5E`, the HUD `0x467F6C` | `83 EC 68 53 56 57` (6) |
 | `0x4BF7B0` | the focus rectangle — **a TINT, not a colour** | stdcall `0xC` | `(ctx, RECT*, level)` | **four** edges of one box — top `(l,t)-(r,t)`, right `(r,t)-(r,b)`, bottom `(l,b)-(r,b)`, left `(l,t)-(l,b)`, in that order — each through `0x4BEC70`, which READS THE DESTINATION; the two groups of four calls are **mutually exclusive arms** on `ctx == NULL` (below); its ONE caller `0x4A16F0` runs it **six times** over expanding rectangles at levels 31, 28, 24, 19, 13, 6, which is the glow (below) | `83 EC 30 53 55 56 57` (7) |
 | `0x4BF4D0` | **the box SHADER** — not a fill at all | stdcall `0xC` | `(ctx, RECT*, level)` — the third argument is a **signed shade level**, not a colour | one clip through `0x4BF620` (×**1**), **no `0x4CCDEA`**, then every pixel in the box remapped through a 256-byte LUT row; **what `DrawPopupF4Dialog 0x4948E0` draws its border with** (×3 — three *calls*, not three fills) | `83 EC 40 53 55 56 57` (7) |
 | `0x4BFE10` | **the GREY REMAP** — a tint like the box shader, through a table of its own | stdcall `8` | `(ctx, RECT*)` — the rect is read unconditionally (`0x4BFE18`), never NULL | one clip through `0x4BF620`, then every pixel `dst = T[dst]` through the 256 bytes at `globals+0xCC` (`0x4CCED5`); draws nothing while caps bit 8 is clear (`0x4BFE3A`); a NULL ctx is the back surface (`0x4BFE55`). Five callers: four gadget painters greying a gadget (below) and the fog draw `0x4848E0` at `0x484ACD`, per cell | `83 EC 40 8B 44 24 48` (7) |
+| `0x4BFF20` | the dither of a rect: a fog cell wholly dark | stdcall `0xC` | `(ctx, RECT*, parity)` | clipped through `0x4BF620`; every second pixel, by the parity of `x + y + parity`, set to colour 0, the whole dwords four pixels at a time (`0x4BFFE9`, `0x4C000B`). One caller, the fog draw, at `0x484ABC`, in place of `0x4BFE10` when `main+0x37F06` bit 6 is set (`0x484A9F`) [DISASSEMBLED 2026-12-26] | `83 EC 40 53 8B 5C 24 48` (8) |
 | `0x4BF620` | the rect CLIPPER the four above share | stdcall `8` | `(clip RECT*, RECT*)` | clamps the second rect into the first and returns 0 when they do not overlap — four `cmp`/early-out pairs, then four clamps. **Carries no colour.** | `8B 4C 24 04 83 EC 10` (7) |
 | `0x4CCDEA` | the solid-fill WRITER the four above share | cdecl, 3 args | `(surface, RECT*, colour)` | **uses only the LOW BYTE of `colour`** — see below | `55 8B EC 56 57 53 51 52` (8) |
 | `0x4C6890` | `SurfaceFill` | stdcall `8` | `(surface, colour)` | the whole surface | `83 EC 64 53 55 56 57` (7) |
@@ -1854,7 +1941,7 @@ front of* its table rather than the previous row.
 | `0x41DF70`, `0x41FAE2` | `0x41DF20`, and a function whose early return is `0x41FA8E` | `[main+0x39067] − 29` | a **ten-step fade of the whole screen** (NULL ctx, the rect `0,0`..`main+0x37E1F`,`+0x37E23`): the counter is set to 10 at `0x41DEE5`/`0x41FA3D`, decremented after each shade (`0x41DF92`, `0x41FB04`), so the level runs −19 down to −28, and at 0 `main+0x39063` is set |
 | `0x467F45`, `0x4686A3` | `UnitStateProbe 0x467E50`, `UnitBuilderProbe 0x4685A0` (`ta_symbols.txt`) | −24 | none: neither function has a call, a jump or an absolute pointer anywhere in the image — dead code |
 | `0x494A93`, `0x494C55`, `0x494C62` | `DrawPopupF4Dialog 0x4948E0` | −24, +31, +20 | the popup's frame |
-| `0x4A1F36`, `0x4A1F49`, `0x4A1F5C`, `0x4A1F6F` | the listbox handler `0x4A1B40` | −19, −20, −21, −22 | a disabled or separator row's bands |
+| `0x4A1F36`, `0x4A1F49`, `0x4A1F5C`, `0x4A1F6F` | the listbox handler `0x4A1B40` | −19, −20, −21, −22 | a disabled or separator row's bands. A row is greyed when the gadget's flags `+0xD6` are non-null and its byte is 1 (`0x4A1DED..0x4A1E03`), else when its text starts with `&G` (`0x4A1E17..0x4A1E23`; any `&` and the letter after it are skipped, `0x4A1E2B`) [DISASSEMBLED 2026-12-22]. TADR's `MapGuard` hooks `0x4A1F67` to light its own greyed rows when selected, and tells its list by the flags pointer |
 | **`0x4A1FC4`, `0x4A1FD7`** | the listbox handler `0x4A1B40` | **+30** | **the SELECTED ROW**: taken when `+0xBA` (selected) equals the row being drawn and `+0xC0` (count) is non-zero (`0x4A1F89..0x4A1F9E`); the two sites are the two arms of a focus test (`[TheActive_GUIMEM+0x20]` against the gadget index, `0x4A1FB3`), identical in arguments, and differ in what follows |
 | `0x4A220D`, `0x4A226B` | the listbox handler `0x4A1B40` | −20, +20 | the second at another `+0xBA` test (`0x4A2222`) |
 | `0x4A1B32` | `0x4A1AB0` (no `E8` caller) | −20 | |
@@ -3327,11 +3414,14 @@ entry, on the game thread ([[Impure GitHub] GUI gadgets](https://github.com/Code
 
 *Read because on the Vulkan lane the preview stopped changing after the first pick.*
 
-**`SELMAP.GUI` is loaded from two places**, both with the `0x800` modal dim: the skirmish path
-(`GUI_Load(gi, "SELMAP.GUI", 0x980)`, the push at `0x444F8C`, the call `0x444F92`) and the
-multiplayer battle room (`0x880`, `0x47AB3C`/`0x47AB42`). **Both reach the same preview builder,
+**`SELMAP.GUI` is loaded from two places**, both with the `0x800` modal dim: the multiplayer
+battle room (`GUI_Load(gi, "SELMAP.GUI", 0x980)`, the push at `0x444F8C`, the call `0x444F92`, in
+`0x444EA0`, called from the battle room's `0x4488EA` and `0x448B33`) and the skirmish (`0x880`,
+`0x47AB3C`/`0x47AB42`, in `0x47AAF0`, called from the SKIRMISH handler's `SelectMap` at
+`0x47B8FD`). *[CORRECTED 2026-12-21: this said the first was the skirmish's and the second the
+battle room's.]* **Both reach the same preview builder,
 `0x444A20`** (no arguments, plain `ret`), which has eight `E8` callers — `0x444C11`, `0x444C9D`,
-`0x4450D6`, `0x448B6D`, `0x448E9A`, `0x44ABE1`, and the battle room's `0x47AADE` and `0x47AC73`.
+`0x4450D6`, `0x448B6D`, `0x448E9A`, `0x44ABE1`, and the skirmish's `0x47AADE` and `0x47AC73`.
 On each pick it:
 
 1. fills the `MAPNAME`, `SIZE` and `Players` text (`0x4A0BF0`);
@@ -3374,6 +3464,167 @@ there: SELMAP's preview frame measured 18 on one pick and 65 on another.
   pixels. The engine drops none: the preview reaches the panel through `0x4C7580`, whose span
   `0x4C7310` copies every texel. That is why the Vulkan lane now carries such a stamp as the
   indices it leaves ([[Impure GitHub] GUI renderer](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/gui-renderer.md), `PK_PLANE`).
+
+**The two openers and their handlers** [DISASSEMBLED 2026-12-21]. Each opener builds the map list
+(`0x434BF0`), sorts it (`0x4AEFA0`, below), puts it in the `MAPNAMES` list (`0x4A32A0`), makes a
+function the list's selection callback (`+0xCE`) and loads the current map (`0x435A20`):
+
+| | battle room | skirmish |
+|---|---|---|
+| opener | `0x444EA0`: sort `0x444FD9`, rows `0x444FF4`, load `0x4450B2` | `0x47AAF0`: sort `0x47AB89`, rows `0x47ABA6`, load `0x47AC6A` |
+| screen handler (`+0x08`) | `0x444CB0` | `0x47A910` |
+| `MAPNAMES`'s callback | `0x444C40(gui, …)`, `ret 8`: loads the selected row's map (`0x444C77`), greys `MAPPIC` when that fails, else draws the preview | `0x47AAA0`, `ret 8`: the same (`0x47AAD5`), without the greying |
+
+A handler that takes the map (`MAPNAMES` or `LOAD`, `0x5026C4`, in the skirmish's: `0x47A988..0x47A9E5`)
+goes on at `0x47A9DF` (`push 0x5026C4`) or, in the battle room's, at `0x444D99` (`push 0;
+push 0x505974`, the sound `Multi`). In the skirmish's, `PREVMENU` (`0x505968`) plays `Previous` and returns, so the screen goes.
+Any other command is dropped at `0x47A9CD` (and in the battle room's at `0x444D8D`)
+through `0x4AB0A0(gi)`, which sets `gi+0x60` to −1: answered, so the screen stays (*The pump's
+dispatch contract*, above).
+
+**The sort `0x4AEFA0`**, `stdcall`, 4 arguments, `ret 0x10`, sorts a list of names, and a second
+list in step with it when there is one. Its blocks have room for 3000 names (`push 0x2EE0` of
+pointers, `0x4AEFD3`, `0x4AEFEB`) and 0x17700 bytes of them (`0x4AEFA7`, `0x4AEFBD`), and nothing
+tests either. Its callers are the two openers, the file list `0x4AF320` (`0x4AF57F`, *Briefings and
+campaigns*, below) and `0x4AF5B0` (`0x4AF605`).
+
+### Briefings and campaigns: the wrap `0x4AC4C0`, the page `0x476EF0`, the campaign list `0x476A60`
+
+What the campaign screens and a mission's briefing do with the text of their files. Read for
+`MissionGuard.cpp` and `GuiGuard.cpp`, which replace or bound most of it [DISASSEMBLED 2026-12-21].
+
+- **`0x4AC4C0(gui, text, width, gadget)`**, `stdcall`, `ret 0x10`, wraps a text into lines of
+  `width` pixels and returns a new block. With `gadget` −1 it measures with the menus' font
+  (`0x4A5030`), otherwise with the gadget's (`0x4A1810`, then `0x4C1480`). The block (`WordWrap`, `0x5099D4`) is
+  sized from the width of a `d` (`0x5099E0`): length + 3 × (length / characters a line) + 2
+  (`0x4AC511..0x4AC52E`).
+  At a line too wide it goes back to the last space or `-` and puts CR LF there (`0x4AC5A9..0x4AC5D5`).
+  A word wider than the line has no such place in it, and the walk back goes on into the lines
+  before [INFERRED from the code, as `MissionGuard.h` has it: the wrap does not end and writes past
+  the block; not run].
+  Three callers: a briefing (`0x476E3C`), the message box `0x4ABD90` (`0x4ABDFF`) and `0x460523`.
+- **`0x4A1810(gadgets, n)`**, `stdcall`, selects the font of gadget `n`: its byte `+0x28` picks one
+  of the screen's records of kind 7, whose font is at `+0xD6` (`0x4C1420`); with none, the menus'
+  font `*0x51FBA4`. Returns the record's index, or −1.
+- **A briefing.** `0x476D80` opens it: it takes the text the map list object holds at `+0xC14`
+  (`0x4353A0`) [INFERRED: the mission's briefing], and at `0x476E20`
+  wraps it to its `TextRegion`'s width (`+0x17`), keeps the result at `0x51E63C`, passes it through
+  `0x476CD0` and lays out the first page (`0x476EF0`).
+    - **`0x476CD0(text)`**, `stdcall`, `ret 4`, frees `text` and returns a copy in which each line
+      end inside a highlight (`&R`…`&`, `&G`, `&Y`) closes it and opens it again on the next line
+      (`0x476D49`: three bytes more). The copy has 48 bytes to spare, so 17 such line ends overrun it.
+    - **`0x476EF0`**, the page, takes as many rows as the `TextRegion`'s height over the font's
+      height + 2 (`0x476FD3..0x476FDF`) and adds a row gadget for each through `0x4AB1B0`. It copies
+      each line into its row's 128 bytes of text (`0x477313`, then `0x47731B`) with no bound: a line
+      of 128 characters or more runs past it (`0x47730C`). After an `&` it reads the next byte as the
+      colour (`0x477250`), even the text's end, and for each row it steps one byte on (`0x477335`),
+      past the end for the empty rows after the text.
+    - **`0x4AB1B0`**, 7 arguments, adds a label gadget (kind 5) after the screen's last record and
+      counts it in the panel's `+0xB6` (`0x4AB1BB..0x4AB1C7`). Nothing bounds it by the block
+      `GUI_Load` allocated.
+- **The campaign list `0x476A60(side, out)`**, `stdcall`, `ret 8`. It counts the files in `camps`
+  (`0x4BC930`), allocates 256 bytes for each, twice (`CAMPAIGN NAMES1` at `0x476AA7..0x476AB2`,
+  `CAMPAIGN NAMES2` at `0x476AC6`, which it does not clear and returns in `*out`), lists the files
+  (`0x4AF320`) and reads each one's `HEADER` (`campaignside`). A file that does not open takes
+  `je 0x476C39` at `0x476B2C`, which does not step to the next name, so every file after an empty
+  one is read as that one; a campaign of another side steps on at `0x476C21`. A side with no campaign
+  gets `CAMPAIGN NAMES2` as the allocator left it.
+- **A campaign's results, `0x41EAA0(names, results, count)`**, `stdcall`: a block of 128 bytes a
+  mission, each name after the sign of its result (`L` 0xFF, `W` 0xFE, `U` 0xFD, then a space).
+  The results are the 25 bytes at `main+0x391CF`, which `0x41DC97` writes at the mission's index
+  unbounded; this reads `count` of them. One caller, `0x41F276`, the end-of-mission screen.
+- **The files of a folder, `0x4AF320`**, `stdcall`, 6 arguments, `ret 0x18`: the sub-folders first
+  (find-first `0x4AF377`, next `0x4AF41E`), then the files (`0x4AF450`, next `0x4AF53A`), each name
+  into the caller's block and a pointer into a block of 3000 (`push 0x2EE0`, `0x4AF331`), with no
+  count; then the sort `0x4AEFA0` (`0x4AF57F`). Callers: `0x44B5B7`, `0x476972`, `0x476A48`, `0x476AE5`,
+  `0x492BE9`, and `0x4AF5ED` in `0x4AF5B0`.
+- **The difficulty** of the campaign screens: `0x477410` (two callers, `0x41F316` and `0x460587`) and
+  `0x478240`, which opens `NEWGAME.GUI`, look up `Difficulty` (`0x502A78`) through `0x49FF10`
+  (`0x477425`, `0x478428`) and write the record's `+0x137` without testing the answer (`0x47743B`,
+  `0x47843D`). The skirmish's own is under *The SKIRMISH screen's handler*.
+- **The sides' names, `0x476830`**, no arguments: a block of 30 bytes a side (`SideList`, `0x507BF8`)
+  holding each name of `main+0x37F3D + 0x232·side`, one after the other. From `0x4768D6` it adds
+  0x20 to every byte after each name's first (`0x4768E4`) and returns at `0x47690B`; an empty name
+  makes the next name's first letter change too, and the walk end one name late. Two callers, the
+  load-game screens (`0x49314F`, `0x493255`), which keep the block at `0x51F2E8`.
+
+### A gadget's text and what holds it: `0x4A0D00`, `0x4A08F0`, `0x4A5D50`, `0x4A7960`
+
+Where the engine trusts a layout's or a translation's text to fit [DISASSEMBLED 2026-12-21]. A
+gadget's text is the 128 bytes at its record's `+0xB6`. The translator is `0x4C5740`
+(`stdcall(text)`, `ret 4`).
+
+- **`0x4A0D00(gi, name, out)`**, `stdcall`, `ret 0xC`, 19 callers: the text of the named gadget of
+  kind 1, 3 or 5 (button, text field, label), copied into `out` when `out` is not NULL; NULL when
+  there is no such gadget, and "Internal error" (`0x5098D0`, `0x4B6290`) with no screen. These use
+  the answer without testing it: `0x442267` in `0x4421F0` (which opens `TCP.GUI`: `ADDRESS`,
+  `0x505750`), `0x441D30` in `0x441C30` (`NUMBER`, `0x505758`; then `ADDRESS` at `0x441DE5`)
+  [INFERRED: to make the TCP/IP address], and `0x45D0DB` in `0x45D0C0` (`TRACKNUM`, `0x506918`;
+  the function's address is stored at `0x45D843`, beside the music menu's handler).
+- **`0x49FF10(controls, name)`**, the record by name or NULL, is used untested by the three
+  `Difficulty` lookups (`0x477425`, `0x478428`, and the skirmish's `0x47BC19`) and by `0x45BA60`
+  (`0x45BAA4`). `0x45BA60(index, state, on, off)`, `stdcall`, `ret 0x10`, copies one of two texts
+  into a gadget's text unbounded; nothing in the exe calls it, and no dword in the file holds its
+  address.
+- **A button's stages, `0x4A08F0(gi, index)`**, `stdcall`, `ret 8`. The texts of a button's
+  `+0x136` stages follow each other at `+0xB6`; it translates each (`0x4A094A`) into 128 bytes of
+  stack and copies the 128 back, with no bound (`0x4A0920..0x4A09B0`). `0x4A0B59`, in
+  `0x4A09C0`, does the same.
+- **`0x4A5D50(gi, index)`**, `stdcall`, `ret 8`, cuts a gadget's text from its end until it is
+  no wider than the gadget's width (`+0x17`) less 6 (`0x4A5E10..0x4A5E19`). In a gadget narrower than
+  6 pixels not even an empty text fits, and the loop does not end (`je 0x4A5DB1` at `0x4A5E27`).
+- **`0x4A7960(gi, direction)`**, `stdcall`, `ret 8` [INFERRED: it moves the focus to the nearest
+  gadget that way; `direction`, 0 to 3, picks a case of the jump table `0x4A7EAC`]. For each gadget `i` of the screen it writes the x (`+0x13`), snapped to an earlier one's
+  within 10 pixels, to `[esp + 4i + 0x28]` (`0x4A79C0..0x4A7A28`), with no count. Its frame
+  (`sub esp,0x338`, the registers pushed below it) has room for gadgets 1 to 199; the 200th is its
+  return address, and more the caller's frame. It clears only 50 of them (`0x4A798B..0x4A7996`). Called at the end of
+  `GUI_Load` (`0x4AAE9D`), from the pump's character handler `0x4A9B90` (`0x4A9E61`) [INFERRED: for
+  the arrow keys], and from `0x4A04BC` and the skirmish's `0x47BB8A`. Its other loops walk the
+  records, not the table, so `GuiGuard` bounds the count it reads at `0x4A7998` to 199.
+- **The help line, `0x4A0090(gi)`**: the help text (`+0x33`) of the gadget `gi+0x68` is translated
+  (`0x4A0120`) and copied into the screen's `HELPTEXT` gadget (`0x5098C4`), unbounded. One caller,
+  the SKIRMISH handler (`0x47B8BF`).
+- **The help screen's text, `0x45F8C0`**, reads `gamedata\help.tdf`'s `[Help]` `Line%d` keys
+  (`0x506C44`) into 128 bytes (`0x45F991..0x45F9A1`, the TDF string reader). A line that does not
+  start with `|` is searched for one with no end test (`0x45F9E4`), and cut there.
+- **Translations copied into a fixed room.** Each of these copies the translator's answer, of up to
+  254 characters, into a gadget's text or a buffer, with no bound:
+
+| Function | What | Calls of the translator |
+|---|---|---|
+| `0x426200` | the `YESORNO.GUI` box "Close Windows CD Player?" (one caller, `0x426679`) | `0x4262E7`, `0x42631A` |
+| `0x479C50` | the SKIRMISH screen's gadgets, built on its stack (one caller, `0x47A10B` in its init `0x47A0E0`) | `0x479EBB`, `0x479FA8`, `0x47A067` (the help texts) |
+| `0x4A0090` | the help line, above | `0x4A0120` |
+| `0x4ADF10`, `0x4AE170` | a text field's and a slider's `text` from a `.GUI`; nothing calls either, and no dword in the file holds their addresses | `0x4ADF5F`, `0x4AE1FE` |
+| `0x441460` | `Updating...`, `Connecting  (ESC to abort)` (`0x505718`, `0x505724`) and the columns of the list of internet games. Callers `0x4438F9`, `0x443E7B` | `0x4417D3`, `0x4417F2`, `0x441924`, `0x441964`, `0x4419A3` |
+| `0x443CB0` | opens `SELGAME.GUI`; each column `DATA%d` gets a block of 0xA00 bytes, 20 rows of 128 (`0x443D4C`) | |
+| `0x44BE70` | a unit's count in the unit-limits menu, from its slider (`0x45BA20`); over 100 the translation of `No Limit` (`0x505FB8`). Its address is loaded at `0x44CBEC` | `0x44BECA` |
+| `0x44C7E0` | opens the unit-limits menu (`DESCLIST`, `PICLIST`; one caller, `0x448AE5`). Each unit's line, `"%s\r%s %dM  %dE"` (`0x506018`: name, translated side, the two costs), is printed into a record of 0x62 bytes at `[0x5129B4]` (`0x44CAC0`, `sprintf 0x4E42B0`). The line has 0x52 bytes: `+0x52` the unit type (`0x44CAD6`), `+0x5A` its limit (`0x44CB07`) and `+0x5E` (`0x44CB24`) are written after it, so a longer one loses its end. The records are sorted (`qsort 0x4E5ED0`, by `0x44C7A0`), then the lines are copied end to end, with no bound (`0x44CB95..0x44CBE4`), into a block of 32 bytes per unit type (`0x44C927`, `shl ecx,5`; allocated at `0x44C930`), the list's text. A unit name of 31 characters alone makes a line of 40 bytes or more | `0x44CA9D` |
+| `0x4A09C0` | sets a gadget's text by index (`0x4A0BF0` by name). Kinds 1 and 5 get at most 0x80 bytes (`strncpy 0x4E4760`); a text field (kind 3) all of it (`0x4A0A79..0x4A0A95`), into the 0x80 bytes at `+0xB6` | `0x4A09F7` |
+| `0x45B250` | asks for the installation CD (`0x506688`, one caller, `0x444348`) | `0x45B368` |
+
+### The lists of unit limits: `0x44B3C0`, `0x44B140`
+
+[DISASSEMBLED 2026-12-21] `Load` on the restriction screen opens `LOADLIST.GUI` (`0x505FA8`) with
+`0x44BC10` ([sim](sim.md)), which installs `0x44B3C0` as its handler (`0x44BC36`).
+- **`0x44B3C0(screen)`**, `ret 4`, does nothing on a close (`+0x60` = −1). `CANCEL` plays
+  `Previous`. `LOAD`, or a pick in `GAMES`, plays `Options` and takes the name of the row `GAMES`
+  has chosen (`+0xBA`) from the list `[0x5129AC]` (`0x4B6AF0`). It prints `SAVEGAME\<name>` into
+  `main+0x38C6B` with `sprintf` (`0x44B46F`; `"%s\%s"` `0x504594`, the folder `[0x5091C8]` =
+  `0x506D8C`), loads that with `0x44B140` (`0x44B484`, its one call), and frees the lists
+  `[0x5129AC]` and `[0x5129B0]`. The print has no bound, and the 0x100 bytes at `+0x38C6B` end
+  where `main+0x38D6B`, the saved game's TDF ([map](map.md)), begins.
+- **`0x44B140(path)`**, `ret 4`, opens the file with `fopen(path, "rb")` (`0x4E4990`, `0x505F10`)
+  and does not test it. It reads a count with `fread` into its own argument's slot; a count of 0 or
+  less reads nothing more (`0x44B173`). For each of that many it reads a key and a limit, two
+  `fread`s whose answers it does not look at. It finds the first type from 1 with that key, def
+  `+0x13E` (`0x44B1AA..0x44B1D3`), then the first row of `[0x5129B4]` (0x62 bytes each, the type
+  at `+0x52`) for that type, and writes the limit at `+0x5A` (`0x44B1DB..0x44B1FE`). A key no type
+  has, or a type with no row, is skipped.
+- `0x44B230(path)`, `ret 4`, writes a list (`wb+`, `0x505F14`; through `0x4E5D40`, `fread`'s twin [INFERRED: `fwrite`]): the count of
+  types less one, then the key and the row's limit of each type from 1 that has a row.
+
+TADR: `ListGuard.cpp` replaces `0x44B140` and the `sprintf` at `0x44B46F`.
 
 ### The GAF banks a screen can reach [VERIFIED 2026-09-09]
 

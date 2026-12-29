@@ -81,6 +81,9 @@ enum { HOLDS_COUNT = sizeof HOLDS / sizeof HOLDS[0] };
 /* A piece with a use: what it holds, the unit types it takes (none: any) and its settings. bar: 1
    shown, 0 hidden, -1 not said. range: of the drones built there, -1 as far as their weapon reaches. */
 typedef struct Hardpoint { int piece, holds, acceptCount, range, stay, fights, targetable, bar, repairs; char name[32]; char accepts[UG_ACCEPTS][32]; } Hardpoint;
+/* script.forms: a name, the unit whose file is the form, and how long the change to it takes. runs:
+   the game has that unit run this script. */
+typedef struct Form { char name[32], unit[32]; double seconds; int runs; } Form;
 typedef struct Mounted { int id; char name[32]; } Mounted;      /* the finished extension on a hardpoint, and its type */
 /* What the script set for one unit of its pieces, over the hardpoint's own: 1, 0, or -1 for nothing. */
 typedef struct Said { int id, since; signed char targetable, bar; } Said;
@@ -101,6 +104,9 @@ typedef struct Kind
 	int asks;                                   /* UG_ASKS_* and HAS_*: what of them the script has */
 	Hardpoint *hard;                            /* script.hardpoints, in the order of the model's pieces */
 	int hardCount;
+	Form *forms;                                /* script.forms, by name */
+	int formCount;
+	int holders;                                /* unit types that run it: its own, and its forms' */
 	char **pieceNames;
 	void *data;                                 /* its file, until it is run */
 	size_t size;
@@ -1191,6 +1197,7 @@ static void PushOrder(lua_State *L, const UgUnit *u, const UgOrder *o)
 	lua_pushstring(L, o->kind);
 	lua_setfield(L, -2, "kind");
 	if (o->unit) { PushUnit(L, u, o->unit); lua_setfield(L, -2, "unit"); }
+	if (o->x == 0 && o->y == 0 && o->z == 0) return;       /* it has no place: a unit that stands by, a wait */
 	lua_pushnumber(L, o->x); lua_setfield(L, -2, "x");
 	lua_pushnumber(L, o->y); lua_setfield(L, -2, "y");
 	lua_pushnumber(L, o->z); lua_setfield(L, -2, "z");
@@ -2166,8 +2173,26 @@ static int U_Send(lua_State *L)
 	return Message(L, u, &w, 3);
 }
 
-/* self:Become(name, ...) --> the unit that took this one's place, or false and why. The values
+/* self:Become(form) --> self, or false and why: the unit goes on as that form of script.forms from
+   the end of this tick, the same unit with the same script. The other machines see it change by
+   what the engine sends of every unit.
+   self:Become(name, ...) --> the unit that took this one's place, or false and why. The values
    go to the new unit's script:Became(old, ...), on every machine, as a message's do. */
+static int ChangeForm(lua_State *L, UgUnit *u, const Form *f)
+{
+	char why[UG_WHY];
+	int done;
+	if (lua_gettop(L) > 2) luaL_error(L, "Become carries no values to a form: it is the same unit, and self is kept");
+	if (!u->mine) return No(L, NOT_MINE);
+	if (!f->runs) return No(L, lua_pushfstring(L, "%s cannot be a form of this unit: the errors say why", f->unit));
+	why[0] = 0;
+	GAME(done = G->change(u->unit, f->unit, f->seconds, why));
+	why[sizeof why - 1] = 0;
+	if (!done) return No(L, why[0] ? why : "the game does not change it");
+	lua_pushvalue(L, 1);
+	return 1;
+}
+
 static int U_Become(lua_State *L)
 {
 	UgUnit *u = Self(L);
@@ -2180,6 +2205,8 @@ static int U_Become(lua_State *L)
 	int id, k;
 	unsigned short made;
 	luaL_argcheck(L, n >= 1 && n <= MSG_NAME && !memchr(name, 0, n), 2, "a unit's name is expected");
+	for (k = 0; k < u->kind->formCount; k++)
+		if (!strcmp(u->kind->forms[k].name, name)) return ChangeForm(L, u, &u->kind->forms[k]);
 	if (top - 2 > MSG_VALUES) luaL_error(L, "Become carries up to 8 values");
 	memset(&w, 0, sizeof w);
 	PutByte(&w, M_BECAME);
@@ -3497,6 +3524,7 @@ typedef struct Loading
 {
 	Kind *k; const void *data; size_t size; int env, script, meta, asks;
 	Hardpoint hard[UG_HARDPOINTS]; int hardCount;
+	Form forms[UG_FORMS]; int formCount;
 } Loading;
 
 /* The value on top, the setting `key` of a hardpoint: yes or no. `is` when a script cannot say otherwise. */
@@ -3628,6 +3656,55 @@ static void ReadHardpoints(lua_State *L, Loading *l, int script)
 		}
 }
 
+/* script.forms of the file just run: { name = { unit = "NAME", seconds = } }. Kept in the order of
+   the names, which every machine has the same. */
+static void ReadForms(lua_State *L, Loading *l, int script)
+{
+	int i;
+	l->formCount = 0;
+	lua_getfield(L, script, "forms");
+	if (lua_isnil(L, -1)) { lua_pop(L, 1); return; }
+	if (!lua_istable(L, -1)) luaL_error(L, "script.forms is a table: { sea = { unit = \"a unit's name\", seconds = 2 } }");
+	lua_pushnil(L);
+	while (lua_next(L, -2))
+	{
+		Form f;
+		size_t n = 0;
+		const char *name = lua_type(L, -2) == LUA_TSTRING ? lua_tolstring(L, -2, &n) : NULL;
+		memset(&f, 0, sizeof f);
+		f.seconds = 1;
+		if (!name || n < 1 || n >= sizeof f.name || memchr(name, 0, n)) { luaL_error(L, "script.forms: a key is a form's name, of 31 characters at most"); return; }
+		Copy(f.name, sizeof f.name, name);
+		if (!lua_istable(L, -1)) luaL_error(L, "script.forms: %s is a table: { unit = \"a unit's name\", seconds = 2 }", f.name);
+		lua_pushnil(L);
+		while (lua_next(L, -2))
+		{
+			const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+			if (!strcmp(key, "unit"))
+			{
+				const char *unit = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &n) : NULL;
+				if (!unit || n < 1 || n >= sizeof f.unit || memchr(unit, 0, n)) luaL_error(L, "script.forms: %s: unit is a unit's name", f.name);
+				Copy(f.unit, sizeof f.unit, unit);
+			}
+			else if (!strcmp(key, "seconds"))
+			{
+				f.seconds = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : -1;
+				if (!(f.seconds >= 0 && f.seconds <= 60)) luaL_error(L, "script.forms: %s: seconds is a number, 0 to 60", f.name);
+			}
+			else luaL_error(L, "script.forms: %s has the settings unit and seconds, and no %s", f.name, *key ? key : luaL_typename(L, -2));
+			lua_pop(L, 1);
+		}
+		if (!*f.unit) luaL_error(L, "script.forms: %s needs unit, a unit's name", f.name);
+		for (i = 0; i < l->formCount; i++)
+			if (!_stricmp(l->forms[i].unit, f.unit)) luaL_error(L, "script.forms: %s and %s are the same unit %s", l->forms[i].name, f.name, f.unit);
+		if (l->formCount >= UG_FORMS) luaL_error(L, "script.forms: a unit has %d forms at most", UG_FORMS);
+		for (i = l->formCount++; i > 0 && strcmp(l->forms[i - 1].name, f.name) > 0; i--) l->forms[i] = l->forms[i - 1];
+		l->forms[i] = f;
+		lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+}
+
 /* What answers a question with a piece can be the piece itself, or a list of them that take turns. */
 static void ReadAnswers(lua_State *L, const Kind *k, int script)
 {
@@ -3744,6 +3821,7 @@ static int LoadBody(lua_State *L)
 	ReadNames(L, lua_gettop(L));
 	ReadAnswers(L, k, lua_gettop(L));
 	ReadHardpoints(L, l, lua_gettop(L));
+	ReadForms(L, l, lua_gettop(L));
 	for (i = 0; i < l->hardCount; i++)
 		l->asks |= (l->hard[i].holds == UG_HOLDS_EXTENSION ? UG_ASKS_HARD : 0) | (BuiltOn(&l->hard[i]) ? UG_ASKS_BUILD : 0);
 	lua_newtable(L);
@@ -3796,6 +3874,7 @@ static Kind *KindOf(int kind) { return kind >= 1 && kind <= s_kindCount ? s_kind
 /* What a file's load found becomes the kind's, in the place of what it had. */
 static void Adopt(Kind *k, const Loading *l)
 {
+	int i;
 	Unref(&k->env);
 	Unref(&k->script);
 	Unref(&k->meta);
@@ -3812,7 +3891,28 @@ static void Adopt(Kind *k, const Loading *l)
 		k->hardCount = l->hardCount;
 	}
 	else if (l->hardCount) k->asks &= ~(UG_ASKS_HARD | UG_ASKS_BUILD | UG_ASKS_PLACE);
+	free(k->forms);
+	k->formCount = 0;
+	k->forms = l->formCount ? (Form *)malloc((size_t)l->formCount * sizeof *k->forms) : NULL;
+	if (k->forms)
+	{
+		memcpy(k->forms, l->forms, (size_t)l->formCount * sizeof *k->forms);
+		k->formCount = l->formCount;
+	}
 	k->state = K_RUNS;
+	/* Each form's unit runs this script, also one made or loaded as that form. */
+	for (i = 0; i < k->formCount; i++)
+	{
+		Form *f = &k->forms[i];
+		char why[UG_WHY], text[UG_WHY + 128];
+		why[0] = 0;
+		GAME(f->runs = G->form(k->number, k->name, f->unit, why) != 0);
+		why[sizeof why - 1] = 0;
+		if (f->runs) continue;
+		_snprintf(text, sizeof text - 1, "script.forms: %s cannot be %s: %s", f->name, f->unit, why[0] ? why : "the game does not take it");
+		text[sizeof text - 1] = 0;
+		Report(k, text);
+	}
 }
 
 static void FreeKindNames(Kind *k)
@@ -3846,6 +3946,7 @@ int UG UgHostLoadKind(const char *name, const char *const *pieces, int count)
 	}
 	Copy(k->name, sizeof k->name, name);
 	k->number = slot + 1;
+	k->holders = 1;
 	k->env = k->script = k->meta = k->pieces = LUA_NOREF;
 	k->pieceCount = count;
 	for (i = 0; i < count; i++)
@@ -4045,7 +4146,13 @@ static void Left(UgUnit *u)
 	if (u->gone && !u->entered) free(u);
 }
 
-void UG UgHostDropKind(int kind)
+void UG UgHostHoldKind(int kind)
+{
+	Kind *k = KindOf(kind);
+	if (k) k->holders++;
+}
+
+static void FreeKind(int kind)
 {
 	Kind *k = KindOf(kind);
 	if (!k) return;
@@ -4057,8 +4164,25 @@ void UG UgHostDropKind(int kind)
 	Unref(&k->pieces);
 	FreeKindNames(k);
 	free(k->hard);
+	free(k->forms);
 	s_kinds[kind - 1] = NULL;
 	free(k);
+}
+
+int UG UgHostDropKind(int kind)
+{
+	Kind *k = KindOf(kind);
+	if (!k || --k->holders > 0) return 0;
+	FreeKind(kind);
+	return 1;
+}
+
+double UG UgHostFormSeconds(const UgUnit *u, const char *unit)
+{
+	int i;
+	for (i = 0; u && i < u->kind->formCount; i++)
+		if (u->kind->forms[i].runs && !_stricmp(u->kind->forms[i].unit, unit)) return u->kind->forms[i].seconds;
+	return -1;
 }
 
 /* ---------------------------------------------------------------------------------- the engine's calls */
@@ -4656,9 +4780,12 @@ static int PieceOfKind(const Kind *k, const char *name)
 
 int UG UgHostTypePiece(const char *type, const char *name)
 {
-	int k;
+	int k, i;
 	for (k = 0; type && s_L && k < s_kindCount; k++)
 		if (s_kinds[k] && s_kinds[k]->state == K_RUNS && !_stricmp(s_kinds[k]->name, type)) return PieceOfKind(s_kinds[k], name);
+	for (k = 0; type && s_L && k < s_kindCount; k++)        /* a form runs the script that names it */
+		for (i = 0; s_kinds[k] && s_kinds[k]->state == K_RUNS && i < s_kinds[k]->formCount; i++)
+			if (s_kinds[k]->forms[i].runs && !_stricmp(s_kinds[k]->forms[i].unit, type)) return PieceOfKind(s_kinds[k], name);
 	return -2;
 }
 
@@ -5819,7 +5946,7 @@ void UG UgHostStop(void)
 	int i;
 	if (!s_L) return;
 	for (i = 0; i < s_kindCount; i++)
-		if (s_kinds[i]) UgHostDropKind(i + 1);
+		if (s_kinds[i]) FreeKind(i + 1);
 	lua_close(s_L);
 	s_L = s_cur = NULL;
 	s_unit = NULL;

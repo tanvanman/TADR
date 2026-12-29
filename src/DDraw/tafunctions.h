@@ -328,9 +328,30 @@ PlayerType GetInferredPlayerType(PlayerStruct* p);
 bool InferredPlayerTypeIsLocal(PlayerStruct* p);
 bool InferredPlayerTypeIsHuman(PlayerStruct* p);
 
+// A section of a text file (.tdf, .fbi, .ota, .gui), or the file's own object where the engine has it as
+// `this`. The getters answer whether the key is there, or its number.
+typedef int (__thiscall * _TdfGetInt)(const void* section, const char* key, int missing);
+extern _TdfGetInt TdfGetInt;
+typedef int (__thiscall * _TdfGetText)(const void* section, char* out, const char* key, int size, const char* missing);
+extern _TdfGetText TdfGetText;
+typedef int (__thiscall * _TdfSelectAt)(void* tdf, int index);	// the n-th section; 0 when there is none
+extern _TdfSelectAt TdfSelectAt;
+
+// The folders' suffix for the language the game is in, null for English.
+typedef const char* (__stdcall * _TA_Language)(void);
+extern _TA_Language TA_Language;
+// The translation of a text, or the text itself.
+typedef const char* (__stdcall * _TA_Translate)(const char* text);
+extern _TA_Translate TA_Translate;
+
 extern TAProgramStruct * * TAProgramStruct_PtrPtr;
 
 extern TAdynmemStruct * * TAmainStruct_PtrPtr;
+
+// The features' files, each parsed (0x4222E0): null but while a level loads (0x4223E0).
+extern EngineVector<void*> * * TAFeatureFiles_PtrPtr;
+// The names of the maps 0x434BF0 listed last, one after the other.
+extern char * * TAMapNames_PtrPtr;
 
 extern LPBYTE AddrAboutCircleSelect;
 extern LPBYTE AddrUNITINFOInited;

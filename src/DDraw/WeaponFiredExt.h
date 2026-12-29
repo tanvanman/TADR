@@ -5,6 +5,8 @@
 
 #include "config.h"
 
+struct WeaponStruct;
+
 // Extended weapon-fired packet for IDs >= 256.
 //
 // TA's WEAPON_FIRED_0D packet carries the weapon ID as a single byte at
@@ -57,13 +59,27 @@ namespace WeaponFiredExt {
     // ids >= 256; with EXTRA_WEAPONS_ENABLE the slots past the third.
     void Install();
 
+    // Whether the send-side hook is in place.
+    bool Installed();
+
+    // The weapon the message being handled names, while the engine's receiver 0x49D270 runs for it;
+    // nullptr for a plain 0x0D and for an id without a definition, when the byte at +0x19 counts.
+    WeaponStruct* PendingWeapon();
+
     // Tear down hooks.
     void Shutdown();
 
 #if EXTRA_WEAPONS_ENABLE
     // How many shots of weapons past the third left this game as an ExtraWeaponFired message,
-    // how many of them were held back (their weapon was not found), and how many messages
-    // arrived and were played. For the debug pipe's `weapons` command.
-    void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received);
+    // how many of them were held back (their weapon was not found), how many messages arrived and
+    // were played, how many were refused for their numbers, and how many stones of the map's meteors
+    // left as the engine's own message. For the debug pipe's `weapons` command.
+    void ExtraShots(unsigned* sent, unsigned* dropped, unsigned* received, unsigned* refused, unsigned* stones);
+#ifdef TADR_DEBUG_PIPE
+    // Sends the other players an ExtraWeaponFired message with these numbers, right or wrong, from the
+    // battle room too: how its receiver is tested (the debug pipe's `fake_shot`).
+    // `payloadId` is the weapon's id in the engine's payload, a byte.
+    bool SendShot(unsigned shooter, unsigned target, unsigned slot, unsigned weaponId, unsigned payloadId);
+#endif
 #endif
 }

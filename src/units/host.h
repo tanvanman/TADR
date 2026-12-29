@@ -159,6 +159,13 @@ typedef struct UgGame
 	int (UG *limit)(void *unit, int what, double value, char *why);
 	int (UG *moves)(void *unit, int what, const double *xz, char *why);
 	int (UG *become)(void *unit, const char *name, char *why);
+	/* script.forms: the unit goes on as another unit's file, with the same model and the same script.
+	   form: `kind`, the script of the type `name`, is from now on the script of the type `unit` too:
+	   asked for each form as a file has been run, with UgHostHoldKind where that is new. 1: it is; 0 and why.
+	   change: the unit is of the type `unit`, one of its forms, from the end of its turn, and comes to
+	   its height, tilt and speed over that many seconds. 1: it will be; 0 and why. */
+	int (UG *form)(int kind, const char *name, const char *unit, char *why);
+	int (UG *change)(void *unit, const char *name, double seconds, char *why);
 	/* The message of it, on every machine: the unit numbered `id`, which has that health and need not
 	   have a script, has taken the place of the one numbered `old`, and what that one built is known
 	   as built by it. */
@@ -197,7 +204,9 @@ int UG UgHostKindWaits(int from);                               /* the first kin
 int UG UgHostKindRuns(int kind);                                /* its file loaded: units of it can be made */
 int UG UgHostKindAsks(int kind);                                /* UG_ASKS_*: what its script has of them */
 const char *UG UgHostKindName(int kind);                        /* NULL: no kind has the number */
-void UG UgHostDropKind(int kind);                               /* with its units */
+void UG UgHostHoldKind(int kind);                               /* one more unit type runs it */
+int UG UgHostDropKind(int kind);                                /* one fewer; 1: it was the last, and the kind is gone with its units */
+double UG UgHostFormSeconds(const UgUnit *u, const char *unit); /* how long the unit takes to change into its form of that type; -1: it has none */
 /* Reads the file again. 1: the new one runs, and every unit of the kind has been started afresh, or
    passed to the script's Reloaded. 0: it failed, and the units go on as they were. */
 int UG UgHostReloadKind(int kind);
@@ -271,7 +280,7 @@ int UG UgHostCallIn(UgUnit *u, int other);
    free one that takes it. -1: none now.
    Targetable: 1 when the unit numbered `on` is hit and hurt by itself on that piece.
    Fights: 1 when what is on the piece shoots while it is there. */
-enum { UG_HARDPOINTS = 32, UG_ACCEPTS = 16 };
+enum { UG_HARDPOINTS = 32, UG_ACCEPTS = 16, UG_FORMS = 16 };
 enum { UG_HOLDS_NOTHING, UG_HOLDS_BUILD, UG_HOLDS_EXTENSION, UG_HOLDS_DRONE, UG_HOLDS_AIRCRAFT, UG_HOLDS_PASSENGER };
 int UG UgHostHolds(const UgUnit *u, int piece);
 int UG UgHostTakes(const UgUnit *u, const char *name);

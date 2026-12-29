@@ -65,6 +65,7 @@ private:
 	std::unique_ptr <SingleHook> OrderDispatchGuardTeardown;
 	std::unique_ptr <SingleHook> SoundInstanceLimit;
 	std::vector<std::unique_ptr<SingleHook> > m_hooks;
+	const SingleHook* gafFrameDiagnostic = nullptr;
 	CRITICAL_SECTION DrawPlayer_MAPPEDMEM_cris;
 	CRITICAL_SECTION UnitLoop_cris;
 
@@ -73,6 +74,7 @@ public:
 	TABugFixing ();
 	~TABugFixing ();
 	BOOL AntiCheat (void);
+	const SingleHook* GafFrameDiagnostic() const { return gafFrameDiagnostic; }
 };
 
 extern TABugFixing * FixTABug;;

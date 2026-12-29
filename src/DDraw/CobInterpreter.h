@@ -5,8 +5,8 @@
 // The units' COB scripts on our interpreter (CobVm.h), on the engine's own COB objects. The same
 // results as the engine's interpreter, call for call, but where the engine's interpreter reads or
 // writes memory its thread does not own, calls through a word a script wrote, or ends the game
-// (WHAT CHANGES). A unit whose scripts all sleep is not visited until
-// one wakes, which keeps the cost of the checks at the engine's.
+// (WHAT CHANGES), and where a script has MORE THREADS than the engine's eight. A unit whose scripts
+// all sleep is not visited until one wakes, which keeps the cost of the checks at the engine's.
 //
 // THE ENGINE'S. Each unit with a script owns a COB object (unit+0x9A, 0x544 bytes, made by 0x485D40):
 // eight thread records of 0xA4 bytes from +0x1C, the running count at +0x53C. The unit tick calls
@@ -22,12 +22,21 @@
 // (CobVm::Uncovered); EXACT otherwise, every access the engine's at the engine's address (CobVm.h).
 // CobVm keeps every word of the object where the engine keeps it, so the engine's own readers (the
 // vtable's piece slots, the saved game) read it as theirs.
-//   * THE TAIL: each object carries, after the engine's 0x544 bytes, 68 bytes of its own (72 with
-//     LUA_UNIT_SCRIPTS_ENABLE, for the unit's Lua script, LuaUnits.h): its script, the entries in
-//     progress on it, whether it is to be covered again, its turn schedule and the extension of a
-//     deep program (CobVm.h, THE DEEP STACK), allocated at its first entry. The size is the push at
-//     0x485D73, its operand at 0x485D74. The constructor's call 0x485D88 writes the tail and zeroes
-//     the rest, the destructor body's call 0x485E33 lets go of the script and frees the extension.
+//   * MORE THREADS: with EXTRA_WEAPONS_ENABLE each object has ten thread records, and two more for each
+//     weapon past the third its script file has functions for (CobVm::ThreadsOf). The engine's eight
+//     stay where they are; the ninth and tenth are in the tail, and an object with more gets all past
+//     the eighth in one block, at its first entry. Nothing is allocated after that. The count at
+//     +0x53C counts them all. The saved game's own section of the object keeps the engine's layout and
+//     its eight records, with their count, and none of them waiting on one of the others, so that a
+//     build without this loads it and goes on with those eight; the others go in a
+//     section of their own beside it, only while one is busy ("Script%i threads", THE SAVED GAME in
+//     CobInterpreter.cpp).
+//   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
+//     entries in progress on it, whether it is to be covered again, its turn schedule, the extension of
+//     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, its records past the
+//     eighth, and with LUA_UNIT_SCRIPTS_ENABLE the unit's Lua script (LuaUnits.h). The size is the push at 0x485D73, its operand at 0x485D74. The constructor's call
+//     0x485D88 writes the tail and zeroes the rest, the destructor body's call 0x485E33 lets go of
+//     the script and frees the extension.
 //     An object is covered at its first entry, and again at the first outermost entry after other
 //     code wrote its records -- a saved game's load (0x487600), an entry made from inside a call
 //     out of the object -- and at every outermost entry while it runs EXACT.
@@ -57,7 +66,8 @@
 //     getters and setters past index 20, which may start or query scripts from inside a running one --
 //     and RAND through 0x4B6C30 for every draw.
 //
-// WHAT CHANGES: nothing a script does, but where the engine's interpreter reads or writes memory its
+// WHAT CHANGES: nothing a script does, but that with MORE THREADS a start succeeds where the engine's
+// eight would refuse it, and but where the engine's interpreter reads or writes memory its
 // thread does not own, calls through a word a script wrote, or ends the game. A script whose stack passes 32 words, within the 128 and the waits CobVm.h's THE DEEP STACK
 // bounds (Escalation's armcrawl, armvcar and cordeci, in Detect): the engine's interpreter writes the
 // words past 32 over the unit's next records, and this one keeps them in the unit's own extension, so
@@ -116,6 +126,12 @@ namespace CobInterpreter
 	// Restores the engine's bytes.
 	void Shutdown();
 
+	// Whether a start on this COB object (UnitStruct::UnkPTR2) would find a thread free.
+	bool ThreadFree(const void* cob);
+
+	// How many threads it has, and how many of them are busy.
+	unsigned Threads(const void* cob, unsigned* busy);
+
 #if LUA_UNIT_SCRIPTS_ENABLE
 	// For LuaUnits.cpp. A game file through the engine's reader, as the scripts' load reads the .cob
 	// (0x4BBE50, with the size), and its free (0x4D85A0).
@@ -134,5 +150,8 @@ namespace CobInterpreter
 	// the level's load read for the first time; how many now run, and how many failed. The units of a
 	// type whose Lua script begins to run here pass to it at their next tick.
 	void ReloadLua(const char* name, int* loaded, int* failed);
+	// The type `form` runs the Lua kind of the type `main`, whose script names it as a form of its unit
+	// (LuaUnits.h). A type without a .cob is given a copy of the other's. Null; or why it cannot.
+	const char* ShareLua(unsigned main, unsigned form, int kind);
 #endif
 }

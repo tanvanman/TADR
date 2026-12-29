@@ -13,6 +13,7 @@
 
 #include "tamem.h"
 #include "tafunctions.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "taHPI.h"
 #include "Gaf.h"
 #include "../widgets/gaf.h"
@@ -351,7 +352,7 @@ void HudBuildMenu::Press(int id, bool right)
 		return;
 	}
 	// The bytes are the amounts for Shift in TA's own code; ExternQuickKey changes them for Ctrl
-	const int amount = GetKeyState(VK_SHIFT) < 0 ? *(const signed char*)(right ? 0x41AC18 : 0x41AC14) : right ? -1 : 1;
+	const int amount = DisplayFrontend::GetKeyState(VK_SHIFT) < 0 ? *(const signed char*)(right ? 0x41AC18 : 0x41AC14) : right ? -1 : 1;
 	char name[33] = {};
 	memcpy(name, def->UnitName, sizeof def->UnitName);
 	((QueueFn)0x419B00)(name, u, amount);

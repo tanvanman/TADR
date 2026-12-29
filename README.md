@@ -25,6 +25,11 @@ off in every mod's build for now: a mod switches them on with `LUA_WIDGETS_ENABL
 - [How to use and write them](src/widgets/examples/README.md)
 - [Reference: every function, by topic](docs/lua-widgets.md)
 
+## Guides for mod authors
+
+- [More than three weapons a unit](docs/extra-weapons.md): up to sixteen, in the unit's FBI and script. Off in every mod
+  until its `config_<mod>.h` sets `EXTRA_WEAPONS_ENABLE` to 1.
+
 ## Agent skills
 
 TADR skills follow the Agent Skills format (https://agentskills.io) and thus are stored under

@@ -11,6 +11,7 @@
 
 #include "tamem.h"
 #include "tafunctions.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "iddrawsurface.h"
 #include "TAConfig.h"
 #include "Dialog.h"
@@ -728,7 +729,11 @@ void FloatingHud::Install()
 {
 	InitializeCriticalSection(&s_lock);
 	s_ownsPointer = RedirectPointer() && HookDrawing();
+#if HARDWARE_RENDERER_ENABLE
+	s_installed = false;            // that renderer draws the whole screen itself: TA's larger frame would come out black
+#else
 	s_installed = s_ownsPointer && InstallFrame();
+#endif
 	char text[16];
 	s_modMinimal = s_installed && MyConfig->GetIniBool(INI_KEY, FALSE) != FALSE;
 	s_minimal = s_installed && (HudIni::Read("Layout", INI_KEY, text, sizeof text) ? text[0] != '0' : s_modMinimal);
@@ -746,7 +751,7 @@ POINT FloatingHud::Pointer() { Locked lock; return s_pointer; }
 bool FloatingHud::FramePointer(POINT* p)
 {
 	if (!s_active)
-		return GetCursorPos(p) != 0;
+		return DisplayFrontend::GetCursorPos(p) != 0;
 	Locked lock;
 	*p = ToFrame(s_pointer.x, s_pointer.y);
 	return true;
@@ -1055,7 +1060,7 @@ bool FloatingHud::Message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM* lParam)
 
 	POINT p = { (short)LOWORD(*lParam), (short)HIWORD(*lParam) };
 	if (msg == WM_MOUSEWHEEL)
-		ScreenToClient(hwnd, &p);
+		DisplayFrontend::ScreenToClient(hwnd, &p);
 	const bool down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN
 		|| msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDBLCLK || msg == WM_MBUTTONDBLCLK;
 	const bool up = msg == WM_LBUTTONUP || msg == WM_RBUTTONUP || msg == WM_MBUTTONUP;
@@ -1094,7 +1099,7 @@ bool FloatingHud::Message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM* lParam)
 		s_dragging = 0;
 	p = f;
 	if (msg == WM_MOUSEWHEEL)
-		ClientToScreen(hwnd, &p);
+		DisplayFrontend::ClientToScreen(hwnd, &p);
 	*lParam = MAKELPARAM(p.x, p.y);
 	return false;
 }

@@ -1,3 +1,5 @@
+#include "config.h"
+#include "DisplayBackend/FrontendWinApi.h"
 #include "MultiTransportOrders.h"
 
 #if MULTI_TRANSPORT_ORDERS_ENABLE
@@ -638,7 +640,7 @@ namespace
 		const bool isExplicitLoad = (prepared == static_cast<unsigned char>(ordertype::LOAD));
 		const bool isExplicitUnload = (prepared == static_cast<unsigned char>(ordertype::UNLOAD));
 		// Use message-queue synchronized GetKeyState to align cursor preview with MOUSEEVENT::fwKeys.
-		const bool shiftHeld = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+		const bool shiftHeld = (DisplayFrontend::GetKeyState(VK_SHIFT) & 0x8000) != 0;
 
 		if (!isExplicitLoad && !isExplicitUnload)
 		{

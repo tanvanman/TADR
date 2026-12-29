@@ -279,6 +279,7 @@ static int UG Order(void *unit, UgOrder *out)
 {
 	(void)unit;
 	if (!s_ordered) return 0;
+	if (s_ordered == 3) { strcpy(out->kind, "STANDBY"); return 1; }
 	strcpy(out->kind, "MOVE");
 	out->unit = s_ordered == 2 ? 9 : 0;
 	out->x = 640; out->y = 12; out->z = 480;
@@ -541,6 +542,26 @@ static int UG Become(void *unit, const char *name, char *why)
 	return 89;
 }
 
+static char s_formed[256], s_changed[64];
+static double s_changeSeconds;
+static int UG Form(int kind, const char *name, const char *unit, char *why)
+{
+	char line[80];
+	sprintf(line, "%s=%s;", name, unit);
+	strcat(s_formed, line);
+	if (!strcmp(unit, "ROCK")) { strcpy(why, "it is a building"); return 0; }
+	if (_stricmp(name, unit)) UgHostHoldKind(kind);
+	return 1;
+}
+static int UG Change(void *unit, const char *name, double seconds, char *why)
+{
+	(void)unit;
+	if (!strcmp(name, "SHIFTER")) { strcpy(why, "SHIFTER cannot stand here"); return 0; }
+	strcpy(s_changed, name);
+	s_changeSeconds = seconds;
+	return 1;
+}
+
 static int s_tookFrom, s_tookTo, s_tookHealth;
 static int s_begunBy, s_begun;
 static void UG Begun(int from, int id) { s_begunBy = from; s_begun = id; }
@@ -576,7 +597,7 @@ static const UgGame GAME = { LogLine, Read, Release, UnitsOwn, GameTime, Random,
                              Carried, Attach, Drop, { InfoOf, InfoCount, InfoAt, NULL, WeaponInfoOf }, Mine, PlayerFacts, Place, Order, Other, GetOf, WaterLevel, Aboard, OnPiece,
                              PlayerOf, Passes, Units, Tell, Send, WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear,
                              Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt,
-                             Layer, Limit, Moves, Become, Became, Begun, HealthBar,
+                             Layer, Limit, Moves, Become, Form, Change, Became, Begun, HealthBar,
                              Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
 
 /* ---------------------------------------------------------------------------------- the checks */
@@ -1295,6 +1316,44 @@ static Fake *Placed(int kind, int id, int player, const char *type, const char *
 	s_category[id] = category;
 	s_along[id] = along;
 	return f;
+}
+
+/* script.forms: the unit types that run the script, and what Become does with a form's name. */
+static void Forms(void)
+{
+	int kind;
+	Fake *a;
+	Forget();
+	s_formed[0] = 0;
+	kind = Kind("shifter", 5);
+	Check(kind && !strcmp(s_formed, "shifter=SHIFTER;shifter=BOAT;shifter=ROCK;"), "forms: the game is asked for each, by name (%s)", s_formed);
+	Check(Error("shifter", "script.forms: stone cannot be ROCK: it is a building") == 1, "forms: one the game does not take is said, and the script runs");
+	a = Make(kind, 5, 98);
+	Check(UgHostFormSeconds(a->script, "boat") == 1.5 && UgHostFormSeconds(a->script, "SHIFTER") == 1 && UgHostFormSeconds(a->script, "ROCK") == -1
+	      && UgHostFormSeconds(a->script, "tank") == -1, "forms: how long each takes, a second unless it is said");
+	Check(UgHostTypePiece("BOAT", "turret") == 1 && UgHostTypePiece("ROCK", "turret") == -2, "forms: a form's unit has the script's pieces");
+	Call(a, "Create", 0, 0, 0, 1);
+	Forget();
+	s_becameCount = 0;
+	Call(a, "Activate", 0, 0, 0, 1);
+	Check(Logged("sea true nil 7") && !strcmp(s_changed, "BOAT") && s_changeSeconds == 1.5 && UgHostAsks(a->script) >= 0, "forms: Become gives self, and the script goes on");
+	Check(Logged("stone false ROCK cannot be a form of this unit"), "forms: not one that the game did not take");
+	Check(Logged("cave false SHIFTER cannot stand here"), "forms: the game's refusal is given");
+	Check(Logged("boat unit 89") && s_becameCount == 1, "forms: a unit's own name still has another unit take its place");
+	Check(Logged("values false") && Logged("carries no values to a form"), "forms: no values go to one");
+	s_mine = 0;
+	Forget();
+	s_changed[0] = 0;
+	Ticks(1);
+	Call(a, "Deactivate", 0, 0, 0, 1);
+	Check(Logged("copy false another machine decides for this unit") && !s_changed[0], "forms: another machine's copy changes by the game alone");
+	s_mine = 1;
+	s_player[89] = 0;
+	Ticks(1);
+	s_formed[0] = 0;
+	Check(UgHostReloadKind(kind) && strstr(s_formed, "shifter=BOAT;"), "forms: asked for again after a reload");
+	UgHostDropKind(kind);                       /* the hold of the second BOAT: the game takes one, the test's does not count */
+	Check(!UgHostDropKind(kind) && UgHostKindRuns(kind) && UgHostDropKind(kind) && !UgHostKindName(kind), "forms: the script lives until the last unit type that runs it is gone");
 }
 
 /* What a player shares is kept beside a table too big, and the order of things after a load. */
@@ -2059,6 +2118,9 @@ static void Mover(void)
 	s_ordered = 2;
 	Ticks(1);
 	Check(Logged("order MOVE unit 9 640 480"), "mover: an order about another unit is a change");
+	s_ordered = 3;
+	Ticks(1);
+	Check(Logged("order STANDBY nil nil nil"), "mover: one without a place has no point");
 	s_ordered = 0;
 	Ticks(1);
 	Check(Logged("order none"), "mover: and so is having none");
@@ -2189,6 +2251,8 @@ static void Broken(void)
 	static const struct { const char *name, *why; } files[] = {
 		{ "syntax", "scripts/syntax.lua:2:" }, { "nopiece", "has no piece \"wing\"" }, { "silent", "never called Game.UnitScript" },
 		{ "twice", "once in a file" }, { "loadloop", "ran too long" },
+		{ "formtextworker", "script.forms is a table" }, { "formunitworker", "sea needs unit" }, { "formsecondsworker", "sea: seconds is a number, 0 to 60" },
+		{ "formnameworker", "sea has the settings unit and seconds, and no speed" }, { "formtwiceworker", "are the same unit" }, { "formlistworker", "a key is a form's name" },
 		{ "hullwingworker", "has no piece \"wing\"" }, { "hulltypeworker", "script.hardpoints: pad1 is a table" }, { "hulltextworker", "script.hardpoints is a table" },
 		{ "hullholdsworker", "pad1: holds is \"build\", \"extension\"" }, { "hulllistworker", "pad1: takes is a list of units' names" },
 		{ "hullnameworker", "healthBar, repairs and orphans, and no armoured" }, { "hullvalueworker", "script.hardpoints: pad1: targetable is true or false" },
@@ -2268,6 +2332,7 @@ int main(int argc, char **argv)
 	HullSet();
 	Mover();
 	Hoarder();
+	Forms();
 	Drones();
 	Broken();
 	DocExample();

@@ -76,6 +76,10 @@
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
 
+// Ground units' paths searched on helper threads, without the engine's budget; only this machine's own
+// units' paths change. Independent of FAST_SIMULATION_ENABLE. See config.h.
+#define FAST_PATHFINDER_ENABLE 1
+
 // Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
 // it touches memory its thread does not own or ends the game, so every player needs the same build.
 #define COB_INTERPRETER_ENABLE 1
@@ -211,7 +215,7 @@
 // Display-only construction, completion, and repair health sync; see RepairHealthSync.h.
 #define REPAIR_HEALTH_SYNC_ENABLE 0
 
-// Select unfinished factories/products and queue orders during construction.
+// Click an unfinished factory to queue production before it completes; see FACTORY_PREQUEUE.md.
 #define FACTORY_PREQUEUE_ENABLE 0
 
 // Abort competing VTOL_Pickup orders once another transport picks up the target; see VtolPickupContentionFix.h.
@@ -257,6 +261,10 @@
 // see StaleAttackerGuard.h.
 #define STALE_ATTACKER_GUARD_ENABLE 0
 
+// A damaged or malicious text file (TDF, FBI, OTA, GUI, a briefing, an AI profile, a translation) cannot
+// crash the game or run code; every other one reads as before. See TdfGuard.h.
+#define TDF_GUARD_ENABLE 1
+
 // Initial remote commander visual and position sync from game start (replaces GhostComFix);
 // see CommanderInitialSync.h.
 #define COMMANDER_INITIAL_SYNC_ENABLE 1
@@ -274,3 +282,6 @@
 // runs as before. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the recorder's
 // IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
 #define LUA_UNIT_SCRIPTS_ENABLE 0
+
+// Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
+#define HARDWARE_RENDERER_ENABLE 0

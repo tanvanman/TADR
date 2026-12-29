@@ -31,9 +31,7 @@
 #include "TenPlayerReplay.h"
 #include "hook/hook.h"
 #include "StockCode.h"
-#if EXTRA_WEAPONS_ENABLE
 #include "ExtraWeapons.h"
-#endif
 #include <math.h>
 #include <algorithm>
 #include <memory>
@@ -79,6 +77,11 @@ struct LuaUnits::Unit
 	unsigned wentAt;                // and that order's own time, by which it is told from another at its address
 	UgTask task;                    // for MOVE_TASK: self:Attack, self:Guard or self:Patrol
 	bool patrols;                   // the script's own patrol is what the unit has for orders
+	// A change to another form of script.forms (self:Become):
+	int changeTo, changeTicks;      // the type it is of from the end of its turn on, 0: none waits; and how long that takes
+	int blendTicks, blendAt;        // while it comes to its new height, tilt and speed: how long, 0 for not now, and the game tick it began
+	int blendHeight, blendSpeed;    // what it had then, 65536 a map pixel
+	short blendPitch, blendBank;
 };
 
 volatile long LuaUnits::g_news;
@@ -935,6 +938,10 @@ namespace
 	//   0x499278  the unit under the pointer: 0x48CD80(), stored to main+0x2CBA (0x499283). A unit
 	//             on a piece is found there before the unit that carries it, and cannot be
 	//             selected: the click would select nothing.
+	//   0x48AFB0, 0x48BA4C  the fit of a unit to its place, 0x48A870(unit), after it has moved: its
+	//             height and its tilt by the ground, the sea and its type. A unit that has just changed
+	//             to another of its forms comes to them over a while (Blend). Escalation and Total
+	//             Mayhem have the first at 0x48AFB4: their self-repair, just before it, is 4 bytes longer.
 	//   0x48CD51  the order pass, drawn while Shift is held (0x48CC30): 0x439B30(unit, mask, ctx,
 	//             view, flag) draws a selected unit's orders and, with +showranges, its ranges.
 	//             The ranges of the unit's extensions are drawn after it.
@@ -946,18 +953,20 @@ namespace
 	//             player's units on the screen when the player has damage bars on. Not called for a
 	//             unit whose script hid its bar.
 	// The builds need the first four; each of the others is left out alone when its call is not stock.
-	struct CallSite { DWORD at, to; void* ours; const char* what; };
+	struct CallSite { DWORD at, to; void* ours; const char* what; DWORD orAt; };     // orAt: where some mods have it, or 0
 	int __stdcall FinishDetach(UnitStruct* built, UnitStruct* carrier, int piece, int how);
 	void __stdcall MenuQueue(const char* name, UnitStruct* unit, int amount);
 	int __stdcall MenuCount(UnitStruct* unit, int type);
 	unsigned short __stdcall UnderPointer();
 	int __stdcall CanLand(UnitStruct* unit, const int* at);
+	void __stdcall HeightOf(UnitStruct* unit);
 	int __stdcall CanStandAt(const UnitDefStruct* def, int number, int square, int layer);
 	void __stdcall OrderPass(UnitStruct* unit, int mask, OFFSCREEN* ctx, void* view, int flag);
 	void __stdcall HealthBarOf(OFFSCREEN* ctx, UnitStruct* unit, int x, int y);
 	void ShadowOf();
 	void PadSpray();
 	const DWORD VA_ORDER_PASS = 0x00439B30u, VA_RANGE_CIRCLE = 0x00438EA0u, VA_HEALTH_BAR = 0x0046A430u;
+	const DWORD VA_HEIGHT = 0x0048A870u;
 	const int kNeeded = 4;
 	const CallSite kCallSites[] = {
 		{ 0x0041B9A1u, VA_ATTACH, FinishDetach, "a unit finished on a piece is taken off it at once" },
@@ -968,6 +977,8 @@ namespace
 		{ 0x0040F417u, VA_CAN_LAND, CanLand, "an aircraft that carries units does not land" },
 		{ 0x0040F57Cu, VA_CAN_LAND, CanLand, "an aircraft that carries units does not land" },
 		{ 0x0043D912u, VA_CAN_STAND_AT, CanStandAt, "what a unit carries can stop it, and an aircraft that carries units does not land" },
+		{ 0x0048AFB0u, VA_HEIGHT, HeightOf, "a unit that changes to another of its forms is at its new height at once", 0x0048AFB4u },
+		{ 0x0048BA4Cu, VA_HEIGHT, HeightOf, "another machine's unit that changes to another of its forms is at its new height at once" },
 		{ 0x0048CD51u, VA_ORDER_PASS, OrderPass, "+showranges does not show the ranges of a unit's extensions" },
 		{ 0x004025AEu, VA_SPRAY, PadSpray, "the spray over an aircraft on the pad of a unit in the air is drawn under that unit" },
 		{ 0x0045958Cu, 0x0045A470u, ShadowOf, "what a unit carries is not in its shadow" },
@@ -1622,6 +1633,7 @@ namespace
 		return unit && s_lua[(uint16_t)unit->UnitInGameIndex] ? LuaOf(unit) : NULL;
 	}
 	int Part(int value, float part) { return (int)((double)value * part); }
+	double Eased(const Unit* u, double from, double to);
 
 	const DWORD VA_GROUND_CAP = 0x0043CCD3u, VA_GROUND_CAPPED = 0x0043CCD8u, VA_GROUND_KEPT = 0x0043CCDBu,
 	            VA_GROUND_TURN = 0x0043CFCDu, VA_TURN_TIME = 0x0043D014u,
@@ -1645,7 +1657,9 @@ namespace
 	int __stdcall GroundCapRouter(PInlineX86StackBuffer regs)
 	{
 		const Unit* u = Moved(reinterpret_cast<UnitStruct*>(regs->Esi));
-		const int cap = u && u->speedLimit >= 0 ? Part((int)regs->Eax, u->speedLimit) : (int)regs->Eax;
+		int cap = u && u->speedLimit >= 0 ? Part((int)regs->Eax, u->speedLimit) : (int)regs->Eax;
+		if (u && u->blendTicks && u->blendSpeed > cap)      // it changed to a slower form
+			cap = (int)Eased(u, u->blendSpeed, cap);
 		regs->Eax = (DWORD)cap;
 		regs->rtnAddr_Pvoid = reinterpret_cast<LPVOID>((int)reinterpret_cast<UnitMoverStruct*>(regs->Ebp)->Speed <= cap ? VA_GROUND_KEPT : VA_GROUND_CAPPED);
 		return X86STRACKBUFFERCHANGE;
@@ -1951,6 +1965,15 @@ namespace
 	// unit, by whatever it leaves (0x48667E).
 	typedef int (__stdcall *CommanderFn)(const UnitStruct* unit);
 	const DWORD VA_COMMANDER = 0x00486460u;
+	// The same of the unit were it of that type: the test reads the unit's type and player alone.
+	bool Commands(const UnitStruct* unit, const UnitDefStruct* def)
+	{
+		UnitStruct as;
+		memset(&as, 0, sizeof as);
+		as.UnitType = const_cast<UnitDefStruct*>(def);
+		as.Owner_PlayerPtr0 = unit->Owner_PlayerPtr0;
+		return reinterpret_cast<CommanderFn>(VA_COMMANDER)(&as) != 0;
+	}
 
 	// self:Become: a finished unit of another type is made where the unit is and takes what it
 	// has: its health in proportion, its heading, its kills, its move and fire states, every unit
@@ -2041,6 +2064,356 @@ namespace
 		self->jobCount = self->queueCount = 0;
 		self->leaving = true;
 		return to;
+	}
+
+	// ---- a unit's forms (script.forms) ----
+	// self:Become(form): the unit goes on as another type's unit, in its own place in the unit array,
+	// with its script, its number, its orders, its speed and what it carries. The engine writes a
+	// unit's type as it makes the unit and as it lets it go, and nowhere else (0x485A75, 0x486086,
+	// 0x4862A2, 0x486DC7), so what it makes of the type there is made again here:
+	//   the footprint, the squares and three state bits (0x485A40); the weapon slots (0x49E070);
+	//   the mover (0x43DC00), in the memory it has, once its course has ended (0x43DD10);
+	//   its sight, which the engine takes away by the radius of the type the unit then has (0x482090).
+	// Its orders are made again on the new mover, which holds the goal of the old one's no more. Every
+	// form has one model (GiveForm), so the script object and the pieces stay as they are.
+	//
+	// The other machines are told by the engine itself. The owner's 0x2C has a unit's type beside its
+	// number, and where it is another than the copy's the engine kills the copy and makes one new
+	// (0x48BA00, 0x48B497): Changed() changes the copy instead, before the message goes on to it.
+	typedef void (__stdcall *OfUnitFn)(UnitStruct* unit);
+	const DWORD VA_MOVER_MAKE = 0x0043DC00u, VA_COURSE_END = 0x0043DD10u, VA_SET_LAYER = 0x0043D210u, VA_SLOTS_MAKE = 0x0049E070u,
+	            VA_SIGHT_AWAY = 0x00482090u, VA_SIGHT_NEW = 0x00482AC0u;
+	const unsigned kCloakWanted = 0x800, kAvailable = 0x800000, kOnOff = 4, kCanAttack = 0x10;
+
+	double Eased(const Unit* u, double from, double to)
+	{
+		const double t = (double)((*TAmainStruct_PtrPtr)->GameTime - u->blendAt + 1) / u->blendTicks;
+		return t >= 1 ? to : from + (to - from) * t * t * (3 - 2 * t);
+	}
+
+	void __stdcall HeightOf(UnitStruct* unit)
+	{
+		Unit* u = Moved(unit);
+		const bool blends = u && u->blendTicks && (*TAmainStruct_PtrPtr)->GameTime - u->blendAt < u->blendTicks;
+		const bool air = (unit->UnitSelected & UnitLayer_Mask) == UnitLayer_Air;
+		if (blends && !air)
+			unit->UnitSelected |= UnitTerrainConform_State;       // also for a unit that stands still, which the engine does not fit again
+		reinterpret_cast<OfUnitFn>(VA_HEIGHT)(unit);
+		if (!blends)
+		{
+			if (u)
+				u->blendTicks = 0;
+			return;
+		}
+		int* const at = PlaceIn(unit);
+		if (!air)                       // an aircraft climbs by itself; its bank is set anew each tick, by its type's BankScale
+			at[1] = (int)Eased(u, u->blendHeight, at[1]);
+		// a turn from the one to the other the short way round
+		unit->Turn.X = (unsigned short)(u->blendPitch + (int)Eased(u, 0, (short)((unsigned short)unit->Turn.X - (unsigned short)u->blendPitch)));
+		unit->Turn.Z = (unsigned short)(u->blendBank + (int)Eased(u, 0, (short)((unsigned short)unit->Turn.Z - (unsigned short)u->blendBank)));
+	}
+
+	// The orders that move a unit, on the ground or the water and in the air; null: there is none like it.
+	const char* const kMoveOrders[][2] = {
+		{ "Move_Ground", "VTOL_Move" }, { "Patrol", "VTOL_Patrol" }, { "Follow_Ground", "VTOL_Follow" }, { "RepairPatrol", "VTOL_RepairPatrol" },
+		{ "HelpBuild", "VTOL_HelpBuild" }, { "RepairUnit", "VTOL_RepairUnit" }, { "Reclaim", "VTOL_Reclaim" }, { "ReclaimUnit", "VTOL_ReclaimUnit" },
+		{ "MobileBuild", "VTOL_MobileBuild" }, { "Ground_Pickup", "VTOL_Pickup" }, { "Ground_Unload", "VTOL_Unload" },
+		{ "Capture", NULL }, { "Resurrect", NULL }, { "Teleport", NULL }, { "Park", NULL }, { "AttackSpecial", NULL }, { "Attack_Kamikaze", NULL },
+		{ NULL, "VTOL_Landing" }, { NULL, "VTOL_LandIfCan" }, { NULL, "VTOL_Evade" }, { NULL, "VTOL_SeekAttack" }, { NULL, "VTOL_SeekGuard" } };
+	const char* const kAttackOrders[] = { "Attack_NoMove", "Attack_Chase", "Suppress", "AirStrike", "AirToAir", "AirToGround", "AirToGroundHover" };
+
+	const char* OrderName(int action)
+	{
+		const COBHandle* begin = COBSciptHandler_Begin ? *COBSciptHandler_Begin : NULL;
+		const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
+		return begin && action > 0 && action < end - begin && begin[action].technicalName ? begin[action].technicalName : "";
+	}
+	int ActionNamed(const char* name)
+	{
+		int action = 0;
+		reinterpret_cast<ActionNamedFn>(VA_ACTION_NAMED)(&action, name);
+		return action & 0xFF;
+	}
+	bool Attacks(int action)
+	{
+		for (const char* name : kAttackOrders)
+			if (!_stricmp(name, OrderName(action)))
+				return true;
+		return false;
+	}
+
+	// One of the unit's orders while it changes: the node itself when no mover has a part in it (a
+	// wait, a self-destruct that counts down), else what a new one is made of.
+	struct KeptOrder
+	{
+		UnitOrdersStruct* node;
+		bool attacks, went;
+		int action, param[3], at[3], moves;     // moves: its row in kMoveOrders, -1 for none
+		short leash[4];
+		uint16_t target;
+	};
+
+	void TakeOrders(Unit* u, UnitStruct* unit, std::vector<KeptOrder>& kept)
+	{
+		UnitOrdersStruct** link = Went(u, unit);
+		const UnitOrdersStruct* went = link ? *link : NULL;
+		while (UnitOrdersStruct* node = unit->UnitOrders)
+		{
+			KeptOrder k = {};
+			k.action = node->COBHandler_index;
+			k.attacks = Attacks(k.action);
+			k.moves = -1;
+			for (int i = 0; i < (int)_countof(kMoveOrders); i++)
+				for (const char* name : kMoveOrders[i])
+					if (name && !_stricmp(name, OrderName(k.action)))
+						k.moves = i;
+			k.went = node == went;
+			memcpy(k.at, &node->Pos, sizeof k.at);
+			k.param[0] = (int)node->BuildUnitID;
+			k.param[1] = node->BuildCount;
+			k.param[2] = node->OrderParam3;
+			memcpy(k.leash, &node->LeashOriginX, sizeof k.leash);
+			k.target = node->AttackTargat ? (uint16_t)node->AttackTargat->UnitInGameIndex : 0;
+			// The engine's own, for a unit with nothing to do: it gives the new type's. An order put first
+			// on such a unit has the mark too (0x43ACF2), with the engine's still behind it.
+			const bool own = (node->Order_State & 0x4000) != 0 && !node->NextOrder && !k.went;
+			unit->UnitOrders = node->NextOrder;
+			if (!own && !k.attacks && k.moves < 0)
+				k.node = node;
+			else
+			{
+				reinterpret_cast<OrderEndFn>(VA_ORDER_END)(node);
+				free_SafeWay(node);
+			}
+			if (!own)
+				kept.push_back(k);
+		}
+		u->went = NULL;
+	}
+
+	// The action of the same order for the type the unit now has, 0 where that has none.
+	int ActionNow(UnitStruct* unit, const KeptOrder& k, UnitStruct* target, bool flew)
+	{
+		const UnitDefStruct* def = unit->UnitType;
+		const bool flies = Flies(def);
+		if (k.target && !target)
+			return 0;
+		if (k.attacks)
+		{
+			if (!(def->UnitTypeMask_1 & kCanAttack))
+				return 0;
+			if (flies == flew)
+				return k.action;
+			int action = 0;
+			const char* found = reinterpret_cast<ActionForFn>(VA_ACTION_FOR)(&action, 3, unit, target, k.at);
+			return found && Attacks((unsigned char)*found) ? (unsigned char)*found : 0;
+		}
+		const char* name = kMoveOrders[k.moves][flies ? 1 : 0];
+		if (name && !_stricmp(kMoveOrders[k.moves][0] ? kMoveOrders[k.moves][0] : "", "MobileBuild") && target && Unfinished(target))
+			name = flies ? kAirHelpBuild : kHelpBuild;      // it had begun: the frame stands there
+		return name ? ActionNamed(name) : 0;
+	}
+
+	void GiveOrders(Unit* u, UnitStruct* unit, const std::vector<KeptOrder>& kept, bool flew)
+	{
+		for (size_t i = kept.size(); i-- > 0; )     // each goes first: the last of them first
+		{
+			const KeptOrder& k = kept[i];
+			UnitOrdersStruct* node = k.node;
+			if (!node)
+			{
+				UnitStruct* target = k.target ? UnitAt(k.target) : NULL;
+				const int action = ActionNow(unit, k, target, flew);
+				void* block = action ? malloc_SafeWay(sizeof(UnitOrdersStruct)) : NULL;
+				if (!block)
+					continue;
+				node = reinterpret_cast<OrderMakeFn>(VA_ORDER_MAKE)(block, action, target, k.at, k.param[0], k.param[1], k.param[2]);
+				memcpy(&node->LeashOriginX, k.leash, sizeof k.leash);
+			}
+			reinterpret_cast<OrderFirstFn>(VA_ORDER_FIRST)(unit, node);
+			if (k.went)
+			{
+				u->went = node;
+				u->wentAt = node->StartTime;
+			}
+		}
+	}
+
+	// Whether the unit may be of the type where it is now: it flies, or its footprint can stand there.
+	bool FormFits(UnitStruct* unit, const UnitDefStruct* def, short grid[2])
+	{
+		const int* at = PlaceIn(unit);
+		grid[0] = (short)((at[0] - (def->FootX << 19) + 0x80000) >> 20);
+		grid[1] = (short)((at[2] - (def->FootY << 19) + 0x80000) >> 20);
+		return Flies(def) || CanStandAt(def, (uint16_t)unit->UnitInGameIndex, (uint16_t)grid[0] | ((int)grid[1] << 16), 1);
+	}
+
+	void MakeSlots(Unit* u, UnitStruct* unit, const UnitDefStruct* was)
+	{
+		UnitWeaponSlot before[UG_WEAPONS];
+		int had = 0;
+		for (; had < UG_WEAPONS; had++)
+		{
+			const UnitWeaponSlot* s = SlotAt(unit, had);
+			if (!s)
+				break;
+			before[had] = *s;
+		}
+		const UnitDefStruct* def = unit->UnitType;
+		if (was->weapon1 == def->weapon1 && was->weapon2 == def->weapon2 && was->weapon3 == def->weapon3 && !MoreWeapons())
+			return;
+		reinterpret_cast<OfUnitFn>(VA_SLOTS_MAKE)(unit);
+		for (int i = 0; i < UG_WEAPONS; i++)
+		{
+			UnitWeaponSlot* s = SlotAt(unit, i);
+			if (i < had && s && s->Weapon == before[i].Weapon)
+				*s = before[i];             // the same weapon: its reload, its stockpile and its target stay
+			else
+			{
+				u->prefer[i] = u->chosen[i] = u->offered[i] = u->quiet[i] = 0;
+				u->spot[i].set = false;
+				if (s && WeaponAt(unit, i))
+					Untarget(unit, i);
+			}
+		}
+	}
+
+	// The change itself. false: it was not made, and the unit is as it was.
+	bool ChangeType(Unit* u, UnitStruct* unit, int type, int ticks)
+	{
+		const UnitDefStruct* was = unit->UnitType;
+		UnitDefStruct* def = const_cast<UnitDefStruct*>(TypeAt(type));
+		UnitMoverStruct* m = unit->Mover;
+		short grid[2];
+		if (!m || !def || !was || unit->TransporterUnit_p)
+			return false;
+		if (!FormFits(unit, def, grid) && Mine(u))      // a copy goes where its owner has it
+			return false;
+		const bool flies = Flies(def), flew = (unit->UnitSelected & UnitLayer_Mask) == UnitLayer_Air;
+		std::vector<KeptOrder> kept;
+		TakeOrders(u, unit, kept);
+		const UnitMoverStruct moved = *m;
+		const bool sight = ((*TAmainStruct_PtrPtr)->LosType & 2) != 0;     // as the death tests it (0x486838)
+		if (sight)
+			reinterpret_cast<OfUnitFn>(VA_SIGHT_AWAY)(unit);
+		reinterpret_cast<OfUnitFn>(VA_UNFILE)(unit);
+		reinterpret_cast<void (__thiscall*)(void*)>(VA_COURSE_END)(m);
+
+		unit->UnitID = (short)type;
+		unit->UnitType = def;
+		if (was->nMaxHP > 0)
+		{
+			const long long health = (long long)unit->Health * def->nMaxHP / was->nMaxHP;
+			unit->Health = (short)(health < 1 ? 1 : health > def->nMaxHP ? def->nMaxHP : health);
+		}
+		unit->SizeFootX = def->FootX;
+		unit->SizeFootZ = def->FootY;
+		unit->XGridPos = grid[0];
+		unit->YGridPos = grid[1];
+		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & 0x200) << 21) | ((def->UnitTypeMask_0 & 0x10000) << 15);
+		MakeSlots(u, unit, was);
+
+		reinterpret_cast<void* (__thiscall*)(void*, UnitStruct*)>(VA_MOVER_MAKE)(m, unit);
+		m->ClaimStamp = moved.ClaimStamp;
+		memcpy(m->data2A, moved.data2A, sizeof m->data2A);
+		u->blendAt = (*TAmainStruct_PtrPtr)->GameTime;
+		u->blendTicks = ticks;
+		u->blendHeight = PlaceIn(unit)[1];
+		u->blendPitch = (short)unit->Turn.X;
+		u->blendBank = (short)unit->Turn.Z;
+		if (flies)
+			reinterpret_cast<void (__thiscall*)(void*, UnitStruct*, int)>(VA_SET_LAYER)(m, unit, UnitLayer_Air);
+		else if (flew && Mine(u) && !(def->UnitTypeMask_0 & UNITINFOMASK_0::activatewhenbuilt) && !(def->UnitTypeMask_1 & kOnOff))
+			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_ON, 0);    // flying alone had it on
+		if (Mine(u) && !(def->UnitTypeMask_1 & UNITINFOMASK_1::cancloak))
+			unit->UnitSelected &= ~kCloakWanted;       // as the player's own order to decloak (0x4030BE)
+		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitLayer_Mask) | (flies ? UnitLayer_Air : 1u);
+		memcpy(m->Velocity, moved.Velocity, sizeof m->Velocity);
+		m->Speed = moved.Speed;
+		if (flew && !flies)
+		{   // what it had along the ground
+			m->Velocity[1] = 0;
+			m->Speed = (unsigned)sqrt((double)moved.Velocity[0] * moved.Velocity[0] + (double)moved.Velocity[2] * moved.Velocity[2]);
+		}
+		u->blendSpeed = (int)m->Speed;
+		HookMover();                                // the top speed comes down with the rest
+
+		reinterpret_cast<OfUnitFn>(VA_FILE)(unit);
+		if (sight)
+			reinterpret_cast<OfUnitFn>(VA_SIGHT_NEW)(unit);
+		GiveOrders(u, unit, kept, flew);
+		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & 0x4000)))
+			GoFirst(u, unit, PlaceIn(unit));        // an aircraft without an order has no goal, and the other machines would leave it on the ground
+		if (unit->UnitSelected & UnitSelected_State)
+			reinterpret_cast<RelabelFn>(VA_PAGES)(unit);
+		return true;
+	}
+
+	int UG Change(void* p, const char* name, double seconds, char* why)
+	{
+		UnitStruct* unit = UnitOf(p);
+		Unit* u = Of(p);
+		const UnitDefStruct* def = LuaFacts::Type(name);
+		const int type = TypeOf(def);
+		short grid[2];
+		if (!unit || !unit->UnitType)
+			return Why(why, "the unit is gone"), 0;
+		if (!def || !type)
+			return Why(why, "there is no such unit"), 0;
+		if (!(unit->UnitSelected & UnitAlive_State) || (unit->UnitSelected & UnitDying_State) || Unfinished(unit))
+			return Why(why, "the unit is not finished itself"), 0;
+		if (unit->TransporterUnit_p)
+			return Why(why, "a unit that is carried stays what it is"), 0;
+		if (Paralysed(unit))
+			return Why(why, "the unit is paralysed"), 0;
+		if (u->leaving)
+			return Why(why, kTaken), 0;
+		if (type == (uint16_t)unit->UnitID)
+		{   // it is that already: a change asked for earlier in this turn is not made
+			u->changeTo = 0;
+			return 1;
+		}
+		if (!unit->Mover)
+			return Why(why, "the unit does not move"), 0;
+		if (!(def->UnitTypeMask_0 & kAvailable))
+			return Why(why, "%.31s is not in this game", def->UnitName), 0;
+		if (def->buildLimit != -1)
+		{   // as the engine counts them for a new one (0x485FB0..0x485FE4)
+			const PlayerStruct* owner = OwnerOf(unit);
+			int count = 0;
+			for (const UnitStruct* other = owner ? owner->Units : NULL; other && other <= owner->UnitsAry_End; other++)
+				count += (uint16_t)other->UnitID == type;
+			if (count >= def->buildLimit)
+				return Why(why, "the player can have %d of %.31s", def->buildLimit, def->UnitName), 0;
+		}
+		if (!FormFits(unit, def, grid))
+			return Why(why, "%.31s cannot stand here", def->UnitName), 0;
+		u->changeTo = type;
+		u->changeTicks = (int)(seconds * 30 + 0.5);
+		return 1;
+	}
+
+	// A type that a script names as a form of its unit runs the script from here on: a unit made as
+	// that form, or loaded from a saved game as it, is the same unit.
+	int UG GiveForm(int kind, const char* name, const char* unit, char* why)
+	{
+		const UnitDefStruct *main = LuaFacts::Type(name), *form = LuaFacts::Type(unit);
+		if (!main || !form || !TypeOf(main) || !TypeOf(form))
+			return Why(why, "there is no such unit"), 0;
+		if (main->bmcode != 1 || form->bmcode != 1)
+			return Why(why, "%.31s is a building, and only a unit that moves has forms", main->bmcode != 1 ? main->UnitName : form->UnitName), 0;
+		// refused here and not at the change: every commander of the type would run this script
+		for (const RaceSideData& side : (*TAmainStruct_PtrPtr)->RaceSideDataAry)
+			if (!_stricmp(main->UnitName, side.commanderUnitName) || !_stricmp(form->UnitName, side.commanderUnitName))
+				return Why(why, "the game knows a commander by its type: one stays what it is, and no other unit becomes one"), 0;
+		if (_strnicmp(main->ObjectName, form->ObjectName, sizeof main->ObjectName))
+			return Why(why, "its model is %.31s and not %.31s: the forms of a unit have one model", form->ObjectName, main->ObjectName), 0;
+		if (main == form)
+			return 1;
+		const char* no = CobInterpreter::ShareLua((unsigned)TypeOf(main), (unsigned)TypeOf(form), kind);
+		if (no)
+			Why(why, "%s", no);
+		return no == NULL;
 	}
 
 	void UG Became(int id, int old, int health)         // on every machine; on the one that decides, right after Become
@@ -2757,7 +3130,7 @@ namespace
 	                Moving, Rest, Step, PiecePosition, Explode, Emit, GetValue, SetValue, Answer, Armed, About, Carrier, Carried, Attach, Drop,
 	                {}, Mine, Player, Place, Order, Other, GetOf, WaterLevel, Aboard, OnPieceOf, PlayerOf, Passes, Units, Tell, Send,
 	                WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear,
-	                Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt, Layer, Limit, Moves, Become, Became, Begun, HealthBar,
+	                Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt, Layer, Limit, Moves, Become, GiveForm, Change, Became, Begun, HealthBar,
 	                Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
 
 	// The engine asks nothing of a unit before its Create but when a saved game made it; then Create
@@ -2839,6 +3212,19 @@ namespace
 	}
 }
 
+bool LuaUnits::Changed(const void* create)
+{
+	const BYTE* b = static_cast<const BYTE*>(create);
+	uint16_t type, id;
+	memcpy(&type, b + 1, 2);
+	memcpy(&id, b + 3, 2);
+	const UnitDefStruct* def = TypeAt(type);
+	UnitStruct* unit = def ? UnitAt(id) : NULL;
+	Unit* u = unit ? LuaOf(unit) : NULL;
+	const double seconds = u && unit->UnitType && (unit->UnitSelected & UnitAlive_State) ? UgHostFormSeconds(u->host, def->UnitName) : -1;
+	return seconds >= 0 && !Mine(u) && ChangeType(u, unit, type, (int)(seconds * 30 + 0.5));
+}
+
 bool LuaUnits::Enabled()
 {
 	const unsigned type = GameType();
@@ -2879,18 +3265,20 @@ void LuaUnits::Install()
 		"not asked for a unit's first three weapons");
 	// Building on a unit's pieces. All of the calls the builds need or none: without the first a
 	// finished unit would drop off its piece, and the menu's queue is of no use without the builds.
-	bool stock[_countof(kCallSites)], all = true;
+	DWORD at[_countof(kCallSites)];     // 0: not stock
+	bool all = true;
 	for (int i = 0; i < kCallSiteCount; i++)
 	{
-		stock[i] = StockCode::CallsTo(kCallSites[i].at, kCallSites[i].to);
-		if (!stock[i])
-			IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: %s", kCallSites[i].at,
-				i < kNeeded ? "nothing is built on a unit's pieces (self:Build, script.hardpoints)" : kCallSites[i].what);
-		all = all && (stock[i] || i >= kNeeded);
+		const CallSite& site = kCallSites[i];
+		at[i] = StockCode::CallsTo(site.at, site.to) ? site.at : site.orAt && StockCode::CallsTo(site.orAt, site.to) ? site.orAt : 0;
+		if (!at[i])
+			IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: %s", site.at,
+				i < kNeeded ? "nothing is built on a unit's pieces (self:Build, script.hardpoints)" : site.what);
+		all = all && (at[i] || i >= kNeeded);
 	}
 	for (int i = 0; i < kCallSiteCount; i++)
-		if (stock[i] && (all || i >= kNeeded))
-			StockCode::Redirect(s_callHooks[i], s_callRel[i], kCallSites[i].at, kCallSites[i].ours);
+		if (at[i] && (all || i >= kNeeded))
+			StockCode::Redirect(s_callHooks[i], s_callRel[i], at[i], kCallSites[i].ours);
 	s_bays = all;
 	memset(s_builtBy, 0, sizeof s_builtBy);
 	memset(s_noBar, 0, sizeof s_noBar);
@@ -3032,12 +3420,13 @@ bool LuaUnits::KindRuns(int kind)
 	return runs;
 }
 
+void LuaUnits::HoldKind(int kind) { UgHostHoldKind(kind); }
+
 void LuaUnits::DropKind(int kind)
 {
 	if (!UgHostStarted() || !UgHostKindName(kind))
 		return;
-	UgHostDropKind(kind);
-	if (!--s_kinds)
+	if (UgHostDropKind(kind) && !--s_kinds)
 		UgHostStop();                       // the next game starts with nothing of this one
 }
 
@@ -3238,6 +3627,11 @@ void LuaUnits::Tick(Unit* u)
 				if (!unit->TransporterUnit_p)
 					Refile(unit);
 			}
+		}
+		if (u->changeTo)
+		{   // before the moves the script asked for, which are then the new form's
+			ChangeType(u, unit, u->changeTo, u->changeTicks);
+			u->changeTo = 0;
 		}
 		if (u->moving && !Paralysed(unit))
 			Perform(u, unit);

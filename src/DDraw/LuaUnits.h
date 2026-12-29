@@ -69,8 +69,14 @@ namespace LuaUnits
 	// for Create(); 0 when there is no Lua file.
 	int LoadKind(const char* cobPath, const void* blob, uint32_t pieces, bool relocated);
 	bool ReloadKind(int kind);              // false: the new file failed, and the units keep the old
-	void DropKind(int kind);                // with the Lua host itself, when it was the last
+	void HoldKind(int kind);                // one more unit type runs it: a form of its unit (script.forms)
+	void DropKind(int kind);                // one fewer; with the Lua host itself, when it was the last of all
 	bool KindRuns(int kind);                // units of it can be made; a file still waiting to be run is run now
+
+	// Another machine's unit is of another type than this one's copy of it. `create`: the record the
+	// engine is about to make the copy again from (0x4861D0), the copy's own but for the type. true: the
+	// copy was changed in place, to that form of its script (script.forms), and is not to be made again.
+	bool Changed(const void* create);
 
 	// A unit on the COB object `cob`, whose animation block has `pieces` pieces. Null: it runs COB,
 	// as every unit does in a game that is not Enabled().

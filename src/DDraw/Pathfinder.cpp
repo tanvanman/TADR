@@ -6,12 +6,13 @@
 #define TDRAW_PATHFIND_VERIFY 0
 #endif
 
-#if FAST_SIMULATION_ENABLE
+#if FAST_PATHFINDER_ENABLE
 
 #include "Pathfinder.h"
 
 #include "FunctionPatch.h"
 #include "PathSearch.h"
+#include "PathWeight.h"
 #include "StockCode.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
@@ -136,12 +137,10 @@ namespace
 
 	// A tick chooses at most kCapSearches units, and begins no search once the pops of its ended
 	// searches reach kCapPops: a search that finds no way pops every cell it can reach (MEASURED with
-	// no such cap: 1 621 833 pops in one tick of the battle). kQuiet is the most units ready in a tick
-	// that searches at the base weight (MEASURED: 2900 pops a search at the base, 510 at 3 times, 410
-	// at 6 times).
+	// no such cap: 1 621 833 pops in one tick of the battle). Searches that go on beside the game until
+	// the next tick have no such cap where each helper has a core for itself (SchedTick).
 	const unsigned kCapSearches = 64;
 	const unsigned kCapPops     = 64000;
-	const unsigned kQuiet       = 4;
 	const unsigned kRetry       = 60;          // the engine's gate (0x44F271)
 	const unsigned kThreads     = 4;           // the most threads that search, the scheduler's own counted
 	const unsigned kHelpers     = kThreads - 1;
@@ -434,7 +433,7 @@ namespace
 	// THE QUERY of `unit`'s search in class `cls` for `goal`: the goal, the unit's cell and heading, the
 	// patch of `kind` (a fresh one into `code`; a given one already in `patch`), the maps the search is to read,
 	// the player's explored bit and the weight. The release scheduler and the check build's oracle make it
-	// alike, so the check holds the release query to the engine's.
+	// alike (but for Query::straighten, the release's alone), so the check holds the release query to the engine's.
 	// WHAT THE SEARCH READS OF ITS OWN RECTANGLE, as the engine's watermark 0x440AF0 decides it for the
 	// searcher: its claim stamp below the class's watermark from before this search's update (0x440B33),
 	// the rectangle recomputed with it left out (0x440B45): PATCH_FRESH; its stamp at or above that but
@@ -500,7 +499,7 @@ namespace
 		bool other;                 // its goal is of a kind the search has not
 		unsigned char patch_kind;   // PatchKind: what the search reads of its own rectangle
 		bool stale;                 // a set goal came while it ran: its result is not applied
-		bool applied;               // its result is applied (a set goal's, before the join)
+		bool applied;               // its result is applied (before the tick's join: by a set goal or StepReap)
 		bool pinned;                // it pins its pages of the copies, ex and cl
 		unsigned char ex, cl;
 		Patch patch;
@@ -534,8 +533,10 @@ namespace
 	//                ordering rests on (RunSend, HelperMain).
 	//   sync         the handing-out the scheduler's thread waits for inside the scheduler.
 	//   bg           the searches' handing-outs: one a tick, taken where no helper is in it.
-	//   tick         the tick's searches, not yet joined: in play they wait for the step's join, and the
-	//                loader's call joins its own before it returns.
+	//   tick         the tick's searches, not yet joined: in play they wait for the next tick's scheduler,
+	//                and the loader's call joins its own before it returns.
+	//   open         the tick's searches again while helpers may go on to them by themselves (RunNext):
+	//                in play, until the next tick's scheduler; else null.
 	//   job, free    the jobs, taken and given back on the scheduler's thread.
 	//   carry        THE SEARCHES CARRIED: begun in an earlier tick and not ended when that tick was
 	//                joined, in the order chosen; a helper is inside each, so kHelpers at most.
@@ -545,6 +546,7 @@ namespace
 		Run* volatile help[kHelpers];
 		Run sync, bg[kThreads];
 		Run* tick;
+		Run* volatile open;
 		Job job[kJobs];
 		Job* free[kJobs];
 		unsigned nfree;
@@ -556,10 +558,12 @@ namespace
 	Machine* s_m;
 
 	__forceinline void* volatile* HelpWord(unsigned k) { return reinterpret_cast<void* volatile*>(&s_m->help[k]); }
+	__forceinline void* volatile* OpenWord() { return reinterpret_cast<void* volatile*>(&s_m->open); }
 
 	// THE HELPERS: threads made at install. Helper k waits on s_wake[k] and answers on s_done. Never
 	// closed.
 	unsigned s_helpers;
+	unsigned s_cores;           // the cores this process may use, as the game began
 	HANDLE s_wake[kHelpers];
 	HANDLE s_done;
 
@@ -644,7 +648,7 @@ namespace
 		unsigned compared, equal, differ, spanned, spanned_differ, overflow, refused, other_goal;
 		unsigned patched, patch_entries, patch_differ, patch_refused, patch_kept, kept_stale, logged;
 		// our searches beside the game, made again on the engine's own maps
-		unsigned live, live_equal, live_differ, inside, carried, stale, skipped, weight[3], beside[BESIDE_REASONS];
+		unsigned live, live_equal, live_differ, inside, carried, stale, skipped, weight[2], beside[BESIDE_REASONS];
 	};
 
 	Phase s_phase;
@@ -973,7 +977,7 @@ namespace
 	__forceinline void JobPutBack(Job* j) { Put<unsigned>(j->course, COURSE_STAMP, j->stamp0); }
 
 	// THE QUERY of one job, made from the engine's memory while the scheduler's thread is inside the
-	// scheduler, on the tick's copies when the searches end at the join, else the engine's own maps. A job
+	// scheduler, on the tick's copies when the searches are made beside the game, else the engine's own maps. A job
 	// with no query is not searched.
 	void JobReady(const Tick& e, Job* j)
 	{
@@ -986,6 +990,8 @@ namespace
 			&j->q, &j->patch, j->code))
 		{
 		case QUERY_MADE:
+			// here and not in MakeQuery: the check build holds that one's path to the engine's own
+			j->q.straighten = true;
 			j->ready = true;
 			break;
 		case QUERY_OTHER_GOAL:
@@ -1024,7 +1030,8 @@ namespace
 	//     setting the helper's event; helper k puts null back as the last thing it does (HelperMain), and
 	//     no other thread does but the giver itself, for a helper whose event could not be set. So between
 	//     a helper's null and the next exchange it touches nothing of ours, and a handing-out no helper's
-	//     word names has no helper in it;
+	//     word names has no helper in it. A helper also goes on by itself from one handing-out to the
+	//     tick's searches, s_m->open (RunNext);
 	//   - the scheduler's thread writes a handing-out's record before it gives it, and rewrites one only
 	//     where no word names it: sync after RunWait, which returns only once none does, and a bg record
 	//     where it finds none (BgTake).
@@ -1055,15 +1062,37 @@ namespace
 		}
 	}
 
+	// The run a helper goes on to when it has done all it could of one: the tick's, while its claiming is open, or null.
+	// THE ORDERING: helper k names the run in its word BEFORE it looks at s_m->open again, and the scheduler's thread
+	// takes the run out of s_m->open BEFORE it looks at the words (TickEnd, BgTake), each by an exchange. So either the
+	// helper finds it gone and touches nothing of it, or the record is found named and is not written. The second look is
+	// an exchange too, so what is read of the run after it is what was written before it was opened.
+	// A helper that finds no run open just before one is opened may be passed over by RunSend, its word not yet null:
+	// it then sleeps until the next tick, and the units it would have served stay ready.
+	Run* RunNext(unsigned k)
+	{
+		while (Run* const r = s_m->open)
+		{
+			InterlockedExchangePointer(HelpWord(k), r);
+			if (InterlockedCompareExchangePointer(OpenWord(), r, r) != r)
+				continue;
+			return r->next < (LONG)r->n && !(r->cap && (unsigned)r->pops >= r->cap) ? r : nullptr;
+		}
+		return nullptr;
+	}
+
 	DWORD WINAPI HelperMain(LPVOID number)
 	{
 		const unsigned k = (unsigned)(size_t)number;
 		// a wait that fails was given nothing; s_wake[k] is never closed, so none does
 		while (WaitForSingleObject(s_wake[k], INFINITE) == WAIT_OBJECT_0)
 		{
-			Run* const r = s_m->help[k];
-			if (r)
+			for (Run* r = s_m->help[k]; r; r = RunNext(k))
+			{
 				RunTake(r, &s_pf[1 + k]);
+				// a carried search may have ended, though this helper goes on
+				SetEvent(s_done);
+			}
 			InterlockedExchangePointer(HelpWord(k), nullptr);
 			SetEvent(s_done);
 		}
@@ -1083,14 +1112,6 @@ namespace
 			else
 				InterlockedExchangePointer(HelpWord(k), nullptr);
 		}
-	}
-
-	bool RunIdle()
-	{
-		for (unsigned k = 0; k < s_helpers; k++)
-			if (!s_m->help[k])
-				return true;
-		return false;
 	}
 
 	bool RunNamed(const Run* r)
@@ -1118,7 +1139,10 @@ namespace
 				WaitForSingleObject(s_done, INFINITE);
 	}
 
-	// A searches' record no helper is in: of kThreads, with kHelpers helpers, one.
+	// A searches' record no helper is in, or null. The kHelpers words name kThreads - 1 records at most at any
+	// moment, but the scan reads them one after the other: a helper seen in a record the scan has passed can,
+	// from an old read of s_m->open, name for a moment one it has not reached yet, so the scan may find none.
+	// SchedTick then skips the tick, and its units stay ready for the next.
 	Run* BgTake()
 	{
 		for (unsigned i = 0; i < kThreads; i++)
@@ -1296,17 +1320,33 @@ namespace
 		s_m->ncarry = k;
 	}
 
+	// THE STEP'S JOIN, WITH NO WAIT: the searches that have ended give their results, and the claiming goes on. A job
+	// stays the tick's until TickEnd, which the next tick's scheduler calls: its unit may die or be sent elsewhere before
+	// that, which JobStands and GoalTouch see to as they do for a carried job.
+	void StepReap()
+	{
+		CarriedReap();
+		if (const Run* r = s_m->tick)
+			for (unsigned i = 0; i < r->n; i++)
+				if (r->job[i]->state == JOB_DONE)
+					JobResult(r->job[i]);
+	}
+
 	// THE TICK'S JOIN, on the scheduler's thread, WITH NO WAIT: the claiming ends (kRunClosed), and each job
 	// is one of three. Not claimed: no thread will touch it, and it is put back as the walk found it, to be
 	// chosen again. Claimed and ended: its result is applied, in the order chosen. Claimed and not ended:
 	// carried. The cursors move to the last unit claimed of each kind.
+	// THE BOUND of the carried, one a helper: the claiming ends BEFORE the carried jobs are looked through. A
+	// helper done with one could else take another in between (RunNext), and both be carried.
 	void TickEnd()
 	{
 		Run* r = s_m->tick;
+		s_m->tick = nullptr;
+		InterlockedExchangePointer(OpenWord(), nullptr);
+		unsigned claimed = r ? (unsigned)InterlockedExchange(&r->next, kRunClosed) : 0;
+		CarriedReap();
 		if (!r)
 			return;
-		s_m->tick = nullptr;
-		unsigned claimed = (unsigned)InterlockedExchange(&r->next, kRunClosed);
 		if (claimed > r->n)
 			claimed = r->n;
 		for (unsigned i = 0; i < r->n; i++)
@@ -1330,12 +1370,6 @@ namespace
 		}
 	}
 
-	void DueJoin()
-	{
-		CarriedReap();
-		TickEnd();
-	}
-
 	// Ends every search and drops every job, results and all: a new game, scratches about to be freed.
 	// THE LIFETIME: it returns once no helper is in any handing-out. No stamp is put back: a new game makes
 	// its units again.
@@ -1343,6 +1377,7 @@ namespace
 	{
 		if (!s_m)
 			return;
+		InterlockedExchangePointer(OpenWord(), nullptr);
 		if (s_m->tick)
 			InterlockedExchange(&s_m->tick->next, kRunClosed);
 		RunDrain();
@@ -1419,7 +1454,7 @@ namespace
 	{
 		// the carried searches that have ended give their results here, and a tick the step did not join is
 		// joined
-		DueJoin();
+		TickEnd();
 		Tick e;
 		const char* why = nullptr;
 		switch (OpenTick(&e, &why))
@@ -1439,20 +1474,21 @@ namespace
 		// clears until the game thread zeroes the word at its entry into play (0x498480), after it has read
 		// the loader's last store. So in the loader's call the word is not 0, and where it is 0 no loader
 		// lives. In that call every task runs on the loader's own thread, as the engine's searches did.
-		// IN PLAY WITH EVERY HELPER'S WORD SET -- each inside a carried search, or not yet out of a record the
-		// join has closed -- no helper could take a search, so the tick chooses none and the walk is not made:
-		// the units stay ready. Only this thread sets a word, so a record found free stays free.
+		// A tick whose helpers are all still inside carried searches chooses its units too: a helper comes for them
+		// when it is done (RunNext). A record found free stays free, as s_m->open names none now: a helper may name
+		// one for a moment, and leaves it.
 		const unsigned helpers = e.play && s_helpers && s_pf[s_helpers].pool ? s_helpers : 0;
-		Run* t = helpers && !RunIdle() ? nullptr : BgTake();
+		Run* t = BgTake();
 		if (!t)
 			return true;
 		unsigned n[2], at[2], taken[2] = { 0, 0 }, nj = 0;
 		Walk(&e, n);
-		// THE WEIGHT, by the tick's load: the engine's three (0x40EBBF..0x40EC06)
-		const unsigned wi = n[0] + n[1] > kCapSearches ? 2 : n[0] + n[1] > kQuiet ? 1 : 0;
-		e.weight *= wi == 2 ? 6 : wi == 1 ? 3 : 1;
+		// THE WEIGHT, by the tick's load, one for all. (The engine keeps one per player, by the slots its budget
+		// examined in 150 calls over the units a player may have: 0x40EBBF..0x40EC06.)
+		const unsigned ready = n[0] + n[1];
+		e.weight = PathWeight::Weight(e.weight, ready);
 #if TDRAW_PATHFIND_VERIFY
-		s_check.weight[wi]++;
+		s_check.weight[ready > PathWeight::kQuiet]++;
 #endif
 		for (unsigned kind = 0; kind < 2; kind++)
 			for (at[kind] = 0; at[kind] < n[kind] && s_ready[kind][at[kind]] <= s_cursor[kind]; at[kind]++)
@@ -1498,12 +1534,14 @@ namespace
 		t->task = TaskSearch;
 		t->e = nullptr;
 		t->n = nj;
-		t->cap = kCapPops;
+		// helpers that search on until the next tick need no cap where each has a core beside the game's two threads
+		t->cap = e.late && s_cores >= 2 + s_helpers ? 0 : kCapPops;
 		t->pops = 0;
 		t->next = 0;
 		s_m->tick = t;
 		if (e.late)
 		{
+			InterlockedExchangePointer(OpenWord(), t);
 			RunSend(t, helpers < nj ? helpers : nj);
 #if TDRAW_PATHFIND_VERIFY
 			CheckOnLiveMaps(e);
@@ -1514,8 +1552,8 @@ namespace
 			RunSend(t, helpers < nj - 1 ? helpers : nj - 1);
 			RunWait(t);
 		}
-		// IN PLAY THE RESULTS WAIT FOR THE STEP'S JOIN, wherever the searches were made. The loader's call
-		// ends its own.
+		// IN PLAY THE RESULTS WAIT FOR THE STEP'S JOIN, or the next tick's scheduler (TickEnd), wherever the
+		// searches were made. The loader's call ends its own.
 		if (!e.play)
 			TickEnd();
 		return true;
@@ -1557,7 +1595,10 @@ namespace
 
 	// THE STEP'S JOIN, in place of the step's call of 0x466580 (0x4955E5), which it then makes. The step
 	// runs from the players phase's return to this call in a straight line (0x495564..0x4955E5), so a tick
-	// whose scheduler handed searches out reaches it. It waits for nothing.
+	// whose scheduler handed searches out reaches it. It waits for nothing. Closed here, the claiming would last only for
+	// the part of the step in between, a small part of the tick: helpers then idle while an army's units wait. MEASURED
+	// 2026-12-27, groups of 600 and 500 sent to one point each, at least four games each: 89 to 97 of 100 units arrive in
+	// 2400 ticks, 73 to 93 with the claiming closed here, 83 to 95 with the engine's scheduler.
 	void __cdecl TickJoin()
 	{
 		if (s_ours && (s_m->tick || s_m->ncarry))
@@ -1565,7 +1606,7 @@ namespace
 #if TDRAW_PATHFIND_VERIFY
 			const double t0 = NowUs();
 #endif
-			DueJoin();
+			StepReap();
 #if TDRAW_PATHFIND_VERIFY
 			s_block.us += NowUs() - t0;
 #endif
@@ -1645,7 +1686,7 @@ namespace
 		}
 		else
 		{
-			DueJoin();
+			TickEnd();
 			// each carried search's helper sets s_done after it has left the search
 			while (s_m->ncarry)
 			{
@@ -1659,13 +1700,27 @@ namespace
 	}
 #endif
 
+	// Whether test/path_weave_test.py asks for its control: a game that the engine's scheduler serves.
+	bool EngineAsked()
+	{
+#ifdef TADR_DEBUG_PIPE
+		char v[4] = "";
+		if (!GetEnvironmentVariableA("TADR_PIPE_ENGINE_PATHS", v, sizeof v) || v[0] != '1')
+			return false;
+		IDDrawSurface::OutptTxt("[Pathfinder] the engine's scheduler serves this game, as TADR_PIPE_ENGINE_PATHS asks");
+		return true;
+#else
+		return false;
+#endif
+	}
+
 	// In the engine's scheduler's place at the players phase's call (0x464F92), thiscall on the
 	// pathfinder object. Ours serves a game from its first tick with no engine search under way, until a
 	// tick finds the game past the tables here (SchedTick).
 	void __fastcall Dispatch(void* pf)
 	{
 		if (s_serving == SERVING_UNDECIDED && EngineIdle(pf))
-			s_serving = SERVING_OURS;
+			s_serving = EngineAsked() ? SERVING_ENGINE : SERVING_OURS;
 #if TDRAW_PATHFIND_VERIFY
 		if (s_serving == SERVING_OURS)
 			NextPhase(pf);
@@ -1697,11 +1752,14 @@ namespace
 #endif
 	}
 
+	unsigned CoresCount();
+
 	// Every search of the game dropped and the game's tables cleared; `next` serves until the next game's
 	// init.
 	void GameReset(Serving next)
 	{
 		DueDrop();
+		s_cores = CoresCount();         // again: a ddraw.dll may bind the process to one after Install
 		std::memset(s_found, 0, sizeof s_found);
 		std::memset(s_cursor, 0, sizeof s_cursor);
 		s_serving = next;
@@ -1946,9 +2004,9 @@ namespace
 			c.patch_entries, c.patch_differ, c.patch_refused, c.patch_kept, c.kept_stale);
 		IDDrawSurface::OutptFmtTxt("[Pathfinder] VERIFY %s: our searches beside the game made again on the engine's maps: %u, %u equal, "
 			"%u DIFFERENT; %u made inside the scheduler; %u carried past their tick, %u a set goal overtook running and %u not begun; "
-			"ticks at the base weight %u, at 3 times %u, at 6 times %u; ticks searched beside the game %u, inside the scheduler: %u not "
+			"ticks at the base weight %u, at %d quarters of it %u; ticks searched beside the game %u, inside the scheduler: %u not "
 			"in play, %u with no helper, %u with no copies, %u with no page",
-			when, c.live, c.live_equal, c.live_differ, c.inside, c.carried, c.stale, c.skipped, c.weight[0], c.weight[1], c.weight[2],
+			when, c.live, c.live_equal, c.live_differ, c.inside, c.carried, c.stale, c.skipped, c.weight[0], PathWeight::kQuarters, c.weight[1],
 			c.beside[BESIDE], c.beside[BESIDE_NOT_PLAY], c.beside[BESIDE_NO_HELPER], c.beside[BESIDE_NO_COPIES], c.beside[BESIDE_NO_PAGE]);
 		// each engine block against the mean of our blocks either side of it, per tick
 		unsigned slower = 0, pairs = 0;
@@ -1995,8 +2053,8 @@ namespace
 	static_assert(CoresAllowed(kFourCoresOfTwo, 4, 0x05) == 2 && CoresAllowed(kFourCoresOfTwo, 4, 0x00) == 0, "a thread of each of two cores; none");
 
 	// The processor cores this process may run on, counted once each whatever hardware threads they
-	// carry: a game given one CPU of many (the launcher's or the user's affinity) has one. Read once,
-	// at install. 0 when the system does not say.
+	// carry: a game given one CPU of many (the launcher's or the user's affinity) has one. Read at
+	// install and as each game begins. 0 when the system does not say.
 	unsigned CoresCount()
 	{
 		SYSTEM_LOGICAL_PROCESSOR_INFORMATION info[1024];
@@ -2104,7 +2162,7 @@ namespace Pathfinder
 		for (unsigned i = 0; i < kJobs; i++)
 			s_m->free[i] = &s_m->job[i];
 		s_m->nfree = kJobs;
-		const unsigned cores = HelpersStart();
+		s_cores = HelpersStart();
 		// the observers and the join act only while our scheduler serves a tick, and the init's and the
 		// teardown's redirects only reset ours, so the scheduler's redirect goes in last
 		bool placed = Observe(s_set_goal_hook, VA_SET_GOAL, 5, BeforeSetGoal);      // mov eax, [0x511DE8]
@@ -2127,13 +2185,13 @@ namespace Pathfinder
 			return;
 		}
 		IDDrawSurface::OutptFmtTxt("[Pathfinder] installed%s: our scheduler at the players phase's call 0x464F92, set goal 0x44F2A0 "
-			"watched, joined at the step's call 0x4955E5; at most %u searches and %u pops a tick, on %u threads (%u cores)",
+			"watched, joined at the step's call 0x4955E5; at most %u searches a tick, on %u threads (%u cores)",
 #if TDRAW_PATHFIND_VERIFY
 			" with VERIFY (blocks of the engine's scheduler and ours in turn)",
 #else
 			"",
 #endif
-			kCapSearches, kCapPops, 1 + s_helpers, cores);
+			kCapSearches, 1 + s_helpers, s_cores);
 	}
 
 	// The sites go back, and nothing is waited for. With a helper the module is pinned (HelpersStart),

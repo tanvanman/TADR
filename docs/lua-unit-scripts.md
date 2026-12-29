@@ -122,7 +122,8 @@ Learn these and you can guess most names on this page.
 | give a unit drones that it builds and commands | hardpoints that [`holds = "drone"`](#drones) |
 | give the unit a menu of its own | [`self:SetMenu`](#a-menu-for-the-unit) |
 | slow a unit, steer it or send it somewhere | [`self:SetSpeedLimit`](#limits), [`script:Steer`](#steering), [`self:GoTo`](#sending-the-unit) |
-| turn a unit into another one | [`self:Become`](#one-unit-in-anothers-place) |
+| let one unit sail, dive, fly and walk | [`script.forms`](#forms) and `self:Become` |
+| put another unit in a unit's place | [`self:Become`](#one-unit-in-anothers-place) |
 | tell other units something, enemies too | [`self:Send`](#sending) and [`script:Message`](#sending) |
 | tell units that have a COB script something | [`Msg_NAME`](#units-with-a-cob-script) |
 | give all of a player's units an upgrade | [`self:SetShared`](#shared-values) |
@@ -162,7 +163,7 @@ Learn these and you can guess most names on this page.
 | [Units on its pieces](#hardpoints) | `Build` `Attach` `Detach` `Remove` `UnitOn` |
 | [Talking](#messages-and-shared-values) | `Send` `SetShared` `SetMenu` |
 | [Measuring](#how-far-and-where-to) | `DistanceTo` `AngleTo` |
-| The rest | [`Become`](#one-unit-in-anothers-place), and COB's [`Get` and `Set`](#selfget-and-selfset) |
+| The rest | [`Become`](#forms), and COB's [`Get` and `Set`](#selfget-and-selfset) |
 
 ### Every function of another unit and of a weapon
 
@@ -205,7 +206,7 @@ Learn these and you can guess most names on this page.
 - **A carried unit carries nothing**, and no building is carried. Both are the engine's own rules.
 - **An extension cannot be let go**, and a unit that already lives cannot be made a drone. `self:Free` and `self:Adopt` are names kept for that.
 - **The game moves the unit.** A script limits its speed, steers it along the game's path and sends it somewhere ([Movement](#movement)). It does not put the unit at a place itself, and it steers no aircraft.
-- **A unit moves one way.** The engine takes air or surface movement from the unit file, for good. A unit that flies and sails is two unit files, one unit put in the other's place with [`self:Become`](#one-unit-in-anothers-place).
+- **A unit file moves one way.** Air or surface, wheels or keel: the engine takes it from the unit file. A unit that flies and sails has a unit file for each, its [forms](#forms).
 - **It runs on TADR's COB interpreter.** A build without it, or a game where the recorder's `IncScriptSlotsLimit` option is on, runs every unit's COB script.
 
 ## The file
@@ -220,7 +221,7 @@ Called once in a file, while it loads. It gives back the table it was given, and
 local script = Game.UnitScript{ weapons = { { reloading = false }, {} } }
 ```
 
-The game reads one other field of the table, `hardpoints`: see [Hardpoints](#hardpoints).
+The game reads two other fields of the table: `hardpoints`, see [Hardpoints](#hardpoints), and `forms`, see [Forms](#forms).
 
 **Write the callbacks while the file loads.** Which of them a script has is looked up once, when the file has run.
 
@@ -402,7 +403,7 @@ These are something only a Lua script has. Each is an opt-in: a script without i
 
 | Of the player's own units | |
 |---|---|
-| `order` | What it is doing, or nothing. `{ kind = , unit = , x = , y = , z = }`: `kind` is the game's own name for the order, such as `"Moving"`; `unit` the unit it is about, if any; `x, y, z` its point on the map. |
+| `order` | What it is doing, or nothing. `{ kind = , unit = , x = , y = , z = }`: `kind` is the game's own name for the order, such as `"Moving"`; `unit` the unit it is about, if any; `x, y, z` its point on the map, if it has one. A unit with nothing to do mostly has an order too, `"Standby"`, with neither. |
 | `host` | The unit it sits on, or a drone's mothership, also while the drone is away. |
 | `hardpoint` | The name of the hardpoint, or of the piece, it sits on. |
 | `role` | What it is there: `"build"`, `"extension"`, `"drone"`, `"aircraft"` or `"passenger"`, from the moment it is begun. |
@@ -1204,7 +1205,7 @@ A drone stays within its dock's `range` of its mothership. At the edge it turns 
 |---|---|---|
 | She is destroyed | They die with her. | `"die"`: they are destroyed. `"stay"`: they live on, and the player can select them. |
 | She is captured or given away | They are no one's drones any more. | They stay with their player, as ordinary units. |
-| [`self:Become`](#one-unit-in-anothers-place) | They are the new unit's drones when its script has a dock for them. | The same. |
+| Another unit [takes her place](#one-unit-in-anothers-place) | They are the new unit's drones when its script has a dock for them. | The same. |
 
 A [saved game](#saved-games) keeps every drone, its mothership and its order.
 
@@ -1325,11 +1326,101 @@ An aircraft sets down on water when its unit file lets it:
 
 A Lua unit that floats comes down to its waterline. Under a COB script the same unit dives to the sea bed first and is put on the surface once it has landed.
 
-A landed aircraft does not move, on land or on water. To sail, it becomes a ship.
+A landed aircraft does not move, on land or on water. To sail, it changes to a [form](#forms) that is a ship.
+
+### Forms
+
+`self:Become(form) --> self`, or `false` and why
+
+One unit can go through several unit files while it plays: a hull that sails, dives and walks, an aircraft that comes down and sails on. Each way of moving is a **form**, with a name of the script's own:
+
+```lua
+script.forms = {
+	air  = { unit = "CARRIER",  seconds = 2 },
+	sea  = { unit = "CARRIERS", seconds = 1.5 },
+	deep = { unit = "CARRIERU", seconds = 3 },
+}
+
+self:Become("sea")         -- the same unit, now sailing; the script goes on at the next line
+```
+
+| Setting | |
+|---|---|
+| `unit` | The unit file of the form, by its unit name. |
+| `seconds` | How long the unit takes to come to its new height, tilt and speed, 0 to 60. 1 when it is left out. |
+
+**It stays the same unit.** It keeps its number, its script and `self`, what it carries, its extensions, drones and builds, its kills and the player's selection. Its threads run on: nothing is called, neither `Create` nor `Became`. What it takes from the new unit file is everything that file says: how it moves, how fast, where it may go, its footprint, its sight, its cost and weapons. Its health stays in proportion. A weapon that both files have in the same place keeps its reload, its stockpile and its target.
+
+**Its orders go on** in the new form: a patrol by sea is a patrol by air, an attack stays on its target. An order the new form has no way to carry out is dropped, such as a capture in the air.
+
+**The script says when.** The game changes nothing by itself, not at a shore and not for an order. The change is made at the end of the unit's tick: `self.name`, the name of the unit file it is on, tells the new one from the next tick on. Of several asked for in one tick the last counts.
+
+What the files need:
+
+- **One script.** The main unit has the Lua file, `scripts/CARRIER.lua` here, and names the others. They have none of their own.
+- **One model.** Every form's file has the same `Objectname`.
+- **A `.cob` for the main unit alone**, if any. A form without one gets a copy of it. One that has its own must list the same pieces in the same order.
+- **Only units that move.** A building has no forms.
+- **No commander.** The game knows a commander by its type, and ends the game of a player who has none left. So a commander has no forms and is none.
+- **Only one in a build menu.** The others are never built. A unit that is made as one of them all the same, or loaded as it from a saved game, runs the same script.
+
+Name the main unit in the table too, or there is no way back to it. A form the game cannot use is told in the [errors](#errors-limits-and-reloading) when the file loads, with the reason, and the script runs without it.
+
+| `Become` refuses a form with | When |
+|---|---|
+| `CARRIERS cannot stand here` | The unit file's own limits: the water is too shallow or too deep, the ground too steep, something is in the way. A form that flies can be taken anywhere. Try again further on. |
+| `the unit is not finished itself`, `a unit that is carried stays what it is`, `the unit is paralysed` | |
+| `CARRIERS cannot be a form of this unit: the errors say why` | |
+| `the player can have 2 of CARRIERS` | The game limits that unit, and the player has as many. |
+| `another machine decides for this unit` | On another player's machine, where the unit changes by itself with its owner's. |
+
+A form it already has gives `self`, and nothing changes. **The animation is the script's**: fold the legs, then call `Become`, or the other way round. Stop the unit first with `self:SetSpeedLimit(0)` if it is to stand meanwhile.
+
+**A shore** is where the script has the most to do, because the game ends an order that the form it has cannot carry out: a ship told to go inland stops at the edge of its depth and stands by. So remember where the unit was to go. This boat stops in the shallows, puts its legs out, walks to where it was sent, and floats again on its way back:
+
+```lua
+script.forms = {
+	sea  = { unit = "CRAFT",  seconds = 1.5 },
+	land = { unit = "CRAFTL", seconds = 2 },
+}
+
+local function depth(x, z) return Game.waterLevel - Game.GroundHeight(x, z) end
+
+function script:OrderChanged(order)
+	if order and order.x then self.goal = { x = order.x, z = order.z } end
+end
+
+function script:Change(form)
+	self:SetSpeedLimit(0)
+	self:Sleep(1)
+	self:Call(form == "land" and self.LegsOut or self.LegsIn)
+	if self:Become(form) then self.form = form end
+	self:SetSpeedLimit()
+	if not (self.order and self.order.x) then self:GoTo(self.goal.x, self.goal.z) end
+end
+
+function script:Create()
+	self.form = "sea"
+	while true do
+		self:Sleep(0.2)
+		local goal, here = self.goal, depth(self.x, self.z)
+		local idle = not (self.order and self.order.x)
+		if goal and self.form == "sea" and depth(goal.x, goal.z) < 0 and (here < 16 or idle) then
+			self:Change("land")
+		elseif goal and self.form == "land" and depth(goal.x, goal.z) > 12 and here > 12 then
+			self:Change("sea")
+		end
+	end
+end
+```
+
+The two files need depths in common, here 12 to 16: where the ship may still be and the walker may already stand (`MinWaterDepth`, `MaxWaterDepth` and the movement class). A walker with a class for deep water, such as `TANKDH3`, also takes an order across the water.
 
 ### One unit in another's place
 
 `self:Become(name, ...) --> unit`, or `false` and why
+
+With the name of a unit, and not of one of the script's forms, another unit takes this one's place. Use it for a change of model or of script: what it hands on is less.
 
 A finished unit of the name `name` is made where the unit stands and takes over from it; the old unit leaves the game without a wreck. The values after the name go to the new unit's `script:Became(old, ...)`, as a [message's](#sending) do: up to 8, of the kinds a message carries.
 
@@ -1358,27 +1449,6 @@ It does not take over the old unit's orders, its limits or its script's `self`: 
 | `a unit that carries more than 64 units stays what it is` | |
 | `the values are too long to send: 200 bytes in all` | |
 | `another machine decides for this unit` | On another player's machine. See [Network games](#network-games). |
-
-A carrier that flies and sails is an aircraft and a ship with one model:
-
-```lua
--- scripts/CARRIER.lua, the aircraft
-function script:SetDown()
-	self:Land()
-	while self.layer == "air" do self:Sleep(0.1) end
-	self:Become("CARRIERS", "from the air")     -- the ship takes its place, with the builds on its pads
-end
-
--- scripts/CARRIERS.lua, the ship
-function script:LiftOff()
-	self:Become("CARRIER")
-end
-
--- scripts/CARRIER.lua again
-function script:Became(old)
-	self:TakeOff()
-end
-```
 
 In a [saved game](#saved-games) the new unit is a unit like any other. In a network game this has been tried only as far as the message that tells the other machines.
 
@@ -1461,7 +1531,7 @@ TA's machines do not compute the same game side by side. Each one decides for th
 | `Create`, the script's threads, the animation, `Fire`, `Rocked`, hits, `Activate`, `StartMoving` | run | run, at the copy's own ticks |
 | `Aim`, `StartBuilding`, `StopBuilding`, `StartTransport` | run when the game decides | run when the owner's message arrives |
 | Targets, shots, damage, builds, movement, death | decided | applied from what the owner sent |
-| `Send`, `SetShared`, `SetTargetable`, `Become` | work, and tell the others | do nothing: `false, "another machine decides for this unit"` |
+| `Send`, `SetShared`, `SetTargetable`, `Become` | work, and the others follow | do nothing: `false, "another machine decides for this unit"` |
 | `Build`, `Attach`, `Detach`, `Remove`, `SetBuildSpeed`, `weapon:SetTarget`, `weapon:ClearTarget` | work | do nothing, with the same reason |
 | `GoTo`, `Attack`, `Guard`, `Patrol`, `Halt`, `Land`, `TakeOff`, every order for a drone, `SetSpeedLimit`, `SetTurnLimit`, `SetAltitude` | work | do nothing, with the same reason |
 | `self:SetHealthBar` | works | works: it changes the drawing on that machine only |
@@ -1622,6 +1692,7 @@ end
 - **Each player's [shared values](#shared-values) are kept**, also while none of the player's units runs a Lua script, and are back before any `Loaded` runs. No `SharedChanged` is called for them.
 - **What a unit [builds on its pieces](#building-on-the-units-pieces) is kept**: each build with its speed and whether it is paused, the player's queue, and which units it has built. `UnitBegun` comes again for each build under way.
 - **The [limits](#limits) a script set are in force again**: speed, turn and altitude.
+- **A unit is in the [form](#forms) it had**, on the same script. A change that was under way is over at once.
 - **What `self:GoTo` or `self:TakeOff` began goes on**, and `self:Halt` still ends it.
 - **Units on board** are not told of again: no `UnitArrived` comes for one that was there.
 - **Extensions are on their [hardpoints](#hardpoints) again**, and no `UnitFinished` or `Mounted` comes for them a second time. A script reads them in `Loaded`, with `Game.Units{ host = self }` or `self.host`. What `SetTargetable` and `SetHealthBar` changed is in force.
@@ -1723,5 +1794,6 @@ All unit scripts share one Lua state, but each file has its own globals: a globa
 - **A hardpoint** is a build on a piece that is never set down, and two things more. The engine keeps a carried unit from fighting by its BeCarried order alone, whose first step takes the unit's weapon slots off the target scan (`0x4898B0`); its aim function runs for a carried unit like any other (`0x48ADDA`). So `LuaUnits.cpp` gives a finished extension's slots back each tick (`0x489800`) and copies the host's move and fire states to it, on the owner's machine; nothing of TADR's aims or fires. A passenger and a docked drone whose hardpoint says `fights` get theirs the same way. `self:Remove` deals a finished extension the damage a plant deals a cancelled frame (30,000 of kind 9). See `docs/engine-map/cob.md`.
 - **What hits an extension** is `src/DDraw/LuaExtensions.cpp`'s. The engine finds what a shot or a blast hits by the map's squares, and a carried unit takes the free ones under it, so by itself it hurts an extension only where that one stands out from its host. An extension therefore takes no squares (the stamp, at `0x47CD31`), and each shot is tried against the extensions' boxes along its last step before the engine's own test (the call at `0x49BD88`, which goes on to where `OffMapAircraft.cpp` sends it). What is not targetable gives the hit to its host. A shot fired at a targetable extension passes the host's squares until it is past the extension. A blast reaches the targetable ones after the engine's walk (`0x49A664`), by the engine's own falloff. All of it runs on the machine of whoever fired, as the engine's does, so `SetTargetable` is sent; and so is the number of each unit begun on a piece, because a quick build is finished before the other machines see its frame.
 - **Movement** is the engine's own, with a script's limits put in where the mover reads the unit file: the ground step's top speed (`0x43CCD3`) and turn (`0x43CFCD`, `0x43D014`), the air step's speed and turn (`0x43D2FB`, `0x43D542`), and `Steer`'s heading and speed at `0x43CF12` and `0x43D0BA`. Each hook leaves a unit with no Lua script, and a Lua unit with no limit, what the engine computed: `movecmp` in the test's README compares ten stock units' moves with and without them, tick for tick. `GoTo` and `TakeOff` are a move order put first, `Land` the engine's own landing order. Three more places serve a unit that carries others: the landing test (`0x47E2D0`, at its two calls) and the movement step's test of the square a unit moves to (`0x47DB70` at `0x43D912`) leave out of the map's squares what the unit itself carries, for a Lua unit only, because the engine files a carried unit in the squares under it and both tests then find the place taken; and the landing order's height over water (`0x40F490`) is a floating Lua unit's waterline, not the sea bed. `Become` is `UNITS_CreateUnit`, the engine's attach for each carried unit, and the damage that removes a unit with no wreck. The engine map has each under [orders](engine-map/orders.md), *An aircraft's landing* and *The mover's places*.
+- **A form** is the engine's own unit with another type written into it, at the end of the unit's turn (`ChangeType` in `LuaUnits.cpp`). The engine writes a unit's type only as it makes and removes it, so what it derives from the type there is made again: footprint and squares, weapon slots, sight, and the mover, in the memory it has (`0x43DD10`, `0x43DC00`). The orders are taken off and given again on the new mover. The height and tilt come over by degrees behind the engine's own fit `0x48A870`, and the top speed at `0x43CCD3`. A form's type is bound to the main type's script as that file has run (`ShareLua` in `CobInterpreter.cpp`), so a saved game needs nothing new. **In a network game nothing is sent**: the owner's `0x2C` says each unit's type, and where that differs from the copy's the engine removes the copy and makes another (`0x48BA00`, `0x48B497`). `UnitMessageGuard.cpp`, which stands at both calls, has the copy changed in place instead.
 - **A builder that guards** a unit which builds on its pieces finds no build order at the head of that unit's orders, which is what the engine's guard looks for (`0x40654B`, and `0x40FEDC` for an aircraft). There `LuaUnits.cpp`'s `Assist` gives the guard the engine's own HelpBuild on one of the unit's frames: one that is not paused, chosen by the guard's own number so that several guards spread over several builds.
 - The feature is on only where a mod's `config_*.h` says so: Total Mayhem's alone. The test above builds from a copy of the sources in which it sets the switch to 1, so no config in the repository changes for it.
