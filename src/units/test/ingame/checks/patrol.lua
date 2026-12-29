@@ -17,14 +17,14 @@ function script:Create()
 	local x, z = self.x, self.z
 	local home = { x = x, z = z }
 	-- the unit stands on none of the points: the game adds no point there
-	local round = { { x, z + 60 }, { x + 60, z + 60 } }
+	local round = { { x, z + 60 }, { x + 60, z + 60 }, { x, z + 60 } }      -- the first point again: a loop
 	check.eq("a patrol", self:Patrol(round), true)
 	self:Sleep(0.2)
 	check.eq("it is on it", doing(self), "Patrolling")
 	check.ok("it gets to the second point", self:WaitUntil(function() return self.x > x + 40 end, 4), self.x - x)
 	local least = self.z - z
-	self:WaitUntil(function() least = math.min(least, self.z - z) return false end, 2)
-	check.ok("and back to the first, not to where it began", least > 20, least)
+	check.ok("and back to the first", self:WaitUntil(function() least = math.min(least, self.z - z) return self.x < x + 20 end, 4), self.x - x)
+	check.ok("not by where it began", least > 20, least)
 	check.eq("another form", self:Become("big"), self)
 	self:Sleep(0.5)
 	check.eq("it is on it still", doing(self), "Patrolling")

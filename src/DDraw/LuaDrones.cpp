@@ -56,7 +56,7 @@ namespace
 	typedef void (__stdcall *DamageFn)(UnitStruct* from, UnitStruct* to, int damage, int kind, int more);
 	const HitFn HitTest = reinterpret_cast<HitFn>(VA_HIT_TEST);
 	const ActionForFn ActionFor = reinterpret_cast<ActionForFn>(0x0043F0E0u);
-	const OrderGiveFn OrderGive = reinterpret_cast<OrderGiveFn>(0x0043AFC0u);
+	const OrderGiveFn OrderGive = reinterpret_cast<OrderGiveFn>(0x0043AFC0u), OrderAppend = reinterpret_cast<OrderGiveFn>(0x0043ADC0u);
 	const PiecePlaceFn PiecePlace = reinterpret_cast<PiecePlaceFn>(0x0043E060u);
 	const AttachFn AttachTo = reinterpret_cast<AttachFn>(0x0048AAC0u);
 	typedef void (__stdcall *CarriedOrderFn)(UnitStruct* unit);
@@ -195,7 +195,8 @@ namespace
 		const char* found = ActionFor(&action, command, unit, target, point);
 		if (!found || !*found)
 			return false;
-		OrderGive((unsigned char)*found, after, unit, target, point, 0, 0);
+		// after: not as a click with Shift, which takes an order near the point away again
+		(after ? OrderAppend : OrderGive)((unsigned char)*found, after, unit, target, point, 0, 0);
 		if (after)
 			return true;
 		d.sent = false;

@@ -46,8 +46,14 @@ function script:Create()
 	self:GoTo(x + 600, z)
 	check.ok("banks in its turn", self:WaitUntil(function() return math.abs(roll(self)) > 8 end, 4) ~= false, roll(self))
 	change(self, "low", 3)
-	local function high() return self.y - Game.GroundHeight(self.x, self.z) end
-	check.ok("low", self:WaitUntil(function() return high() < 60 end, 4) ~= false and high() > 5, high())
+	-- over the highest ground near it, as an aircraft flies
+	local function high()
+		local ground = 0
+		for dx = -128, 128, 32 do for dz = -128, 128, 32 do ground = math.max(ground, Game.GroundHeight(self.x + dx, self.z + dz) or 0) end end
+		return self.y - ground
+	end
+	check.ok("low", self:WaitUntil(function() return high() < 60 end, 4) ~= false and self.y > Game.GroundHeight(self.x, self.z) + 5,
+		("%.0f, at %.0f %.0f %.0f over %.0f"):format(high(), self.x, self.y, self.z, Game.GroundHeight(self.x, self.z)))
 	check.ok("slow", speed(self) < 80, speed(self))
 	change(self, "high", 2)
 	check.ok("comes to where it was going", self:WaitUntil(function() return math.abs(self.x - x - 600) < 60 end, 12) ~= false, self.x - x)
