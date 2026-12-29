@@ -1,4 +1,9 @@
-/* facts.h: the tables a script is given of players, units and unit types. */
+/* facts.h: the tables a script is given of players, units and unit types. In the DLL only with LUA_ENABLE
+   (config.h); a host's test builds it alone, with LC_STANDALONE. */
+#ifndef LC_STANDALONE
+#include "../DDraw/config.h"
+#endif
+#if defined(LC_STANDALONE) || LUA_ENABLE
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -622,3 +627,4 @@ void LC LcPushWeaponInfo(lua_State *L, const LcWeaponInfo *w)
 	FLAG(stockpile); FLAG(commandFire); FLAG(paralyzer); FLAG(toAir); FLAG(underwater);
 #undef FLAG
 }
+#endif
