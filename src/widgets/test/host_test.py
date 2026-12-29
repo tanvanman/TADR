@@ -38,6 +38,7 @@ EXPECTED = {
     "error.lua": (FAILED, "attempt to index"),
     "loop.lua": (FAILED, "ran for over a second"),
     "handler.lua": (FAILED, "ran for over a second"),            # an xpcall whose handler never ends
+    "heavy.lua": (FAILED, "what it draws takes over a second"),
     "pattern.lua": (FAILED, "ran for over a second"),            # one string.find that backtracks for ever
     "sorts.lua": (FAILED, "ran for over a second"),              # one table.sort of half a million, again and again
     "reverses.lua": (FAILED, "ran for over a second"),           # megabytes of text turned round, again and again

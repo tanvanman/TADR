@@ -1172,6 +1172,7 @@ Writes a line to the game's log, `tdrawlog.txt`, with the widget's name. `print`
 | What | Limit | Past it |
 |---|---|---|
 | one call from the game | 1 second | the widget is stopped |
+| drawing what one `Draw` asked for | 1 second | the widget is stopped |
 | functions that call one another through `string.gsub`, `table.sort` or coroutines | 128 kB of the game's own stack | the widget is stopped |
 | lines written with `print` or `Game.Log` in one call | 200 | an error |
 | one text, or one table | 8 MB: a text of 8 million bytes, a table of 524,288 values in a row or 262,144 keys | an error, "not enough memory" |

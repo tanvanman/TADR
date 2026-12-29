@@ -2111,11 +2111,18 @@ static void Begin(Widget *w)
 	w->sizeW = w->sizeH = 0;
 }
 
-static void DrawList(Widget *w, const WgSurface *s)
+/* What the widget drew, on the surface. It has as long for that as a call into it, or it fails. */
+static int DrawList(Widget *w, const WgSurface *s)
 {
+	const double start = Milliseconds();
 	int i;
 	for (i = 0; i < w->commandCount; i++)
 	{
+		if (Milliseconds() - start > LC_MAX_MS)
+		{
+			Fail(w, FUNCTIONS[F_DRAW], "what it draws takes over a second");
+			return 0;
+		}
 		const Command *c = &w->commands[i];
 		switch (c->kind)
 		{
@@ -2186,6 +2193,7 @@ static void DrawList(Widget *w, const WgSurface *s)
 		}
 		}
 	}
+	return 1;
 }
 
 void WG WgHostFrame(const WgSurface *s, int screenW, int screenH, double scale, double now, int allowed)
@@ -2258,11 +2266,11 @@ void WG WgHostFrame(const WgSurface *s, int screenW, int screenH, double scale, 
 			s_drawing = 0;
 			if (!ok) continue;                  /* the original is back with this very frame */
 		}
+		start = Milliseconds();
+		if (!DrawList(w, s)) continue;
 		w->ready = 1;
 		taken |= w->parts;
 		orders |= w->keepsOrders;
-		start = Milliseconds();
-		DrawList(w, s);
 		w->ms += Milliseconds() - start;
 		w->ms = was + (w->ms - was) * 0.05;
 	}
