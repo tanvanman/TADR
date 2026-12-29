@@ -110,7 +110,8 @@ namespace LuaUnits
 	// For LuaDrones:
 	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua
 	int BuiltBy(int unit);                      // the number of the Lua unit it was built on a piece of, 0 for none
-	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Detach does
+	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Detach does, at any distance
+	bool HasPiece(const UnitStruct* unit, int piece);
 	void Spray(UnitStruct* unit, const UnitStruct* on);     // the nano spray of one step of its work
 	void OwnPoints(UnitStruct* unit);           // the patrol it was just given goes round the points given, and the engine adds none
 	bool PointsHold(const UgTask& task);        // of a saved task: as many points as its kind has, all on the map

@@ -2347,7 +2347,7 @@ namespace
 		reinterpret_cast<OfUnitFn>(VA_FILE)(unit);
 		if (sight)
 			reinterpret_cast<OfUnitFn>(VA_SIGHT_NEW)(unit);
-		GiveOrders(u, unit, kept, flew);
+		GiveOrders(u, unit, kept, Flies(was));      // an aircraft on the ground has an aircraft's orders
 		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & 0x4000)))
 			GoFirst(u, unit, PlaceIn(unit));        // an aircraft without an order has no goal, and the other machines would leave it on the ground
 		if (unit->UnitSelected & UnitSelected_State)
@@ -2511,7 +2511,8 @@ namespace
 
 	// A unit the unit carries is set down: where its piece holds it, or at the point, on the ground
 	// or the sea there, and only where it can stand. An aircraft is let go where it is, and flies.
-	int UG SetDown(void* u, int other, const double* xz, char* why)
+	// anywhere: at whatever distance the point is, for a drone that leaves its dock.
+	int SetDownAt(void* u, int other, const double* xz, char* why, bool anywhere)
 	{
 		UnitStruct* unit = UnitOf(u);
 		UnitStruct* cargo = UnitAt(other);
@@ -2530,7 +2531,7 @@ namespace
 			const int reach = Reach(unit);
 			if (!(xz[0] >= 0 && xz[1] >= 0 && xz[0] < 32767 && xz[1] < 32767))
 				return Why(why, "the point is not on the map"), 0;
-			if (dx * dx + dz * dz > (double)reach * reach)
+			if (!anywhere && dx * dx + dz * dz > (double)reach * reach)
 				return Why(why, "the point is out of reach: over %d map pixels from the unit", reach), 0;
 			at[0] = (int)(xz[0] * 65536.0);
 			at[2] = (int)(xz[1] * 65536.0);
@@ -2550,6 +2551,8 @@ namespace
 			reinterpret_cast<PlaceFn>(VA_PLACE)(cargo, at[0], at[1], at[2], 1);
 		return 1;
 	}
+
+	int UG SetDown(void* u, int other, const double* xz, char* why) { return SetDownAt(u, other, xz, why, false); }
 
 	// The layer of a nano spray from a unit to one that stands on it. The engine's is 6, drawn before
 	// every unit that is not on the ground (0x469B18, 0x469BA3), so all of it would lie under the
@@ -3539,7 +3542,12 @@ int LuaUnits::BuiltBy(int unit) { return s_builtBy[(uint16_t)unit]; }
 int LuaUnits::SetDown(UnitStruct* unit, int other, const double* xz, char* why)
 {
 	Unit* u = LuaOf(unit);
-	return u ? ::SetDown(u, other, xz, why) : 0;
+	return u ? SetDownAt(u, other, xz, why, true) : 0;
+}
+bool LuaUnits::HasPiece(const UnitStruct* unit, int piece)
+{
+	Unit* u = LuaOf(unit);
+	return u && ::HasPiece(u, piece);
 }
 void LuaUnits::Spray(UnitStruct* unit, const UnitStruct* on) { ::Spray(unit, on); }
 void LuaUnits::OwnPoints(UnitStruct* unit)
@@ -3669,7 +3677,7 @@ int LuaUnits::AimsAt(UnitStruct* unit, const WeaponStruct* weapon)
 	for (int i = 0; i < UG_WEAPONS; i++)
 	{
 		const UnitWeaponSlot* s = WeaponAt(unit, i) == weapon ? SlotAt(unit, i) : NULL;
-		if (s && s->Target)
+		if (s && s->Target && s->TargetSpot == 0x8000u)     // any other: a point of the map
 			return (uint16_t)s->Target;
 	}
 	return 0;
