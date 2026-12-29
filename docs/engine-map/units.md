@@ -16,6 +16,7 @@ The unit and player records, creation, the unit cap, build lists, death, transpo
   - [A create refused during the load, and the dirty create's position — the load state `0x497F40`, `0x48BA00` [DISASSEMBLED + MEASURED 2026-09-25]](#a-create-refused-during-the-load-and-the-dirty-creates-position--the-load-state-0x497f40-0x48ba00-disassembled--measured-2026-09-25)
   - [A builder's build list, `TEMP UTYPE LIST` — `0x42DA58`, `0x42DAC7`, `0x42BEAF..0x42BED3` [DISASSEMBLED + MEASURED 2026-09-24]](#a-builders-build-list-temp-utype-list--0x42da58-0x42dac7-0x42beaf0x42bed3-disassembled--measured-2026-09-24)
   - [A yardmap parsed past its string — `0x42CF5E` [DISASSEMBLED + MEASURED 2026-09-25]](#a-yardmap-parsed-past-its-string--0x42cf5e-disassembled--measured-2026-09-25)
+  - [A live unit's type, and what is derived from it — mapped for TADR's unit forms [DISASSEMBLED + MEASURED 2026-12-28]](#a-live-units-type-and-what-is-derived-from-it--mapped-for-tadrs-unit-forms-disassembled--measured-2026-12-28)
 - [A unit's death, its transport and its explosion — mapped for TADR section C, landing C4 [DISASSEMBLED + MEASURED 2026-09-26]](#a-units-death-its-transport-and-its-explosion--mapped-for-tadr-section-c-landing-c4-disassembled--measured-2026-09-26)
   - [The death explosion — `0x49B000(unit, selfd)`, stdcall, `ret 8`](#the-death-explosion--0x49b000unit-selfd-stdcall-ret-8)
   - [`Send_UnitDeath 0x4864B0(unit, kind)`, stdcall, `ret 8`](#send_unitdeath-0x4864b0unit-kind-stdcall-ret-8)
@@ -857,6 +858,8 @@ simulation reader before its next writer, the economy pass, for a unit with bit 
 2026-11-12]. The scenario applier clears them at each create ([[Impure GitHub] hook-map](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/hook-map.md),
 *fields we write*).
 
+**The unit tick's end sits 4 bytes later in some mods.** Escalation's exe, on disk, and Total Mayhem's, once the game runs (its own files hold the stock bytes), have a longer self-repair in the unit tick: `0x48AF3D..0x48AF9A` tests `GameTime & HealTime` and the build fraction `+0x104`, where the stock block `0x48AF3D..0x48AF96` tests `GameTime & 7`. So the calls after it are at `0x48AF9C`, `0x48AFA2`, `0x48AFAE` and `0x48AFB4` in place of `0x48AF98`, `0x48AF9E`, `0x48AFAA` and `0x48AFB0`, and the code is the stock one again from `0x48AFC7`. The other calls that `LuaUnits.cpp` takes over are where they are in the stock exe [MEASURED 2026-12-28: the two exes compared, and Total Mayhem's bytes read in a running game].
+
 **The hover wave ran on the wall clock; Impure runs it on GameTime.** `0x48A870(unit)` — from the
 unit tick (`0x48AFB0`), the `0x2C` receiver (`0x48BA4C`) and the creates (`0x486109`, `0x486306`) —
 runs when `+0x110` bit 16 is set or def `+0x241` bit 12 (`canhover`) is (`0x48A877..0x48A893`),
@@ -1613,6 +1616,48 @@ build:
 - the 2440 retail cells are identical to the previous build's, 0 of 2440 differing;
 - `B6YARD0` and `B6YARD1` read all `0x2F` on both launches, with the log lines `25 of its 25
   cells` and `23 of its 25 cells ... take 0x2F`.
+
+### A live unit's type, and what is derived from it — mapped for TADR's unit forms [DISASSEMBLED + MEASURED 2026-12-28]
+
+A unit names its type twice: `+0xA6` the index, `+0x92` the pointer to the def. Both are written as
+the unit is made (`0x485A75`, `0x486086`, `0x4862A2`) and let go (`0x486DC7`, `0x486DF6`), and nowhere
+else on a unit in play; `0x421FE2` and `0x422009` write them on a scratch record. No count of units
+by type is kept: the create's build limit counts the player's block each time (`0x485FB0..0x485FE4`).
+So a live unit goes on as another type when both are written and what the create derives from the
+type is made again. MEASURED with 40-odd changes in play between hovercraft, ship, submarine and
+aircraft: same number, no fault, and a saved game loads such a unit as any other.
+
+- **From the init `0x485A40`**: the footprint `+0x7E`/`+0x80` from def `+0x14A`; `+0x110` bit 30 from
+  def `+0x241` bit 9 and bit 31 from bit 16; the grid position, `(pos - (foot << 19) + 0x80000) >> 20`.
+  The unit is to be off the map's squares (`0x47D0E0`) before the footprint changes and filed again
+  (`0x47CC30`) after.
+- **The weapon slots, `0x49E070(unit)`**: all three at once, each with its reload and stockpile
+  zeroed. A slot's target (`+0x00`, `+0x02`) is left.
+- **The mover**: `0x43DC00` reads the def (`+0x1B6` movement class, `+0x241` bit 11 `canfly`) and the
+  owner's `+0x73` (3: the proxy kinds), and can be run again on the memory the unit has once
+  `0x43DD10` has ended its course. It zeroes the velocity, the speed and the claim stamp `+0x26` and
+  sets layer 1; `0x43D210(mover; unit, layer)` sets another, zeroing the velocity for layer 1. An
+  order node holds its goal on the old course: the orders are to come off before and go on after.
+- **The sight**: the removal `0x482090` takes away a circle of the radius the def says *now*, at the
+  place that was stored. It is to run before the type changes, and the stamp `0x482AC0` after, or
+  blocks stay lit for good. MEASURED under true line of sight: twelve changes between radius 200 and
+  500 left the player's grid (`+0x7C`) byte for byte as it was.
+- **The commander is known by the type's name** (`0x486460`, def `+0x20` against the side's): a
+  commander of another type is none, and its death does not end the player's game.
+- **The def array is read-only in play** ([network](network.md), *The engine write-protects the def
+  array*): a script pointer written to def `+0x18E` by a reload is an access violation [MEASURED].
+  Only whole pages are sealed, so the types on the last, partly filled one can be written, and a
+  small test does not fault. TADR opens the four bytes for its write alone.
+- **An aircraft without an order has no goal**, and another machine's copy of it stays on the
+  ground: a move order to where it is gives it one [MEASURED].
+
+**On the other machines** the owner's `0x2C` brings a unit's type beside its number. Where it is
+another than the copy's (`0x48B9AD`; in the round robin's status `0x48B3F0`), the receiver builds a create
+record from the copy itself with the new type (`{9, type, number, position, turn}`) and calls
+`0x4861D0(player number, record)` at `0x48BA00` or `0x48B497`, which kills the copy
+(`0x4864B0`, at `0x486244`) and makes a new one. The first argument is the byte `+0xFF` of the copy,
+pushed as a whole register: only its low byte counts (`0x4861D8`). After the call the message goes on
+in the unit's mover (`0x48BA05`), so a hook that changes the copy in place must leave it the mover of the new type.
 
 ## A unit's death, its transport and its explosion — mapped for TADR section C, landing C4 [DISASSEMBLED + MEASURED 2026-09-26]
 

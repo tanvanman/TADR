@@ -42,7 +42,7 @@ of the network game among them. Keep them out of the repository.
 
 Run on Linux under Wine. The Windows build line is written and has not been run.
 
-The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 467 checks.
+The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 492 checks.
 
 ## What it tests
 
@@ -134,6 +134,14 @@ the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED
 | `dronelost`, `dronedie`, `droneorphan` | A drone that is shot down. A mothership that is destroyed, with `orphans` left out and with `orphans = "stay"`. |
 | `dronekept` | A drone on a patrol and one that is docked, in a saved game. |
 | `become`, `hardbecome` | A hover transport with a kbot aboard becomes another type ([`checks/parts/heir.lua`](checks/parts/heir.lua)): the new unit is where the old one was, faces as it did, has its health in proportion and its passenger on the piece of the same name; `Became` gets the old unit and the values handed on; the old unit is gone half a second later. And a hull with a turret on a hardpoint: the turret is the new unit's extension, unhurt, told its new host, and the old script hears of no loss. |
+| `forms` | **One unit in four forms**: it hovers, sails, dives and flies on one patrol, and at no tick does its height, speed or heading jump. The other forms' units have no script file. |
+| `formarms` | A unit that attacks changes its weapons, its footprint and then to an aircraft and back: the attack goes on, a weapon that both files have keeps its reload. A ship on land and a unit with another model are refused. |
+| `formkept` | A hull with a turret and two drones changes to an aircraft, one drone out and one docked, and is saved as that. |
+| `formshore` | A boat ordered inland stops in the shallows, becomes a walker and goes on, comes back to sea the same way, and dives: the example of the reference. |
+| `formair` | A fast, high aircraft becomes a slow, low one and back on its way to a place: it stays in the air, nothing jumps, and it gets there. |
+| `formcarry` | A transport flies up and comes down in another form with its passenger aboard, then sets it down on the player's order. |
+| `formwork` | A construction kbot takes off in the middle of a job and finishes it from the air. |
+| `dronebox` | A click on a drone, docked or out, a box and select-all: none takes a drone. |
 | `queue` | A ship with a boat in its build queue becomes a unit without hardpoints: the queue is emptied there. |
 | `carrier` | **The carrier that flies and sails**, 33 checks, two unit types with one model. The aircraft sits on the water at its waterline, begins four boats on its four arms, takes off and finishes them in the air at the same speed, sets down on the water again with the four aboard, and becomes the ship ([`checks/parts/hull.lua`](checks/parts/hull.lua)); the ship carries the four, sails 15 pixels and more while it builds a fifth, and becomes the aircraft again with that build under way, which lifts off the water and finishes it in the air. In the loaded game it is in the air still, with its table and its five boats. |
 | `guard`, `guardair` | **A builder that guards a unit which builds on its pieces**, 11 checks with a construction vehicle beside a hovercraft that builds two scouts, and 4 with a construction aircraft, whose guard is other code in the engine. The build's speed is the unit's own plus the vehicle's, each to 5 %; the vehicle takes the build that goes on and not the one the script paused; while the script pauses the unit's own work the vehicle's alone is measured; and when the first scout is done the vehicle helps the next. |
@@ -154,6 +162,14 @@ the second orders each plant is selected with a click and its menu's button for 
 (`then=("build", UNIT)`). The step passes when each plant, the COB one and the Lua one, has built
 exactly one such unit: the units of that type the game has had since the click are counted, each
 for the plant nearest to it when it is first seen.
+
+Two more change the unit to another of its forms (`script.forms`) and reload it there: the reload
+reaches it once, and it changes back.
+
+**True line of sight and a commander (`sight`).** A short game of its own, as the first shows the
+whole map and has no script on a commander. A unit goes ten times between a form that sees 200 map
+pixels and one that sees 500, and the player's sight is then byte for byte what it was. A commander
+with a script asks for a form and for another unit, and stays what it is.
 
 **The saved game (`saved`).** At the end the game is saved from its own menu, with every unit of
 the tests in it, and ended. The save is loaded in a game started afresh, which must reach play and
@@ -183,6 +199,7 @@ from the other's at least, and all of it runs in the one game:
 | **18 pairs a machine**, a unit on a `.cob` and its twin on the same script in Lua: the cases that need nothing beside the unit, or the order to move, and six stock units | Both machines trace both sets, so each pair is compared four times: the host's on the host and on the joiner, the joiner's on both. About 6,800 lines each. |
 | **Three talkers a machine** ([`net/talk.lua`](net/talk.lua)): a message to itself, to a unit, to a list, through each filter, one of 198 bytes in four packets, one over 200, fourteen in a tick, shared values set, changed and taken away | Every copy logs what it hears. The two machines' logs must hold the same 86 lines, and those are the lines the units' numbers and places call for. The speaker's 16 sends are checked one by one on its own machine, and the other machine's copies must refuse to send and to share. |
 | **A mothership and her drone** a machine ([`net/mother.lua`](net/mother.lua)) | The drone is built, sent out, docked and taken apart, and after each step the other machine has it in the same place. The copy there gives it no orders. |
+| **A unit that changes its form** a machine ([`net/shift.lua`](net/shift.lua)) | Six changes between two ground forms and an aircraft on one patrol. The copy on the other machine makes the same changes and is in the same place, and neither machine makes the unit a second time. |
 | **An armed unit with no `.cob`** a machine ([`net/aim.lua`](net/aim.lua)), an enemy building of the other machine in its reach | The copy on the other machine logs that it aims too, with a file the script includes from the archive. |
 | **That unit's weapon is steered on its owner's machine alone** | `ChooseTarget` and `CanFire` are logged for it on the machine that owns it and never on the other, whose copy fires all the same. `SetTarget` and `ClearTarget` give `true` on the owner's machine and `false, "another machine decides for this unit"` on the other. |
 | **The unit check** ([`net/plain.lua`](net/plain.lua) under three names) | Every type of the archive has the same value in the game's unit check on both machines. The type whose Lua file has a byte more on the joiner is in neither machine's game. The type with another file of the same name loose on the host runs the archive's on both. |

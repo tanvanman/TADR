@@ -690,7 +690,8 @@ and these do not test `+0x104` either:
   (`0x486D2F..0x486D40`) and leaves no corpse (`0x4865D2..0x4865E5`) if the unit is still unfinished then.
 - **Cloak_On** `0x403070`, **Cloak_Off** `0x4030A0`, **Activate** `0x403010`, **Deactivate** `0x403040`,
   **Standing_MoveOrder** `0x4030D0` and **Standing_FireOrder** `0x403100`, put at the head of the primary list, in
-  front of GetBuilt (descriptor flags `0x10060`). The first four only test the type's flag in `def+0x245`. The
+  front of GetBuilt (descriptor flags `0x10060`). The first four only test the type's flag in `def+0x245`; Cloak_Off
+  then clears bit 11 of `+0x110`, the wish to be cloaked (`0x4030B0..0x4030C1`, `and ch, 0xF7` at `0x4030BE`). The
   economy pass then pays for the cloak and sets it (`0x4017D9..0x401872`) without a test of `+0x104`.
   Activation starts some income early too: a negative EnergyUse (`0x4013D8..0x401478`), `extractsmetal` (`0x401486`),
   `makesmetal` (`0x4014CA`), wind (`0x401550`) and tides (`0x4015BC`) are credited before the test at

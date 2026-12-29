@@ -1,6 +1,7 @@
 #include "UnitMessageGuard.h"
 
 #include "config.h"
+#include "LuaUnits.h"
 
 #include <windows.h>
 
@@ -227,6 +228,17 @@ namespace
 		}
 	}
 
+	// Whether another machine's unit that is of another type now was changed in place (LuaUnits.h).
+	BOOL __stdcall ChangedInPlace(const BYTE* record)
+	{
+#if LUA_UNIT_SCRIPTS_ENABLE
+		return LuaUnits::Changed(record);
+#else
+		(void)record;
+		return FALSE;
+#endif
+	}
+
 	// Called in place of 0x4861D0 by 0x2C's list of moved units (0x48BA00). The entry after a unit that is
 	// not created can't be read, since the unit's mover reads it: the rest of the message goes with it,
 	// and the step after the list is made here. EDI = the sender's player. The jmp to the create leaves
@@ -239,7 +251,13 @@ namespace
 			call  CreateIsSafe
 			test  eax, eax
 			jz    drop
+			push  dword ptr [esp + 8]
+			call  ChangedInPlace
+			test  eax, eax
+			jnz   changed
 			jmp   dword ptr [g_create]
+		changed:
+			ret   8
 		drop:
 			add   esp, 12                                // the return address and the two arguments
 			push  edi
@@ -257,7 +275,13 @@ namespace
 			call  CreateIsSafe
 			test  eax, eax
 			jz    drop
+			push  dword ptr [esp + 8]
+			call  ChangedInPlace
+			test  eax, eax
+			jnz   changed
 			jmp   dword ptr [g_create]
+		changed:
+			ret   8
 		drop:
 			add   esp, 12
 			jmp   dword ptr [g_statusDone]

@@ -31,6 +31,8 @@
 #include <cstdlib>
 #include <intrin.h>
 #include <vector>
+#include <algorithm>
+#include <utility>
 #endif
 
 using namespace CobVm;
@@ -66,6 +68,7 @@ namespace
 #endif
 	const DWORD VA_SAVE_CALL = 0x0048773Du;     // the saved game's save of the object 0x4B1EC0, its one caller
 	const DWORD VA_SAVE      = 0x004B1EC0u;
+	const DWORD VA_SCRIPT_LOAD = 0x004B2450u;   // the script file's load (stdcall: path), for a type's
 	const DWORD VA_LOAD_CALL = 0x00487600u;     // and its load 0x4B2040
 	const DWORD VA_LOAD      = 0x004B2040u;
 	const DWORD VA_SECTION_FIND  = 0x004B4A80u; // thiscall(saved, name, make): the section's index, -1 for none
@@ -636,6 +639,7 @@ namespace
 	// script is then loaded as any other's, and runs every unit; where it does not run (a file with a
 	// mistake, a network game) the units stand still, and die as other units do.
 	const unsigned kMadePieces = 1024;
+	bool s_sharing;                             // the read is of a second copy of a script, for ShareLua()
 	unsigned s_madeBytes;                       // the made script's size, for the length the load asks next (0x4B2470)
 	std::unique_ptr<SingleHook> s_length;
 	BYTE s_length_rel[4];
@@ -820,7 +824,7 @@ namespace
 		if (!p->fast)
 			LogExact(path, why);
 #if LUA_UNIT_SCRIPTS_ENABLE
-		if (type != kNoType && s_layout != LAYOUT_ENGINE)       // the engine's interpreter gives no unit a Lua script
+		if (type != kNoType && s_layout != LAYOUT_ENGINE && !s_sharing)       // the engine's interpreter gives no unit a Lua script
 			s->lua = LuaUnits::LoadKind(path, blob, p->pieces, false);
 #endif
 		return blob;
@@ -2525,11 +2529,16 @@ namespace CobInterpreter
 		if (s_layout != LAYOUT_OURS || !s_scripts)
 			return;
 		EnterCriticalSection(&s_lock);
-		for (auto& entry : *s_scripts)
+		// A reload can read a script for a form of the unit (ShareLua()), which the map then has too.
+		std::vector<std::pair<const void*, Script*>> all(s_scripts->begin(), s_scripts->end());
+		std::vector<int> done;                  // a unit's forms run its one script
+		for (auto& entry : all)
 		{
 			Script* s = entry.second;
 			const unsigned type = TypeOf(s->path);
 			if (type == kNoType || (name && _stricmp(name, (*TAmainStruct_PtrPtr)->UnitDef[type].UnitName)))
+				continue;
+			if (s->lua && std::find(done.begin(), done.end(), s->lua) != done.end())
 				continue;
 			const bool ran = s->lua && LuaUnits::KindRuns(s->lua);
 			bool good;
@@ -2542,11 +2551,74 @@ namespace CobInterpreter
 					continue;
 				good = LuaUnits::KindRuns(s->lua);
 			}
+			done.push_back(s->lua);
 			++*(good ? loaded : failed);
 			if (good && !ran)
 				s->adopt = true;
 		}
 		LeaveCriticalSection(&s_lock);
+	}
+
+	// The type's script in its unit file. The game keeps those read-only in play (0x4D8710), where a
+	// reload can name a form; while a level loads they are not.
+	bool SetScript(UnitDefStruct* def, void* blob)
+	{
+		DWORD was;
+		if (!VirtualProtect(&def->cobDataPtr, sizeof def->cobDataPtr, PAGE_READWRITE, &was))
+			return false;
+		def->cobDataPtr = static_cast<CobHeader*>(blob);
+		VirtualProtect(&def->cobDataPtr, sizeof def->cobDataPtr, was, &was);
+		return true;
+	}
+
+	const char* ShareLua(unsigned main, unsigned form, int kind)
+	{
+		UnitDefStruct* defs = (*TAmainStruct_PtrPtr)->UnitDef;
+		const char* no = nullptr;
+		EnterCriticalSection(&s_lock);
+		const Script* own = Find(defs[main].cobDataPtr);
+		if (!own)
+			no = "the unit's own script file is gone";
+		else if (!defs[form].cobDataPtr)
+		{   // as the level's load reads one (0x42D8EF), and the level's end releases it with the type (0x42DC3C)
+			char path[sizeof own->path];
+			strncpy_s(path, own->path, _TRUNCATE);
+			s_sharing = true;
+			void* blob = reinterpret_cast<void* (__stdcall*)(const char*)>(VA_SCRIPT_LOAD)(path);
+			s_sharing = false;
+			if (Script* made = blob && SetScript(&defs[form], blob) ? Find(blob) : nullptr)
+			{
+				s_disabled[form] = 0;
+				const char* file = FileName(path);
+				_snprintf_s(made->path, _TRUNCATE, "%.*s%.31s.cob", (int)(file - path), path, defs[form].UnitName);
+				IDDrawSurface::OutptFmtTxt("[CobInterpreter] %s: %s is read for it, whose Lua script names it as a form of its unit", made->path, path);
+			}
+			else
+				no = "its unit's script file could not be read for it";
+		}
+		Script* s = no ? nullptr : Find(defs[form].cobDataPtr);
+		own = Find(defs[main].cobDataPtr);
+		if (!no && (!s || !own))
+			no = "it has no script file that runs";
+		else if (s && s->lua && s->lua != kind)
+			no = "it has a Lua script of its own, or is a form of another unit";
+		else if (s && !s->lua)
+		{   // both files are past the engine's load: their tables are pointers
+			const CobHeader *a = defs[main].cobDataPtr, *b = defs[form].cobDataPtr;
+			bool same = own->program->pieces == s->program->pieces;
+			for (uint32_t i = 0; same && i < own->program->pieces; i++)
+				same = !_stricmp(reinterpret_cast<const char* const*>(a->PieceNameOffsets)[i], reinterpret_cast<const char* const*>(b->PieceNameOffsets)[i]);
+			if (!same)
+				no = "its .cob lists other pieces, or in another order: leave it out, and the form uses its unit's";
+			else
+			{
+				LuaUnits::HoldKind(kind);
+				s->lua = kind;
+				s->adopt = true;                // units of it that are on the map already
+			}
+		}
+		LeaveCriticalSection(&s_lock);
+		return no;
 	}
 #endif
 

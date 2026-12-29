@@ -7,6 +7,7 @@ passes when the log holds every line it expects and none it forbids.
 """
 TYPE = "ZR00"
 BASE = "ARMSTUMP"
+FORM = "ZR01"                   # another unit file of the same model, for script.forms
 COB_MARK = 1111                 # the turret's turn about y, in COB's units, when the .cob's Create ran
 
 HEAD = '''local script = Game.UnitScript{}
@@ -110,5 +111,36 @@ end
         "forbid": [r"STEP four beat"],
         "new_from": r"STEP six",
         "settle": 1.5,
+    },
+    {
+        "name": "a reload gives a script its forms, and the unit changes to one",
+        "lua": HEAD + f'''
+script.forms = {{ one = {{ unit = "{TYPE}" }}, two = {{ unit = "{FORM}" }} }}
+function script:Create()
+	self.kept = 7
+	self:Become("two")
+	self:Sleep(0.1)
+	Game.Log("STEP seven is " .. self.name)
+end
+''',
+        "expect": [rf"STEP seven is {FORM}$"],
+    },
+    {
+        "name": "a reload reaches a unit in another form, once, and it changes back",
+        "lua": HEAD + f'''
+script.forms = {{ one = {{ unit = "{TYPE}" }}, two = {{ unit = "{FORM}" }} }}
+function script:Create() Game.Log("STEP eight Create") end
+function script:Reloaded()
+	self.times = (self.times or 0) + 1
+	Game.Log("STEP eight Reloaded " .. self.times .. " kept " .. tostring(self.kept) .. " is " .. self.name)
+	self:Sleep(0.5)
+	self:Become("one")
+	self:Sleep(0.1)
+	Game.Log("STEP eight again " .. self.name)
+end
+''',
+        "expect": [rf"STEP eight Reloaded 1 kept 7 is {FORM}$", rf"STEP eight again {TYPE}$"],
+        "forbid": [r"STEP eight Create", r"STEP eight Reloaded 2"],
+        "settle": 1,
     },
 ]

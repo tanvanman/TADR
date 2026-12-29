@@ -150,5 +150,8 @@ namespace CobInterpreter
 	// the level's load read for the first time; how many now run, and how many failed. The units of a
 	// type whose Lua script begins to run here pass to it at their next tick.
 	void ReloadLua(const char* name, int* loaded, int* failed);
+	// The type `form` runs the Lua kind of the type `main`, whose script names it as a form of its unit
+	// (LuaUnits.h). A type without a .cob is given a copy of the other's. Null; or why it cannot.
+	const char* ShareLua(unsigned main, unsigned form, int kind);
 #endif
 }
