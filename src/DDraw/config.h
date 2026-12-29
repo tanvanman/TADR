@@ -231,15 +231,17 @@
 #endif
 
 //
-// FAST_PATHFINDER_ENABLE -- Pathfinder.h: the ground units' pathfinder. Each path is the engine's own search, but
-// searches are scheduled without the engine's budget and made on helper threads, so units are searched sooner
-// than the engine would. A tick's paths are searched at the base weight while up to 64 units want one, and at 1.25
-// times it above: a higher weight makes a search cheaper and its path worse, and from 1.5 times paths weave or make
-// detours (PathWeight.h). The turns of a path that go round nothing are then taken out. Crowd costs (PathCrowd.h): a
-// path costs more where the player's other units are already going, most of all against them, and its weight rises with
-// that, so a crowd spreads out; no unit is moved, held or pushed by it. All this changes when a unit is searched, at which
-// weight and what path it gets, so it changes unit paths; each machine searches only for its own players' units and sends
-// their moves, so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE.
+// FAST_PATHFINDER_ENABLE -- Pathfinder.h: the ground units' pathfinder. Each path is the engine's own search but for
+// its crowd costs (below); searches are scheduled without the engine's budget and made on helper threads, so units are
+// searched sooner than the engine would. A tick's paths are searched at the base weight while up to 64 units want one,
+// and at 1.25 times it above: a higher weight makes a search cheaper and its path worse, and from 1.5 times paths weave
+// or make detours on ground nothing is booked on (PathWeight.h). The turns of a path that go round nothing are then
+// taken out. Crowd costs (PathCrowd.h): a path costs more where the player's other units are already going, most of all
+// against them, so a crowd spreads out; no unit is moved, held or pushed by it. A search's weight rises with what the
+// crowd charges on its straight line, to 2.5 times the base at most, which makes up for the charges the engine's
+// estimate leaves out. All this changes when a unit is searched, at which weight and what path it gets, so it changes
+// unit paths; each machine searches only for its own players' units and sends their moves, so it does not desync a peer
+// without it. Independent of FAST_SIMULATION_ENABLE.
 // Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
 #ifndef FAST_PATHFINDER_ENABLE

@@ -1291,7 +1291,7 @@ struct UnitMoverStruct {
   char data08[0x18];           // 0x08..0x1F
   unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
   char data24[0x02];           // 0x24..0x25
-  unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30 / Pathfinder MOVER_STAMP)
+  unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30; the unit rule's claim test 0x47E137, Pathfinder.cpp)
   char data2A[0x04];           // 0x2A..0x2D
   unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
 };                             // 0x2F

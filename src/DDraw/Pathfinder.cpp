@@ -65,8 +65,6 @@ namespace
 	const size_t CLASS_W = 0x10, CLASS_H = 0x14;        // its grid
 	const size_t CLASS_MAP = 0x18;              // its pathing map
 	const size_t CLASS_WATERMARK = 0x1C;
-	// a mover: [+0] its course
-	const size_t MOVER_CLASS = 0x04, MOVER_STAMP = 0x26, MOVER_FLAGS = 0x2E;   // stamp: its claim; flags bit 2: blocked
 	// the local ground course (vtable 0x4FD458): +0x04 its goal, +0x08 its unit
 	const DWORD VT_GROUND_COURSE = 0x004FD458u;
 	const size_t COURSE_GOAL = 0x04, COURSE_UNIT = 0x08, COURSE_WP = 0x0C, COURSE_COUNT = 0x5C;
@@ -177,14 +175,14 @@ namespace
 		return (size_t)cls >= VA_CLASSES && !(ci % CLASS_STRIDE) && ci / CLASS_STRIDE < CLASS_COUNT ? (int)(ci / CLASS_STRIDE) : -1;
 	}
 
-	__forceinline char* MoverOf(const UnitStruct* u) { return reinterpret_cast<char*>(u->Mover); }
+	__forceinline UnitMoverStruct* MoverOf(const UnitStruct* u) { return u->Mover; }
 	// The unit's local ground course, or null, as the engine's examination reads it (0x40ED33..0x40ED4D: a type, a mover,
 	// the mover's class); no other course class ever asks for a search (their slot is 0x44EFF0, `xor eax, eax`).
 	__forceinline char* GroundCourse(const UnitStruct* u)
 	{
-		const char* mover;
+		const UnitMoverStruct* mover;
 		char* course;
-		return u->UnitID && (mover = MoverOf(u)) && Get<const char*>(mover, MOVER_CLASS) && (course = Get<char*>(mover, 0)) &&
+		return u->UnitID && (mover = MoverOf(u)) && mover->MovementClass && (course = static_cast<char*>(mover->MoveCourse)) &&
 			Get<DWORD>(course, 0) == VT_GROUND_COURSE ? course : nullptr;
 	}
 	// ...while it holds a path of two corners or more.
@@ -270,8 +268,8 @@ namespace
 			return true;
 		if (unit == v.absent)
 			return false;
-		const char* mover = MoverOf(unit);
-		return !mover || Get<unsigned>(mover, MOVER_STAMP) < v.wm;
+		const UnitMoverStruct* mover = MoverOf(unit);
+		return !mover || mover->ClaimStamp < v.wm;
 	}
 
 	// One cell's answer of the rectangle rule 0x47DFC0: 0 blocked, 1 bad, 3 good (the loop body).
@@ -462,7 +460,7 @@ namespace
 	enum PatchKind { PATCH_NONE, PATCH_FRESH, PATCH_GIVEN, PATCH_REFUSED };
 	PatchKind PatchKindOf(const UnitStruct* unit, unsigned old_wm, unsigned new_wm)
 	{
-		const unsigned stamp = Get<unsigned>(MoverOf(unit), MOVER_STAMP);
+		const unsigned stamp = MoverOf(unit)->ClaimStamp;
 		return stamp < old_wm ? PATCH_FRESH : stamp < new_wm ? PATCH_GIVEN : PATCH_NONE;
 	}
 
@@ -502,7 +500,7 @@ namespace
 	struct Job
 	{
 		UnitStruct* unit;
-		char* mover;
+		UnitMoverStruct* mover;
 		char* course;
 		char* goal;
 		char* cls;
@@ -998,11 +996,11 @@ namespace
 		for (unsigned slot = 0; slot < e->units.n; slot++)
 		{
 			UnitStruct* u = e->units.first + slot;
-			const char* const mover = MoverOf(u);
-			if (slot && mover && (u->UnitSelected & 0x10000000u) && Get<unsigned>(mover, MOVER_STAMP) < e->wm)
+			const UnitMoverStruct* const mover = MoverOf(u);
+			if (slot && mover && (u->UnitSelected & UnitAlive_State) && mover->ClaimStamp < e->wm)
 			{
 				s_still_slot[e->nstill] = (unsigned short)slot;
-				s_still_stamp[e->nstill++] = Get<unsigned>(mover, MOVER_STAMP);
+				s_still_stamp[e->nstill++] = mover->ClaimStamp;
 			}
 			while (b < e->nblock && u > e->block[b].b1)
 				b++;
@@ -1020,7 +1018,7 @@ namespace
 			unsigned kind;
 			if (!stamp)
 				kind = 0;
-			else if (!(Get<unsigned char>(mover, MOVER_FLAGS) & 4) && Get<int>(course, COURSE_COUNT) < 2 && s_found[slot] == stamp)
+			else if (!(mover->Flags & 4) && Get<int>(course, COURSE_COUNT) < 2 && s_found[slot] == stamp)
 				kind = 0;
 			else if (e->now >= stamp + kRetry)     // the engine's gate as 0x44F271 compares it
 				kind = 1;
@@ -1046,15 +1044,15 @@ namespace
 		Put<unsigned>(cls, CLASS_WATERMARK, e.wm);
 		if (e.wm == old)
 			return old;
-		const unsigned stamp = Get<unsigned>(j->mover, MOVER_STAMP);
-		Put<unsigned>(j->mover, MOVER_STAMP, e.now);
+		const unsigned stamp = j->mover->ClaimStamp;
+		j->mover->ClaimStamp = e.now;
 		for (unsigned i = 0; i < e.nstill; i++)
 			if (s_still_stamp[i] >= old && s_still_slot[i] != j->slot)
 			{
 				const UnitStruct* u = e.units.first + s_still_slot[i];
 				reinterpret_cast<RemarkFn>(VA_REMARK)(cls, CellWord(u), FootWord(u));
 			}
-		Put<unsigned>(j->mover, MOVER_STAMP, stamp);
+		j->mover->ClaimStamp = stamp;
 		return old;
 	}
 
@@ -1068,9 +1066,9 @@ namespace
 		j->slot = slot;
 		j->unit = e.units.first + slot;
 		j->mover = MoverOf(j->unit);
-		j->course = Get<char*>(j->mover, 0);
+		j->course = static_cast<char*>(j->mover->MoveCourse);
 		j->goal = Get<char*>(j->course, COURSE_GOAL);
-		j->cls = Get<char*>(j->mover, MOVER_CLASS);
+		j->cls = static_cast<char*>(j->mover->MovementClass);
 		j->stamp = e.now ? e.now : 1;
 		j->stamp0 = Get<unsigned>(j->course, COURSE_STAMP);
 		Put<unsigned>(j->course, COURSE_STAMP, j->stamp);
@@ -1360,10 +1358,10 @@ namespace
 		Units units;
 		if (!units.Open(Main()) || units.At(j->slot) != j->unit || !j->unit->UnitID)
 			return false;
-		const char* mover = MoverOf(j->unit);
-		if (!mover || mover != j->mover || Get<const char*>(mover, MOVER_CLASS) != j->cls)
+		const UnitMoverStruct* mover = MoverOf(j->unit);
+		if (!mover || mover != j->mover || mover->MovementClass != j->cls)
 			return false;
-		const char* course = Get<const char*>(mover, 0);
+		const char* course = static_cast<const char*>(mover->MoveCourse);
 		return course && course == j->course && Get<DWORD>(course, 0) == VT_GROUND_COURSE &&
 			Get<unsigned>(course, COURSE_STAMP) == j->stamp;
 	}
@@ -2046,7 +2044,7 @@ namespace
 		}
 		Search(&s_pf[0], q, &s_or.res);
 		s_or.unit = unit;
-		s_or.course = Get<const char*>(MoverOf(unit), 0);
+		s_or.course = static_cast<const char*>(MoverOf(unit)->MoveCourse);
 		s_or.node = Get<const char*>(goal, 4);
 		s_or.node_flags0 = s_or.node ? Get<unsigned>(s_or.node, NODE_FLAGS) : 0;
 		s_or.gametime = (unsigned)ta->GameTime;
