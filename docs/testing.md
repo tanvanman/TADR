@@ -39,14 +39,25 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `peer-message` | `PeerMessageChecks.h`, `whiteboard.*` | g++ | 5 s | tdraw's own messages: whiteboard, votes, .take, file checks |
 | `net-play` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `TakeClaim.*`, `VoteReject.*`, `ChallengeResponse.*` | 2 and 3 games | 7 min | Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and nothing honest is dropped. By name also a TA Forever recording |
 | `net-fuzz` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `CobVm.*`, `CobInterpreter.cpp`, `WeaponFiredExt.*` | 2 games | 90 s | A running game is given altered messages: no crash, no freeze, no damaged heap |
+| `extra-weapons` | `ExtraWeapons.*`, `WeaponFiredExt.*`, `TargetCandidates.*`, `TerrainFireGate.*`, `VeterancyHack.*`, `CobInterpreter.*` | 1 game | 4 min | Units of up to sixteen weapons: aiming, targets, script threads, saved games. With `-- --join INSTANCE` six network games too |
 | `vote` | `VoteReject.*` | 1 game | 60 s | Who counts in a vote to reject a player, and when it carries |
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
-| `tnt-file` | `TntFile.h` | g++ | 5 s | What the map file check passes, the engine can load |
+| `tnt-file` | `TntFile.h`, `LeBytes.h` | g++ | 5 s | What the map file check passes, the engine can load |
 | `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
 | `tdf-parse-exe` | `TdfParse.h`, `OtaFile.h` | MSVC, TotalA.exe | 15 s | The same texts through the exe's own parser: the same trees, or both refuse |
 | `word-wrap` | `WordWrap.h` | g++ | 5 s | The word wrap of briefings and message boxes, against the engine's own steps |
+| `hpi-file` | `HpiFile.h`, `ArchiveGuard.*`, `LeBytes.h`, `EngineFiles.h` | g++ | 10 s | Archives (.hpi, .ufo, .ccx, .gp3): what is left of a damaged one, the engine can follow and unpack |
+| `gaf-file` | `GafFile.h`, `SpriteGuard.*`, `ByteClaims.h`, `LeBytes.h` | g++ | 10 s | Pictures (.gaf): what the check passes, the engine can load and draw |
+| `model-file` | `ModelFile.h`, `ModelGuard.*`, `ByteClaims.h`, `LeBytes.h` | g++ | 10 s | Models (.3do): what is left of a damaged one, the engine can load and draw |
+| `pcx-file` | `PcxFile.h`, `PictureGuard.*`, `pcxread.*`, `PCX.CPP`, `PCX.H`, `LeBytes.h` | g++ | 5 s | Pictures (.pcx): read no further than the file, and a whole one as the engine reads it |
+| `wav-file` | `WavFile.h`, `SoundGuard.*` | g++ | 5 s | Sounds (.wav): the search for a sound's chunks always ends, and finds what the engine finds |
+| `fnt-file` | `FntFile.h`, `FontGuard.*`, `LeBytes.h` | g++ | 5 s | Fonts (.fnt): every letter of a mended one can be drawn, and a whole one draws as it did |
+| `list-file` | `ListFile.h`, `ListGuard.*` | g++ | 5 s | Lists of unit limits (.lst): read no further than the file, and a whole one gives its limits |
+| `palette-file` | `PaletteFile.h`, `PaletteGuard.*` | g++ | 5 s | Palettes and colour tables: never more copied than the file has |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
+| `path-shape` | `PathSearch.*`, `PathWeight.h`, `config*.h` | g++ | 10 s | The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and wander no more than at the engine's, and none made straight is longer or worse |
+| `path-weave` | `PathSearch.*`, `PathWeight.h`, `Pathfinder.*`, `config*.h` | 1 game | 45 min | Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |
 | `prequeue` | `FactoryPrequeue.*` | g++ | 5 s | Selecting an unfinished factory: eligibility, the gates, rollback |
@@ -86,7 +97,8 @@ They test the DLL you built last, not your sources, and tell you when a source i
 
 | Test | Linux | Windows |
 |---|---|---|
-| `vote`, `net-play` | `tadr-cli build --config ota` | the same |
+| `vote`, `net-play`, `path-weave` | `tadr-cli build --config ota` | the same |
+| `extra-weapons` | builds its own, with the feature on | the same, not tried |
 | `net-fuzz` | `.agents/skills/tadr-drive/scripts/build-linux.sh . ota -DTADR_DEBUG_PIPE -DTADR_NET_FUZZ` | the `msbuild` line in [building.md](../.agents/skills/tadr-drive/references/building.md), with `%3BTADR_NET_FUZZ` added to `TDRAW_CONFIG` and `-tadr_net_fuzz` to both folders |
 
 ## Testing a change to the network code
@@ -101,7 +113,9 @@ Three layers, cheapest first:
 3. **`net-fuzz`** alters the messages a running game receives. By default it alters the messages about units;
    `--codes` picks others and `--lobby` alters those of the battle room. A failure prints its seed, and
    `--seed N` runs it again. **`--guards 0`** is the control: the same seed without the checks, which should fail.
-   Try several seeds; one that passes proves little.
+   Try several seeds; one that passes proves little. `--codes 533` alters the message of a shot of weapon 4 or
+   later. Only a build with `EXTRA_WEAPONS_ENABLE 1` in `config_ota.h` reads it: make that change in a copy of the
+   checkout. No unit of this game has a fourth weapon, so each must be refused; `extra-weapons` sends good ones too.
 
 ```
 python3 src/DDraw/test/tests.py run net-play -- --only take
@@ -114,6 +128,8 @@ machine in a live vote, and capturing a unit in a network game.
 
 ## The other suites
 
+- **More than three weapons a unit** (`extra-weapons`): [its README](../src/DDraw/test/extra_weapons/README.md) says what
+  each of its twelve games checks and how to play its scenarios by hand.
 - **Drawn move formations**: [DRAWN_MOVE_TESTING.md](../src/DDraw/test/DRAWN_MOVE_TESTING.md), with a checklist to
   play through.
 - **The chat font**: [CHAT_FONT_TESTING.md](../src/DDraw/test/CHAT_FONT_TESTING.md).

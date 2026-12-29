@@ -356,6 +356,14 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="DataGuard.cpp" />
     <ClCompile Include="TranslationGuard.cpp" />
     <ClCompile Include="PathGuard.cpp" />
+    <ClCompile Include="SoundGuard.cpp" />
+    <ClCompile Include="FontGuard.cpp" />
+    <ClCompile Include="ListGuard.cpp" />
+    <ClCompile Include="PaletteGuard.cpp" />
+    <ClCompile Include="ModelGuard.cpp" />
+    <ClCompile Include="PictureGuard.cpp" />
+    <ClCompile Include="ArchiveGuard.cpp" />
+    <ClCompile Include="SpriteGuard.cpp" />
     <ClCompile Include="SitePatches.cpp" />
     <ClCompile Include="UnitGuard.cpp" />
     <ClCompile Include="WeaponGuard.cpp" />
@@ -406,6 +414,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="ArenaCapacityFix.cpp" />
     <ClCompile Include="FunctionPatch.cpp" />
     <ClCompile Include="TargetCandidates.cpp" />
+    <ClCompile Include="ExtraWeapons.cpp" />
     <ClCompile Include="BuildWeaponSlotGuard.cpp" />
     <ClCompile Include="DebugPipeServer.cpp" />
     <ClCompile Include="PipeCatalogue.cpp" />
@@ -513,6 +522,26 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TranslationGuard.h" />
     <ClInclude Include="WordWrap.h" />
     <ClInclude Include="PathGuard.h" />
+    <ClInclude Include="SoundGuard.h" />
+    <ClInclude Include="WavFile.h" />
+    <ClInclude Include="FontGuard.h" />
+    <ClInclude Include="FntFile.h" />
+    <ClInclude Include="ListGuard.h" />
+    <ClInclude Include="ListFile.h" />
+    <ClInclude Include="PaletteGuard.h" />
+    <ClInclude Include="PaletteFile.h" />
+    <ClInclude Include="ModelFile.h" />
+    <ClInclude Include="ModelGuard.h" />
+    <ClInclude Include="PcxFile.h" />
+    <ClInclude Include="PictureGuard.h" />
+    <ClInclude Include="ArchiveGuard.h" />
+    <ClInclude Include="HpiFile.h" />
+    <ClInclude Include="SpriteGuard.h" />
+    <ClInclude Include="GafFile.h" />
+    <ClInclude Include="EngineFiles.h" />
+    <ClInclude Include="LeBytes.h" />
+    <ClInclude Include="ByteClaims.h" />
+    <ClInclude Include="TellOnce.h" />
     <ClInclude Include="SitePatches.h" />
     <ClInclude Include="UnitGuard.h" />
     <ClInclude Include="WeaponGuard.h" />
@@ -572,6 +601,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="ArenaCapacityFix.h" />
     <ClInclude Include="FunctionPatch.h" />
     <ClInclude Include="TargetCandidates.h" />
+    <ClInclude Include="ExtraWeapons.h" />
     <ClInclude Include="BuildWeaponSlotGuard.h" />
     <ClInclude Include="TransportedExplosions.h" />
     <ClInclude Include="TransportAnimations.h" />
@@ -583,6 +613,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="StockCode.h" />
     <ClInclude Include="Pathfinder.h" />
     <ClInclude Include="PathSearch.h" />
+    <ClInclude Include="PathWeight.h" />
     <ClInclude Include="GridClaimTieBreak.h" />
     <ClInclude Include="SharePercent.h" />
     <ClInclude Include="GroundToAirGuard.h" />
@@ -756,7 +787,6 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="Widgets\Widget.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="BMP.h" />
     <ClInclude Include="bookmarks.h" />
     <ClInclude Include="cgraphic.h" />
     <ClInclude Include="changequeue.h" />

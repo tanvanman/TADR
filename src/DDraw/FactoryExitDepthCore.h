@@ -869,8 +869,11 @@ namespace FactoryExitDepth
 					UnitStruct** const dstRow = grid.buckets + static_cast<size_t>(fc.bucket) * grid.capacity;
 					if (mc.bucket < fc.bucket)
 					{
+						const unsigned short srcCount = grid.counts[mc.bucket];
 						const unsigned short dstCount = grid.counts[fc.bucket];
-						if (static_cast<int>(dstCount) < grid.capacity && srcRow[mc.slotIndex] == mc.unit)
+						if (static_cast<int>(srcCount) <= grid.capacity &&
+							static_cast<int>(dstCount) < grid.capacity &&
+							srcRow[mc.slotIndex] == mc.unit)
 						{
 							SaveSlot(&srcRow[mc.slotIndex]);
 							srcRow[mc.slotIndex] = nullptr;
@@ -905,11 +908,11 @@ namespace FactoryExitDepth
 				for (int b = firstBucket; b < endBucket; ++b)
 				{
 					const int count = static_cast<int>(grid.counts[b]);
-					if (count <= 0)
+					if (count <= 0 || count > grid.capacity)
 					{
 						continue;
 					}
-					const int cappedCount = (count <= grid.capacity) ? count : grid.capacity;
+					const int cappedCount = count;
 					UnitStruct** const rowUnits = grid.buckets + static_cast<size_t>(b) * grid.capacity;
 					bool hasNull = false;
 					for (int s = 0; s < cappedCount; ++s)

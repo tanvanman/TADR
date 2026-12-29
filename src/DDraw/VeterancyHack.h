@@ -6,6 +6,8 @@
 #include <vector>
 #include "hook/hook.h"
 
+struct UnitStruct;
+
 class VeterancyHack
 {
 public:
@@ -20,6 +22,11 @@ public:
 	unsigned aimBuffProc(PInlineX86StackBuffer X86StrackBuffer);
 	unsigned accuracyBuffProc(PInlineX86StackBuffer X86StrackBuffer);
 	unsigned reloadTimeBuffProc(PInlineX86StackBuffer X86StrackBuffer);
+
+	// The veterancy level reloadTimeBuffProc gives the engine's reload formula at 0x49E468 for
+	// `unit`, 0 to 16: for code that works a reload time out beside the engine's aim loop
+	// (ExtraWeapons.cpp).
+	unsigned reloadLevel(const UnitStruct* unit);
 
 private:
 	VeterancyHack();

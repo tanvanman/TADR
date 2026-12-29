@@ -75,13 +75,17 @@
 // Faster simulation in big battles; cannot desync a game. See config.h.
 #define FAST_SIMULATION_ENABLE 1
 
-// Paths searched at the base weight while up to 200 units want one in a tick, and at 4 times above; only this
-// machine's own units' paths change. Needs FAST_SIMULATION_ENABLE. See config.h.
-#define PATHFIND_QUIET_200_ENABLE 0
+// Ground units' paths searched on helper threads, without the engine's budget; only this machine's own
+// units' paths change. Independent of FAST_SIMULATION_ENABLE. See config.h.
+#define FAST_PATHFINDER_ENABLE 1
 
 // Every unit's COB scripts on TADR's own interpreter: memory-safe; differs from the engine's only where
 // it touches memory its thread does not own or ends the game, so every player needs the same build.
 #define COB_INTERPRETER_ENABLE 1
+
+// More than three weapons a unit: Weapon4= to Weapon16= in a unit's FBI (ExtraWeapons.h). It changes what
+// units can do, and every player needs the same build and the same switch, so it is 0 until a mod asks.
+#define EXTRA_WEAPONS_ENABLE 0
 
 // Build-placement ghost also skips pieces named *grav*, *fx*, *energy*, *gib* or *shock*
 // (TA:Zero's effect pieces). Display-only, but may hide real body parts in other mods; see buildghost.cpp.

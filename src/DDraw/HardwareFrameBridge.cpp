@@ -1835,13 +1835,20 @@ namespace
     void PrepareModelCrops(Renderer& r,const WorldFrame& frame,unsigned outputWidth,unsigned outputHeight)
     {
         r.modelCrops.clear();
+        LARGE_INTEGER cropNow={},cropFreq={};bool hasCropTime=false;
         for(const auto& layer:frame.layers)
         {
             if(!layer.draw || !layer.unit || !layer.unit->skinned || layer.sprite || layer.nano>=0 || layer.lineColor>=0)continue;
             const auto& u=*layer.unit;float left=0,top=0,right=0,bottom=0;bool first=true,good=true;
+            if(!u.attached.empty() && !hasCropTime){QueryPerformanceCounter(&cropNow);QueryPerformanceFrequency(&cropFreq);hasCropTime=true;}
             auto collect=[&](auto&& self,const HardwareFrameBridge::Unit& value,UnitPose::Vec3 origin,unsigned depth)->void
             {
                 float l,t,rgt,b;if(depth>=16 || !GpuModels::ProjectedBounds(*value.skinned,u.hotX,u.hotY,origin,l,t,rgt,b)){good=false;return;}
+                if(depth>0 && u.skinned)
+                {
+                    const auto delta=GpuModels::ChildMotionDelta(u.skinned.get(),*value.skinned,origin,cropNow.QuadPart,cropFreq.QuadPart,GpuModels::LocalTiles());
+                    l+=delta.x;rgt+=delta.x;t+=delta.y;b+=delta.y;
+                }
                 if(first){left=l;top=t;right=rgt;bottom=b;first=false;}else{left=(std::min)(left,l);top=(std::min)(top,t);right=(std::max)(right,rgt);bottom=(std::max)(bottom,b);}
                 for(const auto& child:value.attached){auto offset=origin;offset.x+=child.offset.x;offset.y+=child.offset.y;offset.z+=child.offset.z;self(self,*child.unit,offset,depth+1);}
             };

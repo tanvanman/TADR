@@ -30,6 +30,7 @@
     {"label": "wrecks of aircraft killed over land fall to the ground", "macros": ["AIR_CORPSE_FALL_ENABLE"], "kind": "bool"},
     {"label": "stockpile build-percent / weapon-slot crash guard  [4]", "macros": ["BUILD_WEAPON_SLOT_GUARD_ENABLE"], "kind": "bool"},
     {"label": "unit-picture cache sized from RAM above 2 GB  [4]", "macros": ["ARENA_CAPACITY_FIX_ENABLE"], "kind": "bool"},
+    {"label": "more than three weapons a unit (Weapon4= to Weapon16=)", "macros": ["EXTRA_WEAPONS_ENABLE"], "kind": "bool"},
     {"label": "allied queued-build overlays", "macros": ["ALLIED_BUILD_QUEUE_ENABLE"], "kind": "bool"},
     {"label": "enhanced allied resource bars and replay totals", "macros": ["MODERN_ALLY_RESOURCE_UI_ENABLE"], "kind": "bool"},
     {"label": "five-colour unit health bar", "macros": ["HEALTH_BAR_COLORS_ENABLE"], "kind": "bool"},
@@ -54,7 +55,7 @@
     {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"},
     {"label": "Clear stale attacker pointers; guards ignore dead attack", "macros": ["STALE_ATTACKER_GUARD_ENABLE"], "kind": "bool"},
     {"label": "built-in display backend and Vulkan hardware renderer", "macros": ["HARDWARE_RENDERER_ENABLE"], "kind": "bool"},
-    {"label": "Straighter paths for groups (up to 200 units at once)", "macros": ["PATHFIND_QUIET_200_ENABLE"], "kind": "bool"},
+    {"label": "faster ground pathfinder, on helper threads", "macros": ["FAST_PATHFINDER_ENABLE"], "kind": "bool"},
     {"label": "units exiting factories draw above build pads", "macros": ["FACTORY_EXIT_DEPTH_ENABLE"], "kind": "bool"}
   ],
   "ignore": {

@@ -216,18 +216,12 @@
 //     over the units out of range from columns of their positions;
 //   * ParticleWalk.h -- the particle layers' tick (0x471EB0) in one pass, the
 //     same particles;
-//   * Pathfinder.h -- the ground units' pathfinder: each path is the engine's own
-//     search, but searches are scheduled without the engine's budget and made on
-//     helper threads, so units are searched sooner than the engine would;
 //   * ExactFpu.h -- the piece rotation (0x4B7173) from a table of this CPU's own
 //     cosines and sines, and the C runtime's _hypot (0x4FB440) with one
 //     control-word switch each way, each result the engine's bit for bit.
-// All but the pathfinder give the engine's results exactly; the pathfinder changes
-// only when this machine's own units are searched and at which weight
-// (PATHFIND_QUIET_200_ENABLE), as each machine searches for its own players' units
-// alone and sends their moves. So none of these desyncs a
-// peer without them. Every config_*.h must define it explicitly as 0 or 1
-// (CONTRIBUTING.md: no fallback here).
+// All give the engine's results exactly, so none of these desyncs a peer without them.
+// The pathfinder has a switch of its own, FAST_PATHFINDER_ENABLE. Every config_*.h must
+// define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
 #ifndef FAST_SIMULATION_ENABLE
 #error "config_*.h must define FAST_SIMULATION_ENABLE"
@@ -237,21 +231,20 @@
 #endif
 
 //
-// PATHFIND_QUIET_200_ENABLE -- Pathfinder.cpp: a tick's paths are searched at the base weight while up to 200
-// units want one, and at 4 times it above. Without it: at the base weight up to 4 units, at 3 times up to 64,
-// at 6 times above. A higher weight makes a search cheaper and its path worse: at 3 times, units of a group of
-// 5 or more on open ground swing left and right on the way. It changes unit paths, so it is a switch; each
-// machine searches only for its own players' units and sends their moves. Every config_*.h must define it
-// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+// FAST_PATHFINDER_ENABLE -- Pathfinder.h: the ground units' pathfinder. Each path is the engine's own search, but
+// searches are scheduled without the engine's budget and made on helper threads, so units are searched sooner
+// than the engine would. A tick's paths are searched at the base weight while up to 64 units want one, and at 1.25
+// times it above: a higher weight makes a search cheaper and its path worse, and from 1.5 times paths weave or make
+// detours (PathWeight.h). The turns of a path that go round nothing are then taken out. It changes when a unit is
+// searched, at which weight and what path it gets, so it changes unit paths; each machine searches only for its own
+// players' units and sends their moves, so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE.
+// Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
-#ifndef PATHFIND_QUIET_200_ENABLE
-#error "config_*.h must define PATHFIND_QUIET_200_ENABLE"
+#ifndef FAST_PATHFINDER_ENABLE
+#error "config_*.h must define FAST_PATHFINDER_ENABLE"
 #endif
-#if PATHFIND_QUIET_200_ENABLE != 0 && PATHFIND_QUIET_200_ENABLE != 1
-#error "PATHFIND_QUIET_200_ENABLE must be 0 or 1"
-#endif
-#if PATHFIND_QUIET_200_ENABLE && !FAST_SIMULATION_ENABLE
-#error "PATHFIND_QUIET_200_ENABLE requires FAST_SIMULATION_ENABLE 1 -- it is a rule of the pathfinder that switch installs."
+#if FAST_PATHFINDER_ENABLE != 0 && FAST_PATHFINDER_ENABLE != 1
+#error "FAST_PATHFINDER_ENABLE must be 0 or 1"
 #endif
 
 //
@@ -284,12 +277,40 @@
 // IncScriptSlotsLimit runs its scripts on the engine's interpreter even where this is
 // 1: that rewrites the code this replaces (CobInterpreter.h). Every config_*.h must
 // define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
-//
 #ifndef COB_INTERPRETER_ENABLE
 #error "config_*.h must define COB_INTERPRETER_ENABLE"
 #endif
 #if COB_INTERPRETER_ENABLE != 0 && COB_INTERPRETER_ENABLE != 1
 #error "COB_INTERPRETER_ENABLE must be 0 or 1"
+#endif
+
+//
+// EXTRA_WEAPONS_ENABLE -- up to sixteen weapons a unit: Weapon4= to Weapon16= and
+// wN_badTargetCategory= in a unit's FBI (ExtraWeapons.h, docs/extra-weapons.md). It changes what
+// units can do, so every player needs the same build with the same value: a game with it and a
+// game without disagree on the checksum of each type that names a fourth weapon, and the engine
+// then leaves those types out of the game on every machine. It also gives every unit's script more
+// threads than the engine's eight: ten, and two for each weapon past the third (CobInterpreter.h, MORE
+// THREADS), so a stock unit whose script runs out of eight does more with it. It needs
+// COB_INTERPRETER_ENABLE and FAST_SIMULATION_ENABLE. For a unit with more than three
+// weapons its own C runs the aim loop (0x49E1A0) in place of the engine's, so every unit
+// keeps three where another DLL has patched that loop, the lob solver, the interceptor search's call
+// or the slot setup's calls. The recorders' sources have plugins that would (ExtraWeapons.cpp,
+// g_watched); the recorder DLLs TADR ships hold none of them. Every config_*.h must define it
+// explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+#ifndef EXTRA_WEAPONS_ENABLE
+#error "config_*.h must define EXTRA_WEAPONS_ENABLE"
+#endif
+#if EXTRA_WEAPONS_ENABLE != 0 && EXTRA_WEAPONS_ENABLE != 1
+#error "EXTRA_WEAPONS_ENABLE must be 0 or 1"
+#endif
+// TargetCandidates.cpp stands at the weapon scan's calls and hands the scanned units on.
+#if EXTRA_WEAPONS_ENABLE && !FAST_SIMULATION_ENABLE
+#error "EXTRA_WEAPONS_ENABLE requires FAST_SIMULATION_ENABLE"
+#endif
+// The interpreter gives a unit the script threads its extra weapons need (CobInterpreter.h, MORE THREADS).
+#if EXTRA_WEAPONS_ENABLE && !COB_INTERPRETER_ENABLE
+#error "EXTRA_WEAPONS_ENABLE requires COB_INTERPRETER_ENABLE"
 #endif
 
 //

@@ -1760,6 +1760,8 @@ increments the relocated count. Native RETURN and SIGNAL still wake callers.
 **File allocation ownership.** `0x4BBE50(path, size_out)` obtains length from its
 already-open archive/file (`0x4BBE9A..0x4BBEC2`), allocates at `0x4BBF3C`, reads
 at `0x4BBF49`, and writes that allocation length to `size_out` at `0x4BBF6A`.
+Without memory for it the allocator's handler ends the game; TADR's `ArchiveGuard.cpp`
+makes that a missing file.
 The read result is tested only for positive length, not exact length: the input
 validator's bound is the allocation, not a claim that the stock reader detects
 short reads. The COB loader's call at `0x4B245C` is intercepted to validate this
@@ -1811,6 +1813,20 @@ The port replaces both whole methods and does not execute their old frame-copy
 sizes or old count offsets. It imports stock records and writes a versioned
 128-word format. Live tests restored native 32-word commander records, expanded sleeping
 records with local 100, and an Escalation fusion upgrade in progress; the upgrade then completed.
+
+**A saved game in memory** [DISASSEMBLED + MEASURED 2026-12-23]. The stream those methods take is the
+exe's HAPIBANK (`main+0x38D6B` while one is loaded): its first dword points to {account count, accounts, the
+open account}. `0x4B4560` opens an account by name or adds one. An account is 24 bytes (`0x4B458C`):
+its name (`0x4B45E8`), at `+0x08` its section count (`0x4B4AA8`), at `+0x0C` the open section, −1
+for none (`0x4B45F6`), at `+0x14` its sections (`0x4B4AB2`). A section is 20 bytes (`0x4B4AD4`): the
+type, 1 for a block of bytes (`0x4B4B2E`), its name (`0x4B4B27`), size, position (`0x4B4C3E`), data.
+`0x4B4A80(name, make)` finds a section of the open account by name, `make` nonzero adding it, and
+returns its index or −1 without opening it; `0x4B4BA0(name)` makes and opens one. A unit's scripts
+are the section `Script%i` (`0x508C24`), and the load compares its size with the exact one
+(`0x4B207E`): with one byte more it returns 0, which `0x487600` ignores, and the unit keeps the scripts
+its `Create` started. So what a mod adds to a unit's scripts needs a section of its own: TADR's
+`CobInterpreter` writes a script's threads past the eighth in `Script%i threads`, and an exe that does
+not know the name never asks for it.
 
 **Transport operands.** `0x481340` and `0x4813B0` are the unit-class ATTACH/DROP
 methods; both originally narrow to a word before unbounded pool addressing.

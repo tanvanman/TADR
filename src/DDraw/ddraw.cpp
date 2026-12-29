@@ -80,6 +80,14 @@ using namespace std;
 #include "MissionGuard.h"
 #include "TranslationGuard.h"
 #include "PathGuard.h"
+#include "ArchiveGuard.h"
+#include "SpriteGuard.h"
+#include "ModelGuard.h"
+#include "PictureGuard.h"
+#include "SoundGuard.h"
+#include "FontGuard.h"
+#include "ListGuard.h"
+#include "PaletteGuard.h"
 #include "TdfGuard.h"
 #include "TntGuard.h"
 #include "PlayerInfoGuard.h"
@@ -113,6 +121,7 @@ using namespace std;
 #include "SelfHealRate.h"
 #include "ArenaCapacityFix.h"
 #include "TargetCandidates.h"
+#include "ExtraWeapons.h"
 #include "ParticleWalk.h"
 #include "Pathfinder.h"
 #include "ExactFpu.h"
@@ -402,7 +411,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 #if TDRAW_EXTENDED_WEAPON_IDS
 		WeaponIdOverflow::Install();
-		WeaponFiredExt::Install();
+#endif
+#if TDRAW_EXTENDED_WEAPON_IDS || EXTRA_WEAPONS_ENABLE
+		WeaponFiredExt::Install();           // with EXTRA_WEAPONS_ENABLE alone: only its send hook at 0x451DF0 and the 0x33 message
 #endif
 		// After WeaponFiredExt: both hook ReceiveWeaponFired, but at different
 		// addresses (0x0049D27E entry vs 0x0049D42A dispatch), so they do not
@@ -420,7 +431,16 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Install();   // 0x40AD80, 0x40B0D0, 0x408C9A, 0x408CA7, 0x46556D (fingerprints 0x4089A0 and cloak loop 0x467672..0x4676FE)
 		ExactFpu::Install();      // before the pathfinder makes its threads: it moves the process's affinity
-		Pathfinder::Install();
+#endif
+#if FAST_PATHFINDER_ENABLE
+		Pathfinder::Install();    // after ExactFpu::Install, which moves the process's affinity: this one makes threads
+#endif
+#if EXTRA_WEAPONS_ENABLE
+		// Function entries: 0x49E070, 0x49E1A0, 0x43E2E0, 0x43E240, 0x43E1E0, 0x406F80, 0x4897E0, 0x4898B0, 0x489800, 0x48A060, 0x48A0A0, 0x48A0F0, 0x49ADF0, 0x48A190.
+		// Splices: 0x42D2E0, 0x42CEF2, 0x42B004, 0x49D364, 0x49CB86, 0x49CD41, 0x49CF65, 0x49D5B9, 0x49D63B, 0x49D6A3, 0x49D7D9, 0x49D9D4, 0x49DAD5, 0x49DB8D, 0x49DC27, 0x49DCA4, 0x49DD78, 0x49DDE5, 0x49DE73, 0x49D501, 0x40B965, 0x40B9FD, 0x49AAA5, 0x49ABC6, 0x48A1F6, 0x403135, 0x401C2E, 0x402D4F, 0x43B84B, 0x406424, 0x40FDCA, 0x4039BE.
+		// Patches: 0x49CBAE, 0x49CD69, 0x49CF8D, 0x49D7EB. It reads 0x406FB4 (stock, or the jump TABugFix puts there), and stays out unless these are stock: 0x49AA50, 0x49E21E, 0x49E2E8, 0x49E35D, 0x49E4EC, 0x49DC2F, 0x485F04, 0x4860AC, 0x4862C4.
+		// After TABugFix (the jump at 0x49D120), TargetCandidates (the weapon scan's two calls) and WeaponFiredExt (the shots' message), which it asks for.
+		ExtraWeapons::Install();
 #endif
 #if COB_INTERPRETER_ENABLE
 		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
@@ -462,6 +482,14 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		DataGuard::Install();                // 0x429F50, 0x431ADA, 0x42DDE3, 0x433195, 0x4333D9, 0x433500, 0x433733, 0x43375B, 0x45F9A1, 0x467CA1, 0x4768D6, 0x4768DB, 0x47A8FE, 0x47B1F0, 0x47FDA6, 0x483BB3, 0x49134D (the recorder splices 0x429F61, in a compared range and at no site)
 		TranslationGuard::Install();         // the calls of 0x4C5740 and 0x4E42B0 in its two tables (the recorder's ClockPosition writes the format before one, at 0x46A254)
 #endif
+		ArchiveGuard::Install();             // 0x4BB4BF, 0x4BB7C0 whole, 0x4BBF3C, 0x4BDEF4 (the recorder calls 0x4BBC40, which opens through the first, and 0x4BBE50, which reads through the second)
+		SpriteGuard::Install();              // 0x4B8C60 whole; calls 0x42A4FF, 0x4318E4, 0x4AEE51, the 55 of 0x4B8D40 in 0x4298A1..0x429E89, 0x431906, 0x4783B4, 0x4783E7, and of 0x4B7F30 at 0x46001B, 0x4679EB, 0x478B0A, 0x498748, 0x4A26E7..0x4A29B4, 0x4A86F2..0x4A891F (the recorder splices 0x429AC5 and 0x43190B, each after one of these calls, once this has compared 0x429870..0x429E93)
+		ModelGuard::Install();               // 0x4CB560 whole; calls 0x42136C, 0x421380, 0x43E3F4, 0x458664, 0x458678, 0x4586C9, 0x459128, 0x459B96, 0x459BB1, 0x45A39C, 0x45A3BA, 0x45A750, 0x45A7B4, 0x46BC1E, 0x46BC3A; the jumps 0x4B90E3 (in what 0x4596D8 calls) and 0x4B9E28; operands 0x491909, 0x491921, 0x49193F (ShadingFix is at 0x45A2EC, LimitCrack at 0x458195, TABugFix at 0x458B87 and 0x458C5A, ModelRenderer and FastProjectiles at the entries of nine draws, all outside its compared ranges; the recorder's MinimapExpand is at 0x42122F, 0x42126E, 0x458533 and 0x46BB59, in them, once they are compared)
+		PictureGuard::Install();             // 0x4CAF30 and 0x4CB080 whole; calls 0x4292BD, 0x425B8F (the recorder writes a colour at 0x425C56, in a compared range, later)
+		SoundGuard::Install();               // 0x4D02A0 and 0x4D0680 compared whole; calls 0x4D02BA, 0x47F0B0; jumps 0x4D0359, 0x4D043A; operands 0x4D06B2, 0x4D06E2
+		FontGuard::Install();                // 0x4CCF66, past the six bytes ModelRenderer hooks; calls 0x491378 (after the recorder's 0x491373), 0x431BF1, 0x4A8F8F, 0x4A8FDC, 0x4A95A7 (UnicodeSupport's 0x4C16D4 and 0x4C1744 lie outside its compared ranges)
+		ListGuard::Install();                // 0x44B140 whole, call 0x44B46F
+		PaletteGuard::Install();             // calls 0x4264EF, 0x42A407, 0x42E175, 0x42E205, 0x42E295, 0x49812E (PictureGuard compares 0x429330 and patches none of it)
 #if GUARD_STANDING_ORDERS_ENABLE
 		GuardStandingOrders::Install();      // own bytes only: 9 bytes at 0x4063F1 in Follow_Ground (disjoint from GroundToAirGuard 0x406350/0x406618, TABugFix 0x4066AC, and companion PR #84 StaleAttackerGuard 0x406381) and 9 bytes at 0x40FD97 in VTOL_Follow (disjoint from companion PR #84 StaleAttackerGuard 0x40FD29)
 #endif
@@ -535,6 +563,14 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if TNT_GUARD_ENABLE
 		TntGuard::Shutdown();
 #endif
+		PaletteGuard::Shutdown();
+		ListGuard::Shutdown();
+		FontGuard::Shutdown();
+		SoundGuard::Shutdown();
+		PictureGuard::Shutdown();
+		ModelGuard::Shutdown();
+		SpriteGuard::Shutdown();
+		ArchiveGuard::Shutdown();
 #if TDF_GUARD_ENABLE
 		TranslationGuard::Shutdown();
 		DataGuard::Shutdown();
@@ -617,8 +653,10 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		ShareUnitSettings::Shutdown();
 		UnitIdentity::Shutdown();
-#if TDRAW_EXTENDED_WEAPON_IDS
+#if TDRAW_EXTENDED_WEAPON_IDS || EXTRA_WEAPONS_ENABLE
 		WeaponFiredExt::Shutdown();
+#endif
+#if TDRAW_EXTENDED_WEAPON_IDS
 		WeaponIdOverflow::Shutdown();
 #endif
 #if REPAIR_RATE_FIX_ENABLE
@@ -630,10 +668,15 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if ARENA_CAPACITY_FIX_ENABLE
 		ArenaCapacityFix::Shutdown();
 #endif
+#if EXTRA_WEAPONS_ENABLE
+		ExtraWeapons::Shutdown();
+#endif
+#if FAST_PATHFINDER_ENABLE
+		Pathfinder::Shutdown();
+#endif
 #if FAST_SIMULATION_ENABLE
 		TargetCandidates::Shutdown();
 		ParticleWalk::Shutdown();
-		Pathfinder::Shutdown();
 		ExactFpu::Shutdown();
 #endif
 #if COB_INTERPRETER_ENABLE

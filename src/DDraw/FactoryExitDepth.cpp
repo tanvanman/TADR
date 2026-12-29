@@ -86,13 +86,15 @@ namespace
 		int maxCompHeight = kDefaultCompositeDim;
 		if (NowCrackLimit && NowCrackLimit->NowIncreaseCompositeBuf)
 		{
-			if (static_cast<int>(NowCrackLimit->NowIncreaseCompositeBuf->CurtX) > maxCompWidth)
+			const int curtX = static_cast<int>(NowCrackLimit->NowIncreaseCompositeBuf->CurtX);
+			const int curtY = static_cast<int>(NowCrackLimit->NowIncreaseCompositeBuf->CurtY);
+			if (curtX > 0)
 			{
-				maxCompWidth = static_cast<int>(NowCrackLimit->NowIncreaseCompositeBuf->CurtX);
+				maxCompWidth = curtX;
 			}
-			if (static_cast<int>(NowCrackLimit->NowIncreaseCompositeBuf->CurtY) > maxCompHeight)
+			if (curtY > 0)
 			{
-				maxCompHeight = static_cast<int>(NowCrackLimit->NowIncreaseCompositeBuf->CurtY);
+				maxCompHeight = curtY;
 			}
 		}
 

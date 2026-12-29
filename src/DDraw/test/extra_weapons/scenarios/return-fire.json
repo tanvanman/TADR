@@ -1,0 +1,90 @@
+{
+  "format": "ta-scenario/1",
+  "description": "A tower of eight lasers told to return fire only, with an idle enemy building beside it and an enemy tower that is ordered to shoot at it, both too sturdy to die: it must fire back, with weapons 4 to 8 too, and leave the building alone. Once the enemy stops, the tower is told to stop, and none of its weapons may go on. The ZX types are made by ingame.py (README.md).",
+  "seed": 20261223,
+  "on_error": "abort",
+  "setup": {
+    "map": "Two Continents",
+    "clear_existing": true,
+    "objective": "off",
+    "switches": {
+      "shootall": true,
+      "noshake": true
+    },
+    "players": [
+      {
+        "slot": 0,
+        "controller": "human",
+        "side": "arm",
+        "color": 0,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      },
+      {
+        "slot": 1,
+        "controller": "ai",
+        "side": "core",
+        "color": 1,
+        "metal": 1000000,
+        "energy": 1000000,
+        "storage": {
+          "metal": 1000000,
+          "energy": 1000000
+        }
+      }
+    ]
+  },
+  "units": [
+    {
+      "id": "struck",
+      "type": "ZXT8S",
+      "owner": 0,
+      "pos": [
+        2340,
+        1200
+      ],
+      "fire": "return"
+    },
+    {
+      "id": "striker",
+      "type": "ZXT1",
+      "owner": 1,
+      "pos": [
+        2460,
+        1200
+      ],
+      "fire": "hold",
+      "orders": [
+        {
+          "cmd": "attack",
+          "target": "struck"
+        }
+      ]
+    },
+    {
+      "id": "idle",
+      "type": "CORFUS",
+      "owner": 1,
+      "pos": [
+        2340,
+        1330
+      ]
+    },
+    {
+      "id": "spare",
+      "type": "CORSOLAR",
+      "owner": 1,
+      "pos": [
+        4100,
+        1300
+      ]
+    }
+  ],
+  "camera": {
+    "center_on": "struck"
+  }
+}

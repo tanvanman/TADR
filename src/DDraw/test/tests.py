@@ -35,7 +35,7 @@ WINE_PREFIX = os.environ.get('MSVC_WINEPREFIX', str(pathlib.Path.home() / '.loca
 
 
 class Test:
-    """`files` are the test's own, under src/DDraw/test, the one that is started first; `watch` the sources it is for, under src/DDraw."""
+    """`files` are the test's own, under src/DDraw/test (a * matches), the one that is started first; `watch` the sources it is for, under src/DDraw."""
     def __init__(self, name, needs, seconds, what, files, watch, command):
         self.name, self.needs, self.seconds, self.what = name, needs, seconds, what
         self.files, self.watch, self.command = files.split(), watch.split(), command
@@ -50,6 +50,16 @@ class Test:
 def cpp(test, a, work):
     """A C++ test of its own: built and run (g++ with sanitizers, or MSVC)."""
     return [str(toolchain.compile(toolchain.pick('auto'), HERE / test.files[0], work / 'test', optimize=True))]
+
+
+def hpi_file(test, a, work):
+    """With zlib where g++ has it: without it, only the archives' stored blocks are tried."""
+    source = HERE / test.files[0]
+    if toolchain.pick('auto') == 'gcc':
+        flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-O2', '-g', '-fsanitize=address,undefined']
+        if subprocess.run(['g++', *flags, '-DWITH_ZLIB', str(source), '-lz', '-o', str(work / 'test')], capture_output=True).returncode == 0:
+            return [str(work / 'test')]
+    return cpp(test, a, work)
 
 
 def script(test, a, work):
@@ -166,6 +176,10 @@ TESTS = [
          GUARDS + ' TakeClaim.* VoteReject.* ChallengeResponse.*', in_game),
     Test('net-fuzz', '2 games', 90, 'A running game is given altered messages: no crash, no freeze, no damaged heap', NET,
          GUARDS + ' CobVm.* CobInterpreter.cpp WeaponFiredExt.*', in_game),
+    Test('extra-weapons', '1 game', 240, 'Units of up to sixteen weapons: aiming, targets, script threads, saved games. '
+         'With `-- --join INSTANCE` six network games too',
+         'extra_weapons/ingame.py extra_weapons/cobclone.py extra_weapons/README.md extra_weapons/scenarios/*.json',
+         'ExtraWeapons.* WeaponFiredExt.* TargetCandidates.* TerrainFireGate.* VeterancyHack.* CobInterpreter.*', in_game),
     Test('vote', '1 game', 60, 'Who counts in a vote to reject a player, and when it carries',
          'vote_quorum_test.py', 'VoteReject.*', in_game),
     Test('vote-self', 'a game by hand', 0, 'A timeout vote never rejects the local player (Windows, a two-player game you started)',
@@ -173,18 +187,38 @@ TESTS = [
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',
-         'tnt_file_test.cpp', 'TntFile.h', cpp),
+         'tnt_file_test.cpp', 'TntFile.h LeBytes.h', cpp),
     Test('tdf-parse', 'g++', 10, 'The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access',
          'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse),
     Test('tdf-parse-exe', 'MSVC, TotalA.exe', 15, "The same texts through the exe's own parser: the same trees, or both refuse",
          'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse_exe),
     Test('word-wrap', 'g++', 5, "The word wrap of briefings and message boxes, against the engine's own steps",
          'word_wrap_test.cpp', 'WordWrap.h', cpp),
+    Test('hpi-file', 'g++', 10, 'Archives (.hpi, .ufo, .ccx, .gp3): what is left of a damaged one, the engine can follow and unpack',
+         'hpi_file_test.cpp', 'HpiFile.h ArchiveGuard.* LeBytes.h EngineFiles.h', hpi_file),
+    Test('gaf-file', 'g++', 10, 'Pictures (.gaf): what the check passes, the engine can load and draw',
+         'gaf_file_test.cpp', 'GafFile.h SpriteGuard.* ByteClaims.h LeBytes.h', cpp),
+    Test('model-file', 'g++', 10, 'Models (.3do): what is left of a damaged one, the engine can load and draw',
+         'model_file_test.cpp', 'ModelFile.h ModelGuard.* ByteClaims.h LeBytes.h', cpp),
+    Test('pcx-file', 'g++', 5, 'Pictures (.pcx): read no further than the file, and a whole one as the engine reads it',
+         'pcx_file_test.cpp', 'PcxFile.h PictureGuard.* pcxread.* PCX.CPP PCX.H LeBytes.h', cpp),
+    Test('wav-file', 'g++', 5, "Sounds (.wav): the search for a sound's chunks always ends, and finds what the engine finds",
+         'wav_file_test.cpp', 'WavFile.h SoundGuard.*', cpp),
+    Test('fnt-file', 'g++', 5, 'Fonts (.fnt): every letter of a mended one can be drawn, and a whole one draws as it did',
+         'fnt_file_test.cpp', 'FntFile.h FontGuard.* LeBytes.h', cpp),
+    Test('list-file', 'g++', 5, 'Lists of unit limits (.lst): read no further than the file, and a whole one gives its limits',
+         'list_file_test.cpp', 'ListFile.h ListGuard.*', cpp),
+    Test('palette-file', 'g++', 5, 'Palettes and colour tables: never more copied than the file has',
+         'palette_file_test.cpp', 'PaletteFile.h PaletteGuard.*', cpp),
     Test('drawn-move', 'g++', 50, 'Drawn move formations: the geometry and the input, against a fake engine',
          'run_drawn_move_tests.py drawn_move_geometry_test.cpp drawn_move_input_test.py drawn_move_input_cases.h '
          'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',
          'DrawnMove*.* Widgets/VirtualKeyField.cpp dialog.cpp MegamapControl.cpp tahook.cpp config*.h',
          script),
+    Test('path-shape', 'g++', 10, 'The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and '
+         "wander no more than at the engine's, and none made straight is longer or worse", 'path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h config*.h', script),
+    Test('path-weave', '1 game', 2700, "Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive",
+         'path_weave_test.py path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h Pathfinder.* config*.h', in_game),
     Test('build-rectangle', 'g++', 5, 'The order buildings of a dragged rectangle are laid in',
          'build_rectangle_geometry_test.cpp', 'BuildRectangle*.*', cpp),
     Test('chat-font', 'Windows', 0, 'The chat font: every size, drawn as GDI draws it',
@@ -304,9 +338,10 @@ def with_table(text):
 def check():
     problems = []
     listed = {f for t in TESTS for f in t.files} | OTHER
-    there = {f.name for f in HERE.iterdir() if f.is_file()}
-    problems += [f'src/DDraw/test/{f} is not listed in tests.py' for f in sorted(there - listed)]
-    problems += [f'tests.py lists {f}, which is not in src/DDraw/test' for f in sorted(listed - there)]
+    there = {f.relative_to(HERE).as_posix() for f in HERE.rglob('*') if f.is_file() and f.parent.name != '__pycache__'}
+    problems += [f'src/DDraw/test/{f} is not listed in tests.py' for f in sorted(there)
+                 if not any(fnmatch.fnmatchcase(f, g) for g in listed)]
+    problems += [f'tests.py lists {f}, which is not in src/DDraw/test' for f in sorted(listed) if not fnmatch.filter(there, f)]
     sources = [str(f.relative_to(HERE.parent)).replace(os.sep, '/') for f in HERE.parent.rglob('*') if f.is_file()]
     problems += [f'{t.name}: no file of src/DDraw matches {w}' for t in TESTS for w in t.watch if not fnmatch.filter(sources, w)]
     # a test elsewhere in the repository belongs on the map too, by the path of its folder
