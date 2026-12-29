@@ -102,6 +102,9 @@ namespace
 	using LuaFacts::CobGet;
 	using LuaFacts::Apart;
 	using LuaFacts::StretchOf;
+	using LuaFacts::HandleOf;
+	using LuaFacts::OnMap;
+	using LuaFacts::PointOf;
 
 	// The engine's vtable of a COB object, as its runner calls it (CobInterpreter.cpp, EVERY EFFECT).
 	const int GET_PIECE_XZ = 7, GET_PIECE_Y = 8;        // 0x480811, 0x48083F
@@ -932,13 +935,9 @@ namespace
 			reinterpret_cast<OrderFirstFn>(VA_ORDER_FIRST)(unit, node);
 		return node;
 	}
-	// What the engine knows of an action; null: no such one.
-	const COBHandle* HandleOf(int action)
-	{
-		const COBHandle* begin = COBSciptHandler_Begin ? *COBSciptHandler_Begin : NULL;
-		const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
-		return begin && action >= 0 && action < end - begin ? begin + action : NULL;
-	}
+	// A patrol that begins and finds this mark on none of its unit's orders adds a point where the unit
+	// is (0x43A020), and then marks itself.
+	const unsigned kOwnPoints = 0x8000;
 	const char* OrderName(int action)
 	{
 		const COBHandle* handle = action > 0 ? HandleOf(action) : NULL;
@@ -1194,9 +1193,7 @@ namespace
 			return Why(why, "the game did not put the %.31s on the piece", made->UnitName), 0;
 		}
 		frame->UnitSelected = (frame->UnitSelected & ~(unsigned)UnitStanding_State) | (unit->UnitSelected & UnitStanding_State);    // as a plant's unit gets them (0x40294D..0x40298C)
-		int getBuilt = 0;
-		reinterpret_cast<ActionNamedFn>(VA_ACTION_NAMED)(&getBuilt, kGetBuilt);
-		if (getBuilt)
+		if (const int getBuilt = ActionNamed(kGetBuilt))
 			reinterpret_cast<AppendOrderFn>(VA_APPEND_ORDER)(getBuilt, 1, frame, unit, NULL, 0, 0);
 		Unit::Job& j = u->jobs[u->jobCount++];
 		j.id = (uint16_t)frame->UnitInGameIndex;
@@ -1268,9 +1265,7 @@ namespace
 			return 0;
 		else
 		{
-			at[0] = (int)(t.points[i][0] * 65536.0);
-			at[2] = (int)(t.points[i][1] * 65536.0);
-			at[1] = std::max((int)GetPosHeight(reinterpret_cast<Position_Dword*>(at)), 0) << 16;
+			PointOf(t.points[i], at);
 		}
 		if (point)
 			memcpy(point, at, sizeof at);
@@ -1311,12 +1306,6 @@ namespace
 		return 1;
 	}
 
-	bool OnMap(double x, double z)          // map pixels
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		return x >= 0 && z >= 0 && x < ta->FeatureMapSizeX * 16.0 && z < ta->FeatureMapSizeY * 16.0;
-	}
-
 	const int MOVE_TASK = UG_MOVE_TAKEOFF + 1;      // beside UG_MOVE_*: the unit's own task
 
 	// What the script asked of the unit's orders is done at the end of the unit's tick, outside the
@@ -1350,7 +1339,7 @@ namespace
 		switch (what)
 		{
 		case UG_MOVE_GOTO:
-			if (!OnMap(xz[0], xz[1]))
+			if (!OnMap(xz))
 				return Why(why, "the point is not on the map"), 0;
 			self->goTo[0] = (int)(xz[0] * 65536.0);
 			self->goTo[1] = *reinterpret_cast<const int*>(&unit->ZPos__);
@@ -1399,7 +1388,7 @@ namespace
 		if (!(def->UnitTypeMask_0 & UNITINFOMASK_0::canmove) && t->what != UG_TASK_ATTACK && t->what != UG_TASK_STRIKE)
 			return Why(why, "%.31s does not move", def->UnitName), 0;
 		for (int i = 0; i < t->count; i++)
-			if (!OnMap(t->points[i][0], t->points[i][1]))
+			if (!OnMap(t->points[i]))
 				return Why(why, "the point is not on the map"), 0;
 		if (t->what == UG_TASK_ATTACK || t->what == UG_TASK_GUARD)
 		{
@@ -1409,8 +1398,7 @@ namespace
 				return Why(why, "the unit is gone, or out of sight"), 0;
 			if (target == unit)
 				return Why(why, "a unit neither attacks nor guards itself"), 0;
-			const bool enemy = target->cOwnerID != unit->cOwnerID && target->cOwnerID < 10
-				&& !owner->AllyFlagAry[(BYTE)(*TAmainStruct_PtrPtr)->Players[target->cOwnerID].PlayerAryIndex];
+			const bool enemy = LuaFacts::OwnerBit(unit->cOwnerID, target->cOwnerID) == LC_OWNER_ENEMY;
 			if (enemy != (t->what == UG_TASK_ATTACK))
 				return Why(why, enemy ? "it is an enemy" : "it is no enemy"), 0;
 		}
@@ -1476,8 +1464,8 @@ namespace
 		u->went = NULL;
 	}
 
-	// The same for the script's own patrol, and for no order of the player's. The engine moves a patrol's
-	// orders round the list as they are done (0x4033C4..0x4033D6), so they are known by their points.
+	// The same for the script's own patrol, and for no order of the player's: known by their points,
+	// which a saved game and a change of form (GiveOrders) keep.
 	void EndPatrol(Unit* u, UnitStruct* unit)
 	{
 		int n = 0;
@@ -1626,6 +1614,7 @@ namespace
 					if (u->task.count == 1)     // between it and where the unit is now, as the player's own
 						give(from);
 				}
+			LuaUnits::OwnPoints(unit);
 			break;
 		}
 		case UG_MOVE_HALT:
@@ -2171,6 +2160,7 @@ namespace
 	{
 		UnitOrdersStruct* node;
 		bool attacks, went;
+		unsigned patrols;                       // kOwnPoints, where the order has it
 		int action, param[3], at[3], moves;     // moves: its row in kMoveOrders, -1 for none
 		short leash[4];
 		uint16_t target;
@@ -2191,6 +2181,7 @@ namespace
 					if (name && !_stricmp(name, OrderName(k.action)))
 						k.moves = i;
 			k.went = node == went;
+			k.patrols = strstr(OrderName(k.action), "Patrol") ? node->Order_State & kOwnPoints : 0;
 			memcpy(k.at, &node->Pos, sizeof k.at);
 			k.param[0] = (int)node->BuildUnitID;
 			k.param[1] = node->BuildCount;
@@ -2249,6 +2240,7 @@ namespace
 				if (!node)
 					continue;
 				memcpy(&node->LeashOriginX, k.leash, sizeof k.leash);
+				node->Order_State |= k.patrols;
 			}
 			reinterpret_cast<OrderFirstFn>(VA_ORDER_FIRST)(unit, node);
 			if (k.went)
@@ -2734,7 +2726,7 @@ namespace
 		void*& scratch = *reinterpret_cast<void**>(draw + 0x10);
 		reinterpret_cast<GrowFn>(0x004589C0u)(draw, composite, model);
 		const int* at = reinterpret_cast<const int*>(&unit->XPos__);
-		for (UnitStruct* c = unit->FirstTransportedUnit_p; c; c = c->pNextUnitInSortBucket)
+		for (UnitStruct* c = NextCarried(unit, NULL); c; c = NextCarried(unit, c))
 		{
 			if (!shown(c))
 				continue;
@@ -3549,6 +3541,18 @@ int LuaUnits::SetDown(UnitStruct* unit, int other, const double* xz, char* why)
 	return u ? ::SetDown(u, other, xz, why) : 0;
 }
 void LuaUnits::Spray(UnitStruct* unit, const UnitStruct* on) { ::Spray(unit, on); }
+void LuaUnits::OwnPoints(UnitStruct* unit)
+{
+	if (unit->UnitOrders)
+		unit->UnitOrders->Order_State |= kOwnPoints;
+}
+bool LuaUnits::PointsHold(const UgTask& t)
+{
+	bool on = t.what == UG_TASK_GOTO || t.what == UG_TASK_STRIKE ? t.count == 1 : t.count >= (t.what == UG_TASK_PATROL) && t.count <= UG_PATROL;
+	for (int i = 0; on && i < t.count; i++)
+		on = OnMap(t.points[i]);
+	return on;
+}
 int LuaUnits::Step(const UnitStruct* unit, int axis)
 {
 	const Unit* u = LuaOf(unit);
@@ -3783,10 +3787,7 @@ namespace
 	{
 		if (t.what == UG_TASK_ATTACK || t.what == UG_TASK_GUARD)
 			return t.target > 0 && t.target < UG_UNIT_IDS;      // gone by now: Ask gives no order
-		bool on = (t.what == UG_TASK_STRIKE && t.count == 1) || (t.what == UG_TASK_PATROL && t.count > 0 && t.count <= UG_PATROL);
-		for (int i = 0; on && i < t.count; i++)
-			on = OnMap(t.points[i][0], t.points[i][1]);
-		return on;
+		return (t.what == UG_TASK_STRIKE || t.what == UG_TASK_PATROL) && LuaUnits::PointsHold(t);
 	}
 
 	void RestoreMoves(Unit* u, UnitStruct* unit, const unsigned char* bytes, size_t size)
@@ -3798,7 +3799,8 @@ namespace
 		WentAtPlace(u, unit, m.went);       // the engine has made its orders again by now, before its script (0x487600)
 		u->patrols = m.patrols > 0 && m.patrols <= UG_PATROL + 1 ? m.patrols : 0;
 		memcpy(u->patrol, m.patrol, sizeof m.patrol[0] * u->patrols);
-		if (m.moving > 0 && m.moving <= MOVE_TASK + 1 && (m.moving != UG_MOVE_GOTO + 1 || OnMap(m.goTo[0] / 65536.0, m.goTo[2] / 65536.0))
+		const double goTo[2] = { m.goTo[0] / 65536.0, m.goTo[2] / 65536.0 };
+		if (m.moving > 0 && m.moving <= MOVE_TASK + 1 && (m.moving != UG_MOVE_GOTO + 1 || OnMap(goTo))
 			&& (m.moving != MOVE_TASK + 1 || TaskHolds(m.task)))
 		{
 			u->moving = m.moving;

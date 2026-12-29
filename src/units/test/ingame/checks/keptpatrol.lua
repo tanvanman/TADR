@@ -17,7 +17,7 @@ function script:Create()
 	self:Sleep(0.1)
 	if self.wasLoaded then return end           -- the game from the save: Loaded makes the checks
 	local x, z = self.x, self.z
-	check.eq("a patrol", self:Patrol({ { x, z + 60 }, { x, z } }), true)
+	check.eq("a patrol", self:Patrol({ { x, z + 60 }, { x + 60, z + 60 } }), true)
 	self:Sleep(1)
 	check.ok("it is on it", patrolling(self))
 	check.done()
