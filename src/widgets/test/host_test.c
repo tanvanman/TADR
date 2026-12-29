@@ -221,7 +221,7 @@ static int WG WeaponTarget(int id, int slot, int *other, double xyz[3])
 }
 static int WG WeaponReload(int id, int slot, int *stock) { NotMine("a reload", id); *stock = slot == 1 ? -1 : 0; return 15; }
 static int WG Queue(int id, WgQueued *q, int max) { NotMine("the queue", id); strcpy(q->name, "armpw"); q->count = 5; return 1; }
-static int WG Shared(const char *name, WgUnitValue *v) { v->is = WG_VALUE_TRUE; return !strcmp(name, "alarm"); }
+static int WG Shared(const char *name, WgUnitValue *v) { v->is = LC_VALUE_TRUE; return !strcmp(name, "alarm"); }
 static int WG WeaponInfo(const char *name, LcWeaponInfo *w)
 {
 	if (_stricmp(name, "LIGHTLASER")) return 0;
@@ -358,7 +358,7 @@ static int s_kept;
 static int WG HasOrders(void) { return 1; }
 static int WG Menu(int id, WgUnitValue *out, int max)
 {
-	static const WgUnitValue values[] = { { "rebuild", WG_VALUE_TRUE }, { "away", WG_VALUE_FALSE }, { "aa", WG_VALUE_NUMBER, 12.5 }, { "flames", WG_VALUE_TEXT, 0, "shapes" } };
+	static const WgUnitValue values[] = { { "rebuild", LC_VALUE_TRUE }, { "away", LC_VALUE_FALSE }, { "aa", LC_VALUE_NUMBER, 12.5 }, { "flames", LC_VALUE_TEXT, 0, "shapes" } };
 	int i;
 	NotMine("the menu", id);
 	if (id != 7) return 0;

@@ -1,9 +1,7 @@
 #include "config.h"
 #include "DisplayBackend/FrontendWinApi.h"
 #include "EconomyPanels.h"
-#if LUA_ENABLE
 #include "FloatingHud.h"
-#endif
 #include "iddrawsurface.h"
 #include "dialog.h"
 #include "font.h"
@@ -172,7 +170,6 @@ void EconomyPanels::RecordEconomyPacket(const PlayerStruct* player,
     ++s_packetSeq;
 }
 
-#if LUA_ENABLE
 // What the player's packets have told so far, or null. One left over from another player or game is forgotten.
 const EconomyPanels::RateSample* EconomyPanels::PacketSample(const PlayerStruct& player, int slot)
 {
@@ -199,6 +196,7 @@ bool EconomyPanels::Fresh(const RateSample& sample)
         (*TAmainStruct_PtrPtr)->GameTime - sample.seenGameTime <= std::max(300, sample.seenInterval * 4);
 }
 
+#if LUA_ENABLE
 bool EconomyPanels::PacketRates(const PlayerStruct& player, int slot, double (&made)[2], double (&spent)[2])
 {
     const RateSample* pkt = slot >= 0 && slot < 10 ? PacketSample(player, slot) : nullptr;
@@ -288,33 +286,12 @@ void EconomyPanels::Sample()
         // replay playback cannot inflate rates against the viewer's GameTime.
         double counters[] = { ResourceValue(res.fTotalMetalProduced), ResourceValue(res.fTotalEnergyProduced),
             ResourceValue(res.fTotalMetalConsumed), ResourceValue(res.fTotalEnergyConsumed) };
-#if LUA_ENABLE
         if (const RateSample* pkt = PacketSample(player, slot))
         {
             entry.haveRates = Fresh(*pkt);
             entry.made[0] = pkt->rates[0]; entry.made[1] = pkt->rates[1];
             entry.spent[0] = pkt->rates[2]; entry.spent[1] = pkt->rates[3];
         }
-#else
-        const bool countersFinite = std::isfinite(res.fTotalMetalProduced) &&
-            std::isfinite(res.fTotalEnergyProduced) &&
-            std::isfinite(res.fTotalMetalConsumed) &&
-            std::isfinite(res.fTotalEnergyConsumed);
-        auto& pkt = s_packetRates[slot];
-        bool pktValid = pkt.seeded && pkt.dpid == player.DirectPlayID &&
-            strncmp(pkt.name, entry.name, sizeof(pkt.name)) == 0 &&
-            ta->GameTime >= pkt.seenGameTime;
-        if (countersFinite)
-            for (int i = 0; i < 4; ++i) pktValid = pktValid && counters[i] >= pkt.counters[i];
-        if (!pktValid && pkt.seeded) pkt = {};
-        if (pktValid)
-        {
-            entry.haveRates = pkt.ready &&
-                ta->GameTime - pkt.seenGameTime <= std::max(300, pkt.seenInterval * 4);
-            entry.made[0] = pkt.rates[0]; entry.made[1] = pkt.rates[1];
-            entry.spent[0] = pkt.rates[2]; entry.spent[1] = pkt.rates[3];
-        }
-#endif
         else
         {
             const bool useRemoteTick =
@@ -359,15 +336,7 @@ void EconomyPanels::Sample()
                     sample.ready = true;
                 }
             }
-#if LUA_ENABLE
             entry.haveRates = Fresh(sample);
-#else
-            // A long gap is unknown, rather than measured zero. Allow at least ten
-            // simulation seconds, or four observed update intervals, and retain
-            // rates while paused. The next real update uses the complete interval.
-            entry.haveRates = sample.ready &&
-                ta->GameTime - sample.seenGameTime <= std::max(300, sample.seenInterval * 4);
-#endif
             entry.made[0] = sample.rates[0]; entry.made[1] = sample.rates[1];
             entry.spent[0] = sample.rates[2]; entry.spent[1] = sample.rates[3];
         }
@@ -397,11 +366,9 @@ void EconomyPanels::Layout()
     SelectFont();
     auto dialog = static_cast<Dialog*>(LocalShare->Dialog);
     RECT bounds = (*TAmainStruct_PtrPtr)->GameSreen_Rect;
-#if LUA_ENABLE
     // With the floating layout the map goes on under the top and bottom bars.
     bounds.top += FloatingHud::TextInsetTop();
     bounds.bottom -= FloatingHud::TextInsetBottom();
-#endif
     int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
     bool replay = ReplaySession() != 0;
     m_totalsMask = dialog ? (dialog->GetReplayTotalsMask() & 7) : 7;

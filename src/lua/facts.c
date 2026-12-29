@@ -72,14 +72,6 @@ static int PushPlayerField(lua_State *L, const LcPlayer *p, int f)
 	}
 }
 
-void LC LcPushPlayer(lua_State *L, const LcPlayer *p)
-{
-	int f;
-	lua_createtable(L, 0, P_COUNT);
-	for (f = 0; f < P_COUNT; f++)
-		if (PushPlayerField(L, p, f)) lua_setfield(L, -2, PLAYER_FIELDS[f]);
-}
-
 int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field)
 {
 	int f;
@@ -88,7 +80,7 @@ int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field)
 	return 0;
 }
 
-/* A unit's fields: each is there under the rule the table has it by. */
+/* A unit's fields: each is there only where the game shows it. */
 enum { F_ID, F_NAME, F_TITLE, F_MINE, F_HEALTH, F_MAXHEALTH, F_PROGRESS, F_KILLS, F_METALMAKE, F_METALUSE, F_ENERGYMAKE, F_ENERGYUSE,
        F_BUILDING, F_BUILDPROGRESS, F_COUNT };
 static const char *const UNIT_FIELDS[F_COUNT] = { "id", "name", "title", "mine", "health", "maxHealth", "progress", "kills",
@@ -341,6 +333,53 @@ int LC LcUnitInfoCall(lua_State *L, const LcFacts *g)
 	if (!s_facts->unitInfo(lua_tostring(L, 1), &t) || (filtered && !Fits(L, 2, &t, 0))) return 0;
 	PushInfo(L, &t);
 	return 1;
+}
+
+const int LC_STATES[LC_STATE_COUNT] = { 1, 20, 6, 5, 18, 19, 3, 2 };
+
+void LC LcPushLayer(lua_State *L, int layer)
+{
+	lua_pushstring(L, layer == LC_LAYER_AIR ? "air" : layer == LC_LAYER_CARRIED ? "carried" : "ground");
+}
+
+void LC LcPushOrder(lua_State *L, const LcOrder *o)
+{
+	lua_createtable(L, 0, 5);
+	lua_pushlstring(L, o->kind, strnlen(o->kind, sizeof o->kind));
+	lua_setfield(L, -2, "kind");
+	if (o->x == 0 && o->y == 0 && o->z == 0) return;
+	Number(L, "x", o->x);
+	Number(L, "y", o->y);
+	Number(L, "z", o->z);
+}
+
+int LC LcPushState(lua_State *L, int state, int v)
+{
+	static const char *const MOVES[] = { "hold", "maneuver", "roam" }, *const FIRES[] = { "hold", "return", "atwill" };
+	if (state != LC_STATE_FIRE && state != LC_STATE_MOVE) { lua_pushboolean(L, v != 0); return 1; }
+	if (v < 0 || v > 2) return 0;
+	lua_pushstring(L, state == LC_STATE_FIRE ? FIRES[v] : MOVES[v]);
+	return 1;
+}
+
+void LC LcPushQueue(lua_State *L, const LcQueued *q, int count)
+{
+	int i;
+	lua_createtable(L, count, 0);
+	for (i = 0; i < count; i++)
+	{
+		lua_createtable(L, 0, 2);
+		Name(L, "name", q[i].name);
+		Number(L, "count", q[i].count);
+		lua_rawseti(L, -2, i + 1);
+	}
+}
+
+void LC LcPushValue(lua_State *L, const LcValue *v)
+{
+	if (v->is == LC_VALUE_NUMBER) lua_pushnumber(L, v->number);
+	else if (v->is == LC_VALUE_TEXT) lua_pushstring(L, v->text);
+	else lua_pushboolean(L, v->is == LC_VALUE_TRUE);
 }
 
 void LC LcPushUnitInfo(lua_State *L, const LcFacts *g, LcUnitInfo *t)

@@ -995,14 +995,6 @@ static int Me(void)
 	return 0;
 }
 
-static int PushValue(lua_State *L, const WgUnitValue *v)
-{
-	if (v->is == WG_VALUE_NUMBER) lua_pushnumber(L, v->number);
-	else if (v->is == WG_VALUE_TEXT) lua_pushstring(L, v->text);
-	else lua_pushboolean(L, v->is == WG_VALUE_TRUE);
-	return 1;
-}
-
 /* player.shared.NAME: the value the player's units have under the name (self:SetShared) */
 static int SharedIndex(lua_State *L)
 {
@@ -1011,7 +1003,9 @@ static int SharedIndex(lua_State *L)
 	const char *name = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &n) : NULL;
 	if (!name || !n || n >= sizeof v.name || memchr(name, 0, n)) return 0;
 	memset(&v, 0, sizeof v);
-	return IdOf(L, 1) == Me() && G->shared(name, &v) ? PushValue(L, &v) : 0;
+	if (IdOf(L, 1) != Me() || !G->shared(name, &v)) return 0;
+	LcPushValue(L, &v);
+	return 1;
 }
 
 static int PlayerIndex(lua_State *L)
@@ -1119,8 +1113,6 @@ static double LongestReload(int id)
 
 static int PushUnitField(lua_State *L, int id, const LcUnit *u, int f)
 {
-	static const char *const LAYERS[] = { "ground", "air", "carried" };
-	static const char *const MOVES[] = { "hold", "maneuver", "roam" }, *const FIRES[] = { "hold", "return", "atwill" };
 	int i, n, v = 0;
 	if (f >= FIELD_ON && !u->mine) return 0;
 	switch (f)
@@ -1138,8 +1130,7 @@ static int PushUnitField(lua_State *L, int id, const LcUnit *u, int f)
 		return 1;
 	}
 	case FIELD_LAYER:
-		v = G->layer(id);
-		lua_pushstring(L, LAYERS[v == LC_LAYER_AIR ? 1 : v == LC_LAYER_CARRIED ? 2 : 0]);
+		LcPushLayer(L, G->layer(id));
 		return 1;
 	case FIELD_HOST:
 		if (!(v = G->hostOf(id))) return 0;
@@ -1155,26 +1146,14 @@ static int PushUnitField(lua_State *L, int id, const LcUnit *u, int f)
 		return 1;
 	}
 	case FIELD_ON: case FIELD_ARMORED: case FIELD_BUSY: case FIELD_BUILDSTANCE: case FIELD_YARDOPEN: case FIELD_BUGGEROFF: case FIELD_FIRESTATE: case FIELD_MOVESTATE:
-	{
-		static const int GETS[] = { 1, 20, 6, 5, 18, 19, 3, 2 };   /* COB's numbers for them, FIELD_ON on */
-		if (!G->get(id, GETS[f - FIELD_ON], &v)) return 0;
-		if (f != FIELD_FIRESTATE && f != FIELD_MOVESTATE) { lua_pushboolean(L, v != 0); return 1; }
-		if (v < 0 || v > 2) return 0;
-		lua_pushstring(L, f == FIELD_FIRESTATE ? FIRES[v] : MOVES[v]);
-		return 1;
-	}
+		return G->get(id, LC_STATES[f - FIELD_ON], &v) ? LcPushState(L, f - FIELD_ON, v) : 0;
 	case FIELD_ORDER:
 	{
 		LcOrder o;
 		memset(&o, 0, sizeof o);
 		if (!G->order(id, &o)) return 0;
-		o.kind[sizeof o.kind - 1] = 0;
-		lua_createtable(L, 0, 5);
-		Text(L, "kind", o.kind);
+		LcPushOrder(L, &o);
 		if (o.unit) { PushUnit(L, o.unit); lua_setfield(L, -2, "unit"); }
-		Number(L, "x", o.x);
-		Number(L, "y", o.y);
-		Number(L, "z", o.z);
 		return 1;
 	}
 	case FIELD_WEAPONS:
@@ -1190,15 +1169,7 @@ static int PushUnitField(lua_State *L, int id, const LcUnit *u, int f)
 	case FIELD_QUEUE:
 	{
 		static WgQueued q[WG_QUEUE];
-		n = G->queue(id, q, WG_QUEUE);
-		lua_createtable(L, n, 0);
-		for (i = 0; i < n; i++)
-		{
-			lua_createtable(L, 0, 2);
-			Name(L, "name", q[i].name);
-			Number(L, "count", q[i].count);
-			lua_rawseti(L, -2, i + 1);
-		}
+		LcPushQueue(L, q, G->queue(id, q, WG_QUEUE));
 		return 1;
 	}
 	case FIELD_MENU:                            /* nothing for a unit without one */
@@ -1207,7 +1178,7 @@ static int PushUnitField(lua_State *L, int id, const LcUnit *u, int f)
 		n = G->menu(id, values, WG_UNIT_MENU);
 		if (n <= 0) return 0;
 		lua_createtable(L, 0, n);
-		for (i = 0; i < n; i++) { PushValue(L, &values[i]); lua_setfield(L, -2, values[i].name); }
+		for (i = 0; i < n; i++) { LcPushValue(L, &values[i]); lua_setfield(L, -2, values[i].name); }
 		return 1;
 	}
 	default:
@@ -1525,10 +1496,10 @@ static int T_Send(lua_State *L)
 	luaL_argcheck(L, type == LUA_TBOOLEAN || type == LUA_TNUMBER || type == LUA_TSTRING, 4, "true, false, a number or a text is expected");
 	memset(&v, 0, sizeof v);
 	Copy(v.name, sizeof v.name, name);
-	if (type == LUA_TBOOLEAN) v.is = lua_toboolean(L, 4) ? WG_VALUE_TRUE : WG_VALUE_FALSE;
+	if (type == LUA_TBOOLEAN) v.is = lua_toboolean(L, 4) ? LC_VALUE_TRUE : LC_VALUE_FALSE;
 	else if (type == LUA_TNUMBER)
 	{
-		v.is = WG_VALUE_NUMBER;
+		v.is = LC_VALUE_NUMBER;
 		v.number = lua_tonumber(L, 4);
 		luaL_argcheck(L, v.number > -1e15 && v.number < 1e15, 4, "a number is expected");
 	}
@@ -1536,7 +1507,7 @@ static int T_Send(lua_State *L)
 	{
 		const char *text = lua_tolstring(L, 4, &n);
 		luaL_argcheck(L, n < sizeof v.text && !memchr(text, 0, n), 4, "a text of up to 32 bytes is expected");
-		v.is = WG_VALUE_TEXT;
+		v.is = LC_VALUE_TEXT;
 		Copy(v.text, sizeof v.text, text);
 	}
 	if (!s_mayMenu) return luaL_error(L, "a widget can send to a unit once for one key or click of the player, inside KeyDown, MouseDown or MouseUp");

@@ -30,7 +30,7 @@ typedef LcFilter UgFilter;
 /* A unit under construction on a piece of another: its number, the piece (-1: none it can tell),
    and the part still to build, 1 down to 0. A type the player queued, and how many. */
 typedef struct UgJob { int id, piece; double left; } UgJob;
-typedef struct UgQueued { char name[32]; int count; } UgQueued;
+typedef LcQueued UgQueued;
 enum { UG_JOB_SPEED, UG_JOB_PAUSE };
 enum { UG_FOLDERS = 4 };                                        /* how deep under scripts/ a file that is included can lie: the game's unit check looks no deeper */
 /* What a mothership tells a drone of hers, or a script its own unit: a point is map pixels, x and z.
@@ -308,8 +308,7 @@ void UG UgHostDrone(UgUnit *u, int what, int drone, int piece, const char *name)
    the order they were first set, and what the player did there, which script:Message is told, from the player.
    MenuValue: the i-th from 0; 0: past the last. */
 enum { UG_MENU = 64, UG_MENU_TEXT = 32 };
-enum { UG_MENU_FALSE, UG_MENU_TRUE, UG_MENU_NUMBER, UG_MENU_WORD };
-typedef struct UgMenuValue { char name[UG_MENU_TEXT]; int is; double number; char text[UG_MENU_TEXT + 1]; } UgMenuValue;
+typedef LcValue UgMenuValue;
 int UG UgHostMenuValue(const UgUnit *u, int i, UgMenuValue *out);
 /* What the unit `id` is to the one it is on or belongs to ("drone"), and the name of the hardpoint it
    is on; NULL: nothing. own: it is of the player that asks. */

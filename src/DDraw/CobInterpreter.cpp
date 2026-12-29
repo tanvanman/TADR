@@ -393,16 +393,6 @@ namespace
 		return ((uint32_t)id & 0xFFFFu) < ta->UnitArraySlots ? id : 0;
 	}
 
-	// YARD_OPEN is not set on a unit whose type has no yard map: the engine's refusal 0x47D970 reads
-	// the map through the type's pointer without a test (0x47DA47..0x47DA51), and a null one is a
-	// crash. A unit that is going has no unit any more, and nothing to open.
-	const int32_t SET_YARD_OPEN = 18;                   // 0x480BA8
-	bool HasYard(const void* cob)
-	{
-		const UnitStruct* unit = CobInterpreter::UnitOf(cob);
-		return unit && unit->UnitType && unit->UnitType->YardMap;
-	}
-
 	class GameHost : public Host
 	{
 	public:
@@ -426,8 +416,6 @@ namespace
 		{
 			if (slot == VT_ATTACH || slot == VT_DROP)
 				a = UnitId(a);
-			if (slot == VT_SET && a == SET_YARD_OPEN && !HasYard(m_cob))
-				return;
 			if (slot == VT_EMIT_SFX || slot == VT_EXPLODE)
 				SCRIPT_TRACE(Line(static_cast<unsigned char*>(m_cob), "%c %d %d", slot == VT_EMIT_SFX ? 'E' : 'X', a, b));
 			else if (slot == VT_SET)
@@ -1398,9 +1386,9 @@ namespace
 	};
 
 #if LUA_ENABLE
-	// A Lua unit's own table in the saved game. The engine's load takes a unit's Script%i section at the
-	// one size its .cob gives and no other (0x4B2072..0x4B207F), so the table is a section of its own
-	// beside it: LuaSelf and the unit's number, which a load keeps (0x487080 makes each unit of a save
+	// A Lua unit in the saved game: its own table, and more (LuaUnits::Part). The engine's load takes a unit's Script%i section at the
+	// one size its .cob gives and no other (0x4B2072..0x4B207F), so each part is a section of its own
+	// beside it: LuaSelf, say, and the unit's number, which a load keeps (0x487080 makes each unit of a save
 	// at its saved number, and the sections of its orders are found by it: u%04xm%04x, 0x487553). The
 	// engine asks for every section by its name, so a build without Lua units never meets this one.
 	SavedGameAccount* AccountOf(SavedGameReader* file)
@@ -1409,7 +1397,7 @@ namespace
 		return bank && bank->Accounts && bank->OpenAccount >= 0 ? &bank->Accounts[bank->OpenAccount] : nullptr;
 	}
 
-	// LuaSelf: a unit's own table. LuaShar: what its player's units share, beside one unit of the player.
+	// LuaShar: what a player's units share, beside one unit of the player.
 	bool SectionName(const unsigned char* cob, const char* what, char (&name)[16])
 	{
 		const UnitStruct* unit = CobInterpreter::UnitOf(cob);
@@ -1440,8 +1428,11 @@ namespace
 		size_t size = 0;
 		if (LuaUnits::Unit* lua = TailOf(cob)->lua)
 		{
-			const void* bytes = LuaUnits::Keep(lua, &size);
-			KeepSection(cob, file, "LuaSelf", bytes, size);
+			for (int part = 0; part < LuaUnits::PARTS; part++)
+			{
+				const void* bytes = LuaUnits::Keep(lua, (LuaUnits::Part)part, &size);
+				KeepSection(cob, file, LuaUnits::PartName((LuaUnits::Part)part), bytes, size);
+			}
 		}
 		const void* shared = LuaUnits::KeepShared(CobInterpreter::UnitOf(cob), &size);
 		KeepSection(cob, file, "LuaShar", shared, size);
@@ -1464,8 +1455,11 @@ namespace
 			LuaUnits::RestoreShared(CobInterpreter::UnitOf(cob), shared->Data, (size_t)shared->Size);
 		if (LuaUnits::Unit* lua = TailOf(cob)->lua)
 		{
-			const SavedGameSection* kept = KeptSection(cob, file, "LuaSelf");
-			LuaUnits::Restore(lua, kept ? kept->Data : nullptr, kept ? (size_t)kept->Size : 0);
+			for (int part = 0; part < LuaUnits::PARTS; part++)
+			{
+				const SavedGameSection* kept = KeptSection(cob, file, LuaUnits::PartName((LuaUnits::Part)part));
+				LuaUnits::Restore(lua, (LuaUnits::Part)part, kept ? kept->Data : nullptr, kept ? (size_t)kept->Size : 0);
+			}
 		}
 	}
 #endif

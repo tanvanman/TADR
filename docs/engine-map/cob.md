@@ -2077,8 +2077,8 @@ follows, each of which was first a difference in a trace and then read in the ex
   DISASSEMBLED the same day]`. SET's case 3 calls `0x47DAC0(unit, value)` on every call, which
   calls the refusal `0x47D970` first (`0x47DACC`); that loads `[def+0x14E]`, the type's yard map,
   and reads a byte a footprint cell from it with no test of the pointer
-  (`0x47DA41..0x47DA51`). A `.cob` can do the same. TADR's interpreter does not pass the SET on for
-  such a type, from a `.cob` or a Lua script (`CobInterpreter.cpp`, `HasYard`).
+  (`0x47DA41..0x47DA51`). A `.cob` can do the same, in TADR too. A Lua script
+  cannot: its SET is not passed on for such a type (`LuaUnits.cpp`, `Set`).
 - **Two units never share a heading, so a script that reads its own does not repeat**: the stock
   hover transport turns its boom by `get XZ_ATAN`, which subtracts `unit+0x66` (the table above),
   and two of them on the same `.cob`, placed alike and given the same order in one pause, ended

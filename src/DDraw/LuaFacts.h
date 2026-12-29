@@ -37,6 +37,9 @@ namespace LuaFacts
 	void Place(const UnitStruct* unit, double xyz[3], double* heading, double velocity[3]);     // heading, velocity: may be null
 	int LayerOf(const UnitStruct* unit);
 	int AboutOf(const UnitStruct* unit);        // the unit its order is about, 0 for none
+	// The first unit it carries, or the next one after `c`: a list from the carrier's +0x8A through each
+	// one's +0x8E. Null at its end, and where it leaves the units or the carrier.
+	UnitStruct* NextCarried(const UnitStruct* carrier, const UnitStruct* c);
 	int OrderOf(const UnitStruct* unit, LcOrder* out);
 	int CobGet(const UnitStruct* unit, int id, int* value);     // COB's GET; 0: it has no script, or this build runs none in Lua
 	double Apart(const UnitStruct* a, const UnitStruct* b);     // on the map, in map pixels, squared
@@ -74,6 +77,7 @@ namespace LuaFacts
 	// game has the same, once the engine's checks have passed. The engine's own block, freed as a
 	// file it read is (0x4D85A0); null when no archive has the file.
 	void* ReadArchived(const char* path, unsigned* size);
+	bool InArchives(const char* path);
 	// Every file the archives hold in a folder of the game (scripts) and in the folders in it, down
 	// to `deep` of them, by its path (scripts\common\smoke.lua) and how many folders deep it lies. A
 	// path two archives have is told twice; one of 160 characters or more is not told.

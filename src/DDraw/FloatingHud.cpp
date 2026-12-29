@@ -1106,13 +1106,26 @@ bool FloatingHud::Message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM* lParam)
 
 #else
 
-// What PipeDriving.cpp (TADR_DEBUG_PIPE) asks in every build: the classic layout, where TA's frame
-// is the screen.
+#include "tamem.h"
+#include "tafunctions.h"
+#include "DisplayBackend/FrontendWinApi.h"
+
+// What is asked in every build: the classic layout, where TA's frame is the screen.
 bool FloatingHud::Active() { return false; }
+bool FloatingHud::CanFloat() { return false; }
 bool FloatingHud::OwnsPointer() { return false; }
+bool FloatingHud::FramePointer(POINT* p) { return DisplayFrontend::GetCursorPos(p) != FALSE; }
 int FloatingHud::DisplayWidth() { return 0; }
 int FloatingHud::DisplayHeight() { return 0; }
 bool FloatingHud::FrameToScreen(POINT*) { return true; }
 CameraBounds::Margins FloatingHud::CameraMargins() { return CameraBounds::Margins(); }
+int FloatingHud::TextInsetLeft(int, int) { return 0; }
+int FloatingHud::TextInsetTop() { return 0; }
+int FloatingHud::TextInsetBottom() { return 0; }
+RECT FloatingHud::VisibleFrame()
+{
+	const RECT whole = { 0, 0, (*TAProgramStruct_PtrPtr)->ScreenWidth, (*TAProgramStruct_PtrPtr)->ScreenHeight };
+	return whole;
+}
 
 #endif

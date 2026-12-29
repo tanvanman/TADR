@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "AlliedProjectileCollision.h"
+#include "LuaFacts.h"
 #include "LuaUnits.h"
 #include "StockCode.h"
 #include "hook/hook.h"
@@ -17,6 +18,8 @@
 
 namespace
 {
+	using LuaFacts::UnitAt;
+	using LuaFacts::NextCarried;
 	const int UNIT_IDS = 65536;
 
 	//   0x49BD88  the projectile tick's call of the collision test 0x49B090(weapon, projectile).
@@ -50,13 +53,6 @@ namespace
 	uint16_t s_hosts[UNIT_IDS];         // the units with something on a hardpoint
 	int s_hostCount;
 	uint16_t s_hostAt[UNIT_IDS];        // a unit's number -> its place in the list, from 1
-
-	UnitStruct* UnitAt(int id)
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		UnitStruct* unit = ta && ta->BeginUnitsArray_p && id > 0 && (unsigned)id < ta->UnitArraySlots ? &ta->BeginUnitsArray_p[id] : NULL;
-		return unit && (unit->UnitSelected & UnitAlive_State) && unit->UnitType ? unit : NULL;
-	}
 
 	void Drop(int id)
 	{
@@ -99,14 +95,7 @@ namespace
 		return in <= out ? in : -1;
 	}
 
-	// The next extension after `c` on the host, finished or not; null first, null past the last.
-	UnitStruct* Next(const UnitStruct* host, UnitStruct* c)
-	{
-		for (c = c ? c->pNextUnitInSortBucket : host->FirstTransportedUnit_p; c; c = c->pNextUnitInSortBucket)
-			if (c->UnitType && (c->UnitSelected & UnitAlive_State) && LuaUnits::Extension(c))
-				return c;
-		return NULL;
-	}
+	bool Lives(const UnitStruct* c) { return c->UnitType && (c->UnitSelected & UnitAlive_State); }
 
 	bool Targetable(const UnitStruct* unit) { return LuaUnits::Extension(unit) == LuaUnits::EXTENSION_TARGETABLE; }
 
@@ -159,21 +148,21 @@ namespace
 		if (!s_hostCount || !shot || !shot->Weapon)
 			return s_collision(weapon, shot);
 		// An extension has no squares: its box decides. One that is not targetable is a part of its host.
+		// The box is asked first: every shot comes by here for everything on every hardpoint.
 		UnitStruct* first = NULL;
 		double soonest = 2;
 		for (int n = 0; n < s_hostCount; n++)
 		{
 			UnitStruct* host = UnitAt(s_hosts[n]);
-			for (UnitStruct* c = host ? Next(host, NULL) : NULL; c; c = Next(host, c))
+			for (UnitStruct* c = host ? NextCarried(host, NULL) : NULL; c; c = NextCarried(host, c))
 			{
+				const double when = Lives(c) ? Entered(shot, c) : -1;
+				if (when < 0 || when >= soonest || !LuaUnits::Extension(c))
+					continue;
 				if (AlliedProjectileCollision::ShouldPassThrough(shot, c))
 					break;                  // its owner is its host's
-				const double when = Entered(shot, c);
-				if (when >= 0 && when < soonest)
-				{
-					soonest = when;
-					first = Targetable(c) ? c : host;
-				}
+				soonest = when;
+				first = Targetable(c) ? c : host;
 			}
 		}
 		if (first)
@@ -243,13 +232,13 @@ namespace
 		for (int n = s_hostCount - 1; n >= 0; n--)
 		{
 			const UnitStruct* host = n < s_hostCount ? UnitAt(s_hosts[n]) : NULL;
-			for (UnitStruct* c = host ? Next(host, NULL) : NULL; c; c = Next(host, c))
+			for (UnitStruct* c = host ? NextCarried(host, NULL) : NULL; c; c = NextCarried(host, c))
 			{
-				bool had = c == shot->AttackerUnitPtr || !Targetable(c);
+				const float part = Lives(c) ? PartOf(shot->Weapon, point, c) : -1.0f;
+				bool had = part < 0 || c == shot->AttackerUnitPtr || !Targetable(c);
 				for (int i = 0; i < hurt && !had; i++)
 					had = units[i] == c;
-				const float part = had ? -1.0f : PartOf(shot->Weapon, point, c);
-				if (part >= 0)
+				if (!had)
 					Damage(shot, c, part);
 			}
 		}
@@ -260,12 +249,17 @@ namespace
 void LuaExtensions::Host(const UnitStruct* unit, bool has)
 {
 	const int id = (uint16_t)unit->UnitInGameIndex;
-	UnitStruct* c = has ? Next(unit, NULL) : NULL;
-	if (!c)
-		return Drop(id);
-	for (; c && s_stampHook; c = Next(unit, c))
-		if (Stamped(c))                     // since before it was on the hardpoint
+	bool any = false;
+	for (UnitStruct* c = has ? NextCarried(unit, NULL) : NULL; c; c = NextCarried(unit, c))
+	{
+		if (!Lives(c) || !LuaUnits::Extension(c))
+			continue;
+		any = true;
+		if (s_stampHook && Stamped(c))      // since before it was on the hardpoint
 			Clear(c);
+	}
+	if (!any)
+		return Drop(id);
 	if (s_hostAt[id] || s_hostCount >= UNIT_IDS - 1)
 		return;
 	s_hosts[s_hostCount++] = (uint16_t)id;
@@ -285,9 +279,13 @@ void LuaExtensions::Install()
 		return;
 	}
 	s_collision = reinterpret_cast<CollisionFn>(VA_COLLISION_CALL + 5 + *reinterpret_cast<const LONG*>(call + 1));
-	StockCode::Redirect(s_collisionHook, s_collisionRel, VA_COLLISION_CALL, Collision);
-	StockCode::Observe(s_blastHook, VA_BLAST_WALKED, sizeof kBlastWalked, BlastRouter);
-	StockCode::Observe(s_stampHook, VA_STAMP, sizeof kStamp, StampRouter);
+	if (!StockCode::Redirect(s_collisionHook, s_collisionRel, VA_COLLISION_CALL, Collision) || !StockCode::Observe(s_blastHook, VA_BLAST_WALKED, sizeof kBlastWalked, BlastRouter)
+		|| !StockCode::Observe(s_stampHook, VA_STAMP, sizeof kStamp, StampRouter))
+	{
+		IDDrawSurface::OutptFmtTxt("[Units] the engine's code at 0x%X, 0x%X or 0x%X could not be written: an extension is hit as any unit that is carried",
+			VA_COLLISION_CALL, VA_BLAST_WALKED, VA_STAMP);
+		Uninstall();
+	}
 }
 
 void LuaExtensions::Uninstall()

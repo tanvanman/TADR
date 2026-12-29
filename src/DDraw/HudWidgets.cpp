@@ -58,10 +58,6 @@ namespace
 				*p = '\\';
 	}
 
-	// From TA's archives only. 0x4BB2E0 gives the mode to fopen for a loose file alone, and fopen opens
-	// nothing with an empty one.
-	OPENTAFILE* OpenInArchives(const char* name) { return fopen_HPI((char*)name, (char*)""); }
-
 	// A widget's path as TA's readers take it, or false where it leads out of the game. Every path a
 	// widget gives goes through here before any of TA's readers sees it.
 	bool GamePath(char* to, size_t size, const char* from)
@@ -81,17 +77,8 @@ namespace
 			return NULL;
 		if (!HudSettings::Allowed() && !_strnicmp(name, "widgets\\", 8))
 		{
-			typedef void*(__cdecl* AllocateFn)(const char* what, size_t size);
-			OPENTAFILE* file = OpenInArchives(name);
-			*size = file ? filelen_HPI(file) : 0;
-			void* data = *size ? ((AllocateFn)0x4D83B0)("widget", *size) : NULL;
-			if (data && read_HPI(file, data, (int)*size) != *size)
-			{
-				freeTAMem(data);
-				data = NULL;
-			}
-			if (file)
-				fclose_HPI(file);
+			void* data = LuaFacts::ReadArchived(name, &length);
+			*size = length;
 			return data;
 		}
 		void* data = readfile_HPI(name, &length);
@@ -204,10 +191,8 @@ namespace
 			{
 				char name[300];
 				Backslashes(name, sizeof name, path);
-				OPENTAFILE* file = OpenInArchives(name);
-				if (!file)
+				if (!LuaFacts::InArchives(name))
 					continue;
-				fclose_HPI(file);
 			}
 			each(context, path);
 		} while (((FindNextFn)0x4BC640)(handle, &found) == 0);
@@ -298,23 +283,13 @@ namespace
 	}
 
 	// What a Lua unit script shows of its unit (self:SetMenu), and what its player sends it (script:Message).
-	static_assert((int)WG_VALUE_TEXT == (int)UG_MENU_WORD && (int)WG_VALUE_NUMBER == (int)UG_MENU_NUMBER && (int)WG_VALUE_TRUE == (int)UG_MENU_TRUE, "one set of kinds");
-	void Tell(const UgMenuValue& v, WgUnitValue* out)
-	{
-		memset(out, 0, sizeof *out);
-		strncpy_s(out->name, v.name, _TRUNCATE);
-		out->is = v.is;
-		out->number = v.number;
-		strncpy_s(out->text, v.text, _TRUNCATE);
-	}
 	int WG UnitMenu(int id, WgUnitValue* out, int max_)
 	{
 		const UnitStruct* unit = UnitAt(id);
 		const UgUnit* host = unit ? LuaUnits::HostOf(unit) : NULL;
-		UgMenuValue v;
 		int n = 0;
-		for (; host && n < max_ && UgHostMenuValue(host, n, &v); n++)
-			Tell(v, &out[n]);
+		while (host && n < max_ && UgHostMenuValue(host, n, &out[n]))
+			n++;
 		return n;
 	}
 	// To a unit of the player at this machine alone, and not from a replay or by who watches.
@@ -323,20 +298,11 @@ namespace
 		UnitStruct* unit = UnitAt(id);
 		if (!unit || unit->cOwnerID != (unsigned char)Main()->LocalHumanPlayer_PlayerID || !IsViewed(id))
 			return 0;
-		UgMenuValue v = {};
-		strncpy_s(v.name, value->name, _TRUNCATE);
-		v.is = value->is;
-		v.number = value->number;
-		strncpy_s(v.text, value->text, _TRUNCATE);
-		return LuaUnits::MenuPress(unit, v);
+		return LuaUnits::MenuPress(unit, *value);
 	}
 	int WG Shared(const char* name, WgUnitValue* out)
 	{
-		UgMenuValue v;
-		if (!LuaUnits::Shared(ViewedSlot() + 1, name, &v))
-			return 0;
-		Tell(v, out);
-		return 1;
+		return LuaUnits::Shared(ViewedSlot() + 1, name, out);
 	}
 
 	int WG UnitUnderMouse() { return Main()->MouseOverUnit; }
@@ -377,12 +343,12 @@ namespace
 	// Its menu tells, not whether it is a builder: some mods' reactors build their own upgrade
 	int WG TypeBuilds(const char* builder, const char* type)
 	{
-		const UnitDefStruct* def = HudBuildMenu::Type(builder);
+		const UnitDefStruct* def = LuaFacts::Type(builder);
 		if (!def)
 			return 0;
 		if (!type)
 			return HudBuildMenu::Count(def);
-		const UnitDefStruct* made = HudBuildMenu::Type(type);
+		const UnitDefStruct* made = LuaFacts::Type(type);
 		return made && HudBuildMenu::Has(def, made);
 	}
 
@@ -390,7 +356,7 @@ namespace
 
 	WgImage* WG UnitPicture(const char* name)
 	{
-		const UnitDefStruct* def = HudBuildMenu::Type(name);
+		const UnitDefStruct* def = LuaFacts::Type(name);
 		char path[80];
 		if (!def)
 			return NULL;
@@ -455,7 +421,7 @@ namespace
 			n++;
 			// TA builds what a button names, whatever its attributes
 			const bool page = HudBuildMenu::IsPageButton(b->name);
-			const bool build = !page && ((g->commonattribs & 4) != 0 || HudBuildMenu::Type(b->name) != NULL);
+			const bool build = !page && ((g->commonattribs & 4) != 0 || LuaFacts::Type(b->name) != NULL);
 			b->kind = page ? WG_BUTTON_PAGE : build ? WG_BUTTON_BUILD : WG_BUTTON_ORDER;
 			b->disabled = (g->grayedout & 1) || !g->active;
 			b->held = g->status_curnt & 1;
@@ -915,27 +881,5 @@ void HudWidgets::Reload()
 	if (s_running)
 		WgHostReload();
 }
-
-#else
-
-bool HudWidgets::Available() { return false; }
-double HudWidgets::ScreenScale(int, int) { return 1; }
-double HudWidgets::Scale(int, int) { return 1; }
-double HudWidgets::LargestScale(int, int) { return 1; }
-int HudWidgets::Size() { return 100; }
-void HudWidgets::SetSize(int) {}
-void HudWidgets::Frame(OFFSCREEN*, bool) {}
-void HudWidgets::DrawAgain(BYTE*, int) {}
-void HudWidgets::GameEnded() {}
-bool HudWidgets::Running() { return false; }
-int HudWidgets::Parts() { return 0; }
-int HudWidgets::PartsOffered() { return 0; }
-int HudWidgets::Areas(Area*, int) { return 0; }
-bool HudWidgets::Mouse(UINT, WPARAM, int, int, bool) { return false; }
-bool HudWidgets::Key(UINT, WPARAM) { return false; }
-int HudWidgets::Count() { return 0; }
-bool HudWidgets::GetInfo(int, Info*) { return false; }
-void HudWidgets::Switch(int, bool) {}
-void HudWidgets::Reload() {}
 
 #endif

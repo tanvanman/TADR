@@ -66,10 +66,8 @@ private:
         double counters[4] = {}, rates[4] = {};
     };
     static std::array<RateSample, 10> s_packetRates;
-#if LUA_ENABLE
     static const RateSample* PacketSample(const PlayerStruct& player, int slot);
     static bool Fresh(const RateSample& sample);
-#endif
     static unsigned s_packetSeq;
     std::array<RateSample, 10> m_rates;
     unsigned m_packetSeq = 0;

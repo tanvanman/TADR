@@ -77,7 +77,7 @@ public:
 private:
 	UnitsMinimap * NewUnitsMap (int Width, int Height);
 #if LUA_ENABLE
-	void FreeWidgetPicture ();
+	void FreeWidgetPicture (int Keep = 0);
 #endif
 	WidgetLayers * Widget_p;                    // the layout stays the same without LUA_ENABLE: always NULL there
 	InlineSingleHook * LoadMap_hook;

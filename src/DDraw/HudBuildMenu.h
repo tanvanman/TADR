@@ -16,7 +16,6 @@ namespace HudBuildMenu
 	// tab is called CORBUILD, and so is a unit.
 	int Key(unsigned char quickkey);                // the capital letter or the sign that presses a button, or 0
 	bool IsPageButton(const char* name);
-	const UnitDefStruct* Type(const char* name);    // the unit type of that name, up to 32 letters, or NULL
 	// How many types this one's pages offer. The engine's own list lacks some of Twilight's factories.
 	int Count(const UnitDefStruct* def);
 	bool Has(const UnitDefStruct* def, const UnitDefStruct* type);

@@ -36,7 +36,7 @@ Saved. At the end the game is saved from its own menu, ended, and the save loade
      and its player's shared values as they were. Named `saved` for --only.
 
 The DLL is built here from a copy of this checkout's src/, kept beside the instances, in which
-the mod's config has LUA_ENABLE 1 (it is 0 for most mods, and a switch is
+the mod's config has LUA_ENABLE 1 (it is 0 for every mod for now, and a switch is
 turned on in its config file only), with the debug pipe. Nothing the run makes is kept in the
 repository: the unit types go into the instance's game folder, the results into --out.
 

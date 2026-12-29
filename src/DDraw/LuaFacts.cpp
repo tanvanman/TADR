@@ -15,6 +15,7 @@
 #include "iddrawsurface.h"
 #include "LuaFacts.h"
 #include "taHPI.h"
+#include "EngineFiles.h"
 #include "CobInterpreter.h"
 #include "LuaUnits.h"
 #include "EconomyPanels.h"
@@ -191,14 +192,16 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 	return true;
 }
 
+// By the engine's own search of its types, which it has sorted by name before any script is read.
 const UnitDefStruct* LuaFacts::Type(const char* name)
 {
 	const TAdynmemStruct* ta = Main();
-	const unsigned count = ta && ta->UnitDef ? ta->UNITINFOCount : 0;
-	for (unsigned i = 1; name && i < count; i++)
-		if (!_strnicmp(ta->UnitDef[i].UnitName, name, sizeof ta->UnitDef[i].UnitName))
-			return &ta->UnitDef[i];
-	return NULL;
+	char copy[33];
+	if (!ta || !ta->UnitDef || !name || !*name)
+		return NULL;
+	strncpy_s(copy, name, _TRUNCATE);
+	const unsigned id = UnitName2ID(copy) & 0xFFFF;
+	return id && id < ta->UNITINFOCount ? &ta->UnitDef[id] : NULL;
 }
 
 int LuaFacts::UnitInfo(const UnitDefStruct* def, LcUnitInfo* out)
@@ -349,6 +352,13 @@ int LuaFacts::AboutOf(const UnitStruct* unit)
 	return UnitAt(id) == target ? id : 0;
 }
 
+UnitStruct* LuaFacts::NextCarried(const UnitStruct* carrier, const UnitStruct* c)
+{
+	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	UnitStruct* next = c ? c->pNextUnitInSortBucket : carrier->FirstTransportedUnit_p;
+	return next && next >= ta->BeginUnitsArray_p && next < ta->BeginUnitsArray_p + ta->UnitArraySlots && next->TransporterUnit_p == carrier ? next : NULL;
+}
+
 int LuaFacts::OrderOf(const UnitStruct* unit, LcOrder* out)
 {
 	const UnitOrdersStruct* order = unit ? unit->UnitOrders : NULL;
@@ -483,11 +493,15 @@ static const unsigned* CategoryMask(const char* name, unsigned* types)
 	const Entry* end = *reinterpret_cast<const Entry* const*>(0x51E6B8);
 	const unsigned char* push = reinterpret_cast<const unsigned char*>(0x488CC2);
 	const unsigned bytes = push[0] == 0x68 ? *reinterpret_cast<const uint32_t*>(push + 1) : 0x40;
-	if (at && end >= at && (size_t)(end - at) <= 4096)
-		for (; at < end; at++)
-			if (at->name && at->mask && !_stricmp(at->name, name))
-				return *types = bytes * 8, reinterpret_cast<const unsigned*>(at->mask);
-	return NULL;
+	static const Entry* last;                       // where the name before was: a filter asks for one again and again
+	if (!at || end < at || (size_t)(end - at) > 4096)
+		return NULL;
+	const auto is = [name](const Entry* e) { return e->name && e->mask && !_stricmp(e->name, name); };
+	if (!(last >= at && last < end && is(last)))
+		for (last = at; last < end && !is(last); last++)
+			;
+	*types = bytes * 8;
+	return last < end ? reinterpret_cast<const unsigned*>(last->mask) : NULL;
 }
 
 // What a player's units are to another player: an ally is one the first counts as one, as its
@@ -601,8 +615,6 @@ namespace
 			}
 		}
 	}
-	typedef void* (__cdecl *AllocateFn)(const char* what, size_t size);
-	typedef void (__cdecl *FreeFn)(void* block);
 }
 
 void* LuaFacts::ReadArchived(const char* path, unsigned* size)
@@ -613,10 +625,10 @@ void* LuaFacts::ReadArchived(const char* path, unsigned* size)
 	if (!file)
 		return NULL;
 	const int length = filelen_HPI(file);
-	void* data = length > 0 ? reinterpret_cast<AllocateFn>(0x4D83B0)(path, (size_t)length) : NULL;
+	void* data = length > 0 ? AllocOrNull(path, (DWORD)length) : NULL;
 	if (data && read_HPI(file, data, length) != length)
 	{
-		reinterpret_cast<FreeFn>(0x4D85A0)(data);
+		EngineFree(data);
 		data = NULL;
 	}
 	fclose_HPI(file);
@@ -626,8 +638,15 @@ void* LuaFacts::ReadArchived(const char* path, unsigned* size)
 }
 
 // The archives' own directories, as the engine holds them (docs/engine-map/process.md, the directory
-// in memory), and not its list of files (0x4BC4B0, 0x4BC640): that copies a name of any length into
-// the caller's 260 bytes.
+// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too.
+bool LuaFacts::InArchives(const char* path)
+{
+	OPENTAFILE* file = OpenInArchives(path);
+	if (file)
+		fclose_HPI(file);
+	return file != NULL;
+}
+
 void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const char* path, int depth))
 {
 	const TAProgramStruct* program = *TAProgramStruct_PtrPtr;

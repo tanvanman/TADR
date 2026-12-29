@@ -866,7 +866,7 @@ appended. `0x435430`, the map builder, does the same (`0x4354E3`).
   match `0x4BC370` (`*` and `?`, both sides upper-cased by `0x4E71C0`) or whose flag byte has
   bit 1 (`test byte [edi+8],2` at `0x4BC735`).
 - `0x4BC640` copies an archive entry's name into the caller's buffer with no limit, and its callers have 260
-  bytes. TADR's `LuaFacts.cpp` (`EachArchived`) reads the directories in memory instead, and starts at the
+  bytes; TADR's `PathGuard` passes over a name that does not fit. `LuaFacts.cpp` (`EachArchived`) reads the directories in memory instead, and starts at the
   folder `0x4BC800(directory, "scripts\\")` finds: stdcall, `ret 8`, the path with its last backslash; one
   part of it at a time, the names without regard to case and from the last entry to the first
   (`0x4BC849..0x4BC86E`), and only an entry with bit 0, a folder. `[DISASSEMBLED 2026-12-26]`

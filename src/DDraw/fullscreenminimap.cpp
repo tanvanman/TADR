@@ -682,6 +682,7 @@ void FullScreenMinimap::Blit(LPDIRECTDRAWSURFACE DestSurf)
 // as often as the megamap's own.
 struct WidgetLayers
 {
+	WidgetLayers* next;             // another size, asked for longer ago
 	int askW, askH;                 // the room it was asked for
 	int w, h;                       // the map's proportions inside it
 	std::vector<BYTE> terrain;
@@ -721,19 +722,27 @@ static void ShrinkTerrain(const BYTE* from, int fromW, int fromH, BYTE* to, int 
 	}
 }
 
-void FullScreenMinimap::FreeWidgetPicture ()
+void FullScreenMinimap::FreeWidgetPicture (int Keep)
 {
-	if (!Widget_p)
-		return;
-	delete Widget_p->projectiles;
-	if (Widget_p->units)
+	WidgetLayers** link = &Widget_p;
+	for (int n = 0; *link; ++n)
 	{
-		Widget_p->units->ReleaseSurface ( );
-		delete Widget_p->units;
+		WidgetLayers* l = *link;
+		if (n < Keep)
+		{
+			link = &l->next;
+			continue;
+		}
+		*link = l->next;
+		delete l->projectiles;
+		if (l->units)
+		{
+			l->units->ReleaseSurface ( );
+			delete l->units;
+		}
+		delete l->mapped;
+		delete l;
 	}
-	delete Widget_p->mapped;
-	delete Widget_p;
-	Widget_p= NULL;
 }
 
 bool FullScreenMinimap::WidgetPicture (int Width, int Height, const BYTE ** Bits, int * Pitch, int * PicWidth, int * PicHeight)
@@ -748,11 +757,20 @@ bool FullScreenMinimap::WidgetPicture (int Width, int Height, const BYTE ** Bits
 	if (!terrain || size.x < 8 || size.y < 8)
 		return false;
 
-	if (Widget_p && (Widget_p->askW != Width || Widget_p->askH != Height))
-		FreeWidgetPicture ( );
-	if (!Widget_p)
+	// Each widget has its own size: the last few asked for are kept, the last one first
+	WidgetLayers** link = &Widget_p;
+	while (*link && ((*link)->askW != Width || (*link)->askH != Height))
+		link = &(*link)->next;
+	if (WidgetLayers* l = *link)
 	{
-		WidgetLayers* l = new WidgetLayers ( );
+		*link = l->next;
+		l->next = Widget_p;
+		Widget_p = l;
+	}
+	else
+	{
+		FreeWidgetPicture ( 3);
+		l = new WidgetLayers ( );
 		l->askW = Width;
 		l->askH = Height;
 		// the megamap's proportions; never larger than its own picture
@@ -773,6 +791,7 @@ bool FullScreenMinimap::WidgetPicture (int Width, int Height, const BYTE ** Bits
 		l->projectiles = new ProjectileMap ( this, l->units);
 		l->made = 0;
 		l->ready = false;
+		l->next = Widget_p;
 		Widget_p = l;
 	}
 

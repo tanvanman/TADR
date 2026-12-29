@@ -7,9 +7,7 @@
 #include "TenPlayerReplay.h"
 #include "stdio.h"
 #include "CameraBounds.h"
-#if LUA_ENABLE
 #include "FloatingHud.h"
-#endif
 
 #ifdef min
 #undef min
@@ -293,24 +291,16 @@ bool MatchInTypeAry (WORD ID, DWORD SelectedUnitTypeIDAry_Dw[])
 int GetMaxScrollX()
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-#if LUA_ENABLE
 	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
 	const int maximum = CameraBounds::Maximum(ta->MapSizeX, static_cast<int>(ta->GameScreenWidth), margins.left, margins.right);
-#else
-	const int maximum = CameraBounds::Maximum(ta->MapSizeX, static_cast<int>(ta->GameScreenWidth));
-#endif
 	return SmallMapCameraEnabled() || maximum > 0 ? maximum : 0;
 }
 
 int GetMaxScrollY()
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-#if LUA_ENABLE
 	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
 	const int maximum = CameraBounds::Maximum(ta->MapSizeY, static_cast<int>(ta->GameScreenHeight), margins.top, margins.bottom);
-#else
-	const int maximum = CameraBounds::Maximum(ta->MapSizeY, static_cast<int>(ta->GameScreenHeight));
-#endif
 	return SmallMapCameraEnabled() || maximum > 0 ? maximum : 0;
 }
 
@@ -323,18 +313,11 @@ void ScrollToCenter(int x, int y)
 	x -= (((*TAProgramStruct_PtrPtr)->ScreenWidth)-128)/2;
 	y -= (((*TAProgramStruct_PtrPtr)->ScreenHeight)-64)/2;
 
-#if LUA_ENABLE
 	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
 	if(x<-margins.left)
 		x = -margins.left;
 	if(y<-margins.top)
 		y = -margins.top;
-#else
-	if(x<0)
-		x = 0;
-	if(y<0)
-		y = 0;
-#endif
 	if(x>GetMaxScrollX())
 		x = GetMaxScrollX();
 	if(y>GetMaxScrollY())

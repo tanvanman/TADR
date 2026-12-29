@@ -115,12 +115,25 @@ int LC LcUnitsCall(lua_State *L, const LcUnitsHost *h);
 int LC LcFilterField(lua_State *L, const LcUnitsHost *h, const char *key, LcFilter *f);
 void LC LcFilterText(lua_State *L, const char *key, char to[32]);
 
-void LC LcPushPlayer(lua_State *L, const LcPlayer *p);          /* a table */
 /* One field of a player, by its name, as LcUnitField below. */
 int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field);
 /* One field of a unit, by its name: 1 and the value; 0 and nothing for a name it has not, or a fact
    the game would not show. Its owner is the host's to give (`player`). */
 int LC LcUnitField(lua_State *L, const LcUnit *u, const char *field);
+
+/* The values of the fields whose facts each host asks its game for itself. LcPushOrder: a table, which
+   has no place for an order without one (a unit that stands by, a wait); the unit it is about is the host's to set.
+   LcPushState: 1 and the value, 0 and nothing for a number the state has not; LC_STATES: COB's numbers for them. */
+enum { LC_STATE_ON, LC_STATE_ARMORED, LC_STATE_BUSY, LC_STATE_BUILDSTANCE, LC_STATE_YARDOPEN, LC_STATE_BUGGEROFF, LC_STATE_FIRE, LC_STATE_MOVE, LC_STATE_COUNT };
+extern const int LC_STATES[LC_STATE_COUNT];
+typedef struct LcQueued { char name[32]; int count; } LcQueued;         /* a type in a build queue, and how many */
+enum { LC_VALUE_FALSE, LC_VALUE_TRUE, LC_VALUE_NUMBER, LC_VALUE_TEXT };
+typedef struct LcValue { char name[32]; int is; double number; char text[33]; } LcValue;        /* of a unit's menu */
+void LC LcPushLayer(lua_State *L, int layer);
+void LC LcPushOrder(lua_State *L, const LcOrder *o);
+int LC LcPushState(lua_State *L, int state, int v);
+void LC LcPushQueue(lua_State *L, const LcQueued *q, int count);
+void LC LcPushValue(lua_State *L, const LcValue *v);
 void LC LcPushUnitInfo(lua_State *L, const LcFacts *g, LcUnitInfo *t);
 /* Whether a unit type fits the filter at stack place i, every criterion of it. t NULL: only looks for
    mistakes in the filter, which are errors. */

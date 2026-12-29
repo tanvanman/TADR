@@ -36,10 +36,8 @@ typedef struct WgButton
 /* A value a unit's Lua script set by a name: of its menu (self:SetMenu), or of its player's shared
    ones (self:SetShared). */
 enum { WG_UNIT_MENU = 64, WG_QUEUE = 64, WG_WEAPONS = 16 };
-enum { WG_VALUE_FALSE, WG_VALUE_TRUE, WG_VALUE_NUMBER, WG_VALUE_TEXT };
-/* A type a unit has queued, and how many. */
-typedef struct WgQueued { char name[32]; int count; } WgQueued;
-typedef struct WgUnitValue { char name[32]; int is; double number; char text[33]; } WgUnitValue;
+typedef LcQueued WgQueued;
+typedef LcValue WgUnitValue;
 
 typedef struct WgPixels { const unsigned char *bits; int pitch, w, h; } WgPixels;
 

@@ -22,7 +22,7 @@ the scripts it made, the scenario and the report are left in `abtest/` in the in
 
 The DLL is built from a copy of this checkout's `src/` that the run keeps beside the instances
 (`abtest-src/`), with the debug pipe. A switch is turned on in the mod's
-config file only, and most mods have unit scripts off, so the run sets `LUA_ENABLE` and
+config file only, and every mod has Lua off for now, so the run sets `LUA_ENABLE` and
 `EXTRA_WEAPONS_ENABLE` to 1 in the copy's `config_<mod>.h` and nowhere else. A file is copied only
 when it changed, so a second run compiles what you edited and no more.
 
@@ -146,7 +146,7 @@ the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED
 | `carrier` | **The carrier that flies and sails**, 33 checks, two unit types with one model. The aircraft sits on the water at its waterline, begins four boats on its four arms, takes off and finishes them in the air at the same speed, sets down on the water again with the four aboard, and becomes the ship ([`checks/parts/hull.lua`](checks/parts/hull.lua)); the ship carries the four, sails 15 pixels and more while it builds a fifth, and becomes the aircraft again with that build under way, which lifts off the water and finishes it in the air. In the loaded game it is in the air still, with its table and its five boats. |
 | `guard`, `guardair` | **A builder that guards a unit which builds on its pieces**, 11 checks with a construction vehicle beside a hovercraft that builds two scouts, and 4 with a construction aircraft, whose guard is other code in the engine. The build's speed is the unit's own plus the vehicle's, each to 5 %; the vehicle takes the build that goes on and not the one the script paused; while the script pauses the unit's own work the vehicle's alone is measured; and when the first scout is done the vehicle helps the next. |
 | `stun`, `stunhull`, `silent` | **When a unit must not shoot, whatever target its script sets**: an enemy ARMSPID paralyses a turret, which goes silent, stays so with its target cleared, and cannot become another unit; it paralyses a hull, whose turret on a hardpoint goes silent with it; and a tank on a hover transport shoots neither as a frame nor carried, and does once it is set down. |
-| `saved`, `kept`, `keptlimits`, `keptgo` | What a saved game does to a script, to `self`, to the limits a script set and to the move its `GoTo` began: they pass again in the loaded game (below). |
+| `saved`, `kept`, `keptlimits`, `keptgo`, `keptpatrol` | What a saved game does to a script, to `self`, to the limits a script set, to the move its `GoTo` began and to its patrol: they pass again in the loaded game (below). |
 | `edges` | The numbers no script should give, given to every function: each call works or is refused with an error the script can catch, and the unit's other thread runs through all of it. |
 
 **Reload steps (`steps.py`).** One unit type whose Lua file is rewritten while the game runs, with

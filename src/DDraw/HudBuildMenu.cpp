@@ -16,6 +16,8 @@
 #include "DisplayBackend/FrontendWinApi.h"
 #include "taHPI.h"
 #include "Gaf.h"
+#include "LuaFacts.h"
+#include "LuaUnits.h"
 #include "../widgets/gaf.h"
 #include "../widgets/menu.h"
 
@@ -51,11 +53,7 @@ namespace
 	}
 
 	// What the unit has queued of the type, as TA's own buttons count it.
-	int Queued(const UnitStruct* unit, int type)
-	{
-		typedef int(__stdcall* QueuedFn)(const UnitStruct* unit, int type);
-		return ((QueuedFn)0x439D80)(unit, type);
-	}
+	int Queued(const UnitStruct* unit, int type) { return LuaUnits::QueuedOf(const_cast<UnitStruct*>(unit), type); }
 
 	// Whether TA's own button places the type on the map or queues it. The stock exe places a building
 	// and queues a mobile unit (0x41AB7F tests the type's bmcode); Escalation's places whatever a
@@ -69,7 +67,7 @@ namespace
 
 	unsigned TypeOf(const char* name)
 	{
-		const UnitDefStruct* def = HudBuildMenu::Type(name);
+		const UnitDefStruct* def = LuaFacts::Type(name);
 		return def ? def->UnitTypeID : 0;
 	}
 
@@ -248,14 +246,6 @@ namespace
 	}
 }
 
-const UnitDefStruct* HudBuildMenu::Type(const char* name)
-{
-	char copy[33];
-	strncpy_s(copy, sizeof copy, name, _TRUNCATE);
-	const unsigned id = copy[0] ? UnitName2ID(copy) & 0xFFFF : 0;
-	return id && id < Main()->UNITINFOCount ? &Main()->UnitDef[id] : NULL;
-}
-
 bool HudBuildMenu::IsPageButton(const char* name)
 {
 	return strstr(name, "PREV") || strstr(name, "NEXT") || strstr(name, "ORDERS") || strstr(name, "BUILD");
@@ -334,7 +324,6 @@ bool HudBuildMenu::PictureFile(const char* type, char* path, size_t size)
 
 void HudBuildMenu::Press(int id, bool right)
 {
-	typedef void(__stdcall* QueueFn)(const char* type, UnitStruct* unit, int amount);
 	typedef void(__stdcall* RelabelFn)(UnitStruct* unit);
 	UnitStruct* u = Shown();
 	if (!u)
@@ -355,7 +344,7 @@ void HudBuildMenu::Press(int id, bool right)
 	const int amount = DisplayFrontend::GetKeyState(VK_SHIFT) < 0 ? *(const signed char*)(right ? 0x41AC18 : 0x41AC14) : right ? -1 : 1;
 	char name[33] = {};
 	memcpy(name, def->UnitName, sizeof def->UnitName);
-	((QueueFn)0x419B00)(name, u, amount);
+	LuaUnits::QueueBuild(name, u, amount);
 	((RelabelFn)0x41C150)(u);                       // the numbers on TA's own buttons
 }
 

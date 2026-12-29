@@ -1193,14 +1193,8 @@ static void PushUnits(lua_State *L, const UgUnit *u, const int *ids, int count)
 /* unit.order: { kind = "MOVE", unit = , x = , y = , z = } */
 static void PushOrder(lua_State *L, const UgUnit *u, const UgOrder *o)
 {
-	lua_createtable(L, 0, 5);
-	lua_pushstring(L, o->kind);
-	lua_setfield(L, -2, "kind");
+	LcPushOrder(L, o);
 	if (o->unit) { PushUnit(L, u, o->unit); lua_setfield(L, -2, "unit"); }
-	if (o->x == 0 && o->y == 0 && o->z == 0) return;       /* it has no place: a unit that stands by, a wait */
-	lua_pushnumber(L, o->x); lua_setfield(L, -2, "x");
-	lua_pushnumber(L, o->y); lua_setfield(L, -2, "y");
-	lua_pushnumber(L, o->z); lua_setfield(L, -2, "z");
 }
 
 /* ---------------------------------------------------------------------------------- self: how it moves */
@@ -1242,6 +1236,18 @@ static int U_SetHealthBar(lua_State *L)
 	return Done(L, done, why, "the game did not set it");
 }
 
+/* A point of the map, checked: the arguments i and i + 1. */
+static void OnAMap(lua_State *L, int i, const double xz[2])
+{
+	luaL_argcheck(L, xz[0] >= 0 && xz[0] <= 1e6 && xz[1] >= 0 && xz[1] <= 1e6, i, "a point of the map is expected, in map pixels");
+}
+static void PointGiven(lua_State *L, int i, double xz[2])
+{
+	xz[0] = luaL_checknumber(L, i);
+	xz[1] = luaL_checknumber(L, i + 1);
+	OnAMap(L, i, xz);
+}
+
 /* self:GoTo(x, z), self:Halt(), self:Land(), self:TakeOff() --> true, or false and why */
 static int Moves(lua_State *L, int what)
 {
@@ -1250,11 +1256,7 @@ static int Moves(lua_State *L, int what)
 	double xz[2] = { 0, 0 };
 	int done;
 	if (what == UG_MOVE_GOTO)
-	{
-		xz[0] = luaL_checknumber(L, 2);
-		xz[1] = luaL_checknumber(L, 3);
-		luaL_argcheck(L, xz[0] >= 0 && xz[0] <= 1e6 && xz[1] >= 0 && xz[1] <= 1e6, 2, "a point of the map is expected, in map pixels");
-	}
+		PointGiven(L, 2, xz);
 	if (!u->mine) return No(L, NOT_MINE);
 	why[0] = 0;
 	GAME(done = G->moves(u->unit, what, what == UG_MOVE_GOTO ? xz : NULL, why));
@@ -1268,14 +1270,7 @@ static int U_TakeOff(lua_State *L) { return Moves(L, UG_MOVE_TAKEOFF); }
 /* ---------------------------------------------------------------------------------- drones, and tasks */
 
 /* Drones are told what to do in their mothership's script, on their unit values; the same words on
-   self are for the unit itself. at: the first argument's place. */
-static void PointGiven(lua_State *L, int i, double xz[2])
-{
-	xz[0] = luaL_checknumber(L, i);
-	xz[1] = luaL_checknumber(L, i + 1);
-	luaL_argcheck(L, xz[0] >= 0 && xz[0] <= 1e6 && xz[1] >= 0 && xz[1] <= 1e6, i, "a point of the map is expected, in map pixels");
-}
-
+   self are for the unit itself. */
 /* what: UG_TASK_GOTO, ATTACK (a unit or a point), GUARD or PATROL, its arguments from the second on. */
 static void TaskGiven(lua_State *L, int what, UgTask *t, const UgUnit *u)
 {
@@ -1307,7 +1302,7 @@ static void TaskGiven(lua_State *L, int what, UgTask *t, const UgUnit *u)
 			luaL_argcheck(L, lua_type(L, -1) == LUA_TNUMBER && lua_type(L, -2) == LUA_TNUMBER, 2, "a point is { x, z }, in map pixels");
 			t->points[i][0] = lua_tonumber(L, -2);
 			t->points[i][1] = lua_tonumber(L, -1);
-			luaL_argcheck(L, t->points[i][0] >= 0 && t->points[i][0] <= 1e6 && t->points[i][1] >= 0 && t->points[i][1] <= 1e6, 2, "a point of the map is expected, in map pixels");
+			OnAMap(L, 2, t->points[i]);
 			lua_pop(L, 3);
 		}
 		break;
@@ -1426,7 +1421,7 @@ static int U_SetMenu(lua_State *L)
 	v = &u->menu[i];
 	memset(v, 0, sizeof *v);
 	Copy(v->name, sizeof v->name, name);
-	v->is = type == LUA_TBOOLEAN ? (lua_toboolean(L, 3) ? UG_MENU_TRUE : UG_MENU_FALSE) : type == LUA_TNUMBER ? UG_MENU_NUMBER : UG_MENU_WORD;
+	v->is = type == LUA_TBOOLEAN ? (lua_toboolean(L, 3) ? LC_VALUE_TRUE : LC_VALUE_FALSE) : type == LUA_TNUMBER ? LC_VALUE_NUMBER : LC_VALUE_TEXT;
 	if (type == LUA_TNUMBER) v->number = Number(L, 3);
 	if (text) Copy(v->text, sizeof v->text, text);
 	lua_pushboolean(L, 1);
@@ -2414,9 +2409,7 @@ static UgUnit *Weapon(lua_State *L, int *slot)
 static int Aimed(lua_State *L, double xz[2])
 {
 	if (lua_type(L, 2) != LUA_TNUMBER || lua_isnone(L, 3)) return OtherOf(L, 2, s_unit);
-	xz[0] = lua_tonumber(L, 2);
-	xz[1] = luaL_checknumber(L, 3);
-	luaL_argcheck(L, xz[0] >= 0 && xz[0] <= 1e6 && xz[1] >= 0 && xz[1] <= 1e6, 2, "a point of the map is expected, in map pixels");
+	PointGiven(L, 2, xz);
 	return 0;
 }
 
@@ -2736,12 +2729,7 @@ static int MenuIndex(lua_State *L)
 	if (!key || !e || e->gone || !s_unit || !SamePlayer(s_unit, e->id)) return 0;
 	for (i = 0; i < e->menuCount && strcmp(e->menu[i].name, key); i++) {}
 	if (i == e->menuCount) return 0;
-	switch (e->menu[i].is)
-	{
-	case UG_MENU_NUMBER: lua_pushnumber(L, e->menu[i].number); break;
-	case UG_MENU_WORD: lua_pushstring(L, e->menu[i].text); break;
-	default: lua_pushboolean(L, e->menu[i].is == UG_MENU_TRUE); break;
-	}
+	LcPushValue(L, &e->menu[i]);
 	return 1;
 }
 
@@ -2816,28 +2804,16 @@ static double LongestReload(const UgUnit *e)
 static void PushQueue(lua_State *L, const UgUnit *e)
 {
 	UgQueued q[UG_JOBS];
-	int count = 0, i;
+	int count = 0;
 	GAME(count = G->queued(e->unit, q, UG_JOBS));
 	if (count > UG_JOBS) count = UG_JOBS;
-	lua_createtable(L, count, 0);
-	for (i = 0; i < count; i++)
-	{
-		q[i].name[sizeof q[i].name - 1] = 0;
-		lua_createtable(L, 0, 2);
-		lua_pushstring(L, q[i].name);
-		lua_setfield(L, -2, "name");
-		lua_pushinteger(L, q[i].count);
-		lua_setfield(L, -2, "count");
-		lua_rawseti(L, -2, i + 1);
-	}
+	LcPushQueue(L, q, count);
 }
 
 /* The field f of the unit `id`, as the script of u is told it: 1 and the value; 0 and nothing for
    what u's player does not see, or what only the player's own units have. */
 static int PushField(lua_State *L, UgUnit *u, int id, int f)
 {
-	static const char *const LAYERS[] = { "ground", "air", "carried" };
-	static const char *const MOVES[] = { "hold", "maneuver", "roam" }, *const FIRES[] = { "hold", "return", "atwill" };
 	const int own = id == u->id, asked = own ? 0 : id;
 	char text[32];
 	UgUnit *e = ById(id);
@@ -2867,7 +2843,7 @@ static int PushField(lua_State *L, UgUnit *u, int id, int f)
 		if (!has) return 0;
 		if (own) GAME(v = G->layer(u->unit));
 		else GAME(v = G->layerOf(id));
-		lua_pushstring(L, LAYERS[v == UG_LAYER_AIR ? 1 : v == UG_LAYER_CARRIED ? 2 : 0]);
+		LcPushLayer(L, v);
 		return 1;
 	}
 	case FD_ORDER:
@@ -2878,7 +2854,6 @@ static int PushField(lua_State *L, UgUnit *u, int id, int f)
 		if (own) GAME(has = G->order(u->unit, &o));
 		else GAME(has = G->orderOf(id, &o));
 		if (!has) return 0;
-		o.kind[sizeof o.kind - 1] = 0;
 		PushOrder(L, u, &o);
 		return 1;
 	}
@@ -2905,17 +2880,13 @@ static int PushField(lua_State *L, UgUnit *u, int id, int f)
 		return lua_istable(L, -1) ? 1 : 0;
 	case FD_ON: case FD_ARMORED: case FD_BUSY: case FD_BUILDSTANCE: case FD_YARDOPEN: case FD_BUGGEROFF: case FD_FIRESTATE: case FD_MOVESTATE:
 	{
-		static const int GETS[] = { 1, 20, 6, 5, 18, 19, 3, 2 };   /* COB's numbers for them, FD_ON on */
-		const int get = GETS[f - FD_ON];
+		const int get = LC_STATES[f - FD_ON];
 		if (!SamePlayer(u, id)) return 0;
 		has = 1;
 		if (own) GAME(v = G->get(u->unit, get, 0, 0, 0, 0));
 		else GAME(has = G->getOf(id, get, &v));
 		if (!has) return 0;
-		if (f != FD_FIRESTATE && f != FD_MOVESTATE) { lua_pushboolean(L, v != 0); return 1; }
-		if (v < 0 || v > 2) return 0;
-		lua_pushstring(L, f == FD_FIRESTATE ? FIRES[v] : MOVES[v]);
-		return 1;
+		return LcPushState(L, f - FD_ON, v);
 	}
 	case FD_QUEUE: case FD_MENU: case FD_LONGESTRELOAD:
 		if (!e || !SamePlayer(u, id)) return 0;
@@ -4919,14 +4890,12 @@ static int HardBody(lua_State *L)
 int UG UgHostHardpoint(UgUnit *u, const char *name)
 {
 	HardAsked q;
-	int h;
+	int piece;
 	if (!HardCount(u) || !name) return -1;
 	if (!(u->kind->asks & UG_ASKS_PLACE))
 	{   /* the first free one that takes it */
-		for (h = 0; h < u->kind->hardCount; h++)
-			if (BuiltOn(&u->kind->hard[h]) && Takes(&u->kind->hard[h], name) && PieceIsFree(u, u->kind->hard[h].piece))
-				return u->kind->hard[h].piece;
-		return -1;
+		piece = FreePlace(u, name);
+		return piece < 0 ? -1 : piece;
 	}
 	q.u = u; q.name = name; q.piece = -1;
 	Enter(u, HardBody, &q);
@@ -5132,10 +5101,10 @@ static int SharedBody(lua_State *L)
 	a->has = 1;
 	switch (lua_type(L, -1))
 	{
-	case LUA_TBOOLEAN: a->out->is = lua_toboolean(L, -1) ? UG_MENU_TRUE : UG_MENU_FALSE; break;
-	case LUA_TNUMBER: a->out->is = UG_MENU_NUMBER; a->out->number = lua_tonumber(L, -1); break;
+	case LUA_TBOOLEAN: a->out->is = lua_toboolean(L, -1) ? LC_VALUE_TRUE : LC_VALUE_FALSE; break;
+	case LUA_TNUMBER: a->out->is = LC_VALUE_NUMBER; a->out->number = lua_tonumber(L, -1); break;
 	case LUA_TSTRING:
-		a->out->is = UG_MENU_WORD;
+		a->out->is = LC_VALUE_TEXT;
 		Copy(a->out->text, sizeof a->out->text, lua_tolstring(L, -1, &n));
 		break;
 	default: a->has = 0; break;
@@ -5164,12 +5133,7 @@ static int MenuBody(lua_State *L)
 	PushSelf(L, e->u);
 	PushPlayer(L, G->playerOf(e->u->id) + 1);
 	lua_pushstring(L, e->v->name);
-	switch (e->v->is)
-	{
-	case UG_MENU_NUMBER: lua_pushnumber(L, e->v->number); break;
-	case UG_MENU_WORD: lua_pushstring(L, e->v->text); break;
-	default: lua_pushboolean(L, e->v->is == UG_MENU_TRUE); break;
-	}
+	LcPushValue(L, e->v);
 	if (NewThread(L, e->u, 4)) Slice(e->u);
 	return 0;
 }
