@@ -3,6 +3,9 @@
 #include <memory>
 #include "hook/hook.h"
 
+struct UnitStruct;
+struct WeaponStruct;
+
 // Terrain-based fire gates. Two complementary weapon TDF keys, both about where the
 // FIRING unit is rather than where the target is:
 //   notoverwater=1  the weapon will not fire while the firer is over water
@@ -23,6 +26,11 @@ class TerrainFireGate
 {
 public:
 	static void Install();
+
+	// Whether the gate keeps `weapon` of `unit` from aiming and firing this tick, where the unit
+	// stands: what the hook at 0x49E1D6 decides for the engine's aim loop, for code that runs a
+	// weapon slot beside it (ExtraWeapons.cpp).
+	static bool Blocks(const WeaponStruct* weapon, const UnitStruct* unit);
 
 private:
 	TerrainFireGate();

@@ -8,11 +8,11 @@
 #include <io.h>
 #include <string>
 
+#include "EngineFiles.h"
 #include "SitePatches.h"
 #include "iddrawsurface.h"
 #include "tafunctions.h"
 #include "tamem.h"
-#include "taHPI.h"
 
 namespace
 {
@@ -23,9 +23,6 @@ namespace
 		{ 0x004BB0F0u, 0x02Au, 0x0DB79352u, "the cut of a name's extension" },
 		{ 0x004BC4B0u, 0x350u, 0xA35AE016u, "the search for files" },
 	};
-
-	typedef POPENTAFILE (__stdcall *OpenFn)(const char* path);
-	const OpenFn EngineOpen = reinterpret_cast<OpenFn>(0x004BB5B0u);
 
 	SitePatches g_patches;
 

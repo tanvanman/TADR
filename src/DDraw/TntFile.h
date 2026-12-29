@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "LeBytes.h"
+
 namespace TntFile
 {
 	// Every offset counts from the file's first byte. Both versions share +0x00..+0x24. mapParse.h's
@@ -70,18 +72,9 @@ namespace TntFile
 	// TntGuard gives this one too, before it allocates.
 	const char* const kTooShort = "it is too short to be a map";
 
-	inline std::uint32_t Read32(const std::uint8_t* at)
-	{
-		std::uint32_t v;
-		std::memcpy(&v, at, 4);
-		return v;
-	}
-	inline std::uint32_t Read16(const std::uint8_t* at) { return at[0] | (at[1] << 8); }
-	inline void Write16(std::uint8_t* at, std::uint32_t v)
-	{
-		at[0] = static_cast<std::uint8_t>(v);
-		at[1] = static_cast<std::uint8_t>(v >> 8);
-	}
+	using LeBytes::Read16;
+	using LeBytes::Read32;
+	using LeBytes::Write16;
 
 	struct Span
 	{

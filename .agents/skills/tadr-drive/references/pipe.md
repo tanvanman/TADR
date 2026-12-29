@@ -25,6 +25,10 @@ Unset, as in every game the tool did not start, none of them changes anything.
   game with `[DebugPipe] names: … has no hot-patch site`; Wine's kernel32 is one, which is why
   Linux does not set it (each prefix has its own wineserver, and so its own names).
 
+One more is for a test to set before `launch`, which passes its own environment on: with `TADR_PIPE_ENGINE_PATHS=1`
+the engine's own scheduler serves the ground units' paths instead of TADR's (`src/DDraw/Pathfinder.cpp`), and
+`tdrawlog.txt` says so. It is `src/DDraw/test/path_weave_test.py`'s control.
+
 The pipe takes one client for the game's life, so `launch` also starts a **broker**
 (`tadr-cli _broker`, `scripts/tadrdrive/broker.py`), which is that client:
 

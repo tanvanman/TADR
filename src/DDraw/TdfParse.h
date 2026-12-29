@@ -39,9 +39,16 @@ namespace TdfParse
 		Pair* pairsCap;
 		std::uint32_t checksum;                // of the section's text: part of a unit's CRC
 	};
+	struct Reader                              // the engine's object for a file it reads
+	{
+		Section* root;
+		Section* selected;                     // the last one 0x4C3410 found; 0x4C3E10 clears it
+		std::uint32_t unknown08;
+	};
 #pragma pack(pop)
 	static_assert(sizeof(void*) != 4 || (sizeof(Section) == 0x29 && offsetof(Section, sections) == 0x08
 		&& offsetof(Section, pairs) == 0x19 && offsetof(Section, checksum) == 0x25), "the engine's section");
+	static_assert(sizeof(void*) != 4 || (sizeof(Reader) == 0x0C && offsetof(Reader, selected) == 0x04), "the engine's reader");
 
 	// Where the tree's memory comes from: the engine's two allocators in the game, as the engine's
 	// code frees it. Null when there is none.

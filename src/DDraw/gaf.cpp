@@ -94,7 +94,8 @@ LPDIRECTDRAWSURFACE CreateSurfByGafFrame (LPDIRECTDRAW LpDD, PGAFFrame Cursor_P,
 
 	LPBYTE GafBits;
 	POINT GafSize;
-	InstanceGAFFrame ( GafFrame, &GafBits, &GafSize);
+	if (!InstanceGAFFrame ( GafFrame, &GafBits, &GafSize))
+		return NULL;
 
 	DDSURFACEDESC ddsd;
 	DDRAW_INIT_STRUCT(ddsd);
@@ -135,6 +136,8 @@ LPBYTE InstanceGAFFrame (PGAFFrame GafFrame, LPBYTE * FrameBits, POINT * Aspect)
 		return NULL;
 	}
 	LPBYTE lpSuface= reinterpret_cast<LPBYTE>( malloc( GafFrame->Height* GafFrame->Width));
+	if (!lpSuface)     // a picture may be as large as 32768 by 32768
+		return NULL;
 	POINT GafAspect;
 	GafAspect.x= GafFrame->Width;
 	GafAspect.y= GafFrame->Height;
@@ -172,11 +175,13 @@ void CopyGafToBits (LPBYTE PixelBits, POINT * Aspect, unsigned int X, unsigned i
 	}
 	else
 	{
+		// The engine draws on the right and bottom of a rectangle too (0x4C69C0): one past the picture's own
+		// was a row past its memory, for a frame whose sub-frames reach out of it.
 		OffScreen.ScreenRect.left= 0;
-		OffScreen.ScreenRect.right=  Aspect->x;;
+		OffScreen.ScreenRect.right= Aspect->x- 1;
 
 		OffScreen.ScreenRect.top= 0;
-		OffScreen.ScreenRect.bottom= Aspect->y;
+		OffScreen.ScreenRect.bottom= Aspect->y- 1;
 	}
 
 

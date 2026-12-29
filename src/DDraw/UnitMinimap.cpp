@@ -19,6 +19,7 @@
 #include "gaf.h"
 #include "iddrawsurface.h"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 using namespace std;
@@ -2101,7 +2102,9 @@ void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height, int tntFeatu
 			float pxPerWorld = (float)Width / (float)mapRight;
 			const float ARTWORLD = 1.0f;    // art-pixel : world-unit ratio (sizes vs +makeposter)
 			int target = (int)((float)artMaj * ARTWORLD * pxPerWorld + 0.5f);
-			if (target < 2) target = 2;     // sanity floor only (avoid zero-size)
+			if (target < 2) target = 2;     // sanity floor (avoid zero-size)
+			// A picture may be 32768 across on a map of a few cells: no larger than twice the megamap, or its bytes wrap.
+			target = (std::min)(target, 2 * (std::max)(Width, Height));
 
 			MexSprite* spr = GetMexSprite(di, &fdef[di], target, fdef, ndef);
 

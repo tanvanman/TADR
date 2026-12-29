@@ -16,7 +16,10 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [4. Developer kill display](#4-developer-kill-display)
   - [5. Voting No in the reject dialog](#5-voting-no-in-the-reject-dialog)
   - [6. The structure flag read as dying](#6-the-structure-flag-read-as-dying)
+  - [13. A building read as an empty unit record](#13-a-building-read-as-an-empty-unit-record)
+  - [15. A stone read as a unit's shot](#15-a-stone-read-as-a-units-shot)
   - [16. The pathfinder's weight, one count for every seat](#16-the-pathfinders-weight-one-count-for-every-seat)
+  - [17. A unit's `.OVR` file is not guarded](#17-a-units-ovr-file-is-not-guarded)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
   - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
@@ -28,7 +31,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 </details>
 <!-- /contents -->
 
-**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game**, and nothing has been fixed yet.
+**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game.** 14 was fixed since, by `UnitGuard.cpp`, and is no longer listed.
 
 **When you fix one, or find a new one, change it here** in the same commit.
 
@@ -42,6 +45,8 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [4](#4-developer-kill-display) | `VeterancyHack.cpp` | resumes in the middle of an instruction | **Not today:** nothing in the exe calls that function |
 | [5](#5-voting-no-in-the-reject-dialog) | `VoteReject.cpp` | hooks a path the No button never takes | **Yes, for players now:** a No given in the engine's reject dialog isn't counted |
 | [6](#6-the-structure-flag-read-as-dying) | `MultiTransportOrders.cpp` | takes the structure flag for the dying flag | **Yes, for players now**, in ProTA and TA Zero: a factory selected together with transports can lose its order |
+| [13](#13-a-building-read-as-an-empty-unit-record) | `WeaponFiredExt.cpp` | takes a building's null mover pointer for an empty unit record | **Probably, for players now**, in Escalation, Total Mayhem and Twilight: a building's weapon with an ID of 256 or more is announced to the other players as another weapon. Not run in a network game |
+| [15](#15-a-stone-read-as-a-units-shot) | `WeaponFiredExt.cpp` | reads a shooter in a meteor's message, which has none | **Yes, for players now, now and then**, in Escalation, Total Mayhem and Twilight: a stone of a meteor shower doesn't reach the other players. Not with `EXTRA_WEAPONS_ENABLE`. Not seen in a game |
 | [7](#7-fire_weapon-on-a-turret-weapon) | `TA_FunctionsU.pas` | wrong calling convention for `0x49D580` | **In the source only**\*: corrupt registers when a script fires a turret weapon |
 | [8](#8-the-sine-and-cosine-lookups) | `TA_FunctionsU.pas` | wrong calling convention for `0x4B70EF` and `0x4B7123` | **In the source only**\*, and only with `WeaponsIDPatch` |
 | [9](#9-the-host-flag-read-as-a-sharing-flag) | `WeaponsExpand.pas` | reads the host flag as a sharing flag, reversed | **In the source only**\*, and only with `WeaponsIDPatch`: players can disagree about burnt features |
@@ -49,6 +54,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [11](#11-places-patched-twice) | `WeaponsExpand.pas`, `GUIEnhancements.pas`, `UnitLimit.pas` | overwrite patches of `tdraw.dll` | **In the source only**\*: a crash when weapons load, or no reload bars. The shipped recorder overwrites only the unit limit, which matters only if the ini doesn't set it |
 | [12](#12-harmless) | several | wrong names, unused declarations | No |
 | [16](#16-the-pathfinders-weight-one-count-for-every-seat) | `Pathfinder.cpp` | one search weight from every served seat's ready units; the exe keeps one per player | **Yes, for players**, in a skirmish or on a host with computer players: a human's group is searched at its computer players' weight |
+| [17](#17-a-units-ovr-file-is-not-guarded) | `ArchiveGuard.h` | leaves a unit's `.OVR` to the engine's own unpacking, as it does saved games | **Yes, with a damaged or malicious mod:** reads and writes past heap blocks at the menus' pre-scan [not run] |
 
 \* **The shipped recorder DLLs don't contain this code.** `compile.yml` packages `prebuilt/recorder`, none of whose seven DLLs held these addresses [MEASURED 2026-12-18, recorder 2026.11.4], and `src/Recorder416/dist`, whose DLLs hold the same addresses as those [MEASURED 2026-12-25]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from `src/Recorder`.
 
@@ -110,13 +116,39 @@ Fix: hook `0x44606C` with 5 bytes (`test eax,eax`, `jne 0x446076`, `push esi`) a
 
 **Verdict: with two or more transports and a factory selected, a Move order on a friendly unit that can be loaded sends one transport to fetch it, and the factory never gets its own order**, the rally point `QMOVE` (`0x43F85A`). Only in the ProTA and TA Zero builds, which set `MULTI_TRANSPORT_ORDERS_ENABLE` [SOURCE + DISASSEMBLED 2026-12-18; not run]. Fix: `0x4000`.
 
+### 13. A building read as an empty unit record
+
+`WeaponFiredExt.cpp`'s `WeaponFromPacket0D` finds the weapon a fired-weapon packet (`0x0D`) names, and gives up when `shooter->IsUnit == 0`. `IsUnit` is unit `+0x00`, which `tamem.h` also names `Mover`: the unit's mover object, and a building has none. In a skirmish the dword was 0 for a light laser tower and a pointer for the commander and a Peewee [MEASURED 2026-12-22, `tadr-cli peek`].
+
+So for a building's shot the function returns no weapon, the send hook (`BroadcastEntryHook`) lets the engine's own packet go, and that packet carries the weapon's ID as one byte.
+
+**Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), a building whose weapon has an ID of 256 or more would announce its shots to the other players under the ID's low byte, another weapon** [SOURCE + MEASURED 2026-12-22; no network game with such a building was run]. `EXTRA_WEAPONS_ENABLE`'s own path in that function asks `ExtraWeapons::Slot` before the test, so it is not affected. Fix: test bit 28 of `+0x110` (alive) or the type word `+0xA6` in place of `+0x00`.
+
+### 15. A stone read as a unit's shot
+
+`WeaponFiredExt.cpp`'s send hook takes the shooter and slot of every `0x0D` from `+0x21` and `+0x23`. A meteor shower's stone has neither: `0x49DF10` leaves those bytes unset, and they hold slot 0 and a random unit from 0 to 255 ([network.md](network.md), at `0x499BA0`).
+
+When that unit is alive and its first weapon has an ID of 256 or more, the hook sends a `WeaponFiredExt` with that weapon in place of the stone. The receiver then has a shot of that unit, at a target made of the angle's low byte: most are refused as no unit, and the stone is lost there; the rest are played as a shot nobody fired.
+
+**Verdict: in a mod built with `TDRAW_EXTENDED_WEAPON_IDS` (Escalation, Total Mayhem, Twilight), some stones of a shower are missing in the other players' games** [DISASSEMBLED + SOURCE 2026-12-24; not reproduced in a game]. With `EXTRA_WEAPONS_ENABLE 1` the hook knows the stones by the address their broadcast returns to, `0x49DFFB`, and lets them go. Fix: do that in every build.
+
 ### 16. The pathfinder's weight, one count for every seat
 
 `Pathfinder.cpp`, the tick (`THE WEIGHT, by the tick's load`), counts the units ready in the tick over the blocks of every served player, types 1 to 3 (local human, local computer, remote human), and gives every search of the tick one weight from that count; only this machine's own units ever ask, a remote unit's ground proxy answering no (`0x44EFF0`). The exe keeps ten weights, one per player, each from that player's own slots examined (`0x40EBBF..0x40EC06`), and credits every player the same share of the budget (`0x40EC22..0x40EC85`) ([units.md](units.md), *The pathfinder*) [SOURCE + DISASSEMBLED 2026-12-22]. TADR grades by the tick's load, one weight for all; the exe by how far its budget got round each player's own slots in 150 calls.
 
-The limits are TADR's own. Without `PATHFIND_QUIET_200_ENABLE` there are the exe's three levels: the base weight up to 4 units ready, 3 times up to 64, 6 times above. At 3 times, units of a group of 5 or more on open ground swing left and right on the way and arrive later, where the exe's scheduler walks them straight [MEASURED 2026-12-22 and 2026-12-25, in game]. With the switch (Escalation) there are two: the base weight up to 200, 4 times above [MEASURED 2026-12-25: no unit of groups of 5 to 100 on open ground zigzags; on one stretch of rough ground, fewer of a 48-unit group have arrived after 94 s than under the exe's scheduler, 35 to 37 against 44, cause unknown].
+The limits are TADR's own (`PathWeight.h`): the base weight up to 64 units ready, 1.25 times above, and turns of a path that go round nothing taken out. In v2026.12.27.3: the base weight up to 200, 4 times above, every path left as found. Up to v2026.12.27.2 every mod but Escalation had the exe's three levels instead: the base weight up to 4 units ready, 3 times up to 64, 6 times above. At 3 times, units of a group of 5 or more on open ground swing left and right on the way and arrive later, where the exe's scheduler walks them straight [MEASURED 2026-12-22 and 2026-12-25, in game]. With the 200 and 4 times [MEASURED 2026-12-25: no unit of groups of 5 to 100 on open ground zigzags. On one stretch of rough ground, fewer of a 48-unit group have arrived after 94 s than under the exe's scheduler, 35 to 37 against 44, cause unknown].
 
 **Verdict: in a skirmish, or on a host with computer players, a human's small group can still be searched at a higher weight, from its computer players' load.** How often that happens in a real game is not measured.
+
+**Why 3 times weaves** [DERIVED 2026-12-26 from the costs in [units.md](units.md), *The pathfinder*, and MEASURED]. On open ground, a diagonal run to a point goal meets the goal's axis. With `w` the weight (1.5 at the base), a cell there whose estimate is `f` leads to `f + 22 - 11w` past the axis, `f + 56 - 18w` along it, `f + 82 - 25w` back across it. From 2.86 to 3.24 times the base (`w` between 30/7 and 34/7) carrying on is cheaper than turning onto the axis, and turning back cheaper than carrying on: legs of 5 cells to and fro. From 1.33 times (`w` = 2) carrying on already lowers `f`, and paths make a detour in a V instead. The exe has the same search and would weave at 3 times too, but at TADR's budget of 66 650 its scheduler seldom picks it (at the retail exe's 1333 this was not measured).
+
+So it is not open ground alone. `path-shape` walks 43 kinds of ground and goal: 3 times fails on all of them, 6 times on 42, 4 times on 39, 1.25 and 1.3 times on none. `path-weave` sends groups of 8 to 100 units over 11 kinds of ground in OTA: with v2026.12.26.4's three levels 13 to 36 % of the long paths swung left and right for nothing, against 0 to 7 % under the exe's scheduler at TADR's budget [MEASURED 2026-12-26, a game each]. With 200 and 4 times, 0.1 to 5.1 %, all at the base weight, as these groups are 198 units together; and with groups of 240 and 200 on four of the grounds 5.4 to 19.6 %, against the exe's 5.3 to 16.8 % [MEASURED 2026-12-27, a game each]. The 4 times shows with an army: groups of 600 and 500 keep more than 200 units ready for most of the walk, and 52 to 60 % of their long paths weave, against 24 to 35 % under the exe's scheduler, where units in each other's way account for them [MEASURED 2026-12-27, flat ground with rocks and rough ground, two to four games each]. With the limits of now, 14 to 19 % [MEASURED 2026-12-27, four games each], nearly all of it at the base weight: the 1.25 times was on in 16 of 1200 ticks and 5 of 2400 in the check build. TADR's helper threads then also go on searching between the ticks: before they did, the 1.25 times was on for most of the walk, a search took 2.4 to 2.8 times the steps it takes under the rule of 200 and 4 times, and fewer of such an army arrived in 80 s than under the exe's scheduler, 73 and 78 % against 83 and 88 % on the flat ground. All of these armies are sent to one point. Sent as a click sends them, each unit keeping its place in the group, they weave little under any of the three rules: 3.5 and 3.8 % with the limits of now, 5.9 and 4.6 % with 200 and 4 times, 4.1 and 3.4 % under the exe's scheduler [MEASURED 2026-12-27, a game each].
+
+### 17. A unit's `.OVR` file is not guarded
+
+`ArchiveGuard.h` names what the guards leave to the engine's own unpacking (`0x4B384F`, `0x4B432A`): saved games and the banks of units. The HAPIBANK reader `0x4B3770` opens `units\<name>.OVR` for each unit file the menus' pre-scan reads (`0x42ABFA` in `0x42A8D0`), and that file can come from any mod's archive. A packed one goes through `0x4D1970` with nothing checked against the file: the sum reads as many bytes as the piece's header says, and method 1 writes as many as its data says into a block that the header's size alone gave (*HAPIBANK files* in [process](process.md#where-the-engine-looks-for-archives-verified-2026-09-09)). TADR's source has no other guard on it.
+
+**Verdict: a damaged or malicious `.OVR` in a mod's archive can read and write past the engine's heap blocks when the menus start** [DISASSEMBLED 2026-12-21; INFERRED from the code, not run]. A saved game can do the same. Fix: check a bank's pieces as `HpiFile::Unpack` checks an archive's.
 
 ## In the recorder's source
 

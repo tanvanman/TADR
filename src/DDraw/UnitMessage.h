@@ -25,7 +25,7 @@ namespace UnitMessage
 		OffMap,          // a feature on a cell outside the map
 		NoPiece,         // carried at a piece the carrier's model does not have
 		NoMover,         // a mobile unit without a mover
-		WeaponSlot,      // not one of a unit's three weapons
+		WeaponSlot,      // not a weapon slot the unit has
 		NoWeapon,        // no weapon in that slot, or no projectile array
 		ShotDivide,      // a ballistic shot whose flight time divides by zero
 		ReasonCount
@@ -45,7 +45,6 @@ namespace UnitMessage
 
 	const std::int32_t kNobody = -1;       // the engine's DirectPlay id for "no player"
 	const unsigned     kScriptArguments = 4;
-	const unsigned     kWeaponSlots = 3;
 
 	// Slot 0 is the engine's sentinel, never a unit; slots is main+0x14351, the count with it.
 	inline bool IsUnit(unsigned index, unsigned slots) { return index != 0 && index < slots; }
@@ -175,7 +174,7 @@ namespace UnitMessage
 			return UnitIndex;
 		if (!world.IsAlive(shooter))
 			return Safe;       // 0x49D35E: nothing happens
-		if (msg[0x23] >= kWeaponSlots)
+		if (msg[0x23] >= world.WeaponCount(shooter))
 			return WeaponSlot;
 		if (!IsUnitOrNone(Word(msg, 0x1F), world.Slots()))
 			return UnitIndex;

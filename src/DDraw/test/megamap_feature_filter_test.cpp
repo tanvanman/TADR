@@ -25,9 +25,10 @@ static int g_failures = 0;
 		} \
 	} while (0)
 
-static constexpr std::uint8_t kNeutralCellFlags = static_cast<std::uint8_t>(10u << 3); // 0x50
-static constexpr std::uint8_t kPlayer0CellFlags = static_cast<std::uint8_t>(0u << 3);
-static constexpr std::uint8_t kPlayer9CellFlags = static_cast<std::uint8_t>(9u << 3);
+static constexpr std::uint8_t kNeutralCellFlags  = static_cast<std::uint8_t>(10u << 3); // 0x50
+static constexpr std::uint8_t kPlayer11CellFlags = static_cast<std::uint8_t>(11u << 3); // 0x58 (ProTA DrawPlayer11DT TNT feature)
+static constexpr std::uint8_t kPlayer0CellFlags  = static_cast<std::uint8_t>(0u << 3);
+static constexpr std::uint8_t kPlayer9CellFlags  = static_cast<std::uint8_t>(9u << 3);
 
 static FeatureDefInfo MakeDef(
 	const char* name,
@@ -150,10 +151,14 @@ static void TestCellOwnerAndSentinels()
 {
 	std::vector<std::uint8_t> eligible = { 1, 0, 1 };
 
-	// Neutral map-initial feature (owner 10 in field_0c bits 3..6), with other flag bits set.
+	// Neutral map-initial feature (owner 10 in field_0c bits 3..6), and ProTA's
+	// DrawPlayer11DT TNT feature (owner 11), with or without other flag bits set.
 	CHECK(ShouldBakeFeatureCell(0, kNeutralCellFlags, 3, eligible.data()), "neutral cell should bake");
 	CHECK(ShouldBakeFeatureCell(0, static_cast<std::uint8_t>(kNeutralCellFlags | 0x07u | 0x80u), 3, eligible.data()),
 		"neutral cell with draw/yard/record/high bits should still bake");
+	CHECK(ShouldBakeFeatureCell(0, kPlayer11CellFlags, 3, eligible.data()), "owner-11 (ProTA TNT) cell should bake");
+	CHECK(ShouldBakeFeatureCell(0, static_cast<std::uint8_t>(kPlayer11CellFlags | 0x07u | 0x80u), 3, eligible.data()),
+		"owner-11 cell with draw/yard/record/high bits should still bake");
 
 	// Player-owned cells (0..9, stamped by unit death 0x486360) must never bake.
 	for (unsigned int slot = 0; slot < kPlayerSlotCount; ++slot)

@@ -15,8 +15,14 @@ namespace MegamapFeatureFilter
 	static constexpr std::uint16_t kFeatureSentinelFloor = 0xFFFB;
 
 	// FeatureStruct::field_0c bits 3..6 store the placer/owner nibble:
-	// LoadMap (0x483610), OTA schema (0x423160), and saved-game load (0x424C00)
-	// stamp 10 (neutral), while unit death (0x486360) stamps unit->cOwnerID (0..9).
+	// - LoadMap (0x483610) and OTA schema (0x423160) stamp 10 (neutral), except
+	//   ProTA's patch loader / DrawPlayer11DT (TntGuard.cpp, TABugFix.cpp) patches
+	//   LoadMap to stamp 11 on TNT map features so they draw regardless of LOS.
+	// - Unit death (0x486360) stamps unit->cOwnerID (0..9).
+	// - Saved-game load initially stamps 10 in 0x424C00, then 0x484E80 restores
+	//   the saved owner bits so a reloaded corpse carries 0..9 again.
+	// Reject only owner < 10 (do not tighten to owner == 10, which would drop
+	// ProTA's owner-11 TNT map features).
 	static constexpr unsigned int kPlayerSlotCount = 10;
 
 	// Fixed-width engine buffers in FeatureDefStruct / MapFeatureStruct.

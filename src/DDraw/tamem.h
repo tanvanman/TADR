@@ -17,7 +17,7 @@ enum PlayerPropertyMask;
 struct PlayerStruct;
 struct PlayerInfoStruct;
 struct UnitStruct;
-struct SavedGameReader;	// the engine's HAPIBANK reader, opaque: 0x4B4560, 0x4B48F0, 0x4B4800
+struct SavedGameReader;	// the engine's HAPIBANK, a saved game being read or written: 0x4B4560, 0x4B48F0, 0x4B4800
 struct UnitOrdersStruct;
 struct WeaponStruct;
 struct GameingState;
@@ -184,7 +184,7 @@ struct PlayerStruct
 struct WeaponStruct {
   char WeaponName[0x20];
   char WeaponDescription[0x40];
-  int Unkn1;                       // 0x60: Fire_CallBack
+  int FireCallback;                // 0x60: the function that fires the weapon, one of four (0x49D580, 0x49D9C0, 0x49DB70, 0x49DD60)
   int pDamageArray;                // 0x64
   // 0x68: the divisor in UNITS_FireProjectile_Ballistic @0049CE6A. It is ZERO
   // for WeaponsTypedefArray[0], the "no weapon" entry that an unarmed unit's
@@ -197,14 +197,17 @@ struct WeaponStruct {
   GafAnimStruct *LandExplodeAsGFX;
   GafAnimStruct *WaterExplodeAsGFX;
   char ModelName[0x40];            // 0x80: the file of the model at ModelDebris; empty when shared (0x42F340)
-  char data4[0x14];
+  float energypershot;             // 0xC0: what a shot costs. AutoAim wants the owner to hold as much (0x49E3F9) and pays it through 0x4012A0
+  float metalpershot;              // 0xC4: the same for metal (0x49E40C)
+  float minbarrelangle;            // 0xC8: in radians (stored at 0x42E738); the lob solver 0x49A890's last argument
+  char data4b[8];
   short Damage; //d4
   short AOE;
   float EdgeEffectivnes;
   short Range;
   short data5;
   unsigned int coverage;
-  char data6a[2];
+  unsigned short reloadtime;       // 0xE4: in ticks
   union {
     unsigned short weapontimer;    // 0xE6: in ticks (0x42E5D8)
     unsigned short Lifetime;       // 0xE6: the same field
@@ -322,8 +325,9 @@ typedef struct _GUIInfo
 	int field_70;
 	int EditCaret;   // the edited field's caret, a character offset (0x49FCD5, 0x4A0AB6, 0x4AB6E3)
 	int SliderThumbDragging;
-	char field_7C[60];
-	char  field_B8[2042];
+	char field_7C[0x36];
+	unsigned char MenuPalette[0x400];    // 0xB2: the menus' palette, 256 RGBX (copied in at 0x4AC7DE)
+	char field_4B2[0x400];               // 0x4B2..0x8B2
 	union {
 		unsigned char RadarObjecColor[16];
 		unsigned char WeaponColorLut[256]; // 0x8B2..0x9B2 (TAdynmem + 0xDCB..0xECB): palette lookup table used by weapon/laser/radar draws
@@ -462,7 +466,8 @@ struct CompositeBitmap
 
 struct ModelDrawContext
 {
-	unsigned char cache[0x10];           // 0x00: circular sprite-cache arena header
+	DWORD CacheSize;                     // 0x00: the bytes of the sprite cache's arena (0x4379DD, from 0x42D473)
+	unsigned char cache[0xC];            // 0x04: the rest of the arena's header (its block at 0x4379DA)
 	CompositeBitmap* scratch;            // 0x10: composite scratch planes
 };
 
@@ -841,7 +846,7 @@ struct FeatureStruct{
 	unsigned short FeatureDefIndex;
 	unsigned char FeatureDefDy;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
 	unsigned char FeatureDefDx;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
-	unsigned char field_0c;      // bit 0: wreck record, bit 1: yard mark, bit 2: draw mark, bits 3..6: owner nibble (0..9 player, 10 neutral)
+	unsigned char field_0c;      // bit 0: wreck record, bit 1: yard mark, bit 2: draw mark, bits 3..6: owner nibble (0..9 player, 10 neutral, 11 ProTA DrawPlayer11DT map feature)
 }; //0xD
 
 struct FeatureDefStruct {
@@ -911,7 +916,7 @@ struct ProjectileStruct {
 	char data2b_pre[8];         // 0x56
 	unsigned short GroundHeight;// 0x5E
 	short InactiveFlag;         // 0x60
-	char data2b_mid[2];         // 0x62
+	unsigned short MuzzlePiece; // 0x62: the piece the shot left from (stored at 0x49C833); a burst's later rounds leave from it (0x49B7D6)
 	unsigned short FlameTurn;   // 0x64
 	char myLos_PlayerID;        // 0x66
 	short int field_67;
@@ -1065,6 +1070,34 @@ static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::Method
 static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
 static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
 
+// A saved game in memory, being read or written: accounts by name, each with sections by name. The
+// functions that move data work on the open section of the open account.
+struct SavedGameSection {
+	int Type;						// 0x00: 1 a block of bytes (0x4B4B2E)
+	char* Name;						// 0x04: from the heap (0x4B4B27)
+	int Size;						// 0x08: 0x4B4BF0
+	int Position;					// 0x0C: where the next read or write starts (0x4B4C3E)
+	char* Data;						// 0x10
+};
+static_assert(sizeof(SavedGameSection) == 0x14, "a saved game's section is 20 bytes (0x4B4AD4)");
+struct SavedGameAccount {
+	char* Name;						// 0x00: from the heap (0x4B45E8)
+	char data04[4];
+	int SectionCount;				// 0x08: 0x4B4AA8
+	int OpenSection;				// 0x0C: an index, -1 for none (0x4B45F6)
+	char data10[4];
+	SavedGameSection* Sections;		// 0x14: 0x4B4AB2
+};
+static_assert(sizeof(SavedGameAccount) == 0x18, "a saved game's account is 24 bytes (0x4B458C)");
+struct SavedGameBank {
+	int AccountCount;				// 0x00: 0x4B456E
+	SavedGameAccount* Accounts;		// 0x04
+	int OpenAccount;				// 0x08: an index (0x4B460C)
+};
+struct SavedGameReader {
+	SavedGameBank* Bank;			// 0x00: 0x4B456A
+};
+
 // A unit's COB script object (0x544 bytes in the stock exe, made at 0x485D73), its head only: the
 // recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
@@ -1211,7 +1244,10 @@ enum UnitSelectState
 	UnitValid2_State         = 0x20,
 	UnitInSight_State        = 0x40,
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
+	UnitDying_State          = 0x00004000,
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
+	UnitFireMask_State       = 0x00300000,
 	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
 	UnitStructure_State      = 0x20000000  // FUN_00485a40 (0x485A9E): def bmcode 0, a structure
 };
@@ -1220,14 +1256,28 @@ enum UnitSelectState
 // copies the def's weapon to +0x0C (0x49E0B0) and sets bit 4 of +0x1B; Standing_FireOrder
 // clears the targets of the slots with that bit (0x40313F) (engine/weapons.md, units.md).
 struct UnitWeaponSlot {
-  char data0[8];
+  unsigned short Target;       // 0x00: the target unit's index, or a ground point's x in map pixels
+  unsigned short TargetSpot;   // 0x02: 0x8000 when Target is a unit (with Target 0: no target); else the point's z, 0x8001 standing for -0x8000 (0x48A0A0)
+  void *AimAnswer;             // 0x04: the vtable 0x4FD6F0 of the two-dword object an aim script answers through; AimComplete is its second dword
   unsigned int AimComplete;    // 0x08: non-zero once the aim script has finished
   WeaponStruct *Weapon;        // 0x0C: written only by the slot init
-  char data10[6];
+  int ZOffset;                 // 0x10: how far the muzzle lies from the aim-from piece along the map's z, times 1.25 (0x49E0FB..0x49E11B)
+  unsigned short Reload;       // 0x14: ticks until the next shot
   unsigned short AimHeading;   // 0x16
   unsigned short AimPitch;     // 0x18
   unsigned char Stockpile;     // 0x1A: the stockpile count (Weapon1Dotte for slot 0)
-  unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0
+  unsigned char Flags;         // 0x1B: Weapon1Valid for slot 0; UnitWeaponSlotFlags
+};
+
+// UnitWeaponSlot::Flags. The slot init 0x49E070 writes Present, the index and MayAcquire; AutoAim
+// 0x49E1A0 sets Aiming when it starts the aim script (0x49E3AB) and clears it when the target is
+// lost (0x49E1EA); 0x4898B0 and 0x489800 clear and set MayAcquire.
+enum UnitWeaponSlotFlags
+{
+	UWS_Aiming     = 0x01,   // an aim script was started for the present target
+	UWS_Present    = 0x02,   // the slot holds a weapon
+	UWS_IndexMask  = 0x0C,   // the slot's number, 0 to 2
+	UWS_MayAcquire = 0x10    // the slot may pick targets by itself
 };
 
 // Engine mover object pointed to by UnitStruct::Mover (+0x00), allocated as 0x2F bytes at 0x4862D8
@@ -1341,9 +1391,17 @@ struct UnitStruct {
 
   short Kills;
   // 0xBA..0xBB: 16-bit order-controller pending-event mask (read at 0x43B7FE, cleared at 0x43B831).
-  unsigned char data17_0;              // 0xBA: low byte of pending-event mask
-  unsigned char BuildWorkFlags;        // 0xBB: high byte of pending-event mask; bit 0x80 set by Unit_BuildWork (0x41BA9D)
-  char data17_2[48];                   // 0xBC..0xEB
+  union {
+    struct {
+      unsigned char data17_0;          // 0xBA: low byte of pending-event mask
+      unsigned char BuildWorkFlags;    // 0xBB: high byte of pending-event mask; bit 0x80 set by Unit_BuildWork (0x41BA9D)
+    };
+    unsigned short PendingEvents;      // 0xBA: the same two bytes as the word the engine reads and writes
+  };
+  // 0xBC..0xEB: the unit's resource object (0x4010B0 makes it: two 0x18-byte blocks). It is `this`
+  // of 0x4012A0, which pays a cost from the owner's stored energy and metal at once; its +0x30 is
+  // Owner_PlayerPtr1.
+  char ResourceObject[48];
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -1521,15 +1579,42 @@ struct SmokeGraphics{
 	SmokeParticleStruct* me;
 };*///?
 
+// The C library's FILE, as the engine's own runtime has it (0x4E4990 opens one).
+struct TAStdioFile
+{
+	char field_0[0x10];
+	int Handle;                          // 0x10: what _filelength (0x4E79D0) takes (0x4BBC70)
+};
+
+// A file's record in an archive's directory, 9 bytes.
+struct HPIStoredFile
+{
+	int DataOffset;                      // 0x00: where its data starts in the archive (0x4BB45C)
+	int Size;                            // 0x04: its unpacked size (0x4BB417)
+	unsigned char Packed;                // 0x08: 0 for a file stored whole (0x4BB40C)
+};
+
+// An open archive, 0x118 bytes (0x4BDD9D).
+struct HPIArchive
+{
+	TAStdioFile* Stream;                 // 0x00 (0x4BDDBC); null while it is shut (0x4BB3A7, 0x4BB607)
+	DWORD Position;                      // 0x04: where in it the stream is, -1 unknown (0x4BDDC7, 0x4BB487)
+	unsigned char* Directory;            // 0x08: the header and the directory, read whole (0x4BDF06)
+	int OpenFiles;                       // 0x0C: the files open in it (0x4BB3EE, 0x4BB5E3)
+	int KeepOpen;                        // 0x10: its stream stays open with no file open (0x4BDDD5, 0x4BB5F0)
+	char Path[0x104];                    // 0x14 (0x4BDDB9)
+};
+
+// An open file, in an archive or on the disk, 0x118 bytes (0x4BB2E9).
 typedef struct _OPENTAFILE 
 {
-	unsigned CFILE;
-	_OPENTAFILE* Parent_ptr;
-	unsigned int  *CHUNKSizes_Ptr;
-	int Null;
-	unsigned int  Chunk_Sizes;
-	int field_14;
-	char FilePath[256];
+	TAStdioFile* Loose;                  // 0x00: a file on the disk, outside any archive (0x4BB339)
+	HPIArchive* Archive;                 // 0x04: null for a loose file (0x4BB33E, 0x4BB402)
+	const HPIStoredFile* Stored;         // 0x08 (0x4BB3F4)
+	int Position;                        // 0x0C: the place in the file (0x4BB405, 0x4BB7DF)
+	DWORD* PieceSizes;                   // 0x10: the packed size of each piece; null for a file stored whole (0x4BB453)
+	unsigned char* Piece;                // 0x14: the piece Position is in, unpacked; null until it is read (0x4BB8DA, 0x4BB62C)
+	char FilePath[256];                  // 0x18 (0x4BB313)
 } OPENTAFILE, * POPENTAFILE;
 
 
@@ -1608,6 +1693,16 @@ typedef struct _OFFSCREEN
 static_assert(offsetof(OFFSCREEN, ScreenRect) == 28, "OFFSCREEN::ScreenRect moved");
 static_assert(sizeof(OFFSCREEN) == 48, "OFFSCREEN size changed");
 
+// The restriction screen's row of one unit, 0x62 bytes, one a unit in the block at 0x5129B4 (0x44C95E).
+struct UnitLimitRow
+{
+	char field_0[0x52];
+	int UnitIndex;                       // 0x52: the unit's index (0x44B1E1, 0x44C98A)
+	char field_56[4];
+	int Limit;                           // 0x5A: the most a player may build, -1 for no limit (0x44B1FE, 0x44B2E0)
+	char field_5E[4];
+};
+
 /*  105 */
 
 
@@ -1624,7 +1719,7 @@ typedef struct _GUIMEMSTRUCT
 	int ActiveUp;
 	int Update_proc;
 	int field_20;
-	int field_24;
+	OFFSCREEN * Background;   // the picture behind it, or null (0x425B8F)
 	char field_28[19];
 	int field_3B;
 	char field_3F[2];
@@ -2323,6 +2418,8 @@ static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopRes
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
 static_assert(offsetof(CompositeBitmap, color)                == 0x10,   "CompositeBitmap.color");
 static_assert(offsetof(CompositeBitmap, depth)                == 0x14,   "CompositeBitmap.depth");
+static_assert(offsetof(ModelDrawContext, CacheSize)           == 0x00,   "ModelDrawContext.CacheSize");
+static_assert(offsetof(ModelDrawContext, cache)               == 0x04,   "ModelDrawContext.cache");
 static_assert(offsetof(ModelDrawContext, scratch)             == 0x10,   "ModelDrawContext.scratch");
 static_assert(offsetof(TAdynmemStruct, ModelMapBuffer)        == 0x1437B,"TAdynmemStruct.ModelMapBuffer");
 static_assert(offsetof(UnitStruct, CarrierPiece)              == 0xF9,   "UnitStruct.CarrierPiece");
@@ -2411,6 +2508,40 @@ static_assert(offsetof(UnitStruct, WeaponSlots)               == 0x04,   "UnitSt
 static_assert(offsetof(UnitStruct, Weapon1Dotte)              == 0x1E,   "UnitWeapons[0].Stockpile");
 static_assert(offsetof(UnitStruct, Data5_)                    == 0x58,   "UnitStruct weapon slots end");
 static_assert(offsetof(UnitStruct, UnitOrders)                == 0x5C,   "UnitStruct.UnitOrders");
+// ExtraWeapons.cpp runs the engine's weapon code for slots past the third from these.
+static_assert(offsetof(UnitWeaponSlot, Target)                == 0x00,   "UnitWeaponSlot.Target");
+static_assert(offsetof(UnitWeaponSlot, TargetSpot)            == 0x02,   "UnitWeaponSlot.TargetSpot");
+static_assert(offsetof(UnitWeaponSlot, AimAnswer)             == 0x04,   "UnitWeaponSlot.AimAnswer");
+static_assert(offsetof(UnitWeaponSlot, ZOffset)               == 0x10,   "UnitWeaponSlot.ZOffset");
+static_assert(offsetof(UnitWeaponSlot, Reload)                == 0x14,   "UnitWeaponSlot.Reload");
+static_assert(offsetof(UnitStruct, UnkPTR2)                   == 0x9A,   "UnitStruct script object");
+static_assert(offsetof(UnitStruct, PendingEvents)             == 0xBA,   "UnitStruct.PendingEvents");
+static_assert(offsetof(UnitStruct, ResourceObject)            == 0xBC,   "UnitStruct.ResourceObject");
+static_assert(offsetof(UnitStruct, Owner_PlayerPtr1)          == 0xEC,   "UnitStruct.Owner_PlayerPtr1");
+static_assert(offsetof(UnitStruct, ThisPlayer_ID)             == 0xF4,   "UnitStruct.ThisPlayer_ID");
+static_assert(offsetof(UnitStruct, LastDamageType)            == 0xF5,   "UnitStruct.LastDamageType");
+static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDefStruct.weapon1");
+static_assert(offsetof(UnitDefStruct, weapon3)                == 0x1F6,  "UnitDefStruct.weapon3");
+static_assert(offsetof(UnitDefStruct, wpri_badTargetCategory_MaskAryPtr) == 0x231, "UnitDefStruct bad-target masks");
+static_assert(offsetof(UnitDefStruct, wspe_badTargetCategory_MaskAryPtr) == 0x239, "UnitDefStruct bad-target masks end");
+static_assert(offsetof(UnitDefStruct, noChaseCategory_MaskAryPtr)        == 0x23D, "UnitDefStruct.noChaseCategory");
+static_assert(offsetof(UnitDefStruct, UnitTypeMask_0)         == 0x241,  "UnitDefStruct.UnitTypeMask_0");
+static_assert(offsetof(WeaponStruct, FireCallback)            == 0x60,   "WeaponTypedef fire function");
+static_assert(offsetof(WeaponStruct, energypershot)           == 0xC0,   "WeaponTypedef.energypershot");
+static_assert(offsetof(WeaponStruct, metalpershot)            == 0xC4,   "WeaponTypedef.metalpershot");
+static_assert(offsetof(WeaponStruct, minbarrelangle)          == 0xC8,   "WeaponTypedef.minbarrelangle");
+static_assert(offsetof(WeaponStruct, Range)                   == 0xDC,   "WeaponTypedef.range");
+static_assert(offsetof(WeaponStruct, reloadtime)              == 0xE4,   "WeaponTypedef.reloadtime");
+static_assert(offsetof(WeaponStruct, ID)                      == 0x10A,  "WeaponTypedef.ID");
+static_assert(offsetof(PlayerStruct, Units)                   == 0x67,   "PlayerStruct.Units");
+static_assert(offsetof(PlayerStruct, UnitsAry_End)            == 0x6B,   "PlayerStruct.UnitsAry_End");
+static_assert(offsetof(PlayerStruct, AiConfig)                == 0x74,   "PlayerStruct.AiConfig");
+static_assert(offsetof(PlayerStruct, AllyFlagAry)             == 0x108,  "PlayerStruct.AllyFlagAry");
+static_assert(offsetof(ProjectileStruct, MuzzlePiece)         == 0x62,   "ProjectileStruct.MuzzlePiece");
+static_assert(offsetof(ProjectileStruct, Inactive)            == 0x69,   "ProjectileStruct.Inactive");
+static_assert(offsetof(ProjectileStruct, data0_1)             == 0x04,   "ProjectileStruct position (three 16.16 dwords)");
+static_assert(offsetof(TAdynmemStruct, EndOfUnitsArray_p)     == 0x1435B,"TAdynmemStruct.EndOfUnitsArray_p");
+static_assert(offsetof(TAdynmemStruct, Weapons)               == 0x2CF3, "TAdynmemStruct.Weapons");
 static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
 static_assert(offsetof(TAdynmemStruct, BeginUnitsArray_p)     == 0x14357,"TAdynmemStruct.BeginUnitsArray_p");
 static_assert(offsetof(TAdynmemStruct, LevelObjective)        == 0x391ED,"TAdynmemStruct.LevelObjective");
@@ -2430,8 +2561,35 @@ static_assert(offsetof(GUIInfo, TheActive_GUIMEM)             == 0x18,   "GUIInf
 static_assert(offsetof(GUIInfo, UIChange_f)                   == 0x60,   "GUIInfo.UIChange_f");
 static_assert(offsetof(GUIInfo, PressedGadgetIndex)           == 0x64,   "GUIInfo.PressedGadgetIndex");
 static_assert(offsetof(GUIInfo, EditCaret)                    == 0x74,   "GUIInfo.EditCaret");
+static_assert(offsetof(GUIInfo, MenuPalette)                  == 0xB2,   "GUIInfo.MenuPalette");
+static_assert(offsetof(GUIInfo, field_4B2)                    == 0x4B2,  "GUIInfo.field_4B2");
+static_assert(offsetof(GUIInfo, RadarObjecColor)              == 0x8B2,  "GUIInfo.RadarObjecColor");
+static_assert(offsetof(TAdynmemStruct, WorldPalette)          == 0x143A7,"TAdynmemStruct.WorldPalette");
+static_assert(offsetof(TAdynmemStruct, radlogo)               == 0x147DF,"TAdynmemStruct.radlogo");
+static_assert(offsetof(TAStdioFile, Handle)                   == 0x10,   "TAStdioFile.Handle");
+static_assert(sizeof(HPIStoredFile)                           == 0x09,   "HPIStoredFile size");
+static_assert(offsetof(HPIStoredFile, Size)                   == 0x04,   "HPIStoredFile.Size");
+static_assert(offsetof(HPIStoredFile, Packed)                 == 0x08,   "HPIStoredFile.Packed");
+static_assert(sizeof(HPIArchive)                              == 0x118,  "HPIArchive size");
+static_assert(offsetof(HPIArchive, Position)                  == 0x04,   "HPIArchive.Position");
+static_assert(offsetof(HPIArchive, Directory)                 == 0x08,   "HPIArchive.Directory");
+static_assert(offsetof(HPIArchive, OpenFiles)                 == 0x0C,   "HPIArchive.OpenFiles");
+static_assert(offsetof(HPIArchive, KeepOpen)                  == 0x10,   "HPIArchive.KeepOpen");
+static_assert(offsetof(HPIArchive, Path)                      == 0x14,   "HPIArchive.Path");
+static_assert(sizeof(OPENTAFILE)                              == 0x118,  "OPENTAFILE size");
+static_assert(offsetof(OPENTAFILE, Archive)                   == 0x04,   "OPENTAFILE.Archive");
+static_assert(offsetof(OPENTAFILE, Stored)                    == 0x08,   "OPENTAFILE.Stored");
+static_assert(offsetof(OPENTAFILE, Position)                  == 0x0C,   "OPENTAFILE.Position");
+static_assert(offsetof(OPENTAFILE, PieceSizes)                == 0x10,   "OPENTAFILE.PieceSizes");
+static_assert(offsetof(OPENTAFILE, Piece)                     == 0x14,   "OPENTAFILE.Piece");
+static_assert(offsetof(OPENTAFILE, FilePath)                  == 0x18,   "OPENTAFILE.FilePath");
+static_assert(sizeof(UnitLimitRow)                            == 0x62,   "UnitLimitRow stride");
+static_assert(offsetof(UnitLimitRow, UnitIndex)               == 0x52,   "UnitLimitRow.UnitIndex");
+static_assert(offsetof(UnitLimitRow, Limit)                   == 0x5A,   "UnitLimitRow.Limit");
 static_assert(offsetof(GUIMEMSTRUCT, per_active)              == 0x00,   "GUIMEMSTRUCT.per_active");
 static_assert(offsetof(GUIMEMSTRUCT, ControlsAry)             == 0x04,   "GUIMEMSTRUCT.ControlsAry");
+static_assert(offsetof(GUIMEMSTRUCT, Background)              == 0x24,   "GUIMEMSTRUCT.Background");
+static_assert(offsetof(_GUI0IDControl, OFFSCREEN_p)           == 0xBC,   "_GUI0IDControl.OFFSCREEN_p");
 static_assert(sizeof(GUI0IDControl)                           == 0x15B,  "gadget record stride");
 static_assert(sizeof(GUI1IDControl)                           == 0x15B,  "GUI1IDControl stride");
 static_assert(sizeof(GUI2IDControl)                           == 0x15B,  "GUI2IDControl stride");
