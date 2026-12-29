@@ -38,9 +38,13 @@ function script:Create()
 	self:Sleep(0.2)
 	check.turned("a turned dock turns its drone", bird.heading, self:AngleTo(foe), 4)
 	before = foes(self)
-	check.ok("and from there it hurts the enemy", self:WaitUntil(function() return foes(self) < before end, 8),
-		("the foe at %d, %d degrees off its nose, its health %s, the dock %s"):format(foe.x and self:DistanceTo(foe) or -1,
-			foe.x and (self:AngleTo(foe) - bird.heading + 180) % 360 - 180 or 0, tostring(foe.health), tostring(bird.hardpoint)))
+	-- it stays on the one of the three enemies its weapon has picked, which need not be that one
+	local aim
+	check.ok("and from there it hurts the enemy", self:WaitUntil(function()
+		aim = bird.weapons[1].target
+		if aim and aim.x then self:Turn(turret1, "y", self:AngleTo(aim) - self.heading) end
+		return foes(self) < before
+	end, 8), ("at last it aimed at %s, the enemies' health %d of %d"):format(tostring(aim), foes(self), before))
 	check.eq("docked all the while", bird.layer, "carried")
 	check.done()
 end

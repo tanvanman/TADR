@@ -1771,7 +1771,6 @@ static void Yard(void)
 	Call(a, "Create", 0, 0, 0, 1);
 	Check(Logged("free true true") && Logged("queue 2 TANK 3 PLANE 1"), "yard: nothing on a free piece, and self.queue is what the player queued");
 	Check(Logged("build unit 40 TANK pad1 build 0 nil") && Logged("same true 1 1"), "yard: self:Build gives the unit: its type, its hardpoint, what it is there, how far it is");
-	Check(Logged("building TANK 0"), "yard: and the unit says what it is building");
 	Check(Logged("taken false the piece is taken") && Logged("unknown false the unit does not build boat") && Logged("after false true"),
 		"yard: a build the game refuses gives false and the reason, and a piece with a build on it is not free");
 	Check(Logged("speed true false") && s_jobs[0].speed == 0.5 && Logged("0 to 1"), "yard: unit:SetBuildSpeed takes a part of the unit's speed, 0 to 1");

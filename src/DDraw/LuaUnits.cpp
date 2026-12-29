@@ -77,7 +77,7 @@ struct LuaUnits::Unit
 	UnitOrdersStruct* went;         // the order self:GoTo or self:TakeOff put first, while it is in the unit's list
 	unsigned wentAt;                // and that order's own time, by which it is told from another at its address
 	UgTask task;                    // for MOVE_TASK: self:Attack, self:Guard or self:Patrol
-	bool patrols;                   // the script's own patrol is what the unit has for orders
+	int patrols, patrol[UG_PATROL + 1][2];      // the points of the script's own patrol, x and z as an order has them, while it may be on it
 	// A change to another form of script.forms (self:Become):
 	int changeTo, changeTicks;      // the type it is of from the end of its turn on, 0: none waits; and how long that takes
 	int blendTicks, blendAt;        // while it comes to its new height, tilt and speed: how long, 0 for not now, and the game tick it began
@@ -942,6 +942,11 @@ namespace
 		const COBHandle* end = COBSciptHandler_End ? *COBSciptHandler_End : NULL;
 		return begin && action >= 0 && action < end - begin ? begin + action : NULL;
 	}
+	const char* OrderName(int action)
+	{
+		const COBHandle* handle = action > 0 ? HandleOf(action) : NULL;
+		return handle && handle->technicalName ? handle->technicalName : "";
+	}
 	// The map square of a footprint's corner, as the engine counts it from a place (0x48AA0C..0x48AA32).
 	int Corner(int at, int foot) { return (at - (foot << 19) + 0x80000) >> 20; }
 	const DWORD VT_AIR_COURSE = 0x004FD9B0u;
@@ -1455,20 +1460,43 @@ namespace
 		SetWent(u, node);
 	}
 
-	// Takes that order out of the unit's orders, as the engine takes a unit's orders away for a new
+	// Takes an order out of the unit's orders, as the engine takes a unit's orders away for a new
 	// one (0x43AE31..0x43AE52): the order under it goes on.
+	void EndOrder(UnitStruct* unit, UnitOrdersStruct** link)
+	{
+		UnitOrdersStruct* node = *link;
+		if (node != unit->UnitOrders)
+			node->Order_State |= 0x10000;
+		*link = node->NextOrder;
+		reinterpret_cast<OrderEndFn>(VA_ORDER_END)(node);
+		free_SafeWay(node);
+	}
+
 	void EndWent(Unit* u, UnitStruct* unit)
 	{
 		if (UnitOrdersStruct** link = Went(u, unit))
-		{
-			UnitOrdersStruct* node = *link;
-			if (node != unit->UnitOrders)
-				node->Order_State |= 0x10000;
-			*link = node->NextOrder;
-			reinterpret_cast<OrderEndFn>(VA_ORDER_END)(node);
-			free_SafeWay(node);
-		}
+			EndOrder(unit, link);
 		u->went = NULL;
+	}
+
+	// The same for the script's own patrol, and for no order of the player's. The engine moves a patrol's
+	// orders round the list as they are done (0x4033C4..0x4033D6), so they are known by their points.
+	void EndPatrol(Unit* u, UnitStruct* unit)
+	{
+		int n = 0;
+		for (UnitOrdersStruct** link = &unit->UnitOrders; u->patrols && *link && n < 256; n++)
+		{
+			const int* at = reinterpret_cast<const int*>(&(*link)->Pos);
+			bool own = false;
+			if (strstr(OrderName((*link)->COBHandler_index), "Patrol"))
+				for (int i = 0; i < u->patrols && !own; i++)
+					own = at[0] == u->patrol[i][0] && at[2] == u->patrol[i][1];
+			if (own)
+				EndOrder(unit, link);
+			else
+				link = &(*link)->NextOrder;
+		}
+		u->patrols = 0;
 	}
 
 	// A move order to the point, put first: the unit goes there, then goes on with the orders it has.
@@ -1573,13 +1601,7 @@ namespace
 		if (!alive || unit->TransporterUnit_p || Unfinished(unit))
 			return;
 		const int* here = reinterpret_cast<const int*>(&unit->XPos__);
-		if (u->patrols)
-		{	// its orders are the script's own patrol: whatever comes now ends it
-			u->patrols = false;
-			const int action = ActionFor(kMoveCommand, unit, NULL, here);
-			if (what != UG_MOVE_LAND && action)
-				reinterpret_cast<OrderGiveFn>(VA_ORDER_GIVE)(action, 0, unit, NULL, here, 0, 0);
-		}
+		EndPatrol(u, unit);
 		switch (what)
 		{
 		case MOVE_TASK:
@@ -1597,10 +1619,15 @@ namespace
 			for (int i = 0; i < u->task.count; i++)
 				if (const int action = Ask(u, unit, at, &about, i))
 				{
-					reinterpret_cast<OrderGiveFn>(VA_ORDER_GIVE)(action, u->patrols, unit, NULL, at, 0, 0);
-					u->patrols = true;
+					const auto give = [&](const int* point)
+					{
+						reinterpret_cast<OrderGiveFn>(VA_ORDER_GIVE)(action, u->patrols > 0, unit, NULL, point, 0, 0);
+						u->patrol[u->patrols][0] = point[0];
+						u->patrol[u->patrols++][1] = point[2];
+					};
+					give(at);
 					if (u->task.count == 1)     // between it and where the unit is now, as the player's own
-						reinterpret_cast<OrderGiveFn>(VA_ORDER_GIVE)(action, 1, unit, NULL, from, 0, 0);
+						give(from);
 				}
 			break;
 		}
@@ -2133,11 +2160,6 @@ namespace
 		{ NULL, "VTOL_Landing" }, { NULL, "VTOL_LandIfCan" }, { NULL, "VTOL_Evade" }, { NULL, "VTOL_SeekAttack" }, { NULL, "VTOL_SeekGuard" } };
 	const char* const kAttackOrders[] = { "Attack_NoMove", "Attack_Chase", "Suppress", "AirStrike", "AirToAir", "AirToGround", "AirToGroundHover" };
 
-	const char* OrderName(int action)
-	{
-		const COBHandle* handle = action > 0 ? HandleOf(action) : NULL;
-		return handle && handle->technicalName ? handle->technicalName : "";
-	}
 	bool Attacks(int action)
 	{
 		for (const char* name : kAttackOrders)
@@ -3749,14 +3771,14 @@ UnitStruct* LuaUnits::Target(UnitStruct* unit, UnitStruct* target, int index)
 }
 
 // The parts of a unit in a saved game, but for its table and its drones (LuaDrones::Keep).
-//   MOVES: its limits (speed, turn, altitude); the place of its own order in the unit's list, and whether
-//          that is a patrol of its own; the move it asked for that is still to be done, and that one's point
+//   MOVES: its limits (speed, turn, altitude); the place of its own order in the unit's list; the points of
+//          its own patrol; the move it asked for that is still to be done, and that one's point or task
 //   BAYS:  the builds on its pieces: a count, then each one's unit number, its speed and whether it is paused
 //          the queue: a count, then each type's name (32 bytes) and how many
 //          the units known as built by it: a count, then each one's number
 namespace
 {
-	struct SavedMoves { float speed, turn; int altitude, went, patrols, moving, goTo[3]; };
+	struct SavedMoves { UgTask task; float speed, turn; int altitude, went, moving, goTo[3], patrols, patrol[UG_PATROL + 1][2]; };
 	std::vector<unsigned char> s_kept;
 	void Put(const void* from, size_t n) { s_kept.insert(s_kept.end(), static_cast<const unsigned char*>(from), static_cast<const unsigned char*>(from) + n); }
 	void Put32(uint32_t v) { Put(&v, 4); }
@@ -3769,10 +3791,30 @@ namespace
 
 	void KeepMoves(Unit* u, UnitStruct* unit)
 	{
-		SavedMoves m = { u->speedLimit, u->turnLimit, u->altitude, PlaceOfWent(u, unit), u->patrols, u->moving };
+		SavedMoves m;
+		memset(&m, 0, sizeof m);
+		if (u->moving == MOVE_TASK + 1)
+			m.task = u->task;
+		m.speed = u->speedLimit;
+		m.turn = u->turnLimit;
+		m.altitude = u->altitude;
+		m.went = PlaceOfWent(u, unit);
+		m.moving = u->moving;
 		memcpy(m.goTo, u->goTo, sizeof m.goTo);
+		m.patrols = u->patrols;
+		memcpy(m.patrol, u->patrol, sizeof m.patrol[0] * u->patrols);
 		if (m.speed >= 0 || m.turn >= 0 || m.altitude >= 0 || m.went || m.patrols || m.moving)
 			Put(&m, sizeof m);
+	}
+
+	bool TaskHolds(const UgTask& t)
+	{
+		if (t.what == UG_TASK_ATTACK || t.what == UG_TASK_GUARD)
+			return t.target > 0 && t.target < UG_UNIT_IDS;      // gone by now: Ask gives no order
+		bool on = (t.what == UG_TASK_STRIKE && t.count == 1) || (t.what == UG_TASK_PATROL && t.count > 0 && t.count <= UG_PATROL);
+		for (int i = 0; on && i < t.count; i++)
+			on = OnMap(t.points[i][0], t.points[i][1]);
+		return on;
 	}
 
 	void RestoreMoves(Unit* u, UnitStruct* unit, const unsigned char* bytes, size_t size)
@@ -3782,11 +3824,14 @@ namespace
 			return;
 		memcpy(&m, bytes, sizeof m);
 		WentAtPlace(u, unit, m.went);       // the engine has made its orders again by now, before its script (0x487600)
-		u->patrols = m.patrols != 0;
-		if (m.moving > 0 && m.moving <= UG_MOVE_TAKEOFF + 1 && (m.moving != UG_MOVE_GOTO + 1 || OnMap(m.goTo[0] / 65536.0, m.goTo[2] / 65536.0)))
+		u->patrols = m.patrols > 0 && m.patrols <= UG_PATROL + 1 ? m.patrols : 0;
+		memcpy(u->patrol, m.patrol, sizeof m.patrol[0] * u->patrols);
+		if (m.moving > 0 && m.moving <= MOVE_TASK + 1 && (m.moving != UG_MOVE_GOTO + 1 || OnMap(m.goTo[0] / 65536.0, m.goTo[2] / 65536.0))
+			&& (m.moving != MOVE_TASK + 1 || TaskHolds(m.task)))
 		{
 			u->moving = m.moving;
 			memcpy(u->goTo, m.goTo, sizeof m.goTo);
+			u->task = m.task;
 		}
 		u->speedLimit = m.speed >= 0 && m.speed <= 1 ? m.speed : -1.0f;
 		u->turnLimit = m.turn >= 0 && m.turn <= 1 ? m.turn : -1.0f;

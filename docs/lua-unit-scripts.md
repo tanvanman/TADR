@@ -1300,10 +1300,10 @@ end
 | Function | Does |
 |---|---|
 | `self:GoTo(x, z)` | The unit goes to that point of the map. It is a move order of the script's own, put in front of the unit's orders: the player's orders wait behind it and go on when the unit has arrived. A second `GoTo` takes the place of the first. |
-| `self:Halt()` | Ends the script's own `GoTo` or `TakeOff`. The player's orders are not touched. |
+| `self:Halt()` | Ends what the script itself told the unit: a `GoTo`, a `TakeOff`, an `Attack`, a `Guard` or a `Patrol`. The player's orders are not touched. |
 | `self:Land()` | An aircraft sets down where it is, or as near as it finds room. It takes the place of the unit's orders, as the player's stop does. |
 | `self:TakeOff()` | A landed aircraft lifts off and stays over its place. |
-| `self:Attack(unit)`, `self:Attack(x, z)`, `self:Guard(unit)`, `self:Patrol({ {x, z}, ... })` | What the same [orders for a drone](#orders-for-a-drone) do. |
+| `self:Attack(unit)`, `self:Attack(x, z)`, `self:Guard(unit)`, `self:Patrol({ {x, z}, ... })` | What the same [orders for a drone](#orders-for-a-drone) do. The player's orders wait behind an attack and a guard, as behind a `GoTo`. A patrol takes their place, and the next thing the script tells the unit ends it. |
 
 To land at a point, go there first. Each gives `true` when the game took it, or `false` and why: `the unit is not finished itself`, `a unit that is carried goes nowhere by itself`, `ARMRAD does not move`, `the point is not on the map`, `ARMFAV is no aircraft`, `the unit has landed`, `the unit is in the air`.
 

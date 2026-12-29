@@ -34,9 +34,7 @@ end
 function script:Drop(passenger)
 	if self.dropped then return end
 	self.dropped = true
-	self:Move(link, "x", 24)
-	self:Sleep(0.2)
-	local made, why = self:Detach(passenger)
+	local made, why = self:Detach(passenger, self.x + 72, self.z)       -- beside the unit's own squares, whichever way it faces
 	check.ok("the order to unload sets it down", made == true, why)
 	check.done()
 end

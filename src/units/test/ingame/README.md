@@ -42,7 +42,7 @@ of the network game among them. Keep them out of the repository.
 
 Run on Linux under Wine. The Windows build line is written and has not been run.
 
-The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 492 checks.
+The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 491 checks.
 
 ## What it tests
 
@@ -130,6 +130,7 @@ the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED
 | `tgton`, `tgtoff`, `tgtframe`, `tgtdock`, `tgtlost`, `tgtmend`, `tgtkept` | Who is hurt when what a unit carries is shot at: a turret that is a target of its own, one that is not, a frame, a docked drone; one that is destroyed, one that a builder repairs, and one in a saved game. |
 | `dronearea` | The drones' area: a patrol to its edge, a mothership that drives off with one drone on guard and one on a patrol, and two that dock while she drives. |
 | `dronerise` | A drone that has landed beside its mothership takes off and docks again. |
+| `dronenano` | Another unit takes the mothership's place in the middle of the game's walk through her drones, from `NanoFrom`: none is lost. |
 | `dronemend`, `dronebase` | Docks that repair: two hurt drones and one pad, a reclaim taken back and one that goes on. A hurt drone on a patrol beside an air base of its player's does not go there. |
 | `dronelost`, `dronedie`, `droneorphan` | A drone that is shot down. A mothership that is destroyed, with `orphans` left out and with `orphans = "stay"`. |
 | `dronekept` | A drone on a patrol and one that is docked, in a saved game. |
@@ -146,6 +147,7 @@ the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED
 | `carrier` | **The carrier that flies and sails**, 33 checks, two unit types with one model. The aircraft sits on the water at its waterline, begins four boats on its four arms, takes off and finishes them in the air at the same speed, sets down on the water again with the four aboard, and becomes the ship ([`checks/parts/hull.lua`](checks/parts/hull.lua)); the ship carries the four, sails 15 pixels and more while it builds a fifth, and becomes the aircraft again with that build under way, which lifts off the water and finishes it in the air. In the loaded game it is in the air still, with its table and its five boats. |
 | `guard`, `guardair` | **A builder that guards a unit which builds on its pieces**, 11 checks with a construction vehicle beside a hovercraft that builds two scouts, and 4 with a construction aircraft, whose guard is other code in the engine. The build's speed is the unit's own plus the vehicle's, each to 5 %; the vehicle takes the build that goes on and not the one the script paused; while the script pauses the unit's own work the vehicle's alone is measured; and when the first scout is done the vehicle helps the next. |
 | `stun`, `stunhull`, `silent` | **When a unit must not shoot, whatever target its script sets**: an enemy ARMSPID paralyses a turret, which goes silent, stays so with its target cleared, and cannot become another unit; it paralyses a hull, whose turret on a hardpoint goes silent with it; and a tank on a hover transport shoots neither as a frame nor carried, and does once it is set down. |
+| `patrol` | `Halt` ends a patrol of the script's own, and no order the player gave in its place. |
 | `saved`, `kept`, `keptlimits`, `keptgo`, `keptpatrol` | What a saved game does to a script, to `self`, to the limits a script set, to the move its `GoTo` began and to its patrol: they pass again in the loaded game (below). |
 | `edges` | The numbers no script should give, given to every function: each call works or is refused with an error the script can catch, and the unit's other thread runs through all of it. |
 
@@ -297,6 +299,7 @@ the units are made, the last ones at 600.
 | | |
 |---|---|
 | `then=("unload", dx, dy)`, `-- then: unload 0 -120` | The transport is ordered to unload at that place from where it was made. |
+| `-- then: move 120 0` | The unit is ordered to that place, as the player orders it: the orders it has go. |
 | `then=("land",)`, `-- then: land` | The fighter beside the unit is selected with a click and the unit right-clicked, as a player sends an aircraft to a pad. |
 | `then=("build", UNIT)`, `-- then: build ARMPT` | The plant is selected with a click and its menu's button for the unit clicked. The run then counts what each plant built: one such unit, appearing within 400 pixels of it. |
 | `-- then: box 0` | A selection box is dragged over the unit. It must select the unit, and so many of the units on it. A type after the number is the one the unit has become by then. |
