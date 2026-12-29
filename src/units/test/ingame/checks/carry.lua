@@ -39,7 +39,7 @@ function script:Drop(passenger)
 	local made, why = self:Detach(passenger)
 	check.ok("a unit is not set down on the transport itself", made == false and why == "the ground under it is not free", why)
 	check.eq("and is still carried", #Game.Units{ host = self }, 1)
-	self:Move(link, "x", 24)                -- held out to the side, over free ground
+	self:Move(link, "x", 36)                -- held out to the side, clear of its squares whichever way it faces
 	self:Sleep(0.2)
 	made, why = self:Detach(passenger)
 	check.ok("held out over free ground, Detach sets it down", made == true, why)

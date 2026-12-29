@@ -483,7 +483,7 @@ class Layout:
         # hovercraft 32 apart in that set off on different headings [MEASURED 2026-12-22, water-state].
         for y in range(self.ground.h * 16 // 64 * 64 - 160, self.lowest_quiet + mine, -64):
             for x in range(160, self.ground.w * 16, 64):
-                if (self.ground.flat(x - 64, y + ENEMY[1] - 64, x + ENEMY[0] + 80, y + 96) and self._clear(x, y, max(CLEAR, mine))
+                if (self.ground.flat(x - 112, y + ENEMY[1] - 64, x + ENEMY[0] + 80, y + 96) and self._clear(x, y, max(CLEAR, mine))
                         and all(abs(x - bx) >= max(mine, theirs) or abs(y - by) >= max(mine, theirs)
                                 for bx, by, theirs in self.busy_spots)
                         and (not plain or self.ground.plain(x, y))):
@@ -579,8 +579,8 @@ def second_act(name, acts, where) -> list:
                 clicked = run_cli("ui", name, "click", then[1], timeout=60)
                 if clicked.returncode:
                     wrong.append(f"{unit_type}: its menu has no button {then[1]} to click: {(clicked.stderr or clicked.stdout).strip()[-160:]}")
-            elif then[0] == "unload":
-                cli("order", name, "--unit", units[unit_type]["engine_index"], "--expect", unit_type, "unload", "pos",
+            elif then[0] in ("unload", "move"):
+                cli("order", name, "--unit", units[unit_type]["engine_index"], "--expect", unit_type, then[0], "pos",
                     x + then[1], y + then[2])
             elif then[0] == "box":              # a selection box dragged over the unit: it is taken, and so many of the units on it
                 cli("eye", name, max(0, x - 500), max(0, y - 400))

@@ -52,7 +52,9 @@ function script:Loaded()
 		check.eq("it is still the other unit", self.name, "@AIRC@")
 		aboard(self, "loaded")
 		local got, why = self:Become("sea")
-		check.ok("sea", got == self, ("%s, from %s, at %d %d, %d over the ground, order %s"):format(tostring(why), self.layer, self.x, self.z, self.y - Game.GroundHeight(self.x, self.z), self.order and self.order.kind or "none"))
+		local near = {}
+		for _, unit in ipairs(Game.Units{ near = self, within = 90 }) do near[#near + 1] = ("%s %s %d %d"):format(unit.name, unit.layer, unit.x, unit.z) end
+		check.ok("sea", got == self, ("%s, at %d %d, with %s"):format(tostring(why), self.x, self.z, table.concat(near, "; ")))
 		self:Sleep(3)
 		check.eq("on the ground again", self.layer, "ground")
 		aboard(self, "back")

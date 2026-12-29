@@ -422,6 +422,18 @@ namespace
 		return -1;
 	}
 
+	// Setting a drone down, putting it on a piece, damaging it and the spray of work on it (script:NanoFrom)
+	// may run a script, which may end the drone or give all of them to another unit (self:Become): no
+	// Drone& is good after one. This drone is off its piece:
+	void Launched(int id)
+	{
+		if (Drone* d = DroneAt(id))
+		{
+			d->docked = false;
+			d->order = NULL;
+		}
+	}
+
 	void Docked(Drone& d, int id, UnitStruct* mother, UgUnit* host, UnitStruct* unit, std::vector<Event>& events)
 	{
 		const int most = unit->UnitType->nMaxHP;
@@ -437,18 +449,18 @@ namespace
 		{
 			if (Paralysed(mother))
 				return;
-			LuaUnits::Spray(mother, unit);
-			if (++d.taken >= kReclaimEvery)
-			{
+			const bool hit = ++d.taken >= kReclaimEvery;
+			if (hit)
 				d.taken = 0;
+			LuaUnits::Spray(mother, unit);
+			if (hit && Living(id) == unit)
 				Damage(mother, unit, ReclaimStep(mother, unit, kReclaimTicks), 5, 0);
-			}
 			return;
 		}
 		if (Travels(d.task.what))
 		{
 			if (!Paralysed(mother) && Launch(mother, unit))
-				d.docked = false, d.order = NULL;
+				Launched(id);
 			return;
 		}
 		if (!Mends(host, unit->CarrierPiece, unit))
@@ -493,8 +505,9 @@ namespace
 		}
 		if (d.task.what == UG_TASK_DOCK || (d.task.what == UG_TASK_REPAIR && d.piece >= 0))
 		{
-			if (Dock(d, mother, unit))
-				End(d);
+			Drone* now = Dock(d, mother, unit) ? DroneAt(id) : NULL;
+			if (now)
+				End(*now);
 			return;
 		}
 		if ((Now() + id) % kLook)
@@ -780,20 +793,27 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 {
 	const int id = (uint16_t)mother->UnitInGameIndex;
-	Drones* const hers = Of(id);
+	const Drones* const hers = Of(id);
 	if (!hers)
 		return;
 	std::vector<Event> events;
-	for (auto it = hers->begin(); it != hers->end(); )
+	std::vector<int> ids;
+	for (const auto& each : *hers)
+		ids.push_back(each.first);
+	for (const int drone : ids)
 	{
-		Drone& d = it->second;
-		UnitStruct* unit = Living(it->first);
-		if (!unit || unit->cOwnerID != mother->cOwnerID || LuaUnits::BuiltBy(it->first) != id)
+		if (Living(id) != mother || LuaUnits::HostOf(mother) != host)       // a script has run: Launched
+			return;
+		if (MotherOf(drone) != id)
+			continue;
+		Drone& d = *DroneAt(drone);
+		UnitStruct* unit = Living(drone);
+		if (!unit || unit->cOwnerID != mother->cOwnerID || LuaUnits::BuiltBy(drone) != id)
 		{
 			if (!d.reclaim)
-				events.push_back({ UG_DRONE_LOST, it->first, d.home, d.type });
-			s_mother[(uint16_t)it->first] = 0;
-			it = hers->erase(it);
+				events.push_back({ UG_DRONE_LOST, drone, d.home, d.type });
+			s_mother[(uint16_t)drone] = 0;
+			s_of[id].erase(drone);
 			continue;
 		}
 		// No box, group or key of the player's selects it, and the computer player's planners leave it out:
@@ -802,27 +822,22 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitStanding_State) | (mother->UnitSelected & UnitStanding_State);
 		if (unit->TransporterUnit_p == mother)
 			d.home = unit->CarrierPiece;
-		if (!Unfinished(unit))
+		if (Unfinished(unit))
+			continue;
+		if (unit->TransporterUnit_p == mother)
 		{
-			if (unit->TransporterUnit_p == mother)
-			{
-				if (d.task.what == UG_TASK_REPAIR)
-				{	// docked where no one repairs: it goes out to a pad
-					if (!Paralysed(mother) && Launch(mother, unit))
-						d.docked = false, d.order = NULL;
-				}
-				else
-					Docked(d, it->first, mother, host, unit, events);
-			}
-			else if (!unit->TransporterUnit_p)
-			{
-				if (d.docked)
-					d.order = NULL;             // the one it had aboard
-				d.docked = false;
-				Out(d, it->first, mother, host, unit, events);
-			}
+			if (d.task.what != UG_TASK_REPAIR)
+				Docked(d, drone, mother, host, unit, events);
+			else if (!Paralysed(mother) && Launch(mother, unit))        // docked where no one repairs: it goes out to a pad
+				Launched(drone);
 		}
-		++it;
+		else if (!unit->TransporterUnit_p)
+		{
+			if (d.docked)
+				d.order = NULL;             // the one it had aboard
+			d.docked = false;
+			Out(d, drone, mother, host, unit, events);
+		}
 	}
 	for (const Event& e : events)
 	{	// each may run the script, which may end the unit
@@ -940,7 +955,7 @@ void LuaDrones::Restore(int mother, const unsigned char* bytes, size_t size)
 		if (k.drone <= 0 || k.drone > 0xFFFF || k.task.what < UG_TASK_NONE || k.task.what > UG_TASK_REPAIR
 			|| k.task.count < 0 || k.task.count > UG_PATROL || k.piece < -1 || k.piece > 126 || k.home < -1 || k.home > 126)
 			continue;
-		bool points = true;
+		bool points = k.task.what == UG_TASK_GOTO || k.task.what == UG_TASK_STRIKE ? k.task.count == 1 : k.task.what != UG_TASK_PATROL || k.task.count > 0;
 		for (int i = 0; i < k.task.count; i++)
 			points = points && OnMap(k.task.points[i]);
 		if (!points)
