@@ -82,6 +82,7 @@ struct ModelTile::Resources
     {
         VkBuffer vertexBuffer = VK_NULL_HANDLE;
         VkDeviceSize vertexOffset = 0;
+        VkDeviceSize animOffset = 0;
     };
     struct TableKey
     {
@@ -685,27 +686,48 @@ struct ModelTile::Resources
         const VkDeviceSize shaderDataBytes = AlignUp((std::max)(frameUsed, VkDeviceSize(16)), 16);
         if (shaderDataBytes > maxRange) return false;
 
-        // Place per-frame vertices and one-time staging uploads for newly cached meshes after shaderDataBytes.
+        // Place per-frame vertices, animated face vertices, and one-time staging uploads for newly cached meshes after shaderDataBytes.
         VkDeviceSize totalBytes = shaderDataBytes;
         for (size_t n = 0; n < draws.size(); ++n)
         {
-            if (drawBindings[n].vertexBuffer != VK_NULL_HANDLE) continue;
             const auto& model = draws[n].model;
-            const size_t vertexBytes = size_t(model.vertexCount) * sizeof(GpuModels::Vertex);
-            auto vit = frameVertices.find(model.vertices);
-            if (vit != frameVertices.end())
+            if (drawBindings[n].vertexBuffer == VK_NULL_HANDLE && model.vertexCount > 0)
             {
-                if (vit->second.second != vertexBytes) return false;
-                drawBindings[n] = {VK_NULL_HANDLE, vit->second.first};
+                const size_t vertexBytes = size_t(model.vertexCount) * sizeof(GpuModels::Vertex);
+                auto vit = frameVertices.find(model.vertices);
+                if (vit != frameVertices.end())
+                {
+                    if (vit->second.second != vertexBytes) return false;
+                    drawBindings[n].vertexOffset = vit->second.first;
+                }
+                else
+                {
+                    const VkDeviceSize vOff = AlignUp(totalBytes, 16);
+                    if (vOff + vertexBytes > capacityLimit) return false;
+                    frameVertices.emplace(model.vertices, std::make_pair(vOff, vertexBytes));
+                    drawBindings[n].vertexOffset = vOff;
+                    vertexUploadBytes += vertexBytes;
+                    totalBytes = vOff + vertexBytes;
+                }
             }
-            else
+            if (model.animVertexCount > 0)
             {
-                const VkDeviceSize vOff = AlignUp(totalBytes, 16);
-                if (vOff + vertexBytes > capacityLimit) return false;
-                frameVertices.emplace(model.vertices, std::make_pair(vOff, vertexBytes));
-                drawBindings[n] = {VK_NULL_HANDLE, vOff};
-                vertexUploadBytes += vertexBytes;
-                totalBytes = vOff + vertexBytes;
+                const size_t animBytes = size_t(model.animVertexCount) * sizeof(GpuModels::Vertex);
+                auto ait = frameVertices.find(model.animVertices);
+                if (ait != frameVertices.end())
+                {
+                    if (ait->second.second != animBytes) return false;
+                    drawBindings[n].animOffset = ait->second.first;
+                }
+                else
+                {
+                    const VkDeviceSize aOff = AlignUp(totalBytes, 16);
+                    if (aOff + animBytes > capacityLimit) return false;
+                    frameVertices.emplace(model.animVertices, std::make_pair(aOff, animBytes));
+                    drawBindings[n].animOffset = aOff;
+                    vertexUploadBytes += animBytes;
+                    totalBytes = aOff + animBytes;
+                }
             }
         }
 
@@ -841,12 +863,15 @@ struct ModelTile::Resources
             CmdSetViewport(cmd, 0, 1, &viewport);
             CmdSetScissor(cmd, 0, 1, &region);
             const auto& vb = drawBindings[n];
-            if (currentVb != vb.vertexBuffer || currentVbOffset != vb.vertexOffset)
+            auto bindVb = [&](VkBuffer buf, VkDeviceSize off)
             {
-                CmdBindVertexBuffers(cmd, 0, 1, &vb.vertexBuffer, &vb.vertexOffset);
-                currentVb = vb.vertexBuffer;
-                currentVbOffset = vb.vertexOffset;
-            }
+                if (currentVb != buf || currentVbOffset != off)
+                {
+                    CmdBindVertexBuffers(cmd, 0, 1, &buf, &off);
+                    currentVb = buf;
+                    currentVbOffset = off;
+                }
+            };
             auto params = model.params;
             params.atlas[3] = static_cast<uint32_t>(n);
             auto emit = [&](uint32_t stage)
@@ -854,7 +879,16 @@ struct ModelTile::Resources
                 params.atlas[2] = stage;
                 CmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                     0, sizeof(params), &params);
-                CmdDraw(cmd, model.vertexCount, 1, 0, 0);
+                if (model.vertexCount)
+                {
+                    bindVb(vb.vertexBuffer, vb.vertexOffset);
+                    CmdDraw(cmd, model.vertexCount, 1, 0, 0);
+                }
+                if (model.animVertexCount)
+                {
+                    bindVb(storage, vb.animOffset);
+                    CmdDraw(cmd, model.animVertexCount, 1, 0, 0);
+                }
             };
             bindPipeline(model.constructing ? buildDepth : ordinary);
             emit(0);
@@ -879,7 +913,10 @@ struct ModelTile::Resources
             const auto& model = draw.model;
             const auto& region = draw.region;
             const auto& view = draw.viewport.extent.width ? draw.viewport : region;
-            if (!model.vertices || !model.vertexCount || model.vertexCount % 3 || model.vertexCount > 262144 ||
+            const uint64_t totalVerts = uint64_t(model.vertexCount) + uint64_t(model.animVertexCount);
+            if (!totalVerts || totalVerts > 262144 ||
+                (model.vertexCount && (!model.vertices || model.vertexCount % 3)) ||
+                (model.animVertexCount && (!model.animVertices || model.animVertexCount % 3)) ||
                 !model.bones || !model.shadeFlags || !model.boneCount || model.boneCount > 256 || !model.palette ||
                 (model.params.flags[0] && !model.shadeTable) || (model.params.flags[2] == 2 && !model.waterTable) ||
                 model.params.atlas[0] > 2048 || model.params.atlas[1] > 8192 ||

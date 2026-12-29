@@ -93,6 +93,15 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
         return real_DefWindowProcA(hWnd, uMsg, wParam, lParam);
     }
     case WM_KILLFOCUS:
+    {
+        TDrawDisplayClearHardwareCursor();
+        if (g_config.noactivateapp)
+        {
+            return real_DefWindowProcA(hWnd, uMsg, wParam, lParam);
+        }
+
+        break;
+    }
     case WM_NCACTIVATE:
     {
         if (g_config.noactivateapp)
@@ -156,12 +165,21 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
         /* show resize cursor on window borders */
         if ((HWND)wParam == g_ddraw.hwnd)
         {
+            WORD htcode = LOWORD(lParam);
+            if (htcode == HTCLIENT)
+            {
+                HCURSOR hw = TDrawDisplayGetHardwareCursor();
+                if (hw)
+                {
+                    real_SetCursor(hw);
+                    return TRUE;
+                }
+            }
+
             WORD message = HIWORD(lParam);
 
             if (message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN)
             {
-                WORD htcode = LOWORD(lParam);
-
                 switch (htcode)
                 {
                 case HTCAPTION:
@@ -178,11 +196,14 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                 case HTTOPRIGHT:
                     return real_DefWindowProcA(hWnd, uMsg, wParam, lParam);
                 case HTCLIENT:
+                {
                     if (!g_mouse_locked && !g_config.devmode)
                     {
                         real_SetCursor(LoadCursor(NULL, IDC_ARROW));
                         return TRUE;
                     }
+                    break;
+                }
                 default:
                     break;
                 }
@@ -733,6 +754,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
 
                 if (strcmp(class_name, "#32770") == 0) // dialog box
                 {
+                    TDrawDisplayClearHardwareCursor();
                     mouse_unlock();
 
                     /*
@@ -797,6 +819,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                 mouse_lock();
             }
 
+            InterlockedExchange(&g_ddraw.render.clear_screen, TRUE);
             ReleaseSemaphore(g_ddraw.render.sem, 1, NULL);
         }
         else
@@ -804,6 +827,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
             if (!g_config.windowed && !g_mouse_locked && g_config.noactivateapp && !g_config.devmode)
                 return 0;
 
+            TDrawDisplayClearHardwareCursor();
             mouse_unlock();
 
             if (IsWine() && g_ddraw.last_set_window_pos_tick + 500 > timeGetTime())
@@ -935,7 +959,8 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
     case WM_RBUTTONUP:
     case WM_MBUTTONUP:
     {
-        if (!g_config.devmode && !g_mouse_locked)
+        if (!g_config.devmode && !g_mouse_locked &&
+            (!real_GetForegroundWindow || real_GetForegroundWindow() == g_ddraw.hwnd))
         {
             int x = GET_X_LPARAM(lParam);
             int y = GET_Y_LPARAM(lParam);
@@ -1033,7 +1058,8 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
         case WM_RBUTTONDOWN:
         case WM_XBUTTONDOWN:
         {
-            if (!g_config.devmode && !g_mouse_locked)
+            if (!g_config.devmode && !g_mouse_locked &&
+                (!real_GetForegroundWindow || real_GetForegroundWindow() == g_ddraw.hwnd))
             {
                 int x = GET_X_LPARAM(lParam);
                 int y = GET_Y_LPARAM(lParam);
@@ -1075,6 +1101,7 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
 
         if (g_ddraw.primary)
         {
+            InterlockedExchange(&g_ddraw.render.clear_screen, TRUE);
             ReleaseSemaphore(g_ddraw.render.sem, 1, NULL);
         }
 

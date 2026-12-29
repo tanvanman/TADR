@@ -1821,6 +1821,7 @@ namespace
         {
             const DWORD caller=args[0];
             if(caller>=0x459200 && caller<=0x4597E0)return 0;
+            if(kind==Keyed && caller==0x004C6882u)return 0;
             const auto* screen=reinterpret_cast<const Screen*>(args[1]);
             const auto* frame=reinterpret_cast<const NativeStockDraws::Gaf*>(args[2]);
             if(!screen || !frame)return 0;
@@ -2349,6 +2350,12 @@ namespace
             {deferred[prepared].used=true;ReturnCall(b,16);return;}
             Screen target={};NativeStockDraws::Gaf image={};const void *targetAddress=nullptr,*imageAddress=nullptr;DWORD caller=0;int x=0,y=0;
             if(!Read(args,0,caller) || !Read(args,4,targetAddress) || !Read(targetAddress,0,target) || !Read(args,8,imageAddress) || !Read(imageAddress,0,image) || !Read(args,12,x) || !Read(args,16,y))return;
+            if(site.kind==Keyed && caller==0x004C6882u)
+            {
+                const bool validCursor=!(image.subimages&255) && target.Width>0 && target.Height>0 && ValidImage(image);
+                if(HardwareFrameBridge::HandleEngineCursorBlit(image.hotX,image.hotY,validCursor?image.width:0u,validCursor?image.height:0u,validCursor?image.color:nullptr,image.key,image.compressed!=0))
+                {ReturnCall(b,16);return;}
+            }
             if(site.kind==Keyed && !(image.subimages&255) && HardwareFrameBridge::CapturePreviewImage(target.lpSurface,target.lPitch,target.ScreenRect,x-image.hotX,y-image.hotY,image.width,image.height,image.color,image.key,image.compressed!=0))
             {ReturnCall(b,16);return;}
             if(HardwareFrameBridge::TracksPixels(target.lpSurface,target.lPitch) && !ValidImage(image))
@@ -2539,7 +2546,7 @@ namespace ModelRenderer
                 {
                     hook->gafGate=NativeGafDispatch::Create(FastGafPreflight,site.kind,observer,HardwareFrameBridge::WorldComposeGate(),hook->observer->RedirectedOpcodeInStub());
                     if(hook->gafGate)observer=hook->gafGate; // allocation failure retains the old observer
-                    hook->gafFastGate=NativeSolidRectDispatch::CreateGafFastGate(HardwareFrameBridge::FastRectGate(),hook->observer->RedirectedOpcodeInStub(),observer,site.kind==LightGaf);
+                    hook->gafFastGate=NativeSolidRectDispatch::CreateGafFastGate(HardwareFrameBridge::FastRectGate(),hook->observer->RedirectedOpcodeInStub(),observer,site.kind==LightGaf,site.kind==Keyed?0x004C6882u:0u);
                     if(hook->gafFastGate)observer=hook->gafFastGate;
                 }
                 else if(site.kind==NativeStockDraws::SolidRect || site.kind==NativeStockDraws::Rect || site.kind==NativeStockDraws::Tile ||
@@ -2560,7 +2567,9 @@ namespace ModelRenderer
                     if(hook->particleGate)observer=hook->particleGate;
                 }
                 hook->gate=NativeDrawGate::CreateReplayGuard(gate,hook->observer->RedirectedOpcodeInStub(),observer,&replaying,site.kind==Tinted,0x459200,0x4597B0,
-                    site.kind==ShadowCache?8:0,site.kind==SelectionLine?0x467B07:0,site.kind==SelectionLine?0x467B4B:0);
+                    site.kind==ShadowCache?8:0,site.kind==SelectionLine?0x467B07:0,site.kind==SelectionLine?0x467B4B:0,
+                    site.kind==Keyed?HardwareFrameBridge::HardwareCursorSkipGate():nullptr,
+                    site.kind==Keyed?HardwareFrameBridge::HardwareCursorObserveGate():nullptr);
                 if(!hook->gate)return false;
                 *reinterpret_cast<DWORD*>(hook->jump+1)=reinterpret_cast<DWORD>(hook->gate)-site.address-5;
                 hook->entry=std::make_unique<SingleHook>(site.address,5,INLINE_UNPROTECTEVINMENT,hook->jump);

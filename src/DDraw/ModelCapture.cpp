@@ -153,6 +153,44 @@ namespace
 #endif
         return Read(f.sequence,kFramePtrsOff+(index%count)*8,image);
     }
+    bool CanPackAnimatedSequence(const Face& f,std::vector<const Image*>& outFrames,uint64_t* outHash=nullptr)
+    {
+        outFrames.clear();
+        if(!(f.flags&2))return false;
+        WORD count=0;if(!Read(f.sequence,0,count) || count<2 || count>64)return false;
+#ifndef TADR_MODEL_TEST
+        constexpr size_t kFramePtrsOff=offsetof(FXGafStruct,FramePointers);
+#else
+        constexpr size_t kFramePtrsOff=0x28;
+#endif
+        outFrames.resize(count);
+        uint64_t h=14695981039346656037ull;
+        auto mix=[&](const void* data,size_t bytes)
+        {
+            const auto* p=static_cast<const BYTE*>(data);
+            for(size_t k=0;k<bytes;++k){h^=p[k];h*=1099511628211ull;}
+        };
+        mix(&count,sizeof(count));
+        for(unsigned k=0;k<count;++k)
+        {
+            const Image* img=nullptr;
+            if(!Read(f.sequence,kFramePtrsOff+k*8,img) || !img)return false;
+            Image hdr={};
+            if(!Copy(img,&hdr,sizeof(hdr)) || !hdr.width || !hdr.height || hdr.width>256 || hdr.height>256 || hdr.compressed || hdr.children || !hdr.pixels)return false;
+            outFrames[k]=img;
+            if(outHash)
+            {
+                mix(&img,sizeof(img));
+                mix(&hdr.width,sizeof(hdr.width));
+                mix(&hdr.height,sizeof(hdr.height));
+                mix(&hdr.compressed,sizeof(hdr.compressed));
+                mix(&hdr.children,sizeof(hdr.children));
+                mix(&hdr.pixels,sizeof(hdr.pixels));
+            }
+        }
+        if(outHash)*outHash=h;
+        return true;
+    }
 #pragma pack(push,1)
     struct NodeStamp {const Node* address;int vertexCount,faceCount,selection;int offset[3];const int* vertices;const void* faces;const Node* sibling;const Node* child;};
     struct FaceStamp {BYTE index;int count;const WORD* indices;BYTE flags;};
@@ -244,7 +282,7 @@ namespace
         __except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
 #endif
-    bool CurrentStamp(const BYTE* object,const std::vector<const Node*>& addresses,BYTE color,std::vector<BYTE>& stamp,uint64_t& poseIdentity,bool teamMaterial,CaptureWorkspace& workspace,const Node* stableSource=nullptr,void* animOut=nullptr)
+    bool CurrentStamp(const BYTE* object,const std::vector<const Node*>& addresses,BYTE color,std::vector<BYTE>& stamp,uint64_t& poseIdentity,bool teamMaterial,CaptureWorkspace& workspace,const Node* stableSource=nullptr,void* animOut=nullptr,bool packAnimated=true)
     {
         ProfileTimer timer(captureProfile.stampTicks);
         unsigned base=0;if(!BasePiece(object,addresses.size(),base)){refusal="current model graph stamp: base piece";return false;}
@@ -281,6 +319,7 @@ namespace
             BYTE cached=flags&2;writer.Put(cached); // body cache precedes live pieces
             int first=n.selection!=-1?1:0;auto& faceCopy=workspace.sourceFaces;faceCopy.clear();
             if(BatchedCapture() && first<n.faceCount){faceCopy.resize(n.faceCount-first);if(!Copy(static_cast<const Face*>(n.faces)+first,faceCopy.data(),faceCopy.size()*sizeof(Face))){refusal="current model graph stamp: face read";return false;}}
+            std::vector<const Image*> animSeqFrames;
             for(int i=first;i<n.faceCount;++i)
             {
                 Face f;if(BatchedCapture())f=faceCopy[i-first];else if(!Copy(static_cast<const Face*>(n.faces)+i,&f,sizeof(f))){refusal="current model graph stamp: face read";return false;}
@@ -288,6 +327,21 @@ namespace
                 if(BatchedCapture()){FaceStamp value={index,f.count,f.indices,materialFlags};writer.Put(value);}
                 else {writer.Put(index);writer.Put(f.count);writer.Put(f.indices);writer.Put(materialFlags);}
                 if((f.flags&1) || f.count!=4)continue;
+                uint64_t seqHash=0;
+                const bool allowAnimPack=packAnimated && teamMaterial && !(flags&2) && (f.flags&2) && !(f.flags&4)
+#ifdef TADR_MODEL_TEST
+                    && !legacyAssets
+#endif
+                    ;
+                if(allowAnimPack && CanPackAnimatedSequence(f,animSeqFrames,&seqHash))
+                {
+                    // Packable animated sequence: stamp sequence identity + all frame headers
+                    // once (13 bytes <= sizeof(Image*)+sizeof(ImageStamp)) so animation ticks
+                    // never invalidate the mesh cache.
+                    const BYTE animTag=0xFEu;
+                    writer.Put(animTag);writer.Put(f.sequence);writer.Put(seqHash);
+                    continue;
+                }
                 const Image* image=nullptr;if(!TextureFrame(f,color,(flags&2)!=0,image,teamMaterial)){refusal="current model graph stamp: texture frame";return false;}
 #ifndef TADR_MODEL_TEST
                 if(animOut && (f.flags&2) && !(teamMaterial && (f.flags&4)))
@@ -600,7 +654,7 @@ namespace
             {
                 OwnedCaptureFace owned;if(!ReadOwned(static_cast<const Face*>(node.faces)+f,owned.face))return false;
                 if(owned.face.count<3)continue;if(owned.face.count>32)return false;
-                owned.count=owned.face.count;if(!Copy(owned.face.indices,owned.indices.data(),owned.count*2))return false;
+                owned.count=owned.face.count;owned.sourceIndex=static_cast<uint16_t>(f);if(!Copy(owned.face.indices,owned.indices.data(),owned.count*2))return false;
                 for(unsigned k=0;k<owned.count;++k)if(owned.indices[k]>=vertices.size())return false;
                 if(needNormals)
                 {
@@ -612,24 +666,48 @@ namespace
                 faces.push_back(std::move(owned));
             }
             for(size_t j=0;j<normals.size();++j)if(counts[j]){normals[j].x/=counts[j];normals[j].y/=counts[j];normals[j].z/=counts[j];}
+            auto packImageTile=[&](const Image* img,Tile*& outTile)->bool
+            {
+                size_t found=tileImages.Find(img);
+                if(found==tileImages.size())
+                {
+                    Tile t={};t.source=img;if(!ReadOwned(img,t.image) || !t.image.width || !t.image.height || t.image.width>512 || t.image.height>512 || t.image.compressed || t.image.children)return false;
+                    if(shelfX+t.image.width>512){shelfX=0;shelfY+=shelfHeight;shelfHeight=0;}
+                    t.x=shelfX;t.y=shelfY;shelfX+=t.image.width;shelfHeight=(std::max)(shelfHeight,static_cast<unsigned>(t.image.height));
+                    if(shelfY+shelfHeight>8192)return false;t.pixelOffset=workspace.tilePixels.size();workspace.tilePixels.resize(t.pixelOffset+static_cast<size_t>(t.image.width)*t.image.height);
+                    if(!Copy(t.image.pixels,workspace.tilePixels.data()+t.pixelOffset,static_cast<size_t>(t.image.width)*t.image.height))return false;
+                    tiles.push_back(std::move(t));tileImages.Add(img);outTile=&tiles.back();
+                }
+                else outTile=&tiles[found];
+                return true;
+            };
+            std::vector<const Image*> animSeqFrames;
             for(const auto& owned:faces)
             {
                 const Face& f=owned.face;bool textured=!(f.flags&1);if(textured && owned.count!=4)continue;
                 const Image* image=nullptr;Tile* tile=nullptr;
+                bool animatedPack=false;
+                GpuModels::Mesh::AnimatedFace animFace;
                 if(textured)
                 {
-                    if(!TextureFrame(f,color,(flags&2)!=0,image,teamMaterial))return false;if(!image)continue;
-                    size_t found=tileImages.Find(image);
-                    if(found==tileImages.size())
+                    if(unitLighting && teamMaterial && !(flags&2) && (f.flags&2) && !(f.flags&4) && CanPackAnimatedSequence(f,animSeqFrames))
                     {
-                        Tile t={};t.source=image;if(!ReadOwned(image,t.image) || !t.image.width || !t.image.height || t.image.width>512 || t.image.height>512 || t.image.compressed || t.image.children)return false;
-                        if(shelfX+t.image.width>512){shelfX=0;shelfY+=shelfHeight;shelfHeight=0;}
-                        t.x=shelfX;t.y=shelfY;shelfX+=t.image.width;shelfHeight=(std::max)(shelfHeight,static_cast<unsigned>(t.image.height));
-                        if(shelfY+shelfHeight>8192)return false;t.pixelOffset=workspace.tilePixels.size();workspace.tilePixels.resize(t.pixelOffset+static_cast<size_t>(t.image.width)*t.image.height);
-                        if(!Copy(t.image.pixels,workspace.tilePixels.data()+t.pixelOffset,static_cast<size_t>(t.image.width)*t.image.height))return false;
-                        tiles.push_back(std::move(t));tileImages.Add(image);tile=&tiles.back();
+                        animFace.pieceIndex=static_cast<uint16_t>(p);
+                        animFace.faceIndex=owned.sourceIndex;
+                        animFace.frames.reserve(animSeqFrames.size());
+                        for(const Image* seqImg:animSeqFrames)
+                        {
+                            Tile* seqTile=nullptr;
+                            if(!packImageTile(seqImg,seqTile))return false;
+                            animFace.frames.push_back({static_cast<float>(seqTile->x),static_cast<float>(seqTile->y),static_cast<float>(seqTile->image.width),static_cast<float>(seqTile->image.height)});
+                        }
+                        animatedPack=true;
                     }
-                    else tile=&tiles[found];
+                    else
+                    {
+                        if(!TextureFrame(f,color,(flags&2)!=0,image,teamMaterial))return false;if(!image)continue;
+                        if(!packImageTile(image,tile))return false;
+                    }
                 }
                 polygon.clear();polygon.reserve(32);for(unsigned k=0;k<owned.count;++k)polygon.push_back(vertices[owned.indices[k]]);
                 // Owner-colour material is not automatically a decal. Sloping
@@ -650,6 +728,12 @@ namespace
                     float ee=Dot(e,e),gg=Dot(g,g),eg=Dot(e,g),det=ee*gg-eg*eg;
                     if(det>1e-6f*ee*gg){float av=(Dot(d,e)*gg-Dot(d,g)*eg)/det,bv=(Dot(d,g)*ee-Dot(d,e)*eg)/det;if(av>1.f/64 && bv>1.f/64 && av+bv>1+1.f/64){qa=av;qb=bv;}}
                 }
+                if(animatedPack)
+                {
+                    animFace.templateStart=static_cast<uint32_t>(mesh->animTemplates.size());
+                    animFace.templateCount=static_cast<uint32_t>(triangleOrder.size());
+                }
+                auto& targetVerts=animatedPack?mesh->animTemplates:mesh->vertices;
                 for(size_t at=0;at<triangleOrder.size();++at)
                 {
                     unsigned corner=triangleOrder[at];
@@ -662,9 +746,15 @@ namespace
                     }
                     v.u=(corner==1 || corner==2)?1.f:0.f;v.v=(corner>=2)?1.f:0.f;
                     v.qx=corner==1?1.f:corner==2?qa:0.f;v.qy=corner==3?1.f:corner==2?qb:0.f;v.qa=qa;v.qb=qb;
-                    if(tile){v.rx=static_cast<float>(tile->x);v.ry=static_cast<float>(tile->y);v.rw=tile->image.width;v.rh=tile->image.height;v.textured=flatBadge?2.f:1.f;}
-                    mesh->vertices.push_back(v);if(mesh->vertices.size()>262144)return false;
+                    if(animatedPack)
+                    {
+                        const auto& r0=animFace.frames[0];
+                        v.rx=r0.rx;v.ry=r0.ry;v.rw=r0.rw;v.rh=r0.rh;v.textured=flatBadge?2.f:1.f;
+                    }
+                    else if(tile){v.rx=static_cast<float>(tile->x);v.ry=static_cast<float>(tile->y);v.rw=tile->image.width;v.rh=tile->image.height;v.textured=flatBadge?2.f:1.f;}
+                    targetVerts.push_back(v);if(mesh->vertices.size()+mesh->animTemplates.size()>262144)return false;
                 }
+                if(animatedPack && !triangleOrder.empty())mesh->animatedFaces.push_back(std::move(animFace));
             }
         }
         unsigned usedWidth=1;for(const auto& tile:tiles)usedWidth=(std::max)(usedWidth,tile.x+tile.image.width);
@@ -676,6 +766,7 @@ namespace
         for(const Tile& t:tiles)for(unsigned y=0;y<t.image.height;++y)memcpy(mesh->atlas.data()+(t.y+y)*mesh->atlasWidth+t.x,workspace.tilePixels.data()+t.pixelOffset+y*t.image.width,t.image.width);
         mesh->pieceRadius.resize(nodes.size(),0);
         for(const auto& vertex:mesh->vertices){auto& radius=mesh->pieceRadius[static_cast<size_t>(vertex.piece)];radius=(std::max)(radius,sqrtf(Dot(vertex.position,vertex.position)));}
+        for(const auto& vertex:mesh->animTemplates){auto& radius=mesh->pieceRadius[static_cast<size_t>(vertex.piece)];radius=(std::max)(radius,sqrtf(Dot(vertex.position,vertex.position)));}
         asset.mesh=std::move(mesh);return true;
     }
     bool Canvas(const GpuModels::Instance& i,unsigned& width,unsigned& height,int& hotX,int& hotY)
@@ -841,7 +932,7 @@ namespace ModelCapture
         bool shared=!useTeamColor && (playerColor==0) && SharedEffects() && SolidEffectStamp(node,stamp);
         if(shared){workspace.nodes.assign(1,node);++captureProfile.sharedEffectRequests;captureProfile.sharedEffectBytes+=stamp.size();}
         bool stable=!shared && SharedEffects() && node.vertexCount>0 && node.vertexCount<=64 && node.faceCount>0 && node.faceCount<=64;
-        if(!shared){stamp.clear();if(!SnapshotPieces(state,1,workspace) || !CurrentStamp(state,addresses,playerColor,stamp,poseIdentity,useTeamColor,workspace,stable?static_cast<const Node*>(source):nullptr))return false;if(stable && !SmallEffectGeometry(node,stamp))return false;}
+        if(!shared){stamp.clear();if(!SnapshotPieces(state,1,workspace) || !CurrentStamp(state,addresses,playerColor,stamp,poseIdentity,useTeamColor,workspace,stable?static_cast<const Node*>(source):nullptr,nullptr,false))return false;if(stable && !SmallEffectGeometry(node,stamp))return false;}
         if(stable)++captureProfile.stableEffectRequests;
         uintptr_t root=shared?static_cast<uintptr_t>(AssetHash(AssetGroup(0,cacheColor,true),stamp)):reinterpret_cast<uintptr_t>(source);
         const Asset* found=FindAsset(AssetGroup(root,cacheColor,true),stamp);if(shared && found)++captureProfile.sharedEffectHits;if(stable && found)++captureProfile.stableEffectHits;
@@ -1171,6 +1262,36 @@ namespace ModelCapture
         refusal="tick or raw pose fields";const Asset& asset=*found;
         auto instance=std::make_shared<GpuModels::Instance>();
         instance->mesh=asset.mesh;instance->zeroShade=static_cast<float>(zeroShade);instance->smooth=ModelOptions::Smooth();
+        if(!asset.mesh->animatedFaces.empty())
+        {
+            instance->animVertices=asset.mesh->animTemplates;
+            uint16_t cachedPiece=0xFFFFu;
+            const void* cachedFacesPtr=nullptr;
+            int cachedFaceCount=0;
+            for(const auto& af:asset.mesh->animatedFaces)
+            {
+                if(af.pieceIndex>=addresses.size()){refusal="animated face piece index";return false;}
+                if(af.pieceIndex!=cachedPiece)
+                {
+                    cachedPiece=af.pieceIndex;
+                    cachedFacesPtr=nullptr;
+                    cachedFaceCount=0;
+                    if(!Read(addresses[cachedPiece],offsetof(Node,faceCount),cachedFaceCount) ||
+                        !Read(addresses[cachedPiece],offsetof(Node,faces),cachedFacesPtr))
+                    {refusal="animated face node read";return false;}
+                }
+                if(cachedFaceCount<=0 || af.faceIndex>=static_cast<unsigned>(cachedFaceCount) || !cachedFacesPtr){refusal="animated face index";return false;}
+                WORD stateA=0;
+                if(!Read(static_cast<const Face*>(cachedFacesPtr)+af.faceIndex,offsetof(Face,stateA),stateA))
+                {refusal="animated face state";return false;}
+                const auto& rect=af.frames[stateA%af.frames.size()];
+                for(uint32_t k=0;k<af.templateCount;++k)
+                {
+                    auto& v=instance->animVertices[af.templateStart+k];
+                    v.rx=rect.rx;v.ry=rect.ry;v.rw=rect.rw;v.rh=rect.rh;
+                }
+            }
+        }
         UnitPose::Sample& sample=instance->current;
         const bool isFeature=(featureUnit && canonicalUnit==featureUnit);
         sample.identity=isFeature?((0xFFFF0000ull<<32)|reinterpret_cast<uintptr_t>(canonicalObject)):((static_cast<uint64_t>(id)<<32)|reinterpret_cast<uintptr_t>(canonicalUnit));

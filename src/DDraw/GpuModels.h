@@ -36,21 +36,31 @@ namespace GpuModels
     }
     struct Mesh
     {
+        struct AnimatedFace
+        {
+            struct FrameRect { float rx=0,ry=0,rw=0,rh=0; };
+            uint16_t pieceIndex=0,faceIndex=0;
+            uint32_t templateStart=0,templateCount=0;
+            std::vector<FrameRect> frames;
+        };
         UnitPose::Skeleton skeleton;
         std::vector<Vertex> vertices;
+        std::vector<Vertex> animTemplates;
+        std::vector<AnimatedFace> animatedFaces;
         std::vector<float> pieceRadius;
         unsigned atlasWidth=0,atlasHeight=0;
         std::vector<BYTE> atlas;
         uint64_t cacheSerial=NextMeshSerial();
         mutable volatile LONG checked=0; // immutable once published; copies revalidate
         Mesh()=default;
-        Mesh(const Mesh& other):skeleton(other.skeleton),vertices(other.vertices),pieceRadius(other.pieceRadius),atlasWidth(other.atlasWidth),atlasHeight(other.atlasHeight),atlas(other.atlas),cacheSerial(NextMeshSerial()){}
+        Mesh(const Mesh& other):skeleton(other.skeleton),vertices(other.vertices),animTemplates(other.animTemplates),animatedFaces(other.animatedFaces),pieceRadius(other.pieceRadius),atlasWidth(other.atlasWidth),atlasHeight(other.atlasHeight),atlas(other.atlas),cacheSerial(NextMeshSerial()){}
         Mesh& operator=(const Mesh& other)
-        {if(this!=&other){skeleton=other.skeleton;vertices=other.vertices;pieceRadius=other.pieceRadius;atlasWidth=other.atlasWidth;atlasHeight=other.atlasHeight;atlas=other.atlas;cacheSerial=NextMeshSerial();InterlockedExchange(&checked,0);}return *this;}
+        {if(this!=&other){skeleton=other.skeleton;vertices=other.vertices;animTemplates=other.animTemplates;animatedFaces=other.animatedFaces;pieceRadius=other.pieceRadius;atlasWidth=other.atlasWidth;atlasHeight=other.atlasHeight;atlas=other.atlas;cacheSerial=NextMeshSerial();InterlockedExchange(&checked,0);}return *this;}
     };
     struct Instance
     {
         std::shared_ptr<const Mesh> mesh;
+        std::vector<Vertex> animVertices;
         UnitPose::Sample current;
         std::shared_ptr<const UnitPose::Sample> previous;
         std::shared_ptr<const VisualMotion::Track> motion;

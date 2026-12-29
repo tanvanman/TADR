@@ -23,7 +23,12 @@ size_t AssetBudget()
     return 64*1024*1024;
 #endif
 }
-size_t AssetSize(const Asset& a){return a.mesh->vertices.size()*sizeof(GpuModels::Vertex)+a.mesh->atlas.size()+a.stamp.size();}
+size_t AssetSize(const Asset& a)
+{
+    size_t animFaceBytes=a.mesh->animatedFaces.size()*sizeof(GpuModels::Mesh::AnimatedFace);
+    for(const auto& af:a.mesh->animatedFaces)animFaceBytes+=af.frames.size()*sizeof(GpuModels::Mesh::AnimatedFace::FrameRect);
+    return (a.mesh->vertices.size()+a.mesh->animTemplates.size())*sizeof(GpuModels::Vertex)+animFaceBytes+a.mesh->atlas.size()+a.stamp.size();
+}
 struct CachedAsset
 {
     Asset value;uint64_t frame=0;uint64_t hash=0;size_t bytes=0;
@@ -297,7 +302,7 @@ struct CaptureImages
         else{size_t at=Hash(image)&(slots.size()-1);while(slots[at])at=(at+1)&(slots.size()-1);slots[at]=static_cast<unsigned>(values.size());}
     }
 };
-struct OwnedCaptureFace {Face face;std::array<WORD,32> indices={};unsigned count=0;};
+struct OwnedCaptureFace {Face face;std::array<WORD,32> indices={};unsigned count=0;uint16_t sourceIndex=0;};
 struct CaptureWorkspace
 {
     std::vector<const Node*> addresses;std::vector<Node> nodes;

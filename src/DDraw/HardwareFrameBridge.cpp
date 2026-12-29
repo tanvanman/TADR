@@ -371,7 +371,16 @@ namespace
         ModelCapture::CaptureProfile modelCaptureCosts;
         DWORD basePalette[256]={};
         bool hasBasePalette=false;
+        LONG clearHardwareCursorGen=0;
     };
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+    volatile LONG g_hwCursorObserveFlip=0;
+    volatile LONG g_hwCursorClearStockStamp=0;
+    volatile LONG g_hwCursorClearStockGen=0;
+    bool g_dialogCursorActive=false,g_hwCursorPendingClearLocal=false;
+    LONG g_hwCursorPendingClearGen=0;
+    DWORD g_dialogCursorHoldUntil=0,g_hwCursorBackoffUntil=0;
+#endif
     DWORD g_lastFramePalette[256]={};
     bool g_lastFramePaletteValid=false;
     const DWORD* FramePalette(const WorldFrame& frame)
@@ -897,6 +906,15 @@ namespace
             InterlockedCompareExchange(&g_armed,0,0)!=0 &&
             InterlockedCompareExchange(&g_sceneHardware,0,0)!=0)?1:0;
         InterlockedExchange(&g_worldComposeGate,active);
+    }
+    inline void SyncHardwareCursorGate()
+    {
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        const LONG observe=(InterlockedCompareExchange(&g_sessionActive,0,0)!=0 &&
+            InterlockedCompareExchange(&g_sceneHardware,0,0)!=0 &&
+            InterlockedCompareExchange(&g_nativeVulkanActive,0,0)!=0)?1:0;
+        InterlockedExchange(&g_hwCursorObserveFlip,observe);
+#endif
     }
     // Conservative union of admitted rectangles minus all later stock writes.
     // Empty queries can bypass the layer grid even when admission is full.
@@ -3518,6 +3536,7 @@ extern "C" void* __cdecl TDrawNativeVulkanOpen(HWND window,BOOL vsync)
         if(!session->device.Ready()){Log("VK-LIVE device initialization failed: %s",session->device.FailureReason());return nullptr;}
         TDrawDisplayBackendFallback(0);
         InterlockedExchange(&g_nativeVulkanActive,1);
+        SyncHardwareCursorGate();
         InterlockedExchange(&g_backendMode,1);
         Log("VK-LIVE swapchain ready gpu=%s presentMode=%s vsync=%d",session->device.DeviceName(),session->device.PresentModeName(),vsync?1:0);
         return session.release();
@@ -3569,6 +3588,9 @@ extern "C" int __cdecl TDrawNativeVulkanWorld(void* opaque,const RECT* viewport,
             // trigger a mid-game OpenGL-on-Vulkan-HWND switch.
             if(++session.unsupportedLogs<=5 || session.unsupportedLogs%300==0)
                 Log("VK-LIVE frame=%u fallback-to-stock reason=%s (Vulkan retained)",frame->frame,plan.failure);
+#ifndef TADR_MODEL_TEST
+            if(frame->clearHardwareCursorGen)TDrawDisplayRequestHardwareCursorClear(frame->clearHardwareCursorGen);
+#endif
             return NativeStockGuard();
         }
         QueryPerformanceCounter(&t1);
@@ -3594,6 +3616,9 @@ extern "C" int __cdecl TDrawNativeVulkanWorld(void* opaque,const RECT* viewport,
             Log("VK-LIVE model composition or presentation failed frame=%u",frame->frame);
             NativeFailed();return TDRAW_VK_FAILED;
         }
+#ifndef TADR_MODEL_TEST
+        if(frame->clearHardwareCursorGen)TDrawDisplayRequestHardwareCursorClear(frame->clearHardwareCursorGen);
+#endif
         session.lastSceneEpoch=sceneEpoch;
         session.lastWorldAt=GetTickCount();
         session.showingWorld=true;
@@ -3642,6 +3667,17 @@ extern "C" int __cdecl TDrawNativeVulkanStock(void* opaque,const RECT* viewport,
         const auto result=session.device.Present(base,nullptr,OutputExtent(*viewport),*viewport,scaleFilter);
         if(result==TDrawVulkan::FrameResult::Retry){++session.pacedRetries;return TDRAW_VK_RETRY;}
         if(result!=TDrawVulkan::FrameResult::Presented){NativeFailed();return TDRAW_VK_FAILED;}
+#ifndef TADR_MODEL_TEST
+        {
+            const LONG clearStamp=InterlockedCompareExchange(&g_hwCursorClearStockStamp,0,0);
+            if(clearStamp && static_cast<LONG>(stamp-clearStamp)>=0 &&
+                InterlockedCompareExchange(&g_hwCursorClearStockStamp,0,clearStamp)==clearStamp)
+            {
+                const LONG gen=InterlockedExchange(&g_hwCursorClearStockGen,0);
+                TDrawDisplayRequestHardwareCursorClear(gen);
+            }
+        }
+#endif
         if(++session.stockFrames==1)Log("VK-LIVE first stock framebuffer %ux%u",width,height);
         if(session.showingWorld)
         {
@@ -3659,6 +3695,12 @@ extern "C" int __cdecl TDrawNativeVulkanStock(void* opaque,const RECT* viewport,
 extern "C" void __cdecl TDrawNativeVulkanClose(void* opaque)
 {
     InterlockedExchange(&g_nativeVulkanActive,0);
+    SyncHardwareCursorGate();
+#ifndef TADR_MODEL_TEST
+    InterlockedExchange(&g_hwCursorClearStockStamp,0);
+    InterlockedExchange(&g_hwCursorClearStockGen,0);
+    TDrawDisplayRequestHardwareCursorClear(0);
+#endif
     delete static_cast<NativeSession*>(opaque);
     NativeFailed();
     InterlockedExchange(&g_backendMode,0);
@@ -3744,6 +3786,13 @@ namespace HardwareFrameBridge
     void Shutdown()
     {
         InterlockedExchange(&g_armed,0);SaveCapturedScene();
+        SyncHardwareCursorGate();
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        InterlockedExchange(&g_hwCursorClearStockStamp,0);
+        InterlockedExchange(&g_hwCursorClearStockGen,0);
+        g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;
+        TDrawDisplayClearHardwareCursor();
+#endif
         if(g_ownedConnect){g_ownedConnect(nullptr);g_ownedConnect=nullptr;g_ownedGetStatistics=nullptr;}
         if(g_swapSlot && g_original)
         {
@@ -3776,7 +3825,11 @@ namespace HardwareFrameBridge
                 static_cast<LONG>(g_worldFrame->frame)!=InterlockedCompareExchange(&g_consumedFrame,0,0) &&
                 now-g_worldAt<100;
             ReleaseSRWLockShared(&g_mailboxLock);
-            if(waiting)
+            if(waiting
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+                && !g_hwCursorPendingClearLocal
+#endif
+                )
             {
                 // Decide before pose validation, background capture and the
                 // stock command ledger; no observer gate is opened this frame.
@@ -3801,9 +3854,13 @@ namespace HardwareFrameBridge
 #endif
                 InterlockedExchange(&g_backendMode,0);
             if(g_swapSlot || g_ownedConnect)InterlockedExchange(&g_armed,1);
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+            g_dialogCursorActive=false;g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;g_hwCursorBackoffUntil=0;
+#endif
+            SyncHardwareCursorGate();
             return;
         }
-        SceneHardware(false);g_tracking.active=false;g_tracking.subject=false;g_trackingThread=0;SyncWorldComposeGate();
+        SceneHardware(false);g_tracking.active=false;g_tracking.subject=false;g_trackingThread=0;SyncWorldComposeGate();SyncHardwareCursorGate();
         simulationTiming={};
         g_frameOmitted=false;g_candidateReady=false;g_currentCandidate=false;g_retainFrame=false;g_fastRectGate.active=0;g_fastRectGate.gafFastActive=0;g_fastRectGate.retainGafActive=0;
         SaveCapturedScene();
@@ -3812,6 +3869,12 @@ namespace HardwareFrameBridge
         g_worldFrame.reset();g_pendingFrame.reset();g_mailbox.reset();g_placement=Placement();
         g_simulationAudit.reset();InterlockedExchange(&g_simulationAuditReady,0);
         ReleaseSRWLockExclusive(&g_mailboxLock);
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        g_dialogCursorActive=false;g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;g_hwCursorBackoffUntil=0;
+        InterlockedExchange(&g_hwCursorClearStockStamp,0);
+        InterlockedExchange(&g_hwCursorClearStockGen,0);
+        TDrawDisplayClearHardwareCursor();
+#endif
         RecycleLayers(g_layers);g_replayLayers.clear();g_recoveryOps.clear();g_ownedSubjects.clear();g_replacedSubjects.clear();g_visibleSubjects.clear();g_unitPackets.clear();
         g_stockNano.pixels=nullptr;g_stockNano.count=0;g_selected=nullptr;g_readyFrame=0;
         InterlockedExchange(&g_nativeCount,0);InterlockedExchange(&g_visibleCount,0);InterlockedExchange(&g_replacedCount,0);
@@ -3823,9 +3886,13 @@ namespace HardwareFrameBridge
 #if HARDWARE_RENDERER_ENABLE
         // Invalidate old world packets before enabling a new hardware interval.
         if(state!=InterlockedCompareExchange(&g_sceneHardware,0,0))InterlockedIncrement(&g_nativeSceneEpoch);
+#ifndef TADR_MODEL_TEST
+        if(!enabled)TDrawDisplayClearHardwareCursor();
+#endif
 #endif
         InterlockedExchange(&g_sceneHardware,state);
         SyncWorldComposeGate();
+        SyncHardwareCursorGate();
     }
     bool RefreshUnit()
     {
@@ -5128,6 +5195,108 @@ namespace HardwareFrameBridge
         return InterlockedCompareExchange(&g_nativeVulkanActive,0,0)!=0;
 #else
         return false;
+#endif
+    }
+    bool IsIntegratedOnlyGpu()
+    {
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        if(TDrawDisplayStartupBackend()!=TDRAW_BACKEND_VULKAN)return false;
+        return TDrawVulkan::IsIntegratedOnlyGpu();
+#else
+        return false;
+#endif
+    }
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+    static bool EngineCursorHidden()
+    {
+        __try
+        {
+            const TAProgramStruct* program=*TAProgramStruct_PtrPtr;
+            if(!program)return false;
+            return program->field_1CE==0 || program->field_1D2==0 || program->Cursor==nullptr;
+        }
+        __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    }
+#endif
+    const volatile LONG* HardwareCursorSkipGate()
+    {
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        return TDrawDisplayHardwareCursorFlag();
+#else
+        return nullptr;
+#endif
+    }
+    const volatile LONG* HardwareCursorObserveGate()
+    {
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        return &g_hwCursorObserveFlip;
+#else
+        return nullptr;
+#endif
+    }
+    bool HandleEngineCursorBlit(int hotX,int hotY,unsigned width,unsigned height,
+        const BYTE* data,BYTE key,bool compressed)
+    {
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        const DWORD now=GetTickCount();
+        if(g_dialogCursorActive && static_cast<LONG>(now-g_dialogCursorHoldUntil)>=0)
+            g_dialogCursorActive=false;
+        const bool eligible=InterlockedCompareExchange(&g_sessionActive,0,0)!=0 &&
+            InterlockedCompareExchange(&g_sceneHardware,0,0)!=0 &&
+            NativeVulkanActive() && !g_dialogCursorActive;
+        const bool wasActive=TDrawDisplayGetHardwareCursor()!=nullptr;
+        if(!eligible)
+        {
+            if(wasActive){g_hwCursorPendingClearLocal=true;g_hwCursorPendingClearGen=TDrawDisplayHardwareCursorGen();}
+            return false;
+        }
+        if(!wasActive && g_hwCursorBackoffUntil && static_cast<LONG>(now-g_hwCursorBackoffUntil)<0)
+            return false;
+        if(!width || !height || width>128 || height>128 || !data)
+        {
+            g_hwCursorBackoffUntil=now+250;
+            if(wasActive){g_hwCursorPendingClearLocal=true;g_hwCursorPendingClearGen=TDrawDisplayHardwareCursorGen();}
+            return false;
+        }
+        auto sprite=OwnSprite(width,height,key,data,compressed);
+        if(!sprite)
+        {
+            g_hwCursorBackoffUntil=now+250;
+            if(wasActive){g_hwCursorPendingClearLocal=true;g_hwCursorPendingClearGen=TDrawDisplayHardwareCursorGen();}
+            return false;
+        }
+        if(TDrawDisplaySetHardwareCursor(sprite->cacheSerial,sprite->pixels.data(),
+            sprite->width,sprite->height,sprite->key,hotX,hotY))
+        {
+            g_hwCursorPendingClearLocal=false;
+            g_hwCursorPendingClearGen=0;
+            g_hwCursorBackoffUntil=0;
+            InterlockedExchange(&g_hwCursorClearStockStamp,0);
+            InterlockedExchange(&g_hwCursorClearStockGen,0);
+            return true;
+        }
+        g_hwCursorBackoffUntil=now+250;
+        if(TDrawDisplayGetHardwareCursor()!=nullptr)
+        {
+            g_hwCursorPendingClearLocal=true;
+            g_hwCursorPendingClearGen=TDrawDisplayHardwareCursorGen();
+        }
+        return false;
+#else
+        (void)hotX;(void)hotY;(void)width;(void)height;(void)data;(void)key;(void)compressed;
+        return false;
+#endif
+    }
+    void NoteDialogCursor()
+    {
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        g_dialogCursorActive=true;
+        g_dialogCursorHoldUntil=GetTickCount()+250;
+        if(TDrawDisplayGetHardwareCursor()!=nullptr)
+        {
+            g_hwCursorPendingClearLocal=true;
+            g_hwCursorPendingClearGen=TDrawDisplayHardwareCursorGen();
+        }
 #endif
     }
     bool CanCaptureSimulation()
@@ -6807,7 +6976,16 @@ namespace HardwareFrameBridge
         ProducerFrameEnd timing(stockMenu);
         PumpModelLog();
         if(g_ownedConnect && !stockMenu)InterlockedIncrement(&producerPresents);
-        if(stockMenu){g_frameOmitted=false;SaveCapturedScene();}
+        if(stockMenu)
+        {
+            g_frameOmitted=false;SaveCapturedScene();
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+            InterlockedExchange(&g_hwCursorClearStockStamp,0);
+            InterlockedExchange(&g_hwCursorClearStockGen,0);
+            g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;g_dialogCursorActive=false;g_hwCursorBackoffUntil=0;
+            TDrawDisplayClearHardwareCursor();
+#endif
+        }
         else if(TrackingActive() && !g_pendingFrame && !g_retainFrame)RecoverSoftware();
         // A full CPU frame is confirmed only AFTER the real engine flip/blit.
         // Keep this sticky across composition/copy to cover backend races.
@@ -6823,6 +7001,35 @@ namespace HardwareFrameBridge
             ReleaseSRWLockExclusive(&g_mailboxLock);
             g_pendingSimulationAudit.reset();
         }
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+        if(!stockMenu)
+        {
+            if(EngineCursorHidden() && TDrawDisplayGetHardwareCursor()!=nullptr)
+            {
+                g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;
+                InterlockedExchange(&g_hwCursorClearStockStamp,0);
+                InterlockedExchange(&g_hwCursorClearStockGen,0);
+                TDrawDisplayClearHardwareCursor();
+            }
+            else if(g_hwCursorPendingClearLocal && !g_retainFrame && !g_pendingFrame)
+            {
+                // Hand-off frame went out on the stock surface (e.g. 0-unit corner or
+                // non-compose frame). Clear Windows' cursor right after Vulkan presents
+                // the commit stamp that NativeFrameCommit::~NativeFrameCommit publishes.
+                LONG targetStamp=InterlockedCompareExchange(&g_nativeCommitStamp,0,0)+2;
+                if(!targetStamp)targetStamp=2;
+                InterlockedExchange(&g_hwCursorClearStockGen,g_hwCursorPendingClearGen);
+                InterlockedExchange(&g_hwCursorClearStockStamp,targetStamp);
+                g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;
+                if(!TrackingActive())
+                {
+                    AcquireSRWLockExclusive(&g_mailboxLock);
+                    g_worldFrame.reset();
+                    ReleaseSRWLockExclusive(&g_mailboxLock);
+                }
+            }
+        }
+#endif
         if(!TrackingActive())return;
         Placement p=g_tracking.placement;
         InterlockedExchange(&g_visibleCount,static_cast<LONG>(g_tracking.subjects));
@@ -6958,7 +7165,11 @@ namespace HardwareFrameBridge
                 static_cast<LONG>(g_worldFrame->frame)!=InterlockedCompareExchange(&g_consumedFrame,0,0) &&
                 GetTickCount()-g_worldAt<100;
             ReleaseSRWLockShared(&g_mailboxLock);
-            if(waiting)
+            if(waiting
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+                && !g_hwCursorPendingClearLocal
+#endif
+                )
             {
                 static unsigned skipped=0;
                 if(++skipped<=3 || skipped%1000==0)Log("COALESCE skipped=%u frame=%u reason=previous-owned-frame-not-consumed indexedSnapshotCopied=0",skipped,g_candidate.frame);
@@ -6972,6 +7183,12 @@ namespace HardwareFrameBridge
             // layers for RecoverSoftware().
             owned->indices.resize(static_cast<size_t>(width)*height);RECT all={0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
             if(!CopyRows(owned->indices.data(),static_cast<const BYTE*>(pixels),pitch,all)){RecoverSoftware();g_candidateReady=false;return;}
+#if HARDWARE_RENDERER_ENABLE && !defined(TADR_MODEL_TEST)
+            owned->clearHardwareCursorGen=g_hwCursorPendingClearLocal?g_hwCursorPendingClearGen:0;
+            g_hwCursorPendingClearLocal=false;g_hwCursorPendingClearGen=0;
+#else
+            owned->clearHardwareCursorGen=0;
+#endif
             LARGE_INTEGER visualClock,visualFrequency;QueryPerformanceCounter(&visualClock);QueryPerformanceFrequency(&visualFrequency);owned->visualClock=visualClock.QuadPart;owned->visualFrequency=visualFrequency.QuadPart;
             owned->recoveryGeometry.reset();owned->width=width;owned->height=height;owned->frame=g_candidate.frame;owned->displayEpoch=g_candidate.displayEpoch;
 #if HARDWARE_RENDERER_ENABLE

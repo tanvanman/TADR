@@ -11,6 +11,8 @@ namespace TDrawVulkan
         ModelTileParams params;
         const GpuModels::Vertex* vertices;
         unsigned vertexCount;
+        const GpuModels::Vertex* animVertices = nullptr;
+        unsigned animVertexCount = 0;
         const UnitPose::Matrix* bones;
         const float* shadeFlags;
         unsigned boneCount;
