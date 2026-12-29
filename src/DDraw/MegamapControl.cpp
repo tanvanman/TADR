@@ -22,7 +22,7 @@
 #include "DrawnMove.h"
 #include "Profiler.h"
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #include <math.h>
@@ -398,7 +398,7 @@ void MegaMapControl::EnterMegaMap ()
 	POINT Pos;
 	PubCursorX= -1;
 	PubCursorY= -1;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	if (FloatingHud::FramePointer ( &Pos))
 #else
 	if (DisplayFrontend::GetCursorPos ( &Pos))

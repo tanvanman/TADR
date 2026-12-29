@@ -990,7 +990,7 @@ void CBuildGhost::RenderNanoframeGhost()
         long my = ta->CurtMousePostion.y;
         if (mx < gs.left || mx >= gs.right || my < gs.top || my >= gs.bottom)
             return;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
         if (CameraSeesPastMap(ta)
 #else
         if (SmallMapCameraEnabled()

@@ -27,7 +27,7 @@ namespace HudWidgets
 		double milliseconds;
 	};
 
-	bool Available();                               // LUA_WIDGETS_ENABLE, and not switched off for this game
+	bool Available();                               // LUA_ENABLE, and not switched off for this game
 	void Frame(OFFSCREEN* surface, bool floating);  // runs and draws them
 	void DrawAgain(BYTE* bits, int pitch);          // the same pictures, on the same frame
 	void GameEnded();

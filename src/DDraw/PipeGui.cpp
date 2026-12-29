@@ -10,7 +10,7 @@
 #include "tamem.h"
 #include "tafunctions.h"
 #include "config.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 
@@ -486,7 +486,7 @@ void PipeGuiSnapshot(const PipeFrame* f, JOUT* out)
         jp(out, ",\"assoc\":%d", (unsigned char)g->assoc);
         jp(out, ",\"rect\":[%d,%d,%d,%d]", x, y, w, h);
         jp(out, ",\"click\":[%d,%d]", x + w / 2, y + h / 2);
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
         POINT drawn = { x + w / 2, y + h / 2 };
         if (FloatingHud::Active() && FloatingHud::FrameToScreen(&drawn))
             jp(out, ",\"device\":[%ld,%ld]", drawn.x, drawn.y);

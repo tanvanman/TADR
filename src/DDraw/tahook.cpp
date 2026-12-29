@@ -446,7 +446,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 #endif
 			// Click-snap must not issue an order from a black camera margin.
 			const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 			if (Msg == WM_LBUTTONDOWN && CameraSeesPastMap(ta))
 #else
 			if (Msg == WM_LBUTTONDOWN && SmallMapCameraEnabled()

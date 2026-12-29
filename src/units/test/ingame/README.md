@@ -22,11 +22,11 @@ the scripts it made, the scenario and the report are left in `abtest/` in the in
 
 The DLL is built from a copy of this checkout's `src/` that the run keeps beside the instances
 (`abtest-src/`), with the debug pipe. A switch is turned on in the mod's
-config file only, and most mods have unit scripts off, so the run sets `LUA_UNIT_SCRIPTS_ENABLE` and
+config file only, and most mods have unit scripts off, so the run sets `LUA_ENABLE` and
 `EXTRA_WEAPONS_ENABLE` to 1 in the copy's `config_<mod>.h` and nowhere else. A file is copied only
 when it changed, so a second run compiles what you edited and no more.
 
-`--three` builds a second copy (`abtest-src-three/`) with `LUA_UNIT_SCRIPTS_ENABLE` alone, and
+`--three` builds a second copy (`abtest-src-three/`) with `LUA_ENABLE` alone, and
 leaves out the tests of a unit with more than three weapons. The two builds reach a weapon's
 target by different code: with `EXTRA_WEAPONS_ENABLE` that module stands at the engine's target
 setter and asks the Lua script from there, and without it `LuaUnits.cpp` has a hook of its own.

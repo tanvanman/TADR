@@ -261,19 +261,16 @@
 // see CommanderInitialSync.h.
 #define COMMANDER_INITIAL_SYNC_ENABLE 1
 
-// The new HUD: widgets written in Lua (HudWidgets.h), the Minimalistic Left Sidebar (FloatingHud.h)
-// and, in single-player games, a panel to change and debug them (Ctrl+F3). Off in every mod for now;
-// a mod that wants it sets 1. 1 alone changes nothing on the screen: the widgets are files from the
-// mod's archives, or the player's own in single-player games, and the sidebar is off until the mod's
-// .ini or the player turns it on.
-#define LUA_WIDGETS_ENABLE 0
-
-// Unit scripts in Lua (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua runs that
-// file in place of its NAME.cob. It decides what units do, so every player needs the same build, the
-// same switch and the same files. 1 alone changes nothing: a game with no .lua in its scripts folder
-// runs as before. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the recorder's
+// Lua in the game, one switch for all that runs it. 1 alone changes nothing, neither what units do nor the screen.
+// Unit scripts (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua runs that file in
+// place of its NAME.cob. It decides what units do, so every player needs the same build, the same switch and the
+// same files. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the recorder's
 // IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
-#define LUA_UNIT_SCRIPTS_ENABLE 0
+// The HUD (docs/lua-widgets.md): widgets written in Lua (HudWidgets.h), the Minimalistic Left Sidebar
+// (FloatingHud.h) and, in single-player games, a panel to change and debug them (Ctrl+F3). The widgets are files
+// from the mod's archives, or the player's own in single-player games, and the sidebar is off until the mod's
+// .ini or the player turns it on.
+#define LUA_ENABLE 0
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
 #define HARDWARE_RENDERER_ENABLE 0

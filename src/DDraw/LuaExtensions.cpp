@@ -1,6 +1,6 @@
 #include "LuaExtensions.h"
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 
 #include <cmath>
 #include <cstdint>

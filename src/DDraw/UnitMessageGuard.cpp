@@ -231,7 +231,7 @@ namespace
 	// Whether another machine's unit that is of another type now was changed in place (LuaUnits.h).
 	BOOL __stdcall ChangedInPlace(const BYTE* record)
 	{
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		return LuaUnits::Changed(record);
 #else
 		(void)record;

@@ -4,7 +4,7 @@
 // click on one of its entries. TA itself only ever holds the page it shows.
 #include "config.h"
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "../widgets/host.h"
 
 struct UnitDefStruct;

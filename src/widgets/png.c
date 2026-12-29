@@ -1,8 +1,8 @@
-/* In the DLL only with LUA_WIDGETS_ENABLE; host_test.py builds it alone, with WG_STANDALONE. */
+/* In the DLL only with LUA_ENABLE; host_test.py builds it alone, with WG_STANDALONE. */
 #ifndef WG_STANDALONE
 #include "../DDraw/config.h"
 #endif
-#if defined(WG_STANDALONE) || LUA_WIDGETS_ENABLE
+#if defined(WG_STANDALONE) || LUA_ENABLE
 /* A small PNG reader: 8-bit grey, grey+alpha, RGB, RGBA and palette images, not interlaced, which
    is what image editors save. The files come from players and mods, so every length is checked. */
 #include <stdlib.h>

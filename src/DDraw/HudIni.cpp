@@ -1,7 +1,7 @@
 #include "config.h"
 #include "HudIni.h"
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 
 #include "oddraw.h"
 #include <stdio.h>

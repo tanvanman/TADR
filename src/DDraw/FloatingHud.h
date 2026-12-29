@@ -57,7 +57,7 @@ namespace FloatingHud
 	bool PartArea(Part part, RECT* at);
 	bool WantsMinimalSidebar();                     // from the next game on
 	void SetWantsMinimalSidebar(bool on);
-	bool CanFloat();                                // LUA_WIDGETS_ENABLE, and the exe is as expected
+	bool CanFloat();                                // LUA_ENABLE, and the exe is as expected
 
 	// ---- for iddraw.cpp and iddrawsurface.cpp
 	bool EnterMode(DWORD* width, DWORD* height);    // frame size in, display size out

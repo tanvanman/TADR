@@ -259,7 +259,7 @@ void AlliesWhiteboard::LockBlit(char *VidBuf, int Pitch)
 	max_clip_x = SizeX-1;
 	max_clip_y = SizeY-1;
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	if (ta && CameraSeesPastMap(ta))
 #else
 	if (ta && SmallMapCameraEnabled()
@@ -1609,7 +1609,7 @@ bool AlliesWhiteboard::IsInGameArea(LPARAM lParam)
 bool AlliesWhiteboard::IsInGameArea(LONG x, LONG y)
 {
 	TAdynmemStruct *Ptr = *(TAdynmemStruct**)0x00511de8;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	if (CameraSeesPastMap(Ptr))
 #else
 	if (SmallMapCameraEnabled()

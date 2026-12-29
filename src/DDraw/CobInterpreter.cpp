@@ -61,7 +61,7 @@ namespace
 	const DWORD VA_READ      = 0x004BBE50u;
 	const DWORD VA_FREE_CALL = 0x004B26D5u;     // the script's MEM_Free 0x4D85A0, the last call of its release 0x4B2540
 	const DWORD VA_FREE      = 0x004D85A0u;
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	const DWORD VA_ALLOC       = 0x004D83B0u;   // cdecl(name, bytes): the read's own allocation (0x4BBF37), freed by VA_FREE
 	const DWORD VA_LENGTH_CALL = 0x004B2470u;   // the file's length for its checksum, 0x4BBC40(path), in the load 0x4B2450
 	const DWORD VA_LENGTH      = 0x004BBC40u;   // stdcall(path), ret 4
@@ -171,7 +171,7 @@ namespace
 		0xFE, 0x08, 0x7C, 0xF1, 0x5E, 0x53, 0x8B, 0xCF, 0xE8, 0x73, 0x0E, 0x00, 0x00, 0x5F, 0x5B, 0xC2,
 		0x04, 0x00,
 	};
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// The name's index among the file's scripts, -1 for a name it has not: whole, as the others. Not
 	// replaced: ours runs it and answers for the names of kEngineNames a Lua unit's file has not.
 	const BYTE kNameToIndex[] = {    // 0x4B07C0, 0x6B bytes
@@ -244,7 +244,7 @@ namespace
 		bool released;
 		bool stopped;       // EXACT stopped a thread of it, logged once
 		char path[64];
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		int lua;            // the type's Lua script (LuaUnits.h): its kind, 0 for none
 		bool adopt;         // it began to run in play (ReloadLua()): the type's COB units pass to it
 #endif
@@ -272,14 +272,14 @@ namespace
 		Record* more;       // the records past the eighth, from the first entry on: `spare`, or in `block`
 		uint32_t* block;    // an object with more than `spare` holds: their Vm::waits, then the records
 		uint32_t threads;   // all the object's records, the engine's eight with them; 0 before the first entry
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		LuaUnits::Unit* lua;    // the unit's Lua script, which then runs in place of the program
 #endif
 #if COB_MORE_THREADS
 		Record spare[kTailRecords];
 #endif
 	};
-	static_assert(sizeof(Tail) == 88 + 4 * LUA_UNIT_SCRIPTS_ENABLE + kTailRecords * sizeof(Record), "a unit's tail grew: every unit pays for it");
+	static_assert(sizeof(Tail) == 88 + 4 * LUA_ENABLE + kTailRecords * sizeof(Record), "a unit's tail grew: every unit pays for it");
 
 	DWORD s_bytes;                              // the object with its tail: VA_SIZE's push
 	__forceinline Tail* TailOf(unsigned char* cob) { return reinterpret_cast<Tail*>(cob + s_bytes - sizeof(Tail)); }
@@ -299,7 +299,7 @@ namespace
 	FunctionPatch g_byIndexBare("[CobInterpreter]", VA_BY_INDEX_BARE, kByIndexBare, sizeof kByIndexBare);
 	FunctionPatch g_query("[CobInterpreter]", VA_QUERY, kQuery, sizeof kQuery);
 	FunctionPatch g_tick("[CobInterpreter]", VA_TICK, kTick, sizeof kTick);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	FunctionPatch g_withWords("[CobInterpreter]", VA_WITH_WORDS, kByNameWords, sizeof kByNameWords);
 	FunctionPatch g_queryNamed("[CobInterpreter]", VA_QUERY_NAMED, kQueryByName, sizeof kQueryByName);
 	FunctionPatch g_nameToIndex("[CobInterpreter]", VA_NAME_TO_INDEX, kNameToIndex, sizeof kNameToIndex);
@@ -468,7 +468,7 @@ namespace
 			if (s->file)
 				reinterpret_cast<FreeFn>(VA_FREE)(s->file);
 			Free(s->program);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 			if (s->lua)
 				LuaUnits::DropKind(s->lua);
 #endif
@@ -629,7 +629,7 @@ namespace
 		}
 	}
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// ---- a unit type with a Lua script and no .cob ---------------------------------------------------
 	// A unit of a type without a script has no COB object, and the engine reads through that null at
 	// the unit's first weapon start and at its death (above). So a type with scripts\NAME.lua and no
@@ -758,7 +758,7 @@ namespace
 			s_disabled[type] = 0;
 		unsigned size = 0;
 		void* blob = reinterpret_cast<ReadFn>(VA_READ)(path, &size);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		s_madeBytes = 0;
 		if (!blob)
 			blob = MakeScript(type, path, &size);
@@ -823,7 +823,7 @@ namespace
 		}
 		if (!p->fast)
 			LogExact(path, why);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		if (type != kNoType && s_layout != LAYOUT_ENGINE && !s_sharing)       // the engine's interpreter gives no unit a Lua script
 			s->lua = LuaUnits::LoadKind(path, blob, p->pieces, false);
 #endif
@@ -908,7 +908,7 @@ namespace
 		if (s_layout == LAYOUT_OURS)
 		{
 			Tail* t = TailOf(cob);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 			if (t->lua)                     // before its script, whose last ref lets the Lua kind go
 				LuaUnits::Destroy(t->lua);
 			t->lua = nullptr;
@@ -959,7 +959,7 @@ namespace
 			t->script = s;
 		}
 		LeaveCriticalSection(&s_lock);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		if (t->bound == BOUND_RUNS && s->lua)
 			t->lua = LuaUnits::Create(s->lua, cob, s->program->pieces);
 #endif
@@ -1121,7 +1121,7 @@ namespace
 	int Checked(unsigned char* cob, Tail* t, const Call& k);
 #endif
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// The call on the unit's Lua script (LuaUnits.h), by the name the .cob has at the index. A start
 	// the script has nothing for is refused as a full pool refuses it (CobVm::Start): 0x4B0B00's
 	// reports 0 at once, the others call nothing.
@@ -1215,7 +1215,7 @@ namespace
 #endif
 		Tail* t = Enter(cob);
 		Asked(cob, t, k);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		if (t->lua)
 		{
 			const int r = OnLua(cob, t, k);
@@ -1247,7 +1247,7 @@ namespace
 		Call k = {};
 		k.kind = BY_INDEX; k.idx = idx; k.cb = cb; k.now = now; k.argc = argc;
 		k.args[0] = a0; k.args[1] = a1; k.args[2] = a2; k.args[3] = a3;
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		k.name = s_asked;
 		s_asked = nullptr;
 #endif
@@ -1265,14 +1265,14 @@ namespace
 	{
 		Call k = {};
 		k.kind = QUERY; k.idx = idx; k.p[0] = p0; k.p[1] = p1; k.p[2] = p2; k.p[3] = p3;
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		k.name = s_asked;
 		s_asked = nullptr;
 #endif
 		return Dispatch(cob, k);
 	}
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// The engine's own answer, and for a unit on its Lua script an index past the file's for one of
 	// the engine's names the file has not (kEngineNames).
 	int __fastcall NameToIndex(unsigned char* cob, void*, const char* name)
@@ -1313,7 +1313,7 @@ namespace
 	{
 		if (s_unannounced)
 			Announce();
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		if (LuaUnits::g_news)
 			LuaUnits::Announce();
 #endif
@@ -1321,7 +1321,7 @@ namespace
 		if (s_layout == LAYOUT_OURS)
 		{
 			Tail* t = Enter(cob);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 			if (!t->lua && t->script && t->script->adopt)
 				Adopt(cob, t);
 			if (t->lua)
@@ -1397,7 +1397,7 @@ namespace
 		bool m_open;
 	};
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// A Lua unit's own table in the saved game. The engine's load takes a unit's Script%i section at the
 	// one size its .cob gives and no other (0x4B2072..0x4B207F), so the table is a section of its own
 	// beside it: LuaSelf and the unit's number, which a load keeps (0x487080 makes each unit of a save
@@ -1501,7 +1501,7 @@ namespace
 				}
 			}
 		}
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		KeepSelf(cob, saved);
 #endif
 		return r;
@@ -1547,7 +1547,7 @@ namespace
 				*reinterpret_cast<uint32_t*>(cob + kCount) += BusyMore(vm);
 				RejoinCallers(vm, callers);
 			}
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 			RestoreSelf(cob, saved);
 #endif
 		}
@@ -2370,7 +2370,7 @@ namespace
 		g_byIndexBare.Remove();
 		g_query.Remove();
 		g_tick.Remove();
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		g_withWords.Remove();
 		g_queryNamed.Remove();
 		g_nameToIndex.Remove();
@@ -2469,7 +2469,7 @@ namespace CobInterpreter
 			""
 #endif
 			);
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		// Without these two a Lua script is still called, for the names its .cob has.
 		if (!g_withWords.Install(reinterpret_cast<const void*>(&WithWords), "start by name with words, for the names a .cob has not", 5) ||
 			!g_queryNamed.Install(reinterpret_cast<const void*>(&QueryNamed), "query by name, for the names a .cob has not", 5))
@@ -2512,7 +2512,7 @@ namespace CobInterpreter
 		return threads;
 	}
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	void* ReadFile(const char* path, unsigned* size) { return reinterpret_cast<ReadFn>(VA_READ)(path, size); }
 	void FreeFile(void* blob) { reinterpret_cast<FreeFn>(VA_FREE)(blob); }
 	int Random(int n) { return reinterpret_cast<int (__stdcall *)(int)>(VA_RAND)(n); }

@@ -1,6 +1,6 @@
 #include "HudBuildMenu.h"
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 
 #include <stdio.h>
 #include <stdlib.h>

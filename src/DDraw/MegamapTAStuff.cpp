@@ -15,7 +15,7 @@
 
 
 #include "MegamapControl.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #include "PCX.H"
@@ -39,7 +39,7 @@ namespace
 #if ALLIED_BUILD_QUEUE_ENABLE
 	const unsigned char kAlliedBuildOuterColor = 221;
 #endif
-#if !LUA_WIDGETS_ENABLE
+#if !LUA_ENABLE
 	const unsigned int kDrawBpsAddress = 0x00468380;
 #endif
 	typedef void (__stdcall* DrawBpsFn)(OFFSCREEN*);
@@ -48,7 +48,7 @@ namespace
 	{
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		TAProgramStruct* program = *TAProgramStruct_PtrPtr;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		DrawBpsFn drawBps = FloatingHud::DrawBps;
 #else
 		DrawBpsFn drawBps = reinterpret_cast<DrawBpsFn>(kDrawBpsAddress);
@@ -259,7 +259,7 @@ void MegamapTAStuff::LockBlit_TA (LPVOID lpSurfaceMem, int dwWidth, int dwHeight
 
 		int xOfs = 130;
 		int yOfs = (*TAProgramStruct_PtrPtr)->ScreenHeight - 34 - *((*TAProgramStruct_PtrPtr)->fontHandle);
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		FloatingHud::ClearBottomLeft(&xOfs, &yOfs);
 #endif
 		DrawTextInScreen(&OffScreen, Textbuf, xOfs, yOfs, -1);

@@ -4,7 +4,7 @@
 #include "config.h"
 #include "iddraw.h"           
 #include "iddrawsurface.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "tamem.h"
 #include "tafunctions.h"
 #include "FloatingHud.h"
@@ -207,7 +207,7 @@ HRESULT __stdcall IDDraw::SetDisplayMode(DWORD arg1, DWORD arg2,DWORD arg3)
 	LocalShare->ScreenWidth = ScreenWidth;
 	LocalShare->ScreenHeight = ScreenHeight;
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	// TA may ask for its enlarged frame; the display keeps the player's mode.
 	const bool floating = FloatingHud::EnterMode(&arg1, &arg2);
 	const HRESULT result = lpDD->SetDisplayMode(arg1, arg2, arg3);

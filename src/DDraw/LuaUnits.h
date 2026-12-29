@@ -30,7 +30,7 @@
 //
 // +units reload [NAME] reads the Lua files again in a running game, +units errors lists what went
 // wrong, +units time what the scripts cost (LuaCommands.cpp).
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 
 #include <cstdint>
 

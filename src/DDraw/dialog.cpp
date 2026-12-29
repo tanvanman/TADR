@@ -18,7 +18,7 @@
 #include "pcxread.h"
 #include "tahook.h"
 #include "DrawnMove.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #include "tafunctions.h"
@@ -405,7 +405,7 @@ void Dialog::ShowDialog()
 		w->m_focused = false;
 	}
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
     const RECT visible = FloatingHud::VisibleFrame();
     posX = (visible.left + visible.right - DialogWidth) / 2;
 #else
@@ -907,7 +907,7 @@ void Dialog::WritePos()
 
 void Dialog::CorrectPos()
 {
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
     const RECT bounds = FloatingHud::VisibleFrame();
 #else
     RECT bounds;

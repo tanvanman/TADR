@@ -19,7 +19,7 @@
 #include "IncreaseCompositeSize.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #if HARDWARE_RENDERER_ENABLE
@@ -59,7 +59,7 @@ namespace
     const BYTE SmallMapPhaseExpected[] = {0x8B,0x0D,0xE8,0x1D,0x51,0x00};
     bool SmallMapHooksInstalled = false;
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
     // The same treatment serves a map smaller than the view and a camera scrolled past an edge.
     bool HasSmallMap(const TAdynmemStruct* ta)
     {
@@ -81,7 +81,7 @@ namespace
     {
         TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         CameraBounds::ClampPair(ta->EyeBallMapXPos, ta->EyeBallMapYPos, ta->MapSizeX, ta->MapSizeY,
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
             ta->GameScreenWidth, ta->GameScreenHeight, FloatingHud::CameraMargins());
 #else
             ta->GameScreenWidth, ta->GameScreenHeight);
@@ -91,7 +91,7 @@ namespace
     {
         TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         CameraBounds::ClampPair(ta->MapXScrollingTo, ta->MapYScrollingTo, ta->MapSizeX, ta->MapSizeY,
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
             ta->GameScreenWidth, ta->GameScreenHeight, FloatingHud::CameraMargins());
 #else
             ta->GameScreenWidth, ta->GameScreenHeight);
@@ -2844,7 +2844,7 @@ bool SmallMapCameraEnabled()
     return SmallMapHooksInstalled;
 }
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 bool CameraSeesPastMap(const TAdynmemStruct* ta)
 {
     return SmallMapHooksInstalled && HasSmallMap(ta);

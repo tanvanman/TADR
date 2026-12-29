@@ -7,7 +7,7 @@
 #include "TenPlayerReplay.h"
 #include "stdio.h"
 #include "CameraBounds.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 
@@ -293,7 +293,7 @@ bool MatchInTypeAry (WORD ID, DWORD SelectedUnitTypeIDAry_Dw[])
 int GetMaxScrollX()
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
 	const int maximum = CameraBounds::Maximum(ta->MapSizeX, static_cast<int>(ta->GameScreenWidth), margins.left, margins.right);
 #else
@@ -305,7 +305,7 @@ int GetMaxScrollX()
 int GetMaxScrollY()
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
 	const int maximum = CameraBounds::Maximum(ta->MapSizeY, static_cast<int>(ta->GameScreenHeight), margins.top, margins.bottom);
 #else
@@ -323,7 +323,7 @@ void ScrollToCenter(int x, int y)
 	x -= (((*TAProgramStruct_PtrPtr)->ScreenWidth)-128)/2;
 	y -= (((*TAProgramStruct_PtrPtr)->ScreenHeight)-64)/2;
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
 	if(x<-margins.left)
 		x = -margins.left;

@@ -62,7 +62,7 @@ using namespace std;
 #include "LimitCrack.h"
 #include "TAConfig.h"
 #include "Profiler.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 
@@ -292,7 +292,7 @@ ULONG __stdcall IDDrawSurface::Release()
 		lpDDClipper->Release();
 		lpDDClipper = NULL;
 	}
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	FloatingHud::ReleaseRealBack();
 #endif
 	ULONG result; 
@@ -414,7 +414,7 @@ HRESULT __stdcall IDDrawSurface::GetAttachedSurface(LPDDSCAPS arg1, LPDIRECTDRAW
 #ifdef SYNCHRONISE_THREADS
     std::lock_guard<std::recursive_mutex> lock(WinProcMutex);
 #endif
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	if (FloatingHud::Active() && result == DD_OK)
 	{	// TA and the overlays draw on the enlarged frame; the real back buffer is composed from it
 		LPDIRECTDRAWSURFACE frame = FloatingHud::MakeFrame((LPDIRECTDRAW)LocalShare->TADirectDraw, *arg2);
@@ -745,7 +745,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				return result;
 			}
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 			if (FloatingHud::Active())
 			{
 				{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
@@ -878,12 +878,12 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				NowSupportUnicode->Blt ( overlaySurface);
 			}
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 			{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
 #endif
 			{
 				PROFILE_SCOPE("Unlock.lpFront_Blt_lpBack");
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 				if (FloatingHud::Active())
 					lpFront->Blt(NULL, FloatingHud::RealBack(), NULL, DDBLT_WAIT, NULL);
 				else
@@ -1047,7 +1047,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 			}
 		}
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
 		if (FloatingHud::Active())
 		{	// nothing to copy back: the frame TA draws on is never flipped away
@@ -1326,7 +1326,7 @@ void IDDrawSurface::SaveScreenShotNow(bool waitUnlock)
 	// With the floating HUD lpBack is TA's larger frame; the picture is what the player sees.
 	LPDIRECTDRAWSURFACE picture = lpBack;
 	int width = LocalShare->ScreenWidth, height = LocalShare->ScreenHeight;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	if (FloatingHud::Active())
 	{
 		FloatingHud::Present(lpBack);
@@ -1488,7 +1488,7 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 		}
 #endif
 		UpdateTAProcess ( );
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		if (FloatingHud::Message(WinProcWnd, Msg, wParam, &lParam))
 			return 0;
 #endif

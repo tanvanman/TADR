@@ -1,7 +1,7 @@
 #include "config.h"
 #include "DisplayBackend/FrontendWinApi.h"
 #include "HudNotifications.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #if HARDWARE_RENDERER_ENABLE
@@ -132,7 +132,7 @@ void HudNotifications::Blit(LPVOID lpSurfaceMem, int dwWidth, int dwHeight, int 
 		if (clockMode)
 			yOff -= fontHeight;
 		int xOff = 129;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		FloatingHud::ClearBottomLeft(&xOff, &yOff);
 #endif
 		DrawTextInScreen(&offscreen, const_cast<char*>(sorted[n].second->c_str()), xOff, yOff, -1);

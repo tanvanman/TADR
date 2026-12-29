@@ -1,7 +1,7 @@
 #include "config.h"
 #include "HudWidgets.h"
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 
 #include <stdio.h>
 #include <string.h>
@@ -22,11 +22,9 @@
 #include "GUIExpand.h"
 #include "fullscreenminimap.h"
 #include "LuaFacts.h"
-#if LUA_UNIT_SCRIPTS_ENABLE
 #include "LuaUnits.h"
 #include "LuaDrones.h"
 #include "../units/host.h"
-#endif
 #include "../widgets/host.h"
 #include "../lua/core.h"
 
@@ -279,21 +277,14 @@ namespace
 		const UnitStruct* unit = UnitAt(id);
 		if (unit && unit->TransporterUnit_p)
 			return unit->TransporterUnit_p->UnitInGameIndex;
-#if LUA_UNIT_SCRIPTS_ENABLE
 		if (IsViewed(id))
 			return LuaDrones::MotherOf(id);
-#endif
 		return 0;
 	}
 	const char* WG RoleOf(int id, char hardpoint[32])
 	{
 		hardpoint[0] = 0;
-#if LUA_UNIT_SCRIPTS_ENABLE
 		return LuaUnits::RoleOf(id, IsViewed(id), hardpoint);
-#else
-		const UnitStruct* unit = UnitAt(id);
-		return !unit || !unit->TransporterUnit_p ? NULL : unit->UnitType && (unit->UnitType->UnitTypeMask_0 & canfly) ? "aircraft" : "passenger";
-#endif
 	}
 	int WG Order(int id, LcOrder* out) { return LuaFacts::OrderOf(UnitAt(id), out); }
 	int WG Get(int id, int what, int* value) { return LuaFacts::CobGet(UnitAt(id), what, value); }
@@ -307,7 +298,6 @@ namespace
 	}
 
 	// What a Lua unit script shows of its unit (self:SetMenu), and what its player sends it (script:Message).
-#if LUA_UNIT_SCRIPTS_ENABLE
 	static_assert((int)WG_VALUE_TEXT == (int)UG_MENU_WORD && (int)WG_VALUE_NUMBER == (int)UG_MENU_NUMBER && (int)WG_VALUE_TRUE == (int)UG_MENU_TRUE, "one set of kinds");
 	void Tell(const UgMenuValue& v, WgUnitValue* out)
 	{
@@ -348,11 +338,6 @@ namespace
 		Tell(v, out);
 		return 1;
 	}
-#else
-	int WG UnitMenu(int, WgUnitValue*, int) { return 0; }
-	int WG Send(int, const WgUnitValue*) { return 0; }
-	int WG Shared(const char*, WgUnitValue*) { return 0; }
-#endif
 
 	int WG UnitUnderMouse() { return Main()->MouseOverUnit; }
 

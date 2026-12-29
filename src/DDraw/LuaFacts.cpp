@@ -1,6 +1,6 @@
 #include "config.h"
 
-#if LUA_CORE
+#if LUA_ENABLE
 
 #include <string.h>
 #include <stdio.h>
@@ -15,13 +15,9 @@
 #include "iddrawsurface.h"
 #include "LuaFacts.h"
 #include "taHPI.h"
-#if LUA_UNIT_SCRIPTS_ENABLE
 #include "CobInterpreter.h"
 #include "LuaUnits.h"
-#endif
-#if LUA_WIDGETS_ENABLE
 #include "EconomyPanels.h"
-#endif
 #if EXTRA_WEAPONS_ENABLE
 #include "ExtraWeapons.h"
 #endif
@@ -56,9 +52,7 @@ namespace
 		const PlayerResourcesStruct& r = p.PlayerRes;
 		double made[2] = { r.fMetalProduction, r.fEnergyProducton }, spent[2] = { r.fMetalExpense, r.fEnergyExpense };
 		bool known = p.My_PlayerType == Player_LocalHuman || p.My_PlayerType == Player_LocalAI;
-#if LUA_WIDGETS_ENABLE
 		known = known || (screen && EconomyPanels::PacketRates(p, slot, made, spent));
-#endif
 		metal->income = known ? made[0] : 0;
 		metal->use = known ? spent[0] : 0;
 		energy->income = known ? made[1] : 0;
@@ -89,9 +83,7 @@ int LuaFacts::Players(LcPlayer* out, int most, int viewed, bool screen)
 {
 	const TAdynmemStruct* ta = Main();
 	bool all = false;
-#if LUA_WIDGETS_ENABLE
 	all = screen && EconomyPanels::Observing();
-#endif
 	if (viewed < 0 || viewed > 9)
 		viewed = (unsigned char)ta->LOS_Sight_PlayerID % 10;
 	int n = 0;
@@ -318,21 +310,14 @@ void LuaFacts::Place(const UnitStruct* unit, double xyz[3], double* heading, dou
 	xyz[2] = (unit->YPos << 16 | unit->YPos__) / 65536.0;
 	const UnitStruct* goes = unit;
 	bool counted = false;
-#if LUA_UNIT_SCRIPTS_ENABLE
 	if (unit->TransporterUnit_p && !LuaUnits::HostOf(unit))
 		goes = unit->TransporterUnit_p;
 	counted = LuaUnits::HostOf(goes) != NULL;
-#else
-	if (unit->TransporterUnit_p)
-		goes = unit->TransporterUnit_p;
-#endif
 	for (int i = 0; velocity && i < 3; i++)
 	{
 		int tick = goes->Mover && !counted ? goes->Mover->Velocity[i] : 0;
-#if LUA_UNIT_SCRIPTS_ENABLE
 		if (counted)
 			tick = LuaUnits::Step(goes, i);
-#endif
 		velocity[i] = tick / 65536.0 * 30;
 	}
 	// 0 towards +z and 90 towards +x, as unit:AngleTo counts: the engine's word is half a turn on from
@@ -382,14 +367,10 @@ int LuaFacts::OrderOf(const UnitStruct* unit, LcOrder* out)
 
 int LuaFacts::CobGet(const UnitStruct* unit, int id, int* value)
 {
-#if LUA_UNIT_SCRIPTS_ENABLE
 	if (!unit || !unit->UnkPTR2)
 		return 0;
 	*value = CobInterpreter::Get(unit->UnkPTR2, id, 0, 0, 0, 0);
 	return 1;
-#else
-	return 0;
-#endif
 }
 
 // How far apart two units are on the map, in map pixels, squared.
@@ -540,9 +521,7 @@ bool LuaFacts::Which::Passes(const UnitStruct* unit) const
 	{
 		if (screen && unit->cOwnerID != player)      // who built an enemy's unit is not on the screen
 			return false;
-#if LUA_UNIT_SCRIPTS_ENABLE
 		if (LuaUnits::BuiltBy((uint16_t)unit->UnitInGameIndex) != f->builtBy)
-#endif
 			return false;
 	}
 	if (f->category[0] && !(mask && def->UnitTypeID < types && ((mask[def->UnitTypeID >> 5] >> (def->UnitTypeID & 31)) & 1)))

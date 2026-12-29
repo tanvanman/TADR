@@ -10,7 +10,7 @@
 #endif
 
 #include "iddrawsurface.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #include "HudSettings.h"
 #include "TenPlayerReplay.h"
@@ -321,11 +321,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		FixTABug= new TABugFixing;
 		InstallCrashTrace();
 		EngineLimits::Install();
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		FloatingHud::Install();              // own bytes, each checked: GetCursorPos calls 0x4C2610/0x4C28AA and the uncalled 0x4C24DE/0x4C2318, SetCursorPos call 0x4C22FA (operands), the mouse thread's store 0x4C2624, the flip's pointer 0x4C641B/0x4C6544 and its reads 0x4C6830/0x4C6846/0x4C6867/0x4C686D, frame size 0x4981A7, mode switch 0x49836F/0x498382/0x4983DE/0x4983E4, scroll poll 0x41CEC5, centring 0x4A823E, draw 0x46A303, kills box 0x494A72 (checked from 0x494A6E, written in game), +clock's text 0x46A29E, +bps 0x469FB8
 		TenPlayerReplay_EnsureEconomyPacketHook();      // an ally's income, for TA.Players
 #endif
-#if LUA_CORE
+#if LUA_ENABLE
 		LuaCommands::Install();              // +hud and +units: 0x4195DD, before AutoTeam's hook at the same site
 #endif
 
@@ -548,7 +548,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		ChatLayout::Shutdown();
 		ChatPosition::Shutdown();
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		FloatingHud::Shutdown();
 #endif
 #if HEALTH_BAR_COLORS_ENABLE

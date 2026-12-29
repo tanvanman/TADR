@@ -126,7 +126,7 @@ class AlliesWhiteboard
     int LastMouseX, LastMouseY;
     int MarkerX, MarkerY;
     bool InputShown;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
   public:
     bool IsTyping() const { return InputShown; }
   private:

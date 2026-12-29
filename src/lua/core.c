@@ -1,8 +1,8 @@
-/* In the DLL only with LUA_CORE (config.h); a host's test builds it alone, with LC_STANDALONE. */
+/* In the DLL only with LUA_ENABLE (config.h); a host's test builds it alone, with LC_STANDALONE. */
 #ifndef LC_STANDALONE
 #include "../DDraw/config.h"
 #endif
-#if defined(LC_STANDALONE) || LUA_CORE
+#if defined(LC_STANDALONE) || LUA_ENABLE
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
 #include <stdio.h>

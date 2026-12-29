@@ -1,10 +1,10 @@
 #include "config.h"
 #include "LuaUnits.h"
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 
 #if !COB_INTERPRETER_ENABLE
-#error "LUA_UNIT_SCRIPTS_ENABLE needs COB_INTERPRETER_ENABLE: CobInterpreter.cpp makes every call to the Lua host"
+#error "LUA_ENABLE needs COB_INTERPRETER_ENABLE: CobInterpreter.cpp makes every call to the Lua host"
 #endif
 
 #include <stdio.h>

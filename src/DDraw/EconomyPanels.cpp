@@ -1,7 +1,7 @@
 #include "config.h"
 #include "DisplayBackend/FrontendWinApi.h"
 #include "EconomyPanels.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #include "iddrawsurface.h"
@@ -172,7 +172,7 @@ void EconomyPanels::RecordEconomyPacket(const PlayerStruct* player,
     ++s_packetSeq;
 }
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 // What the player's packets have told so far, or null. One left over from another player or game is forgotten.
 const EconomyPanels::RateSample* EconomyPanels::PacketSample(const PlayerStruct& player, int slot)
 {
@@ -288,7 +288,7 @@ void EconomyPanels::Sample()
         // replay playback cannot inflate rates against the viewer's GameTime.
         double counters[] = { ResourceValue(res.fTotalMetalProduced), ResourceValue(res.fTotalEnergyProduced),
             ResourceValue(res.fTotalMetalConsumed), ResourceValue(res.fTotalEnergyConsumed) };
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
         if (const RateSample* pkt = PacketSample(player, slot))
         {
             entry.haveRates = Fresh(*pkt);
@@ -359,7 +359,7 @@ void EconomyPanels::Sample()
                     sample.ready = true;
                 }
             }
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
             entry.haveRates = Fresh(sample);
 #else
             // A long gap is unknown, rather than measured zero. Allow at least ten
@@ -397,7 +397,7 @@ void EconomyPanels::Layout()
     SelectFont();
     auto dialog = static_cast<Dialog*>(LocalShare->Dialog);
     RECT bounds = (*TAmainStruct_PtrPtr)->GameSreen_Rect;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
     // With the floating layout the map goes on under the top and bottom bars.
     bounds.top += FloatingHud::TextInsetTop();
     bounds.bottom -= FloatingHud::TextInsetBottom();

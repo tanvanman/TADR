@@ -22,7 +22,7 @@
 #include "megamaptastuff.h "
 #include "ProjectilesMap.h"
 #include "MegamapControl.h"
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 #include "FloatingHud.h"
 #endif
 #include "fullscreenminimap.h"
@@ -176,7 +176,7 @@ FullScreenMinimap::FullScreenMinimap(BOOL Doit, int FPSlimit)
 
 FullScreenMinimap::~FullScreenMinimap (void)
 {
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	FreeWidgetPicture ( );
 #endif
 
@@ -278,7 +278,7 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 	}
 
 	QuitMegaMap ( );
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	FreeWidgetPicture ( );
 #endif
 	if (MyMinimap_p)
@@ -299,7 +299,7 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 
 	int GameWidth= GameScreen->right- GameScreen->left;
 	int GameHeight= GameScreen->bottom- GameScreen->top;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	// The floating HUD's parts lie on the map's edges; the picture stays clear of them. The hidden
 	// margin is as wide as the parts, so the visible map less that margin is what is left.
 	const bool floating= FloatingHud::FrameIsLarger ( );
@@ -321,7 +321,7 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 		MyMinimap_p->PictureInfo ( NULL, &MinimapAspect);
 
 		GameDrawer->TAWGameAreaRect ( &MegaMapInscren);
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		if (floating)
 		{
 			MegaMapInscren.left+= FloatingHud::MARGIN_LEFT;
@@ -356,7 +356,7 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 		MegaMapInscren.bottom= MegaMapInscren.top+ MegamapHeight;
 		MegaMapInscren.left= MegaMapInscren.left+ MegamapRect.left;
 		MegaMapInscren.right= MegaMapInscren.left+ MegamapWidth;
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 		// MegamapRect is a place in the game area's picture, which starts under the hidden margin.
 		if (floating)
 		{
@@ -674,7 +674,7 @@ void FullScreenMinimap::Blit(LPDIRECTDRAWSURFACE DestSurf)
 	}
 }
 
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 // ---------------------------------------------------------------- the megamap for the Lua widgets
 
 // A second set of the megamap's layers, at the size a widget draws it. The terrain is the
@@ -925,7 +925,7 @@ void FullScreenMinimap::InitSurface (LPDIRECTDRAW TADD)
 
 void FullScreenMinimap::ReleaseSurface (void) 
 {
-#if LUA_WIDGETS_ENABLE
+#if LUA_ENABLE
 	FreeWidgetPicture ( );
 #endif
 	if (GameDrawer)

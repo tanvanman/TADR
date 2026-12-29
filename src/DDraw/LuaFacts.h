@@ -3,7 +3,7 @@
 // What Lua is told of the game's players, units and unit types (../lua/facts.h): read from the
 // engine in one place, under one set of rules, for every Lua host in the DLL. A host says who is
 // looking; these say what that player is shown, as TA's own screens would.
-#if LUA_CORE
+#if LUA_ENABLE
 
 #include "../lua/facts.h"
 

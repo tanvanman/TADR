@@ -1,8 +1,8 @@
-/* In the DLL only with LUA_UNIT_SCRIPTS_ENABLE; host_test.py builds it alone, with UG_STANDALONE. */
+/* In the DLL only with LUA_ENABLE; host_test.py builds it alone, with UG_STANDALONE. */
 #ifndef UG_STANDALONE
 #include "../DDraw/config.h"
 #endif
-#if defined(UG_STANDALONE) || LUA_UNIT_SCRIPTS_ENABLE
+#if defined(UG_STANDALONE) || LUA_ENABLE
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
 #include <math.h>

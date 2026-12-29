@@ -4,7 +4,7 @@ Every function, callback and field a HUD widget has, by topic: what it takes, wh
 
 https://github.com/user-attachments/assets/2dbeddd2-1b19-4d20-9e02-9f3f26ef8b9e
 
-*Escalation with its widgets and the Minimalistic Left Sidebar, in a build with `LUA_WIDGETS_ENABLE 1`. It is on in Total Mayhem's build; another mod turns it on in its `config_*.h`.*
+*Escalation with its widgets and the Minimalistic Left Sidebar, in a build with `LUA_ENABLE 1`. It is off in every mod for now; a mod turns it on in its `config_*.h`.*
 
 New to this? Start with [the guide and the example widgets](../src/widgets/examples/README.md), then come back to look things up. A unit's own script has [a reference of its own](lua-unit-scripts.md), and shares its names with this one: units, players, filters and facts are the same in both.
 
@@ -1211,7 +1211,7 @@ Two things differ from plain Lua:
 
 ## For TADR's developers
 
-The guards on what a script may do (memory, time, depth, lines, the libraries it gets) are not the widgets' own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [units' scripts](lua-unit-scripts.md) run on too, so that a guard added for one is there for the other. It is in the build when either `LUA_WIDGETS_ENABLE` or `LUA_UNIT_SCRIPTS_ENABLE` is 1.
+The guards on what a script may do (memory, time, depth, lines, the libraries it gets) are not the widgets' own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [units' scripts](lua-unit-scripts.md) run on too, so that a guard added for one is there for the other. It is in the build when either `LUA_ENABLE` or `LUA_ENABLE` is 1.
 
 `src/widgets` runs the widgets and knows nothing of the game. Everything it learns comes through the functions of `WgGame` in [host.h](../src/widgets/host.h), which [HudWidgets.cpp](../src/DDraw/HudWidgets.cpp) fills in.
 

@@ -1,8 +1,8 @@
-/* In the DLL only with LUA_WIDGETS_ENABLE; host_test.py builds it alone, with WG_STANDALONE. */
+/* In the DLL only with LUA_ENABLE; host_test.py builds it alone, with WG_STANDALONE. */
 #ifndef WG_STANDALONE
 #include "../DDraw/config.h"
 #endif
-#if defined(WG_STANDALONE) || LUA_WIDGETS_ENABLE
+#if defined(WG_STANDALONE) || LUA_ENABLE
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <stdlib.h>
