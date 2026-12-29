@@ -851,7 +851,8 @@ void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 		if (!unit)
 			continue;
 		unit->UnitSelected |= UnitValid2_State;
-		if (died && !stay && !unit->TransporterUnit_p)
+		// one hit may not do: 30000 less a fifth for a veteran (0x489BF3)
+		for (int n = 0; n < 8 && died && !stay && !unit->TransporterUnit_p && Living(each.first) == unit; n++)
 			Damage(unit, unit, 30000, 3, 0);
 	}
 }
@@ -944,8 +945,12 @@ void LuaDrones::Restore(int mother, const unsigned char* bytes, size_t size)
 		k.type[sizeof k.type - 1] = 0;
 		d.type = k.type;
 		d.task = k.task;
-		d.piece = k.piece;
-		d.home = k.home;
+		// the engine reads the carrier's model at a piece with no bound, and the mod may have another model by now
+		const UnitStruct* her = Living(mother);
+		d.piece = k.piece >= 0 && her && LuaUnits::HasPiece(her, k.piece) ? k.piece : -1;
+		d.home = k.home >= 0 && her && LuaUnits::HasPiece(her, k.home) ? k.home : -1;
+		if (d.task.what == UG_TASK_DOCK && d.piece < 0)
+			d.task.what = UG_TASK_NONE;
 		d.line = k.line;
 		d.docked = k.docked != 0;
 		d.hurt = k.hurt != 0;

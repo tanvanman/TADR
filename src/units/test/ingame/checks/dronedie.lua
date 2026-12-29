@@ -3,12 +3,12 @@
 -- reach: 900
 -- set: Builder=1 WorkerTime=30000 MaxDamage=9000 FireStandOrders=1 StandingFireOrder=0
 -- builds: @BIRD@ @NEST@
--- part: BIRD ARMBRAWL bird.lua BuildTime=3000 BuildCostEnergy=100 MaxDamage=3000
+-- part: BIRD ARMBRAWL bird.lua BuildTime=3000 BuildCostEnergy=100 MaxDamage=32000
 -- part: NEST ARMTHOVR nestdie.lua Builder=1 WorkerTime=30000 BuildTime=3000 BuildCostEnergy=100 MaxDamage=300 ExplodeAs=SMALL_UNITEX canguard=1 FireStandOrders=1 StandingFireOrder=0
 -- then: shoot @NEST@
 -- seconds: 45
 -- What becomes of the drones of a mothership that is destroyed: as the script says nothing else, the one that is out dies too.
--- One aboard dies with her either way. All hold their fire: the drones would shoot the tower first.
+-- One aboard dies with her either way. They have more health than one hit of 30000 takes. All hold their fire: the drones would shoot the tower first.
 local check = Game.Include("scripts/zchecklib.lua")
 local script = Game.UnitScript{}
 script.hardpoints = { turret1 = { holds = "build" } }
