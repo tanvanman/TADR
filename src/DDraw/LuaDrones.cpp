@@ -2,6 +2,7 @@
 
 #if LUA_ENABLE
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "LuaFacts.h"
 #include "LuaUnits.h"
@@ -92,6 +94,8 @@ namespace
 		bool docked;                    // it was on the mothership at the last tick
 		bool hurt;                      // and on a pad that has work to do on it
 		bool reclaim;                   // it is taken apart
+		bool ended;                     // and that has just ended it: it was not lost
+		bool halt;                      // told to stop while it was paralysed: it stops after that
 		int taken;                      // ticks since the last hit of that
 	};
 	typedef std::map<int, Drone> Drones;    // by the drone's number
@@ -100,6 +104,8 @@ namespace
 	int s_line;                         // the last place given in a line for a pad
 
 	struct Event { int what, drone, piece; std::string type; };
+	struct Lost { int mother; Event event; };
+	std::vector<Lost> s_lost;           // drones whose number a new unit had before their mothership's Tick saw them gone
 
 	Drones* Of(int mother)
 	{
@@ -110,6 +116,7 @@ namespace
 	void Clear()
 	{
 		s_of.clear();
+		s_lost.clear();
 		memset(s_mother, 0, sizeof s_mother);
 	}
 	// From now on it is that mothership's.
@@ -200,7 +207,12 @@ namespace
 		if (after)
 			return true;
 		d.sent = false;
-		d.order = unit->UnitOrders;
+		// not always the first: a drone that has just left its dock still has the engine's order of one that is carried
+		d.order = NULL;
+		int n = 0;
+		for (const UnitOrdersStruct* o = unit->UnitOrders; o && n < 64; o = o->NextOrder, n++)
+			if (o->COBHandler_index == (unsigned char)*found)
+				d.order = o;
 		d.orderAt = d.order ? d.order->StartTime : 0;
 		return d.order != NULL;
 	}
@@ -285,6 +297,13 @@ namespace
 		d.piece = -1;
 		d.line = 0;
 		d.outside = false;
+	}
+
+	// Where it is, with nothing to do.
+	void Stop(Drone& d, UnitStruct* unit)
+	{
+		Give(d, unit, COMMAND_MOVE, NULL, PlaceOf(unit));
+		d.order = NULL;
 	}
 
 	const char kFar[] = "out of the drones' range";
@@ -403,6 +422,13 @@ namespace
 	// Whether the drone is repaired on that piece of its mothership's.
 	bool Mends(const UgUnit* host, int piece, const UnitStruct* drone) { return (UgHostRepairs(host, piece, drone->UnitType->UnitName) & UG_REPAIRS_DRONES) != 0; }
 
+	bool HasPad(const UgUnit* host, const UnitStruct* drone)
+	{
+		for (int h = 0, piece; (piece = UgHostHardpointPiece(host, h)) >= 0; h++)
+			if (Mends(host, piece, drone))
+				return true;
+		return false;
+	}
 	int PadFor(int mother, const UnitStruct* unit, const UgUnit* host, int drone)
 	{
 		for (int h = 0, piece; (piece = UgHostHardpointPiece(host, h)) >= 0; h++)
@@ -444,6 +470,8 @@ namespace
 			LuaUnits::Spray(mother, unit);
 			if (hit && Living(id) == unit)
 				Damage(mother, unit, ReclaimStep(mother, unit, kReclaimTicks), 5, 0);
+			if (Drone* now = Living(id) ? NULL : DroneAt(id))
+				now->ended = true;
 			return;
 		}
 		if (Travels(d.task.what))
@@ -471,13 +499,25 @@ namespace
 	{
 		if (Paralysed(unit))
 			return;
+		if (d.halt && d.task.what == UG_TASK_NONE)
+			Stop(d, unit);
+		d.halt = false;
+		if (d.task.what == UG_TASK_REPAIR && !HasPad(host, unit))
+		{	// she has none any more: another unit in her place
+			End(d);
+			events.push_back({ UG_DRONE_IDLE, id, -1, d.type });
+			return;
+		}
 		if (d.task.what == UG_TASK_REPAIR && d.piece < 0)
-		{	// in the line: the first in it takes the first pad that is free
+		{	// in the line: the first in it that can come takes the first pad that is free
 			bool first = true;
 			const int her = (uint16_t)mother->UnitInGameIndex;
 			Drones& hers = s_of[her];
 			for (const auto& each : hers)
-				first = first && !(each.second.line && each.second.piece < 0 && each.second.line < d.line);
+			{
+				const UnitStruct* other = each.second.line && each.second.piece < 0 && each.second.line < d.line ? Living(each.first) : NULL;
+				first = first && !(other && !other->TransporterUnit_p && !Paralysed(other));
+			}
 			d.piece = first ? PadFor(her, mother, host, id) : -1;
 			if (d.piece >= 0)
 				d.since = Now();
@@ -610,7 +650,7 @@ void LuaDrones::Uninstall()
 bool LuaDrones::Has(int mother)
 {
 	const Drones* hers = Of(mother);
-	return hers && !hers->empty();
+	return (hers && !hers->empty()) || std::any_of(s_lost.begin(), s_lost.end(), [mother](const Lost& l) { return l.mother == mother; });
 }
 
 void LuaDrones::Finished(const UnitStruct* mother, UnitStruct* drone)
@@ -654,8 +694,21 @@ bool LuaDrones::Height(const UnitStruct* unit, int* height)
 	return true;
 }
 
+void LuaDrones::Reordered(const UnitStruct* drone)
+{
+	if (Drone* d = DroneAt((uint16_t)drone->UnitInGameIndex))
+	{
+		d->order = NULL;
+		d->sent = false;
+	}
+}
+
 void LuaDrones::Begun(const UnitStruct* mother, const UnitStruct* drone)
 {
+	const int id = (uint16_t)drone->UnitInGameIndex;
+	const Drone* gone = DroneAt(id);            // the engine gives a dead unit's number to the next one
+	if (gone && !gone->ended)
+		s_lost.push_back({ MotherOf(id), { UG_DRONE_LOST, id, gone->home, gone->type } });
 	Drone d = {};
 	d.type = drone->UnitType->UnitName;
 	d.piece = -1;
@@ -725,16 +778,11 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 			return Why(why, "the piece is taken");
 		break;
 	case UG_TASK_REPAIR:
-	{
-		bool pad = false;
-		for (int h = 0, piece; !pad && (piece = UgHostHardpointPiece(host, h)) >= 0; h++)
-			pad = Mends(host, piece, unit);
-		if (!pad)
+		if (!HasPad(host, unit))
 			return Why(why, "the unit has no repair pad for drones");
 		if (unit->Health >= unit->UnitType->nMaxHP)
 			return Why(why, "the drone is not damaged");
 		break;
-	}
 	case UG_TASK_RECLAIM:
 		if (!carried)
 			return Why(why, "the drone is not docked");
@@ -756,13 +804,12 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	End(d);
 	if (task.what == UG_TASK_HALT)
 	{
-		if (!carried && !Paralysed(unit))
-		{
-			Give(d, unit, COMMAND_MOVE, NULL, PlaceOf(unit));
-			d.order = NULL;
-		}
+		d.halt = !carried && Paralysed(unit);
+		if (!carried && !d.halt)
+			Stop(d, unit);
 		return 1;
 	}
+	d.halt = false;
 	d.since = Now();
 	d.aimAt = 0;
 	if (task.what == UG_TASK_DOCK && carried)
@@ -783,13 +830,19 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 {
 	const int id = (uint16_t)mother->UnitInGameIndex;
-	const Drones* const hers = Of(id);
-	if (!hers)
-		return;
 	std::vector<Event> events;
+	for (size_t i = 0; i < s_lost.size(); )
+		if (s_lost[i].mother == id)
+		{
+			events.push_back(s_lost[i].event);
+			s_lost.erase(s_lost.begin() + i);
+		}
+		else
+			i++;
 	std::vector<int> ids;
-	for (const auto& each : *hers)
-		ids.push_back(each.first);
+	if (const Drones* hers = Of(id))
+		for (const auto& each : *hers)
+			ids.push_back(each.first);
 	for (const int drone : ids)
 	{
 		if (Living(id) != mother || LuaUnits::HostOf(mother) != host)       // a script has run: Launched
@@ -800,7 +853,7 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 		UnitStruct* unit = Living(drone);
 		if (!unit || unit->cOwnerID != mother->cOwnerID || LuaUnits::BuiltBy(drone) != id)
 		{
-			if (!d.reclaim)
+			if (!d.ended)
 				events.push_back({ UG_DRONE_LOST, drone, d.home, d.type });
 			s_mother[(uint16_t)drone] = 0;
 			s_of[id].erase(drone);
@@ -825,7 +878,7 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 		{
 			if (d.docked)
 				d.order = NULL;             // the one it had aboard
-			d.docked = false;
+			d.docked = d.reclaim = false;
 			Out(d, drone, mother, host, unit, events);
 		}
 	}
@@ -841,6 +894,7 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 
 void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 {
+	s_lost.erase(std::remove_if(s_lost.begin(), s_lost.end(), [mother](const Lost& l) { return l.mother == mother; }), s_lost.end());
 	if (!Of(mother))
 		return;
 	const Drones hers = LetGo(mother);
@@ -859,6 +913,9 @@ void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 
 void LuaDrones::Passed(int from, int to, const UgUnit* heir)
 {
+	for (Lost& l : s_lost)
+		if (l.mother == from)
+			l.mother = to;
 	if (!Of(from))
 		return;
 	for (const auto& each : LetGo(from))
@@ -904,7 +961,7 @@ void LuaDrones::Ranges(const UnitStruct* mother, const UgUnit* host, _OFFSCREEN*
 
 namespace
 {
-	struct Saved { int drone; char type[32]; UgTask task; int piece, home, line, docked, hurt, reclaim; };
+	struct Saved { int drone; char type[32]; UgTask task; int piece, home, line, docked, hurt, reclaim, halt; };
 }
 
 void LuaDrones::Keep(int mother, std::vector<unsigned char>& out)
@@ -925,6 +982,7 @@ void LuaDrones::Keep(int mother, std::vector<unsigned char>& out)
 		k.docked = d.docked;
 		k.hurt = d.hurt;
 		k.reclaim = d.reclaim;
+		k.halt = d.halt;
 		const unsigned char* b = reinterpret_cast<const unsigned char*>(&k);
 		out.insert(out.end(), b, b + sizeof k);
 	}
@@ -955,6 +1013,7 @@ void LuaDrones::Restore(int mother, const unsigned char* bytes, size_t size)
 		d.docked = k.docked != 0;
 		d.hurt = k.hurt != 0;
 		d.reclaim = k.reclaim != 0;
+		d.halt = k.halt != 0;
 		d.since = Now();
 		if (d.line > s_line)
 			s_line = d.line;

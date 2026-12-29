@@ -2348,6 +2348,7 @@ namespace
 		if (sight)
 			reinterpret_cast<OfUnitFn>(VA_SIGHT_NEW)(unit);
 		GiveOrders(u, unit, kept, Flies(was));      // an aircraft on the ground has an aircraft's orders
+		LuaDrones::Reordered(unit);
 		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & 0x4000)))
 			GoFirst(u, unit, PlaceIn(unit));        // an aircraft without an order has no goal, and the other machines would leave it on the ground
 		if (unit->UnitSelected & UnitSelected_State)

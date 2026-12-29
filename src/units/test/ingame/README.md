@@ -133,6 +133,7 @@ the game what has no COB twin. It logs `CHECK <name> ok` or `CHECK <name> FAILED
 | `dronenano` | Another unit takes the mothership's place in the middle of the game's walk through her drones, from `NanoFrom`: none is lost. |
 | `dronemend`, `dronebase` | Docks that repair: two hurt drones and one pad, a reclaim taken back and one that goes on. A hurt drone on a patrol beside an air base of its player's does not go there. |
 | `dronelost`, `dronedie`, `droneorphan` | A drone that is shot down. A mothership that is destroyed, with `orphans` left out and with `orphans = "stay"`. |
+| `droneform` | A drone that changes form on its way goes on with what it was told. |
 | `dronewide` | A ground drone leaves a mothership wider than a script may set a unit down from her. |
 | `dronekept` | A drone on a patrol and one that is docked, in a saved game. |
 | `become`, `hardbecome` | A hover transport with a kbot aboard becomes another type ([`checks/parts/heir.lua`](checks/parts/heir.lua)): the new unit is where the old one was, faces as it did, has its health in proportion and its passenger on the piece of the same name; `Became` gets the old unit and the values handed on; the old unit is gone half a second later. And a hull with a turret on a hardpoint: the turret is the new unit's extension, unhurt, told its new host, and the old script hears of no loss. |
