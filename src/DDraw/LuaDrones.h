@@ -2,7 +2,7 @@
 
 #include "config.h"
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 
 #include <cstddef>
 #include <vector>
@@ -29,7 +29,7 @@ namespace LuaDrones
 
 	int Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& task, char* why);   // UgGame's task: 1; 0 and why
 	int MotherOf(int drone);                        // 0: it is no drone
-	bool Kept(int mother, int piece);               // a drone is on its way to that piece
+	bool Kept(int mother, int piece, int but = 0);  // a drone, other than that one, is on its way to that piece
 	bool Height(const UnitStruct* unit, int* height);   // the height a drone that docks is to fly at, 65536 a map pixel
 
 	// +showranges: the area of the mothership's drones, and the reach of each one that is out.
@@ -37,7 +37,7 @@ namespace LuaDrones
 
 	// What a saved game keeps of the drones of a mothership.
 	void Keep(int mother, std::vector<unsigned char>& out);
-	bool Restore(int mother, const unsigned char* bytes, size_t size);
+	void Restore(int mother, const unsigned char* bytes, size_t size);
 }
 
 #endif

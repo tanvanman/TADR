@@ -30,7 +30,7 @@
 //
 // +units reload [NAME] reads the Lua files again in a running game, +units errors lists what went
 // wrong, +units time what the scripts cost (LuaCommands.cpp).
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 
 #include <cstdint>
 
@@ -72,11 +72,6 @@ namespace LuaUnits
 	void DropKind(int kind);                // one fewer; with the Lua host itself, when it was the last of all
 	bool KindRuns(int kind);                // units of it can be made; a file still waiting to be run is run now
 
-	// Another machine's unit is of another type than this one's copy of it. `create`: the record the
-	// engine is about to make the copy again from (0x4861D0), the copy's own but for the type. true: the
-	// copy was changed in place, to that form of its script (script.forms), and is not to be made again.
-	bool Changed(const void* create);
-
 	// A unit on the COB object `cob`, whose animation block has `pieces` pieces. Null: it runs COB,
 	// as every unit does in a game that is not Enabled().
 	Unit* Create(int kind, unsigned char* cob, uint32_t pieces);
@@ -89,11 +84,13 @@ namespace LuaUnits
 	int Query(Unit* u, const char* name, int32_t io[4]);
 	void Tick(Unit* u);
 
-	// A saved game: the unit's table as bytes, null when there is nothing to keep; and back, after
-	// the load has made the unit again (host.h, UgHostKeep and UgHostRestore). bytes null: a save
-	// without the table.
-	const void* Keep(Unit* u, size_t* size);
-	void Restore(Unit* u, const void* bytes, size_t size);
+	// A saved game: each part of the unit as bytes, null when there is nothing to keep, for a section of
+	// its own; and back in this order, after the load has made the unit again. bytes null: a save without
+	// that part. One that is not whole is left out alone.
+	enum Part { PART_BAYS, PART_MOVES, PART_DRONES, PART_SELF, PARTS };     // SELF: its table (host.h, UgHostKeep and UgHostRestore)
+	const char* PartName(Part part);
+	const void* Keep(Unit* u, Part part, size_t* size);
+	void Restore(Unit* u, Part part, const void* bytes, size_t size);
 	// The same for what the units of the unit's player share: null for all but one unit of a player,
 	// which need not run a Lua script.
 	const void* KeepShared(const UnitStruct* unit, size_t* size);

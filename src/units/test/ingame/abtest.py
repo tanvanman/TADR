@@ -36,7 +36,7 @@ Saved. At the end the game is saved from its own menu, ended, and the save loade
      and its player's shared values as they were. Named `saved` for --only.
 
 The DLL is built here from a copy of this checkout's src/, kept beside the instances, in which
-the mod's config has LUA_UNIT_SCRIPTS_ENABLE 1 (it is 0 for most mods, and a switch is
+the mod's config has LUA_ENABLE 1 (it is 0 for every mod for now, and a switch is
 turned on in its config file only), with the debug pipe. Nothing the run makes is kept in the
 repository: the unit types go into the instance's game folder, the results into --out.
 
@@ -70,7 +70,7 @@ import program                           # noqa: E402
 import steps as steps_module             # noqa: E402
 import trace                             # noqa: E402
 
-SWITCH = "LUA_UNIT_SCRIPTS_ENABLE"
+SWITCH = "LUA_ENABLE"
 MORE_WEAPONS = "EXTRA_WEAPONS_ENABLE"       # on beside it, but with --three: a unit's weapons past the third
 GAME_TICK = "*0x511DE8+0x38A47:4"        # TAdynmemStruct::GameTime
 TRACE_FILE = "abtrace.txt"

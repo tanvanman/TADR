@@ -1,7 +1,6 @@
 #include "UnitMessageGuard.h"
 
 #include "config.h"
-#include "LuaUnits.h"
 
 #include <windows.h>
 
@@ -197,7 +196,8 @@ namespace
 
 	const DWORD g_dispatchResume    = 0x00454864u;    // cmp eax,2Ah
 	const DWORD g_dispatchDone      = 0x00455F50u;    // every case's exit: the next message
-	const DWORD g_create            = 0x004861D0u;
+	const DWORD kCreate             = 0x004861D0u;
+	DWORD g_create                  = kCreate;        // CreateThrough
 	const DWORD g_listDone          = 0x0048BAC8u;    // 0x48B920's exit
 	const DWORD g_statusDone        = 0x0048B435u;    // 0x48B3F0's exit
 	const DWORD g_shotResume        = 0x0049D277u;    // xor edx,edx
@@ -228,17 +228,6 @@ namespace
 		}
 	}
 
-	// Whether another machine's unit that is of another type now was changed in place (LuaUnits.h).
-	BOOL __stdcall ChangedInPlace(const BYTE* record)
-	{
-#if LUA_UNIT_SCRIPTS_ENABLE
-		return LuaUnits::Changed(record);
-#else
-		(void)record;
-		return FALSE;
-#endif
-	}
-
 	// Called in place of 0x4861D0 by 0x2C's list of moved units (0x48BA00). The entry after a unit that is
 	// not created can't be read, since the unit's mover reads it: the rest of the message goes with it,
 	// and the step after the list is made here. EDI = the sender's player. The jmp to the create leaves
@@ -251,13 +240,7 @@ namespace
 			call  CreateIsSafe
 			test  eax, eax
 			jz    drop
-			push  dword ptr [esp + 8]
-			call  ChangedInPlace
-			test  eax, eax
-			jnz   changed
 			jmp   dword ptr [g_create]
-		changed:
-			ret   8
 		drop:
 			add   esp, 12                                // the return address and the two arguments
 			push  edi
@@ -275,13 +258,7 @@ namespace
 			call  CreateIsSafe
 			test  eax, eax
 			jz    drop
-			push  dword ptr [esp + 8]
-			call  ChangedInPlace
-			test  eax, eax
-			jnz   changed
 			jmp   dword ptr [g_create]
-		changed:
-			ret   8
 		drop:
 			add   esp, 12
 			jmp   dword ptr [g_statusDone]
@@ -406,7 +383,7 @@ namespace
 
 	bool Place(CreateCall& create)
 	{
-		if (!StockCode::CallsTo(create.site, g_create) || !Holds(create.exit, create.exitStock, sizeof(kListDoneStock)))
+		if (!StockCode::CallsTo(create.site, kCreate) || !Holds(create.exit, create.exitStock, sizeof(kListDoneStock)))
 			return false;
 		if (StockCode::Redirect(create.hook, create.rel, create.site, reinterpret_cast<const void*>(create.stub)))
 			return true;
@@ -440,6 +417,8 @@ namespace UnitMessageGuard
 		}
 		IDDrawSurface::OutptFmtTxt("[UnitMessageGuard] installed: %u of 6 sites", placed);
 	}
+
+	void CreateThrough(void (*create)()) { g_create = create ? reinterpret_cast<DWORD>(create) : kCreate; }
 
 	void Shutdown()
 	{

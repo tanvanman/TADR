@@ -72,14 +72,6 @@ static int PushPlayerField(lua_State *L, const LcPlayer *p, int f)
 	}
 }
 
-void LC LcPushPlayer(lua_State *L, const LcPlayer *p)
-{
-	int f;
-	lua_createtable(L, 0, P_COUNT);
-	for (f = 0; f < P_COUNT; f++)
-		if (PushPlayerField(L, p, f)) lua_setfield(L, -2, PLAYER_FIELDS[f]);
-}
-
 int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field)
 {
 	int f;
@@ -88,7 +80,7 @@ int LC LcPlayerField(lua_State *L, const LcPlayer *p, const char *field)
 	return 0;
 }
 
-/* A unit's fields: each is there under the rule the table has it by. */
+/* A unit's fields: each is there only where the game shows it. */
 enum { F_ID, F_NAME, F_TITLE, F_MINE, F_HEALTH, F_MAXHEALTH, F_PROGRESS, F_KILLS, F_METALMAKE, F_METALUSE, F_ENERGYMAKE, F_ENERGYUSE,
        F_BUILDING, F_BUILDPROGRESS, F_COUNT };
 static const char *const UNIT_FIELDS[F_COUNT] = { "id", "name", "title", "mine", "health", "maxHealth", "progress", "kills",
@@ -343,10 +335,274 @@ int LC LcUnitInfoCall(lua_State *L, const LcFacts *g)
 	return 1;
 }
 
+const int LC_STATES[LC_STATE_COUNT] = { 1, 20, 6, 5, 18, 19, 3, 2 };
+
+void LC LcPushLayer(lua_State *L, int layer)
+{
+	lua_pushstring(L, layer == LC_LAYER_AIR ? "air" : layer == LC_LAYER_CARRIED ? "carried" : "ground");
+}
+
+void LC LcPushOrder(lua_State *L, const LcOrder *o)
+{
+	lua_createtable(L, 0, 5);
+	lua_pushlstring(L, o->kind, strnlen(o->kind, sizeof o->kind));
+	lua_setfield(L, -2, "kind");
+	if (o->x == 0 && o->y == 0 && o->z == 0) return;
+	Number(L, "x", o->x);
+	Number(L, "y", o->y);
+	Number(L, "z", o->z);
+}
+
+int LC LcPushState(lua_State *L, int state, int v)
+{
+	static const char *const MOVES[] = { "hold", "maneuver", "roam" }, *const FIRES[] = { "hold", "return", "atwill" };
+	if (state != LC_STATE_FIRE && state != LC_STATE_MOVE) { lua_pushboolean(L, v != 0); return 1; }
+	if (v < 0 || v > 2) return 0;
+	lua_pushstring(L, state == LC_STATE_FIRE ? FIRES[v] : MOVES[v]);
+	return 1;
+}
+
+void LC LcPushQueue(lua_State *L, const LcQueued *q, int count)
+{
+	int i;
+	lua_createtable(L, count, 0);
+	for (i = 0; i < count; i++)
+	{
+		lua_createtable(L, 0, 2);
+		Name(L, "name", q[i].name);
+		Number(L, "count", q[i].count);
+		lua_rawseti(L, -2, i + 1);
+	}
+}
+
+void LC LcPushValue(lua_State *L, const LcValue *v)
+{
+	if (v->is == LC_VALUE_NUMBER) lua_pushnumber(L, v->number);
+	else if (v->is == LC_VALUE_TEXT) lua_pushstring(L, v->text);
+	else lua_pushboolean(L, v->is == LC_VALUE_TRUE);
+}
+
 void LC LcPushUnitInfo(lua_State *L, const LcFacts *g, LcUnitInfo *t)
 {
 	s_facts = g;
 	PushInfo(L, t);
+}
+
+/* ---- Game.Units: which units, by one filter in every host */
+
+enum { FILTER_TEXT = 31 };
+static const char *const ROLES[] = { "build", "extension", "drone", "aircraft", "passenger" };
+
+void LC LcFilterText(lua_State *L, const char *key, char to[32])
+{
+	size_t n = 0;
+	const char *text = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &n) : NULL;
+	if (!text || !n || n > FILTER_TEXT || memchr(text, 0, n)) luaL_error(L, "a filter's %s is a text of 1 to 31 bytes", key);
+	memcpy(to, text, n + 1);
+}
+
+/* The value on top: "me", "ally" or "enemy", or a list of them. */
+static int OwnersGiven(lua_State *L)
+{
+	static const char WHO[] = "a filter's owner is \"me\", \"ally\" or \"enemy\", or a list of them";
+	const int list = lua_istable(L, -1), count = list ? (int)lua_objlen(L, -1) : 1;
+	int i, owners = 0;
+	for (i = 1; i <= count; i++)
+	{
+		const char *who;
+		if (list) lua_rawgeti(L, -1, i);
+		else lua_pushvalue(L, -1);
+		who = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+		if (!strcmp(who, "me")) owners |= LC_OWNER_ME;
+		else if (!strcmp(who, "ally")) owners |= LC_OWNER_ALLY;
+		else if (!strcmp(who, "enemy")) owners |= LC_OWNER_ENEMY;
+		else luaL_error(L, WHO);
+		lua_pop(L, 1);
+	}
+	if (!owners) luaL_error(L, WHO);
+	return owners;
+}
+
+int LC LcFilterField(lua_State *L, const LcUnitsHost *h, const char *key, LcFilter *f)
+{
+	if (!strcmp(key, "category")) LcFilterText(L, key, f->category);
+	else if (!strcmp(key, "owner")) f->owners = OwnersGiven(L);
+	else if (!strcmp(key, "near"))
+	{
+		f->near_ = h->unitGiven(L, -1);
+		if (!f->near_) luaL_error(L, "a filter's near is a unit, such as near = %s, and within how far from it", h->example);
+	}
+	else if (!strcmp(key, "within"))
+	{
+		const double v = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : -1;
+		if (!(v >= 0 && v <= 65535)) luaL_error(L, "a filter's within is a distance from 0 to 65535 map pixels");
+		f->within = (int)v;
+	}
+	else if (!strcmp(key, "builder"))
+	{
+		f->builtBy = h->unitGiven(L, -1);
+		if (!f->builtBy) luaL_error(L, "a filter's builder is a unit, such as builder = %s", h->example);
+	}
+	else return 0;
+	return 1;
+}
+
+/* Whether the value at i, a text or a list of texts, has this one, capitals or not. */
+static int AmongTexts(lua_State *L, int i, const char *text)
+{
+	const int list = lua_istable(L, i), count = list ? (int)lua_objlen(L, i) : 1;
+	int n, is = 0;
+	for (n = 1; n <= count && !is; n++)
+	{
+		if (list) lua_rawgeti(L, i, n);
+		else lua_pushvalue(L, i);
+		is = lua_type(L, -1) == LUA_TSTRING && !_stricmp(lua_tostring(L, -1), text);
+		lua_pop(L, 1);
+	}
+	return is;
+}
+
+/* The value on top is a text or a list of texts, each good; else it is a mistake. */
+static void TextsGiven(lua_State *L, const char *key, int (*good)(const char *text))
+{
+	const int list = lua_istable(L, -1), count = list ? (int)lua_objlen(L, -1) : 1;
+	int n;
+	for (n = 1; n <= count; n++)
+	{
+		int is;
+		if (list) lua_rawgeti(L, -1, n);
+		else lua_pushvalue(L, -1);
+		is = lua_type(L, -1) == LUA_TSTRING && good(lua_tostring(L, -1));
+		lua_pop(L, 1);
+		if (!is) luaL_error(L, "a filter's %s is one of its words, or a list of them", key);
+	}
+	if (count < 1) luaL_error(L, "a filter's %s is one of its words, or a list of them", key);
+}
+static int IsRole(const char *text)
+{
+	int i;
+	for (i = 0; i < (int)(sizeof ROLES / sizeof ROLES[0]); i++) if (!strcmp(ROLES[i], text)) return 1;
+	return 0;
+}
+static int IsCategory(const char *text) { return *text && strlen(text) <= FILTER_TEXT; }
+
+/* Whether the unit's type fits the filter at stack place `filter`, each type asked once: what was
+   found is in the table at `known`. */
+static int TypeFits(lua_State *L, const LcUnitsHost *h, int id, int filter, int known)
+{
+	char name[32] = "";
+	int fits;
+	h->typeName(id, name);
+	if (!name[0]) return 0;                     /* a unit that hides what it is */
+	lua_getfield(L, known, name);
+	if (lua_isnil(L, -1))
+	{
+		LcUnitInfo t;
+		memset(&t, 0, sizeof t);
+		fits = h->facts->unitInfo(name, &t) && LcInfoFits(L, h->facts, filter, &t);
+		lua_pushboolean(L, fits);
+		lua_setfield(L, known, name);
+	}
+	else fits = lua_toboolean(L, -1);
+	lua_pop(L, 1);
+	return fits;
+}
+
+int LC LcUnitsCall(lua_State *L, const LcUnitsHost *h)
+{
+	enum { FILTER = 1, INFO = 2, KNOWN = 3, ROLE = 4, CATEGORY = 5 };
+	LcFilter f;
+	int few[512], *ids = few, room = sizeof few / sizeof few[0], count, host = 0, info = 0, i, n = 0;
+	lua_settop(L, 1);
+	lua_newtable(L);
+	lua_newtable(L);
+	lua_pushnil(L);
+	lua_pushnil(L);
+	memset(&f, 0, sizeof f);
+	f.within = -1;
+	if (!lua_isnil(L, FILTER))
+	{
+		luaL_checktype(L, FILTER, LUA_TTABLE);
+		lua_pushnil(L);
+		while (lua_next(L, FILTER))
+		{
+			const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "";
+			if (!*key) return luaL_error(L, "a filter is a table such as { owner = \"enemy\", flies = true }");
+			if (!strcmp(key, "selected")) return luaL_error(L, "filter: what the player has selected is known to widgets alone");
+			if (!strcmp(key, "host"))
+			{
+				host = h->unitGiven(L, -1);
+				if (!host) return luaL_error(L, "a filter's host is a unit, such as host = %s", h->example);
+			}
+			else if (!strcmp(key, "role"))
+			{
+				TextsGiven(L, key, IsRole);
+				lua_pushvalue(L, -1);
+				lua_replace(L, ROLE);
+			}
+			else if (!strcmp(key, "category") && lua_istable(L, -1))
+			{
+				TextsGiven(L, key, IsCategory);
+				lua_pushvalue(L, -1);
+				lua_replace(L, CATEGORY);
+			}
+			else if (!strcmp(key, "name") && !lua_istable(L, -1)) LcFilterText(L, key, f.name);
+			else if (!LcFilterField(L, h, key, &f))
+			{   /* the types' own fields: a filter of Game.UnitInfo's */
+				lua_pushvalue(L, -2);
+				lua_pushvalue(L, -2);
+				lua_rawset(L, INFO);
+				info = 1;
+			}
+			lua_pop(L, 1);
+		}
+	}
+	if (f.within >= 0 && !f.near_) return luaL_error(L, "a filter's within goes with near: near = %s", h->example);
+	if (info)
+	{
+		if (!h->facts->unitInfo) return luaL_error(L, "filter: the mod's units are not known here");
+		LcInfoFits(L, h->facts, INFO, NULL);
+	}
+	count = h->units(&f, ids, room);
+	if (count > room)
+	{   /* more than most players have: again, with room for all */
+		room = count;
+		ids = (int *)lua_newuserdata(L, (size_t)room * sizeof *ids);
+		count = h->units(&f, ids, room);
+	}
+	if (count > room) count = room;
+	for (i = 0; i < count; i++)
+	{
+		if (host && h->hostOf(ids[i]) != host) continue;
+		if (!lua_isnil(L, ROLE))
+		{
+			const char *role = h->roleOf(ids[i]);
+			if (!role || !AmongTexts(L, ROLE, role)) continue;
+		}
+		if (!lua_isnil(L, CATEGORY))
+		{
+			LcFilter one;
+			int k, is = 0;
+			memset(&one, 0, sizeof one);
+			one.within = -1;
+			one.owners = LC_OWNER_ME | LC_OWNER_ALLY | LC_OWNER_ENEMY;
+			for (k = 1; k <= (int)lua_objlen(L, CATEGORY) && !is; k++)
+			{
+				const char *text;
+				lua_rawgeti(L, CATEGORY, k);
+				text = lua_tostring(L, -1);     /* a text, by TextsGiven; the filter's own test may have changed it since */
+				memset(one.category, 0, sizeof one.category);
+				if (text && strlen(text) <= FILTER_TEXT) memcpy(one.category, text, strlen(text));
+				lua_pop(L, 1);
+				is = one.category[0] && h->passes(ids[i], &one);
+			}
+			if (!is) continue;
+		}
+		if (info && !TypeFits(L, h, ids[i], INFO, KNOWN)) continue;
+		ids[n++] = ids[i];
+	}
+	h->push(L, ids, n);
+	return 1;
 }
 
 void LC LcPushWeaponInfo(lua_State *L, const LcWeaponInfo *w)

@@ -113,11 +113,11 @@ void ScriptTrace::Pose(const unsigned char* cob)
 
 void ScriptTrace::Gone(const unsigned char* cob)
 {
-	if (!s_named.erase(cob))
+	if (!s_named.count(cob))
 		return;
-	s_poses.erase(cob);
 	Line(cob, "Z");
-	s_named.erase(cob);                     // Line() named it again
+	s_named.erase(cob);
+	s_poses.erase(cob);
 }
 
 // `D where value`: where is the callback's place in the unit's own record, which tells a weapon's

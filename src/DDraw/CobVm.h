@@ -278,7 +278,7 @@ namespace CobVm
 	// equals the busy records.
 	const char* Uncovered(const Vm& vm);
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// THE PIECES, for a script host that is not this interpreter (LuaUnits.cpp): what MOVE .. DONT_SHADE
 	// write and what the stepper does, on the object's animation block and model as the engine has them,
 	// so the engine's readers and a saved game find a piece where a COB script would leave it. `pieces`

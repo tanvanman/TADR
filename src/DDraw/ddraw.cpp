@@ -316,7 +316,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		FixTABug= new TABugFixing;
 		InstallCrashTrace();
 		EngineLimits::Install();
-#if LUA_CORE
+#if LUA_ENABLE
 		LuaCommands::Install();              // +units: 0x4195DD, before AutoTeam's hook at the same site
 #endif
 

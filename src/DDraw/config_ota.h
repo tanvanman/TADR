@@ -261,12 +261,12 @@
 // see CommanderInitialSync.h.
 #define COMMANDER_INITIAL_SYNC_ENABLE 1
 
-// Unit scripts in Lua (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua runs that
-// file in place of its NAME.cob. It decides what units do, so every player needs the same build, the
-// same switch and the same files. 1 alone changes nothing: a game with no .lua in its scripts folder
-// runs as before. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the recorder's
-// IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
-#define LUA_UNIT_SCRIPTS_ENABLE 0
+// Lua in the game, one switch for all that runs it. Unit scripts (docs/lua-unit-scripts.md, LuaUnits.h): a
+// unit type with scripts\NAME.lua runs that file in place of its NAME.cob. It decides what units do, so every
+// player needs the same build, the same switch and the same files. 1 alone changes nothing: a game with no .lua
+// in its scripts folder runs as before. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the
+// recorder's IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
+#define LUA_ENABLE 0
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
 #define HARDWARE_RENDERER_ENABLE 0

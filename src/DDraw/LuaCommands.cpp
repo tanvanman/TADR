@@ -1,7 +1,7 @@
 #include "config.h"
 #include "LuaCommands.h"
 
-#if LUA_CORE
+#if LUA_ENABLE
 
 #include <memory>
 
@@ -15,9 +15,7 @@
 namespace
 {
 	InternalCommandTableEntryStruct COMMANDS[] = {
-#if LUA_UNIT_SCRIPTS_ENABLE
 		{ "units", LuaUnits::Command, InternalCommandRunLevel::CMD_LEVEL_NORMAL },
-#endif
 		{ NULL, NULL, InternalCommandRunLevel::CMD_LEVEL_NULL } };
 	unsigned int AddCommands(PInlineX86StackBuffer)
 	{

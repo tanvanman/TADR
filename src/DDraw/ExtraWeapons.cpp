@@ -484,7 +484,7 @@ namespace
 
 	void __stdcall SetTarget(UnitStruct* unit, UnitStruct* target, int index)                  // 0x48A060
 	{
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 		// The unit's Lua script may hold the weapon on a target of its own, or choose one, or none.
 		target = LuaUnits::Target(unit, target, index);
 		if (!target)
@@ -811,7 +811,7 @@ namespace
 			}
 			if (!ready)
 				continue;
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 			if (!LuaUnits::MayFire(unit, s, i))        // the unit's Lua script holds the shot
 				continue;
 #endif

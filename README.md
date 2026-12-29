@@ -19,6 +19,8 @@ which has the last word.
 
 ## Guides for mod authors
 
+- [Lua unit scripts](docs/lua-unit-scripts.md): a unit's script written in Lua in place of COB, with what COB cannot do.
+  Off in every mod until its `config_<mod>.h` sets `LUA_ENABLE` to 1.
 - [More than three weapons a unit](docs/extra-weapons.md): up to sixteen, in the unit's FBI and script. Off in every mod
   until its `config_<mod>.h` sets `EXTRA_WEAPONS_ENABLE` to 1.
 

@@ -1667,7 +1667,7 @@ const char* Uncovered(const Vm& vm)
 
 // ---- the pieces, for another script host -----------------------------------------------------------
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 namespace Pieces
 {
 namespace

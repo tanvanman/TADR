@@ -21,20 +21,16 @@ enum { UG_JOBS = 32 };                                          /* units one uni
 enum { UG_MESSAGE = 200, UG_BEGUN = 5 };                        /* what one unit sends at once, in bytes; what it says of a unit it begins (UgHostBegun) */
 enum { UG_UNIT_IDS = 65536 };                                   /* a unit's number in the game is under it */
 
-/* A unit's current order: the engine's name for it, the unit it is about (0: none) and its point. */
-typedef struct UgOrder { char kind[32]; int unit; double x, y, z; } UgOrder;
+typedef LcOrder UgOrder;
 
-/* Which units: of this type, of this category in their unit files, within this many map pixels (-1:
-   any distance) of the unit numbered `near` (0: no matter where), built on a piece of the unit of
-   this number (0: by anyone), and of whom, seen from the unit that asks (0: its own player's). An
-   empty text: any. */
-enum { UG_OWNER_ME = 1, UG_OWNER_ALLY = 2, UG_OWNER_ENEMY = 4 };
-typedef struct UgFilter { char name[32], category[32]; int within, near_, builtBy, owners; } UgFilter;
+/* Which units (facts.h): near and builtBy are units, and the player that asks is the unit's own. */
+enum { UG_OWNER_ME = LC_OWNER_ME, UG_OWNER_ALLY = LC_OWNER_ALLY, UG_OWNER_ENEMY = LC_OWNER_ENEMY };
+typedef LcFilter UgFilter;
 
 /* A unit under construction on a piece of another: its number, the piece (-1: none it can tell),
    and the part still to build, 1 down to 0. A type the player queued, and how many. */
 typedef struct UgJob { int id, piece; double left; } UgJob;
-typedef struct UgQueued { char name[32]; int count; } UgQueued;
+typedef LcQueued UgQueued;
 enum { UG_JOB_SPEED, UG_JOB_PAUSE };
 enum { UG_FOLDERS = 4 };                                        /* how deep under scripts/ a file that is included can lie: the game's unit check looks no deeper */
 /* What a mothership tells a drone of hers, or a script its own unit: a point is map pixels, x and z.
@@ -241,7 +237,7 @@ void UG UgHostTick(UgUnit *u);
    -1: the game's own choice stands (a script without ChooseTarget, one that failed, an answer
    that is no unit of the list). */
 enum { UG_ASKS_FIRE = 1, UG_ASKS_TARGET = 2, UG_ASKS_BUILD = 4, UG_ASKS_DONE = 8, UG_ASKS_HARD = 16, UG_ASKS_PLACE = 32, UG_ASKS_STEER = 64, UG_ASKS_CALLIN = 128, UG_ASKS_AIM = 256 };
-enum { UG_LAYER_GROUND, UG_LAYER_AIR, UG_LAYER_CARRIED };
+enum { UG_LAYER_GROUND = LC_LAYER_GROUND, UG_LAYER_AIR = LC_LAYER_AIR, UG_LAYER_CARRIED = LC_LAYER_CARRIED };
 enum { UG_LIMIT_SPEED, UG_LIMIT_TURN, UG_LIMIT_ALTITUDE };
 enum { UG_MOVE_GOTO, UG_MOVE_HALT, UG_MOVE_LAND, UG_MOVE_TAKEOFF };
 
@@ -312,8 +308,7 @@ void UG UgHostDrone(UgUnit *u, int what, int drone, int piece, const char *name)
    the order they were first set, and what the player did there, which script:Message is told, from the player.
    MenuValue: the i-th from 0; 0: past the last. */
 enum { UG_MENU = 64, UG_MENU_TEXT = 32 };
-enum { UG_MENU_FALSE, UG_MENU_TRUE, UG_MENU_NUMBER, UG_MENU_WORD };
-typedef struct UgMenuValue { char name[UG_MENU_TEXT]; int is; double number; char text[UG_MENU_TEXT + 1]; } UgMenuValue;
+typedef LcValue UgMenuValue;
 int UG UgHostMenuValue(const UgUnit *u, int i, UgMenuValue *out);
 int UG UgHostMenuPress(UgUnit *u, const UgMenuValue *pressed);  /* 1: the script has a Message, which is called */
 

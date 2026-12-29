@@ -3,13 +3,15 @@
 // What Lua is told of the game's players, units and unit types (../lua/facts.h): read from the
 // engine in one place, under one set of rules, for every Lua host in the DLL. A host says who is
 // looking; these say what that player is shown, as TA's own screens would.
-#if LUA_CORE
+#if LUA_ENABLE
 
 #include "../lua/facts.h"
 
 struct PlayerStruct;
 struct UnitStruct;
 struct UnitDefStruct;
+struct UnitWeaponSlot;
+struct WeaponStruct;
 
 namespace LuaFacts
 {
@@ -26,6 +28,46 @@ namespace LuaFacts
 	int UnitInfo(const UnitDefStruct* def, LcUnitInfo* out);
 	// For LcUnitInfoCall: every type; builds is null: the build menus are not read here.
 	const LcFacts* Facts();
+
+	// ---- a unit in play, told by its number in the game (LC_..., ../lua/facts.h). Whether a player may
+	// know it is the host's to ask first (Unit, above).
+	UnitStruct* UnitAt(int id);                 // null for a slot that holds none
+	void Place(const UnitStruct* unit, double xyz[3], double* heading, double velocity[3]);     // heading, velocity: may be null
+	int LayerOf(const UnitStruct* unit);
+	int AboutOf(const UnitStruct* unit);        // the unit its order is about, 0 for none
+	// The first unit it carries, or the next one after `c`: a list from the carrier's +0x8A through each
+	// one's +0x8E. Null at its end, and where it leaves the units or the carrier.
+	UnitStruct* NextCarried(const UnitStruct* carrier, const UnitStruct* c);
+	int OrderOf(const UnitStruct* unit, LcOrder* out);
+	int CobGet(const UnitStruct* unit, int id, int* value);     // COB's GET; 0: it has no script, or this build runs none in Lua
+	double Apart(const UnitStruct* a, const UnitStruct* b);     // on the map, in map pixels, squared
+	// Its weapons. i from 0: the one its type gives slot i, the slot, and what is in it; null for none.
+	const WeaponStruct* TypeWeapon(const UnitStruct* unit, int i);
+	UnitWeaponSlot* SlotAt(UnitStruct* unit, int i);
+	const WeaponStruct* WeaponAt(UnitStruct* unit, int i);
+	// slot from 1. The name, in capitals; what it aims at: 0 nothing, 1 the unit *other, 2 the point;
+	// the game ticks until it may fire, -1 without a weapon, and what its stockpile holds, -1 without one.
+	int WeaponName(const UnitStruct* unit, int slot, char name[32]);
+	int WeaponTarget(UnitStruct* unit, int slot, int* other, double xyz[3]);
+	int WeaponReload(UnitStruct* unit, int slot, int* stock);
+
+	// ---- which units: a filter as a player, 0..9, asks it.
+	void StretchOf(const PlayerStruct& player, int* first, int* last);      // its own part of the unit array
+	class Which
+	{
+	public:
+		Which(int player, const LcFilter* f);
+		bool Passes(const UnitStruct* unit) const;      // seen or not
+	private:
+		int player;
+		const LcFilter* f;
+		const UnitStruct* near_;
+		const unsigned* mask;                           // of the category: one bit a unit type
+		unsigned types;
+	};
+	// The numbers of those that pass and that the player sees, or that are its own or an ally's; in the
+	// order of their numbers, or with a `near` the nearest first. How many.
+	int Units(int player, const LcFilter* f, int* ids, int room);
 
 	// A file of the game from TA's archives only, never a loose one: what every player of a network
 	// game has the same, once the engine's checks have passed. The engine's own block, freed as a

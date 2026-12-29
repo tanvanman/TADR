@@ -34,7 +34,7 @@
 //   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
 //     entries in progress on it, whether it is to be covered again, its turn schedule, the extension of
 //     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, its records past the
-//     eighth, and with LUA_UNIT_SCRIPTS_ENABLE the unit's Lua script (LuaUnits.h). The size is the push at 0x485D73, its operand at 0x485D74. The constructor's call
+//     eighth, and with LUA_ENABLE the unit's Lua script (LuaUnits.h). The size is the push at 0x485D73, its operand at 0x485D74. The constructor's call
 //     0x485D88 writes the tail and zeroes the rest, the destructor body's call 0x485E33 lets go of
 //     the script and frees the extension.
 //     An object is covered at its first entry, and again at the first outermost entry after other
@@ -110,7 +110,7 @@
 // engine's own, so a script then runs on the engine's interpreter without this one's instruction
 // checks, its deep stack or its divide; the file's validation at its read (Loadable()) still applies.
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 namespace LuaUnits { struct Unit; }
 #endif
 
@@ -132,7 +132,7 @@ namespace CobInterpreter
 	// How many threads it has, and how many of them are busy.
 	unsigned Threads(const void* cob, unsigned* busy);
 
-#if LUA_UNIT_SCRIPTS_ENABLE
+#if LUA_ENABLE
 	// For LuaUnits.cpp. A game file through the engine's reader, as the scripts' load reads the .cob
 	// (0x4BBE50, with the size), and its free (0x4D85A0).
 	void* ReadFile(const char* path, unsigned* size);
