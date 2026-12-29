@@ -10,6 +10,7 @@ function w:Draw()
 	self:DrawImage(Game.MapImage(), 400, 20, 252, 200)
 	self:DrawCameraBox(400, 20, 252, 200)
 	self:PlaceMinimap(400, 20, 252, 200)
+	self:Cover(640, 208, 12, 12)          -- a grip on the minimap's corner: its clicks are the widget's
 	self:Cover(self.x, self.y, 260, 120)
 	local x = 20
 	for _, b in ipairs(Game.PanelButtons()) do
@@ -19,6 +20,6 @@ function w:Draw()
 	end
 	self:DrawLine(0, H - 1, W, H - 100, 0xFF0000)
 end
-function w:MouseDown(x, y) return Game.Inside(x, y, self.x, self.y, 260, 120) end
+function w:MouseDown(x, y) return Game.Inside(x, y, self.x, self.y, 260, 120) or Game.Inside(x, y, 640, 208, 12, 12) end
 function w:MouseMove(x, y) self.x, self.y = x, y; self:Save("x", x); self:Save("y", y) end
 function w:KeyDown(key) if key == "Q" then Game.PanelButtons()[2]:Press(); print(pcall(function() Game.PanelButtons()[2]:Press() end)); return true end end

@@ -215,7 +215,7 @@ def main():
         run, env = build(work)
         check = len(sys.argv) == 1
         folder = HERE / "widgets" if check else Path(sys.argv[1]).resolve()
-        args = [f"on={f}" for f in EXPECTED] + ["key=x", "down=20,20", "key=F9", "down=710,510", "key=F8", "down=720,420"] if check else sys.argv[3:]
+        args = [f"on={f}" for f in EXPECTED] + ["key=x", "down=20,20", "key=F9", "down=710,510", "key=F8", "down=720,420", "down=645,212", "down=500,100"] if check else sys.argv[3:]
         done = subprocess.run([*run, str(folder), "60", "out.ppm", *args], cwd=work, env=env,
                               capture_output=True, text=True, timeout=120)
         if not check:
@@ -257,6 +257,9 @@ def main():
         bad.append(f"the host ended with {done.returncode}")
     if "fpu 007f" not in done.stdout:
         bad.append("the x87 control word was not put back to TA's")
+    for wanted in ("down 645,212: taken", "down 500,100: passed on"):        # a cover on the minimap, and the minimap
+        if wanted not in done.stdout:
+            bad.append(f"no {wanted!r}")
     pressed = [line for line in done.stdout.splitlines() if line.startswith("pressed ")]
     if pressed != ["pressed menu 3", "pressed menu 4"]:     # the key and the click that asked for it
         bad.append(f"pressed without the player, or not at all: {pressed}")

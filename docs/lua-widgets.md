@@ -598,7 +598,7 @@ A picture alone lets every click through to the map. **In `Draw` only**, say wha
 self:Cover(x, y, w, h)
 ```
 
-Solid: the map under it gets no clicks. Widgets still get them in [`widget:MouseDown`](#widgetmousedown).
+Solid: the map under it gets no clicks. Widgets still get them in [`widget:MouseDown`](#widgetmousedown). Over a minimap or a button placed before it, too.
 
 ### self:PlaceMinimap
 

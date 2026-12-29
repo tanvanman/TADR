@@ -1541,14 +1541,14 @@ static int ButtonIndex(lua_State *L)
 	return lua_type(L, 2) == LUA_TSTRING && !strcmp(lua_tostring(L, 2), "image") ? ButtonImage(L) : 0;
 }
 
-/* What a widget has put under a point, other than a cover. */
+/* What a widget has put under a point last; nothing where that is a cover, whose clicks are the widget's. */
 static const Command *AreaAt(const Widget *w, int x, int y)
 {
 	int i;
 	for (i = w->commandCount - 1; i >= 0; i--)
 	{
 		const Command *c = &w->commands[i];
-		if (c->kind == C_AREA && c->area != WG_AREA_COVER && x >= c->x && y >= c->y && x < c->x + c->w && y < c->y + c->h) return c;
+		if (c->kind == C_AREA && x >= c->x && y >= c->y && x < c->x + c->w && y < c->y + c->h) return c->area != WG_AREA_COVER ? c : NULL;
 	}
 	return NULL;
 }

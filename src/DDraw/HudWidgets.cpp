@@ -832,7 +832,16 @@ bool HudWidgets::Mouse(UINT msg, WPARAM wParam, int x, int y, bool fresh)
 	case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: return WgHostMouse(WG_DOWN, x, y, 0) != 0;
 	case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: return WgHostMouse(WG_DOWN, x, y, 1) != 0;
 	case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: return WgHostMouse(WG_DOWN, x, y, 2) != 0;
-	case WM_MOUSEWHEEL: return WgHostMouse(WG_WHEEL, x, y, (short)HIWORD(wParam) / WHEEL_DELTA) != 0;
+	case WM_MOUSEWHEEL:
+	{   // a touchpad and a fine wheel send parts of a notch
+		static int turned;
+		static bool taken;
+		const int delta = (short)HIWORD(wParam);
+		turned = (turned < 0) == (delta < 0) ? turned + delta : delta;
+		const int notches = turned / WHEEL_DELTA;
+		turned %= WHEEL_DELTA;
+		return notches ? taken = WgHostMouse(WG_WHEEL, x, y, notches) != 0 : taken;
+	}
 	}
 	return false;
 }
