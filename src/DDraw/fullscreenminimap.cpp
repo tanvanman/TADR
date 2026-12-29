@@ -775,7 +775,7 @@ bool FullScreenMinimap::WidgetPicture (int Width, int Height, const BYTE ** Bits
 		l->askH = Height;
 		// the megamap's proportions; never larger than its own picture
 		l->w = min(Width, size.x);
-		l->h = l->w * size.y / size.x;
+		l->h = max(1, l->w * size.y / size.x);
 		if (l->h > Height)
 		{
 			l->h = Height;

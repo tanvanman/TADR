@@ -867,7 +867,7 @@ namespace
 	//   0x48A9F0  puts a unit at a place
 	typedef int* (__stdcall *PiecePlaceFn)(int out[3], UnitStruct* unit, int piece);     // x, the height, z: 65536 a map pixel
 	typedef int (__stdcall *AttachFn)(UnitStruct* unit, UnitStruct* carrier, int piece, int how);
-	typedef void* (__stdcall *AppendOrderFn)(int action, int shift, UnitStruct* unit, UnitStruct* about, void* point, int type, int amount);
+	typedef void* (__stdcall *AppendOrderFn)(int action, int shift, UnitStruct* unit, UnitStruct* about, const int* point, int type, int amount);
 	typedef void (__thiscall *ActionNamedFn)(int* out, const char* name);
 	typedef int (__stdcall *BuildStepFn)(UnitStruct* builder, UnitStruct* frame, float amount);
 	typedef void (__stdcall *DamageFn)(UnitStruct* from, UnitStruct* to, int damage, int kind, int more);
@@ -1609,7 +1609,8 @@ namespace
 				{
 					const auto give = [&](const int* point)
 					{
-						reinterpret_cast<OrderGiveFn>(VA_ORDER_GIVE)(action, u->patrols > 0, unit, NULL, point, 0, 0);
+						// not 0x43AFC0, as for a click with Shift: that takes an order near the point away again
+						reinterpret_cast<AppendOrderFn>(VA_APPEND_ORDER)(action, u->patrols > 0, unit, NULL, point, 0, 0);
 						u->patrol[u->patrols][0] = point[0];
 						u->patrol[u->patrols++][1] = point[2];
 					};
@@ -3547,7 +3548,10 @@ bool LuaUnits::MenuPress(UnitStruct* unit, const UgMenuValue& pressed)
 }
 const char* LuaUnits::RoleOf(int unit, bool own, char hardpoint[32]) { return UgHostRole(unit, own, hardpoint); }
 bool LuaUnits::Shared(int player, const char* name, UgMenuValue* out) { return UgHostShared(player, name, out) != 0; }
-void LuaUnits::QueueBuild(const char* name, UnitStruct* unit, int amount) { MenuQueue(name, unit, amount); }
+void LuaUnits::QueueBuild(const char* name, UnitStruct* unit, int amount)
+{   // as a click in the build menu, which is the engine's own where units are not built on pieces
+	(s_bays ? MenuQueue : reinterpret_cast<QueueFn>(VA_QUEUE))(name, unit, amount);
+}
 int LuaUnits::QueuedOf(UnitStruct* unit, int type) { return MenuCount(unit, type); }
 
 int LuaUnits::BuiltBy(int unit) { return s_builtBy[(uint16_t)unit]; }
