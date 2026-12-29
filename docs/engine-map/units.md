@@ -420,9 +420,10 @@ at most 25, `0x44F205`), the waypoints shift down by one, and a count that falls
 2026-11-20], after it abandons the course's search and flags the old goal's order `0x80`: bit 0 is
 cleared and bit 1 set (`0x44F2D2..0x44F2EA`); a path of 3 waypoints or more whose last one is in the
 new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`); else,
-when the goal's `+0x20` gives a point: a path of 3 or more is kept by a comparison of two angles, the
-unit's to that point and the path's end's (`0x44F347..0x44F3D4`, two `0x4FB440` calls) [INFERRED:
-the path's end lies nearly the same way]; and with no path kept, when the unit's `+0x5C` object has
+when the goal's `+0x20` gives a point: a path of 3 or more is kept, bit 0 set, when its end is less than
+half as far from that point as the unit is (`0x44F347..0x44F3D4`: two `_hypot` `0x4FB440` calls, the
+end's doubled at `0x44F3CE`, which wraps for an end 16 384 px away or more: kept too)
+[DISASSEMBLED 2026-12-26]; and with no path kept, when the unit's `+0x5C` object has
 bit 23 of its `+0x42` clear, the path becomes two points, the unit and the goal's point, with bit 0
 set and bit 1 left set (`0x44F3DF..0x44F41D`) — the unit starts straight for the goal while it waits
 for its search; then the 10-tick rule. MEASURED 2026-11-20 on a battle of 13 500 units, 3600 ticks,
@@ -867,8 +868,15 @@ clears bit 16, and acts only on a unit with a mover on layer 1. With def `+0x241
 `0x48A8C5..0x48A8CD`) it sets the altitude `+0x6E` to the terrain height `0x485070(pos)`, or with bit 12
 also set to the larger of that and the sea level less the waterline def `+0x22C` (`0x48A8CF..0x48A935`);
 with bit 19 (`floater`) to the sea level less the waterline (`0x48A938..0x48A966`); otherwise it calls `0x48A490(unit)` (`0x48A969`). `0x48A490` fits the unit to the
-heights at its footprint's four corners and writes the altitude word `+0x70` (`0x48A797`) and the
-tilts `+0x68` (`0x48A7B7`) and `+0x64` (`0x48A7DB`). For a def with bit 12, alive and not dying
+heights at four corners and writes the altitude word `+0x70` (`0x48A797`) and the
+tilts `+0x68` (`0x48A7B7`) and `+0x64` (`0x48A7DB`). The corners are the model's, not the footprint's: the
+root piece of the unit's model (`+0xA6` into the table at `+0x14377` of `0x511DE8`) gives its selection
+`+0xC`, and a negative one returns at `0x48A4CD` with nothing written; otherwise the first four points
+of that face (`+0x28` plus `0x20` a face, its point list `+0xC`) are read as vertices of the root's own
+array `+0x24`, x and z only, each passed with the unit's `+0x66` to `0x4B7173` (`0x48A4F5..0x48A527`)
+[DISASSEMBLED 2026-12-28]. So a selection face of fewer than four points has the fit read past its list;
+TADR's model check lengthens such a list (`ModelFile.h`), and no shipped unit's corners change by it.
+For a def with bit 12, alive and not dying
 (`0x48A60C..0x48A630`), each corner's height is first raised to the sea level (`0x48A643..0x48A664`;
 any other unit keeps the terrain's, so one at sea fits the sea floor [DISASSEMBLED 2026-11-14]) and then
 gets a wave `sin(phase) · amplitude` (`0x4B7123`: the 512-entry table `0x509F00`, `>> 13`). The phase is `((clock & 0x1F) + 8·corner) << 11` plus `+0xAA`

@@ -2447,10 +2447,10 @@ address	kind	name
 0x4B3620	function	
 0x4B3630	function	
 0x4B3750	function	
-0x4B3770	function	
+0x4B3770	function	HAPIBANK_OpenBank
 0x4B39C0	function	
 0x4B3C60	function	
-0x4B4270	function	
+0x4B4270	function	HAPIBANK_LoadAccount
 0x4B4560	function	HAPIBANK_OpenAccount
 0x4B4630	function	HAPIBANK_WriteInteger
 0x4B46C0	function	
@@ -3080,7 +3080,7 @@ address	kind	name
 0x4D1C00	function	
 0x4D1C60	function	
 0x4D1C80	function	
-0x4D1D20	function	
+0x4D1D20	function	uncompress
 0x4D1DB0	function	
 0x4D1DE0	function	
 0x4D20F0	function	
@@ -3492,7 +3492,7 @@ address	kind	name
 0x4E5A20	function	
 0x4E5A30	function	
 0x4E5AC0	function	
-0x4E5BC0	function	
+0x4E5BC0	function	fread
 0x4E5C00	function	
 0x4E5D40	function	
 0x4E5D80	function	
@@ -3528,7 +3528,7 @@ address	kind	name
 0x4E7250	function	
 0x4E7350	function	
 0x4E7380	function	
-0x4E7530	function	
+0x4E7530	function	fseek
 0x4E7570	function	
 0x4E7610	function	
 0x4E7680	function	

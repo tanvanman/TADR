@@ -6,6 +6,7 @@
 
 #include <cstring>
 
+#include "EngineFiles.h"
 #include "SitePatches.h"
 #include "iddrawsurface.h"
 #include "tafunctions.h"
@@ -33,11 +34,9 @@ namespace
 
 	typedef void (__stdcall *LoadUnitFn)(const char* path, UnitDefStruct* unit);
 	typedef void (__cdecl *LoadUnitsFn)();
-	typedef void* (__cdecl *NoMemoryFn)(void* handler);                  // the one before it
 	typedef int (__thiscall *LoadClassFn)(MovementClassStruct* movement, void* tdf);
 	const LoadUnitFn EngineLoadUnit = reinterpret_cast<LoadUnitFn>(0x0042BF40u);
 	const LoadUnitsFn EngineLoadUnits = reinterpret_cast<LoadUnitsFn>(0x0042D2E0u);
-	const NoMemoryFn EngineNoMemory = reinterpret_cast<NoMemoryFn>(0x004D8E50u);
 	const LoadClassFn EngineLoadClass = reinterpret_cast<LoadClassFn>(0x00440340u);
 	typedef void (__cdecl *ProtectFn)(void* block);
 	const ProtectFn EngineProtect = reinterpret_cast<ProtectFn>(0x004D8710u);       // read only: the units
@@ -56,9 +55,8 @@ namespace
 	// ends the game with a box (0x49E700), is off for it, as the engine has it at 0x4B3B75.
 	char* __stdcall YardMapRoom(UnitDefStruct* unit, DWORD cells)
 	{
-		void* const handler = EngineNoMemory(nullptr);
+		const MayLackMemory may;
 		char* const room = static_cast<char*>(malloc_SafeWay(cells));
-		EngineNoMemory(handler);
 		if (!room)
 		{
 			Changed(*unit, "has a footprint there is not enough memory for: it is 0");

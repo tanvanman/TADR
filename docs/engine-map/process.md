@@ -188,6 +188,13 @@ and a second (tag `0x52A4F4`, event `0x52A4F8`, word `0x52A4FC`) used only by `0
   over 1 (13 callers); and `sscanf` `0x4E6680`, a string read through `_input` `0x4EF910`
   (22 callers, among them `0x487CD1..0x48823B` [INFERRED: a mission unit's orders] and the
   objectives' readers `0x48E2CC`, `0x48E38A`, `0x48E496`, `0x48E57F`).
+- **`fread` and `fseek`** [DISASSEMBLED 2026-12-21], cdecl, each the stream's lock (`0x4EAD00`)
+  around the unlocked call and the unlock (`0x4EAD70`): `fread(out, size, count, stream)` `0x4E5BC0`
+  calls `0x4E5C00`, which multiplies size by count (12 callers, the list load `0x44B140` and the
+  archive read `0x4BB902` among them); `fseek(stream, offset, origin)` `0x4E7530` calls
+  `0x4E7570`, which refuses an origin other than 0, 1 or 2 and clears the end-of-file flag
+  (`0x4E758F`; 16 callers). The archives' `FILE*` is TADR's `Stream` in `ArchiveGuard.cpp`, its
+  handle at `+0x10`.
 - **Callbacks** handed out: the DirectPlay enumerations (lobby only, synchronous), `EnumWindows`, the
   window procedure (the window's thread, the game thread), the crash filter `0x4DA2A0`, and two
   `SetTimer`s with a NULL TIMERPROC in the debug helper's never-made window; `signal()` `0x4E68C0`,
@@ -537,6 +544,31 @@ once. A 3D object (`[obj+4]`) with a point sets the copy's position, minimum and
 (`0x4CF6C3..0x4CF70E`); **with no point it sets the copy's 3D mode to 2, disabled** (`0x4CF713..0x4CF71E`).
 A failing `GetStatus` returns at once (`0x4CF5F8`).
 
+**Sounds from a file, and a briefing's voice** [DISASSEMBLED 2026-12-21].
+- **`0x47F290(path)`**, `stdcall`, `ret 4`, plays a file once. UseWindowsSound hands it to
+  `0x49F6C0`; otherwise an empty name, fxvol 0, Sound Mode 0 or NoDirectSound answers 0, and the
+  rest is `0x4D0640(path, −585, 0)` on `*(main+0x10)` (`0x47F2EB`). One caller, `0x45DC74` in
+  `SOUNDSRT.GUI`'s handler `0x45DA90`, with `sounds\explode.wav` (`0x5069D8`).
+- **`0x4D01B0(file)`**, `stdcall`, `ret 4`, is the load's one test of what a file holds (called at
+  `0x4D02D2` in `0x4D02A0`): 1 for `DIGI` at 0, `HSHD` at 8 and `SDAT` at `0x20`; 2 for `RIFF` at 0
+  and `WAVE` at 8; else 0. Every read goes into one buffer of 4 bytes, which a short read leaves as
+  it was, so after a failed `DIGI` test it is the last bytes read that are compared with `RIFF`.
+- **`0x47F090(path, volume, delay)`**, `stdcall`, `ret 0xC`, does nothing under NoDirectSound and
+  otherwise calls `0x4D06C0` on `*(main+0x10)` (`0x47F0B0`). Its four callers pass a mission's
+  `camps\briefs\<narration>.WAV`, string slot 3 of `0x4356C0` (`0x476C94`, `0x476E7A`, `0x478DD5`),
+  or its `glamoursound`, slot 8 (`0x476CC4`), with 0 and `0x3C`; the slots are built at `0x4362AF`
+  and `0x43634F`, 0x100 bytes each.
+  - `0x4D06C0(path, volume, delay)`, `thiscall`, `ret 0xC`, copies the path into `0x51FF60` with
+    no bound (`0x4D06E1..0x4D06F3`), keeps `volume` at `0x51FF58`, and sets the engine's timer
+    `0x4B63F0(delay, 0, 0x4D0680)`, keeping its slot at the sound object's `+0x288`. The next
+    address the code names is `0x51FFD0` (`0x4D10AF`, `0x4D154A`, `0x4D1752`), so the copy has
+    0x70 bytes for a path that can be longer.
+  - `0x4D0680(data)`, `stdcall`, `ret 4`, runs when the timer is due: it frees the slot
+    (`0x4B64D0`), writes −1 there, and loads the path with `0x4D02A0(0x51FF60, 2, [0x51FF58], 0)`
+    (`0x4D06B1..0x4D06B6`).
+  - TADR: `SoundGuard.cpp` points both (`0x4D06B2`, `0x4D06E2`) at a buffer of 0x100 bytes and
+    refuses a longer path at `0x47F0B0`.
+
 **The reply: the notice queue's consumer `0x47F680`**, called once a main-loop pass (`0x4999A6`).
 - **The push `0x47FAD0`** refuses a kind while GameTime `main+0x38A47` is below its next time
   `[0x5086EC + 0x18·kind]` (`0x47FAF0`, `jb`), and a kind already queued (`0x47FB0A`); with eight
@@ -694,6 +726,47 @@ the copy is `0x4E4760`, `0x4BDE72..0x4BDE98`), and compares the two inline
 
 **The directory in memory** [DISASSEMBLED 2026-11-06]. The open reads the file's header and directory into one block, `0x4D83B0(0x50A598, size)` with the size from the header's offset 8 (`0x4BDEF4..0x4BDEFE`), keeps it at handle `+0x08` (`0x4BDF06`), and reads the file's start into it (`0x4BDF1E`), so block `+0x08` still holds that size. It decrypts from `+0x14` (`0x4BDF5A..0x4BDF83`), turns block `+0x10` from an offset into the root's pointer (`0x4BDF85..0x4BDF8D`), and then turns every offset below it into a pointer: the root's loop at `0x4BDF96..0x4BDFDB`, each subdirectory by the recursive `0x4BE010`. A directory is `{ i32 count; ENTRY* first }`, and an entry is 9 packed bytes, `{ char* name; void* child; u8 flag }`, flag bit 0 a directory. Lookup `0x4BB4E0` and the listing `0x4BC640` take `count` from the directory at each call, and no reference to an entry outlives a lookup's caller; the prune `0x4BE180` skips an archive whose `FILE*` is open (`0x4BE1A3`), and frees and drops one that is NULL and will not reopen, which a later mount would read afresh; an archive mounted with flag 1 keeps its `FILE*` open, so it is never rebuilt. So taking an entry out of its directory, by moving the later ones down and lowering `count`, is safe between a mount and the next engine call, and [[Impure GitHub] mods](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/modules/mods.md) does that for a mutator's files and hides, on flag-1 archives alone.
 
+**A packed piece, `0x4D1970(out, piece)`** [DISASSEMBLED 2026-12-21], `stdcall`, `ret 8`. A piece
+starts with `0x13` bytes: `SQSH` (`0x50BA94`), at `+5` the method, at `+6` whether it is scrambled,
+at `+7` the packed size, at `+0xB` the size and at `+0xF` the sum of the packed bytes. It answers 1
+without the marker, 4 for a method of 4 or more, and 2 when the sum is wrong; the sum adds as many
+bytes as `+7` says, wherever the block ends. It then unscrambles the data, byte i becoming
+`(b − i) ^ i`, and unpacks it:
+- method 1 with `0x4D1480(out, data)`, an LZ77 with a window of 0x1000 bytes that stops only at a
+  reference of offset 0. Nothing bounds what it writes;
+- method 2 with `0x4D1D20(out, &size, data, packed)`, zlib's `uncompress` (version `1.0.4`,
+  `0x50BB0C`), the header's size as the room. Its answer is not looked at (`0x4D1A6C` jumps past
+  it), and on an error `size` stays as it was, so a stream that fails partway counts as whole;
+- methods 0 and 3 not at all.
+
+It answers 3 when the size unpacked is not `+0xB`, else 0, and `0x4D1C60(code)` names the code
+(`SQUASHERR_OK` to `SQUASHERR_BADUNPACKTYPE`, the table `0x50B9E0`). Its callers: the archive read
+`0x4BB7C0` at `0x4BB962`, into the open file's piece block of 0x10000 bytes (`0x4BB8BB`), which
+shows `[HAPI_readfromfile] Decompression Error` (`0x50A4D0`) and ends the game (`0x4BBA2A`); and
+the two HAPIBANK reads below. TADR: `ArchiveGuard.cpp` replaces `0x4BB7C0` and unpacks the
+archives' pieces itself (`HpiFile.h`).
+
+**HAPIBANK files** [DISASSEMBLED 2026-12-21] are saved games (the bank `Total Annihilation 3.0`,
+`0x50332C`, opened at `0x432550` and `0x4325DB`; [recorder](recorder.md) has the writer) and a unit's
+`units\<name>.OVR` (the bank `TA Unit Override`, `0x5038AC`, opened by the pre-scan at `0x42ABFA`,
+[network](network.md) has its `Compatability`). Both are opened through the archives.
+- `0x4B3770(path, bank, account)`, `thiscall`, `ret 0xC`, *OpenBank* in its error text
+  (`0x509CA4`), reads a header of `0x22` bytes: `HAPIBANK` (`0x509CD4`), at `+8` the bank's name
+  as a place in the tail, `+0xC` where the tail starts, `+0x10` where the accounts start, `+0x14`
+  a version that must be 1, and `+0x18` whether the tail is packed. It reads the tail, from `+0xC`
+  to the end of the file. A packed one it unpacks with `0x4D1970` (`0x4B384F`) into a block of the
+  size the piece's own header gives (`0x4D1B40`, 0 without a marker), and a fault ends the game.
+  A bank of another name is closed and answers 0. Then it reads accounts until the file's place
+  reaches `+0xC` (`0x4B3977`).
+- `0x4B4270(file, tail, account)`, `thiscall`, `ret 0xC`, *LoadAccount* (`0x509CE8`): an account's
+  header has 0x20 bytes, `+0` its size with the header, `+4` its name's place in the tail, `+0x18`
+  1 when packed. With `account` given, one of another name is skipped. A packed one is unpacked the
+  same way (`0x4B432A`). It then opens the account (`0x4B4560`) and stores its items, the
+  integers first (`0x4B4630`) [the other kinds not read].
+- **Nothing checks a packed block against the file**: the sum reads `+7` bytes of a block of the
+  tail's or the account's size, and method 1 writes past the block that `+0xB` sized [INFERRED from
+  the code; not run]. TADR guards neither read ([mismatches](tadr-mismatches.md#17-a-units-ovr-file-is-not-guarded)).
+
 **The mount list** [DISASSEMBLED 2026-10-02, for the recorder's `RT_ARCHIVE`]:
 - **Where it is.** The graphics globals `*(0x51FBD0)` (`0x4B6220` returns it) hold the list at
   `+0x618`, a `HANDLE**`, and its i32 count at `+0x61C`.
@@ -801,7 +874,15 @@ appended. `0x435430`, the map builder, does the same (`0x4354E3`).
   last (`0x41D688`): it clears the bit everywhere, then `0x4BE400("", -1, 1)` walks every source
   (the loose files as source −1) and, for each **file** of source *k*, looks the same path up in
   every later archive and marks a non-directory hit (`0x4BE658..0x4BE65B`). Directories are never
-  marked. The marks are as current as the last `0x41D4C0` call.
+  marked. The marks are as current as the last `0x41D4C0` call. The clearing walks each archive's
+  root, last entry first, and calls `0x4BE3B0(directory)` (`stdcall`, `ret 4`) for each
+  subdirectory (`0x4BE379`), which does the same and calls itself (`0x4BE3E7`), with no limit on
+  the depth [DISASSEMBLED 2026-12-21].
+  A folder it finds in an archive it searches in that archive only: the source found in is passed down
+  (`0x4BE5AD..0x4BE5B5`), and only -1 goes to the disk (`0x4BC5BC..0x4BC5CB`). It searches it by its path, which
+  `0x4BC800` leads to the last folder of a name, so of two of one name the last is searched twice: some twenty
+  such pairs in one another take seconds, and 126, in 5 KB, never end [MEASURED 2026-12-26, the four functions
+  run outside the game]. TADR's `HpiFile.h` leaves the earlier one out.
 - `0x4BCA30(pattern, dirsOnly, vec)` stores bare names; `0x4BCB50(dir, filter, vec, start, flag)`
   stores `"<dir>\<name>"` (`0x504594`) and recurses into a subdirectory **at once, within the
   source it was found in** (`start = k, flag = 0`; re-read for the landing at

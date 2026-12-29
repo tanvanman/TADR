@@ -16,7 +16,7 @@
 #include "Gaf.h"
 #include "tamem.h"
 #include "tafunctions.h"
-#include "taHPI.h"
+#include "EngineFiles.h"
 #if HARDWARE_RENDERER_ENABLE
 #include "ModelRenderer.h"
 #endif
@@ -83,21 +83,12 @@ namespace
 
 	// The read (0x4BB7C0), the close (0x4BB5D0) and the length (0x4BBD00) come from taHPI.h, whose
 	// read and length this change retyped from unsigned to signed: both return -1 on failure, and
-	// that -1 is one of the things this guard exists to catch. Only what taHPI.h does not name is
-	// declared here: the open at 0x4BB5B0 (fopen_HPI there is 0x4BB2E0, a different entry), the
-	// allocator and the fatal box. All six are reached by a rel32 inside kStock, so the fingerprint pins them.
-	typedef POPENTAFILE (__stdcall *OpenFn)(const char* path);
-	typedef void* (__cdecl *AllocFn)(const char* tag, DWORD bytes);
-	typedef void (__stdcall *FatalFn)(const char* text);                // a message box, then exit(1)
-	// The next three only the menus' picture needs; kPreviewRelied and kStockPreview pin them.
-	typedef int (__stdcall *SeekFn)(POPENTAFILE file, DWORD at);
+	// that -1 is one of the things this guard exists to catch. The open, the allocator and the fatal
+	// box come from EngineFiles.h. All six are reached by a rel32 inside kStock, so the fingerprint pins them.
+	// The seek there and the next two only the menus' picture needs; kPreviewRelied and kStockPreview pin them.
 	typedef GAFFrame* (__stdcall *NewFrameFn)(const char* tag, DWORD width, DWORD height);   // null: no memory
 	typedef _GUI0IDControl* (__stdcall *GadgetFn)(_GUI0IDControl* controls, const char* name);
 
-	const OpenFn EngineOpen = reinterpret_cast<OpenFn>(0x004BB5B0u);
-	const AllocFn EngineAlloc = reinterpret_cast<AllocFn>(0x004D83B0u);
-	const FatalFn EngineFatal = reinterpret_cast<FatalFn>(0x004B6290u);
-	const SeekFn EngineSeek = reinterpret_cast<SeekFn>(0x004BB710u);
 	const NewFrameFn EngineNewFrame = reinterpret_cast<NewFrameFn>(0x004B8DA0u);
 	const GadgetFn EngineGadget = reinterpret_cast<GadgetFn>(0x004A0280u);
 

@@ -74,12 +74,10 @@ private:
 	long lSize;
 	BYTE *lpBuffer;
 	BYTE *WriteLine(BYTE *pbuf, DWORD line);
-	BYTE *ReadLine24(BYTE *pbuf, DWORD line, short sv);
 public:
 	PCX();
 	~PCX();
-	BOOL Load(const char *fname, BOOL fOnlyHeader = FALSE);
-	BOOL Load24(const char *fname);
+	BOOL Load(const char *fname);
 	BOOL Save(const char *fname);
 	long Width();
 	long Height();

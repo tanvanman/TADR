@@ -28,34 +28,38 @@
 //      the course's stamp; the class's watermark and the marking of the units that have just become
 //      obstacles, once a class a tick, the searcher left out, as 0x440AF0 does; for a searcher that is
 //      an obstacle, its rectangle recomputed through the engine's 0x440830, as the cleanup leaves it. The searches
-//      begin in the order chosen, none once the pops of the tick's ended ones reach kCapPops.
+//      begin in the order chosen, none once the pops of the tick's ended ones reach kCapPops (but see THE BUDGET).
 //   3. BESIDE THE GAME: each search reads a copy of its class's map and of the explored map taken
 //      after the tick's writes, and its own rectangle through a patch where the engine's would read
 //      it apart from the map: the engine's rule 0x47E1F0 over the engine's cells with the searcher
 //      left out, or, for a searcher the engine's watermark does not recompute (it has just stood
 //      still), the map's entries as the sweep left them. So it reads no engine memory and writes
 //      nothing shared. Up to three helper threads search while the game thread goes on.
-//   4. THE JOIN, at the step's call 0x4955E5, waits for nothing: an ended search's result goes through
-//      the engine's own set path and flag call, in the order chosen; one not begun is put back; one
-//      still running is carried to a later join. A set goal 0x44F2A0 on a course with a search due
-//      meets it first, so a result never lands on a goal it was not found for.
-//   The weight goes by the tick's load: the engine's base in a tick with at most kQuiet (200) units
-//   ready, 4 times it above. (The engine's three weights are the base, 3 times and 6 times it.)
+//   4. THE JOIN, at the step's call 0x4955E5, waits for nothing: the searches ended by then give their
+//      results through the engine's own set path and flag call, in the order chosen, and the claiming stays
+//      open. The helpers search on until the next tick's scheduler. It closes the claiming, applies what
+//      has ended since, puts back what no helper claimed and carries what still runs to a later join; the
+//      helpers then go on to its searches by themselves (RunNext). A set goal 0x44F2A0 on a course with a
+//      search due meets it first, so a result never lands on a goal it was not found for.
+//   The weight goes by the tick's load: the engine's base, or 1.25 times it (PathWeight.h). A path found is
+//   then made straight where nothing is in the way (PathSearch.cpp, Straighten).
 //
-// WHAT CHANGES, and what does not. Each path is exactly the engine's search on that tick's maps (the
-// check build compares them search by search). What differs is WHEN a unit is searched and at which
-// weight: no budget, so about 30 searches a tick against 23 and a unit waits about 20 ticks against 48
-// (measured with 3 times the base weight above 4 units ready and 6 times above 64; searches at the base
-// weight cost more, so fewer fit a tick); and a long search's path may arrive a tick or more after the tick that
-// chose it, which depends on the machine. Units answer orders sooner. A machine searches for its own
-// players' units alone: only the local ground course (vtable 0x4FD458) asks for a search, a remote
-// unit's ground proxy answering no (its slot is 0x44EFF0, `xor eax, eax`), and its moves reach the
-// peers as the owner's. So a peer without this build is not desynced; each player's units follow the
-// rules of that player's own build.
+// WHAT CHANGES, and what does not. Each search is exactly the engine's on that tick's maps (the check
+// build compares them search by search), before its path is made straight. What differs otherwise is
+// WHEN a unit is searched and at which weight: no budget, so, when last measured, more searches a tick and a
+// shorter wait for one (about 30 searches a tick against 23, and a wait of about 20 ticks against 48, under an
+// older rule of 3 and 6 times the base weight with the claiming closed at the join; not measured again since:
+// searches at the base weight cost more, so fewer fit a tick, but the helpers now search between ticks);
+// and a long search's path may arrive a tick or more after the tick that chose it, which depends on the
+// machine. Units answer orders sooner. A machine searches for its own players' units alone: only the
+// local ground course (vtable 0x4FD458) asks for a search, a remote unit's ground proxy answering no
+// (its slot is 0x44EFF0, `xor eax, eax`), and its moves reach the peers as the owner's. So a peer
+// without this build is not desynced; each player's units follow the rules of that player's own build.
 //
 // THE BUDGET. AISearchMapEntries (the launcher's Pathfinding Quality) is the budget of the engine's
 // scheduler. Ours does not read it: a tick begins no search past kCapPops, whatever it is set to,
-// wherever the tick's searches are made.
+// wherever the tick's searches are made, but for helpers that go on past the step's join and have a
+// core each beside the game's two threads: theirs end with the tick's list or the next tick.
 //
 // THE BOUNDS. Every value read from engine memory is bounded before use: a player's block against the
 // unit array, the class record against the 32 records, the grid's size against the class's and the

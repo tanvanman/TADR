@@ -1803,6 +1803,8 @@ increments the relocated count. Native RETURN and SIGNAL still wake callers.
 **File allocation ownership.** `0x4BBE50(path, size_out)` obtains length from its
 already-open archive/file (`0x4BBE9A..0x4BBEC2`), allocates at `0x4BBF3C`, reads
 at `0x4BBF49`, and writes that allocation length to `size_out` at `0x4BBF6A`.
+Without memory for it the allocator's handler ends the game; TADR's `ArchiveGuard.cpp`
+makes that a missing file.
 The read result is tested only for positive length, not exact length: the input
 validator's bound is the allocation, not a claim that the stock reader detects
 short reads. The COB loader's call at `0x4B245C` is intercepted to validate this

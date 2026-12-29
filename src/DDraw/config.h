@@ -244,12 +244,12 @@
 //
 // FAST_PATHFINDER_ENABLE -- Pathfinder.h: the ground units' pathfinder. Each path is the engine's own search, but
 // searches are scheduled without the engine's budget and made on helper threads, so units are searched sooner
-// than the engine would. A tick's paths are searched at the base weight while up to 200 units want one, and at
-// 4 times it above: a higher weight makes a search cheaper and its path worse, and at 3 times units of a group
-// of 5 or more on open ground swing left and right on the way. It changes when a unit is searched and at which
-// weight, so it changes unit paths; each machine searches only for its own players' units and sends their moves,
-// so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE. Every config_*.h must define
-// it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
+// than the engine would. A tick's paths are searched at the base weight while up to 64 units want one, and at 1.25
+// times it above: a higher weight makes a search cheaper and its path worse, and from 1.5 times paths weave or make
+// detours (PathWeight.h). The turns of a path that go round nothing are then taken out. It changes when a unit is
+// searched, at which weight and what path it gets, so it changes unit paths; each machine searches only for its own
+// players' units and sends their moves, so it does not desync a peer without it. Independent of FAST_SIMULATION_ENABLE.
+// Every config_*.h must define it explicitly as 0 or 1 (CONTRIBUTING.md: no fallback here).
 //
 #ifndef FAST_PATHFINDER_ENABLE
 #error "config_*.h must define FAST_PATHFINDER_ENABLE"
