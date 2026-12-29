@@ -23,7 +23,7 @@ function script:Create()
 	for _, far in ipairs{ 100, 160 } do
 		idle, docked = false, nil
 		check.eq("GoTo", bird:GoTo(x + far, z), true)
-		check.ok("it arrives", self:WaitUntil(function() return idle end, 10))
+		check.ok("it arrives", self:WaitUntil(function() return idle end, 10) and math.abs(bird.x - x - far) < 60, bird.x - x)
 		check.ok("and lands", self:WaitUntil(function() return bird.layer == "ground" end, 10), bird.layer)
 		check.eq("Dock", bird:Dock(turret1), true)
 		check.ok("it takes off and docks", self:WaitUntil(function() return docked == "turret1" end, 10), bird.layer)
