@@ -1065,7 +1065,22 @@ bool FloatingHud::Message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM* lParam)
 		|| msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDBLCLK || msg == WM_MBUTTONDBLCLK;
 	const bool up = msg == WM_LBUTTONUP || msg == WM_RBUTTONUP || msg == WM_MBUTTONUP;
 
-	// The panel and the widgets get a press when no other button is down, and what follows theirs.
+	// The panel and the widgets get a press when no other button is down, and what follows theirs. Until
+	// that button is let go another one is no one's: TA would take it, and they would miss the release.
+	static UINT release;        // the message that ends the press they took
+	const UINT ends = msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK ? WM_LBUTTONUP
+		: msg == WM_RBUTTONDOWN || msg == WM_RBUTTONDBLCLK ? WM_RBUTTONUP : WM_MBUTTONUP;
+	if (inGame && s_dragging == 3)
+	{
+		if (up ? msg != release : down && ends != release)
+			return true;
+		if (down)
+		{	// the same one again: its release never came here
+			HudSettings::Mouse(release, 0, p.x, p.y) || HudWidgets::Mouse(release, 0, p.x, p.y, false);
+			Locked lock;
+			s_dragging = 0;
+		}
+	}
 	if (inGame && (s_dragging == 0 || s_dragging == 3))
 	{
 		bool free_;
@@ -1079,7 +1094,10 @@ bool FloatingHud::Message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM* lParam)
 			Locked lock;
 			s_pointer = p;
 			if (down)
+			{
 				s_dragging = 3;
+				release = ends;
+			}
 			if (up)
 				s_dragging = 0;
 			return true;
