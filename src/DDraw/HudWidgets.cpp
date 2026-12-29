@@ -22,6 +22,7 @@
 #include "GUIExpand.h"
 #include "fullscreenminimap.h"
 #include "LuaFacts.h"
+#include "PathGuard.h"
 #include "LuaUnits.h"
 #include "LuaDrones.h"
 #include "../units/host.h"
@@ -62,6 +63,8 @@ namespace
 	// widget gives goes through here before any of TA's readers sees it.
 	bool GamePath(char* to, size_t size, const char* from)
 	{
+		if (strnlen(from, PathGuard::kPath) >= PathGuard::kPath)
+			return false;                    // 0x4BBE50 copies a path into 0x100 bytes of its stack, whatever its length
 		Backslashes(to, size, from);
 		return LcInsideGame(to) != 0;        // core.h: no drive, root, .., or device
 	}

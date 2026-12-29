@@ -327,9 +327,14 @@ void HudSettings::Draw(BYTE* bits, int pitch, int width, int height)
 
 bool HudSettings::Mouse(UINT msg, WPARAM wParam, int x, int y)
 {
+	static bool pressed;
+	if (msg == WM_LBUTTONUP && pressed)
+	{	// also of the click that has closed the panel
+		pressed = false;
+		return true;
+	}
 	if (!Open())
 		return false;
-	static bool pressed;
 	const bool inside = Inside(s_at, x, y);
 	if (msg == WM_MOUSEMOVE)
 	{
@@ -338,11 +343,6 @@ bool HudSettings::Mouse(UINT msg, WPARAM wParam, int x, int y)
 			if (Inside(s_buttons[i].at, x, y))
 				s_hot = i;
 		return pressed;
-	}
-	if (msg == WM_LBUTTONUP && pressed)
-	{
-		pressed = false;
-		return true;
 	}
 	if (!inside)
 		return false;

@@ -32,6 +32,7 @@ EXPECTED = {
     "unitmenu.lua": (RUNNING, ""),
     "units.lua": (RUNNING, ""),
     "info.lua": (RUNNING, ""),
+    "fonts.lua": (RUNNING, ""),
     "players.lua": (RUNNING, ""),
     "sandbox.lua": (RUNNING, ""),
     "error.lua": (FAILED, "attempt to index"),
@@ -229,6 +230,8 @@ def main():
                                  capture_output=True, text=True, timeout=120).stdout
             if "widget widgets/panel.lua state 2 " not in ran:
                 bad.append(f"the panels did not run:\n{ran}")
+            if "widget widgets/again.lua state 2 " not in ran:
+                bad.append(f"drawing while the options are read:\n{ran}")
             bad += wrong_pixels(Path(work) / "out.ppm", scale)
 
         art = Path(work) / "art"

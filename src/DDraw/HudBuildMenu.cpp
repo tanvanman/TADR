@@ -17,6 +17,7 @@
 #include "taHPI.h"
 #include "Gaf.h"
 #include "LuaFacts.h"
+#include "PathGuard.h"
 #include "LuaUnits.h"
 #include "../widgets/gaf.h"
 #include "../widgets/menu.h"
@@ -87,7 +88,7 @@ namespace
 	int ReadPage(const UnitDefStruct* def, int page, std::vector<WgGadget>* out)
 	{
 		TAdynmemStruct* ta = Main();
-		char path[300];
+		char path[PathGuard::kPath];
 		unsigned size = 0;
 		_snprintf_s(path, sizeof path, _TRUNCATE, "%.255s%.31s%d.GUI", ta->desktopGUI.BuildMenuDirectory, def->UnitName, page);
 		char* data = readfile_HPI(path, &size);
@@ -210,7 +211,7 @@ namespace
 	void FitToPictures(Menu* menu, const UnitDefStruct* def)
 	{
 		const int common = Main()->desktopGUI.commongui_GAF;
-		char path[300], open[300] = "";
+		char path[PathGuard::kPath], open[PathGuard::kPath] = "";
 		char* data = NULL;
 		unsigned size = 0;
 		menu->fitted = true;

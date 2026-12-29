@@ -1815,6 +1815,12 @@ allocation size, avoiding a second-open size mismatch. Checksum call/return
 destructor frees the blob through `0x4D85A0` at `0x4B26D5`; metadata is unlinked
 before this call. Reload's unit-before-script destruction is documented above.
 
+**Its path must be under 0x100 bytes.** [DIS, 2026-12-29] Once the file is open it copies the whole path
+into 0x100 bytes of its stack (`0x4BBEE1..0x4BBF02`: `strlen`, `rep movs` to `[esp+0x10]` after
+`sub esp,0x100` and four pushes), with the return address right behind them. The names from TA's own
+tables pass `0x4290F0`, which `PathGuard.cpp` keeps under that; a widget's path from its script is
+refused by `HudWidgets.cpp`'s `GamePath`.
+
 **Termination, not malformed fallthrough.** Stock `0x4B1B60` clears the current
 record, decrements the count and stops this invocation, without a completion
 callback. Five shipped death scripts branch to exactly code length, where the

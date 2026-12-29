@@ -220,10 +220,10 @@ static Span s_columns[LARGEST], s_rows[LARGEST];
 
 /* ---------------------------------------------------------------------------------- text */
 
-typedef struct Font { char face[64]; int size, bold; HFONT font; const struct Fnt *fnt; int lineHeight; } Font;
+typedef struct Font { char face[64]; int size, bold; HFONT font; const struct Fnt *fnt; int lineHeight; unsigned used; } Font;
 typedef struct Run { char *text; int font, how, w, h; unsigned used; unsigned char *mask; } Run;
 
-static Font s_fonts[48];
+static Font s_fonts[48];                        /* the one drawn longest ago is replaced */
 static int s_fontCount;
 static Run s_runs[512];                         /* drawn strings, by hash, the oldest of 8 replaced */
 static HDC s_dc;
@@ -332,32 +332,48 @@ static int FontFor(const WgTextStyle *style)
 	const char *face = style->face && *style->face ? style->face : "Tahoma";
 	const Fnt *fnt = FntOf(face);
 	const int size = max(fnt ? 1 : 6, min(style->size, 400)), bold = !fnt && style->bold;
-	int i;
+	int i, at;
 	Font *f;
+	HFONT font = NULL;
 	HGDIOBJ old;
 	TEXTMETRICW tm;
 	for (i = 0; i < s_fontCount; i++)
-		if (s_fonts[i].size == size && s_fonts[i].bold == bold && !strcmp(s_fonts[i].face, face)) return i;
-	if (s_fontCount == 48) return 0;
+		if (s_fonts[i].size == size && s_fonts[i].bold == bold && !strcmp(s_fonts[i].face, face)) { s_fonts[i].used = ++s_tick; return i; }
 	if (!s_dc && !(s_dc = CreateCompatibleDC(NULL))) return -1;
-	f = &s_fonts[s_fontCount];
-	f->font = NULL;
-	f->fnt = fnt;
 	if (fnt) tm.tmHeight = size;
 	else
 	{
-		f->font = CreateFontA(size, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+		font = CreateFontA(size, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
 			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
-		if (!f->font) return -1;
-		old = SelectObject(s_dc, f->font);
+		if (!font) return -1;
+		old = SelectObject(s_dc, font);
 		GetTextMetricsW(s_dc, &tm);
 		SelectObject(s_dc, old);
 	}
+	at = s_fontCount;
+	if (at < 48) s_fontCount++;
+	else
+	{
+		for (at = 0, i = 1; i < 48; i++) if (s_fonts[i].used < s_fonts[at].used) at = i;
+		for (i = 0; i < 512; i++)               /* what is drawn in it goes too */
+			if (s_runs[i].text && s_runs[i].font == at)
+			{
+				free(s_runs[i].text);
+				free(s_runs[i].mask);
+				memset(&s_runs[i], 0, sizeof s_runs[i]);
+			}
+		if (s_fonts[at].font) DeleteObject(s_fonts[at].font);
+	}
+	f = &s_fonts[at];
+	memset(f, 0, sizeof *f);
+	f->font = font;
+	f->fnt = fnt;
+	f->used = ++s_tick;
 	f->size = size;
 	f->bold = bold;
 	f->lineHeight = max(1, tm.tmHeight);
 	strncpy(f->face, face, sizeof f->face - 1);
-	return s_fontCount++;
+	return at;
 }
 
 static int Canvas(int w, int h)
