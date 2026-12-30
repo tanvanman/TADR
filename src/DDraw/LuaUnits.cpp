@@ -953,7 +953,6 @@ namespace
 	const char* const kGetBuilt = reinterpret_cast<const char*>(0x005012ECu);      // "GETBUILT", as the factory pushes it (0x40299B)
 	const char* const kAddBuild = reinterpret_cast<const char*>(0x005026B8u);      // the menu's two sounds (0x419B27, 0x419B2E)
 	const char* const kSubBuild = reinterpret_cast<const char*>(0x005026ACu);
-	const int STATE_ON = 1, STATE_BUILDING = 8;
 	const int kAskEvery = 30;           // game ticks between two times a hardpoint is asked for a build that got none
 	const int kTryEvery = 15;           // and for one whose piece is not free yet, as the factory's order tries (0x4028A2)
 
@@ -1509,6 +1508,15 @@ namespace
 	void* const kLandingOrder = reinterpret_cast<void*>(0x004118E0u);              // VTOL_Landing
 	const int kCallEvery = 30, kCallReach = 0xF00, kCallAsked = 16;
 
+	// Escalation's exe has its hurt aircraft seek no pad when their type has cantbetransported: the test
+	// after the health's at 0x41052B, which the other exes do not have. Copied where it is there.
+	bool NoPadWhenCarried()
+	{
+		static const unsigned char kTest[] = { 0xF6, 0x81, 0x47, 0x02, 0x00, 0x00, 0x08 };    // test byte [ecx+0x247],8
+		static const bool there = !memcmp(reinterpret_cast<const void*>(0x0041052Bu), kTest, sizeof kTest);
+		return there;
+	}
+
 	void* OrderCode(const UnitOrdersStruct* order)
 	{
 		const COBHandle* handle = order ? HandleOf(order->COBHandler_index) : NULL;
@@ -1537,7 +1545,8 @@ namespace
 			if (code == kLandingOrder && a->UnitOrders->AttackTargat == unit)
 				coming++;
 			if (code != kStandbyOrder || a->TransporterUnit_p || Unfinished(a) || LuaDrones::MotherOf(id) || (type->UnitTypeMask_0 & isairbase)
-				|| (unsigned)a->Health >= (type->MaxHealth >> 2) * 3)     // unsigned, as the engine's (0x41051E..0x410533)
+				|| (unsigned)a->Health >= (type->MaxHealth >> 2) * 3      // unsigned, as the engine's (0x41051E..0x410533)
+				|| (NoPadWhenCarried() && (type->UnitTypeMask_1 & cantbetransported)))
 				continue;
 			int there[3];
 			PlaceOf(a, there);
@@ -2314,7 +2323,7 @@ namespace
 		std::vector<KeptOrder> kept;
 		TakeOrders(u, unit, kept);
 		const UnitMoverStruct moved = *m;
-		const bool sight = ((*TAmainStruct_PtrPtr)->LosType & 2) != 0;     // as the death tests it (0x486838)
+		const bool sight = ((*TAmainStruct_PtrPtr)->LosType & Permanent) != 0;     // as the death tests it (0x486838)
 		if (sight)
 			reinterpret_cast<OfUnitFn>(VA_SIGHT_AWAY)(unit);
 		reinterpret_cast<OfUnitFn>(VA_UNFILE)(unit);
@@ -2344,7 +2353,7 @@ namespace
 		if (flies)
 			reinterpret_cast<void (__thiscall*)(void*, UnitStruct*, int)>(VA_SET_LAYER)(m, unit, UnitLayer_Air);
 		else if (flew && Mine(u) && !(def->UnitTypeMask_0 & UNITINFOMASK_0::activatewhenbuilt) && !(def->UnitTypeMask_1 & kOnOff))
-			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_ON, 0);    // flying alone had it on
+			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, UnitActivated_State2, 0);    // flying alone had it on
 		if (Mine(u) && !(def->UnitTypeMask_1 & UNITINFOMASK_1::cancloak))
 			unit->UnitSelected &= ~kCloakWanted;       // as the player's own order to decloak (0x4030BE)
 		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitLayer_Mask) | (flies ? UnitLayer_Air : UnitLayer_Ground);
@@ -2617,7 +2626,7 @@ namespace
 		if (building == u->building)
 			return true;
 		u->building = building;
-		reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_BUILDING, building);
+		reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, UnitBuilding_State2, building);
 		return UnitOf(u) != NULL;
 	}
 
@@ -2901,7 +2910,7 @@ namespace
 		if (on != u->switchedOn)
 		{
 			u->switchedOn = on;
-			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_ON, on);
+			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, UnitActivated_State2, on);
 		}
 	}
 

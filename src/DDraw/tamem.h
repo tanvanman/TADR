@@ -907,7 +907,7 @@ struct FeatureDefStruct {
 struct ProjectileStruct {
 	WeaponStruct *Weapon;       // 0x00
 	union {
-		Position_Dword Pos;     // 0x04: where it is, three 16.16 dwords
+		Position_Dword Pos;     // 0x04: where it is, three 16.16 dwords, moved as dwords by the shot's tick 0x49B720 (0x49BD12..0x49BD2D)
 		struct {
 			short int data0_1;  // their low words
 			short int XPos;     // and high words, whole map pixels
@@ -1129,7 +1129,7 @@ struct SavedGameReader {
 // recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
-	void* const* Vtable;			// 0x00: its class's functions, which COB's runner calls (CobVm.h's VT_*)
+	void* const* Vtable;			// 0x00: its class's functions, which COB's runner calls (CobVm.h's VT_*); the make 0x4B0610 sets 0x4FDB00 (0x4B061A)
 	int Rate;						// 0x04: what 0x4B6330 returns at the constructor (0x4B0641); script speeds are divided by it (0x4B0EDE)
 	CobHeader* File;				// 0x08: the unit's loaded script, stored by the attach (0x4B072A)
 	char data0C[4];
@@ -1281,6 +1281,8 @@ static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cob
 // UnitStruct::cIsCloaked, the engine's second word of flags.
 enum UnitState2
 {
+	UnitActivated_State2     = 0x01,        // set: SET ACTIVATION starts Activate, cleared: Deactivate (0x48B090, docs/engine-map/cob.md)
+	UnitBuilding_State2      = 0x08,        // set: StartBuilding, cleared: StopBuilding (0x48B14E, 0x48B169)
 	UnitParalyzed_State2     = 0x10         // set by the Paralyze order 0x402D10
 };
 
@@ -2393,6 +2395,7 @@ enum UNITINFOMASK_1
 	 canload       = 0x100,
 	 cancloak      = 0x2000,  // tested by Cloak_On 0x403070 and Cloak_Off 0x4030A0
 	 showplayername= 0x20000,
+	 cantbetransported = 0x80000,  // the FBI tag, read at 0x42CBA6..0x42CBCF; Escalation's hurt aircraft with it seek no pad (0x41052B)
 	 // 0x40000 was labelled "commander" in IDA but the engine identifies commanders
 	 // by name comparison (see UnitIsCommander in tafstatusexporter.cpp). The bit
 	 // false-positives on unrelated units like ProTA's ARMTHOVR — do not use.
@@ -2860,6 +2863,7 @@ static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "Un
 static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
 static_assert(offsetof(UnitMoverStruct, TurnStep)                == 0x24,    "UnitMoverStruct.TurnStep");
 static_assert(offsetof(UnitMoverStruct, Velocity)                == 0x08,    "UnitMoverStruct.Velocity");
+static_assert(offsetof(AirCourseStruct, vtable)                  == 0x00,    "AirCourseStruct.vtable");
 static_assert(offsetof(AirCourseStruct, Goal)                    == 0x04,    "AirCourseStruct.Goal");
 static_assert(offsetof(AirCourseStruct, Unit)                    == 0x08,    "AirCourseStruct.Unit");
 static_assert(offsetof(AirCourseStruct, TargetX)                 == 0x0C,    "AirCourseStruct.TargetX");

@@ -143,7 +143,9 @@ Read by the FBI loader `0x42BF40`. Integers and floats default to 0 and strings 
 - **Flags in def `+0x245`**: `mobilestandorders` 0, `firestandorders` 1, `onoffable` 2, `canstop` 3,
   `canattack` 4, `canguard` 5, `canpatrol` 6, `canmove` 7, `canload` 8, `canreclamate` 10,
   `canresurrect` 11, `cancapture` 12, `candgun` 14, `norestrict` 15, `showplayername` 17,
-  `commander` 18, `cantbetransported` 19, `selfdestructcountdown` 20–22. Bit 16 is `wacky`, written
+  `commander` 18, `cantbetransported` 19 (read at `0x42CBA6..0x42CBCF`; Escalation's exe alone also tests it
+  after the hurt aircraft's health at `0x41052B`, `test byte [def+0x247],8`, and at eight more pad-seeking
+  sites, so its aircraft with it seek no pad [DISASSEMBLED 2026-12-30]), `selfdestructcountdown` 20–22. Bit 16 is `wacky`, written
   only by the pre-scan (`0x42ADA8..0x42ADCA`). **Bit 9 has no key**: the loader copies bit 10 into it
   (`0x42CA3B..0x42CA4F`); the resolver reads it as the repair capability
   ([orders](orders.md), *What each resolver mode answers*). **Bit 13 has no key**: it is set when
