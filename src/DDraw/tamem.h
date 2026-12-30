@@ -574,8 +574,10 @@ struct TAdynmemStruct{
 	//char data7[4];
 	int NumProjectiles;
 	ProjectileStruct *Projectiles;    //0x141F7
-	char data13a[3];                  //0x141f8
-	char data13b[9];                  //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	// TNTMemStruct (0x141fb..0x1428f, size 0x94): Pass-A/B unit draw-row bucket table
+	UnitStruct **DrawRowBuckets_p;    //0x141fb = 0x141fb + 0x00
+	UnitStruct ***DrawRowWritePtrs_p; //0x141ff = 0x141fb + 0x04
+	unsigned short *DrawRowCounts_p;  //0x14203 = 0x141fb + 0x08
 	void *Pathfinder_p;               //0x14207: the pathfinder object, stored by the per-game init's caller (0x44F6BE)
 	WreckageInfoStruct *WreckageInfo; //0x1420B = 0x141fb + 0x10
 	unsigned int Feature_Unit;
@@ -886,12 +888,11 @@ struct FeatureStruct{
 	unsigned short FeatureDefIndex;
 	unsigned char FeatureDefDy;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
 	unsigned char FeatureDefDx;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
-	unsigned char field_0c;
+	unsigned char field_0c;      // bit 0: wreck record, bit 1: yard mark, bit 2: draw mark, bits 3..6: owner nibble (0..9 player, 10 neutral, 11 ProTA DrawPlayer11DT map feature)
 }; //0xD
 
 struct FeatureDefStruct {
-	char Name[0x20];
-	char data1[0x60];
+	char Name[0x80];
 	char Description[20];
 	short FootprintX;
 	short FootprintZ;
@@ -1179,15 +1180,22 @@ struct UnitDefStruct {
 	/* 0x152 */ int canbuildCount;
 	/* 0x156 */ short* CANBUILD_ptr;
 	/* 0x15A */ int buildLimit;
-	/* 0x15E */ unsigned short __X_Width;
-	/* 0x160 */ unsigned short X_Width;
-	/* 0x162 */ unsigned long data_7;
-	/* 0x166 */ unsigned short Y_Width;
-	/* 0x168 */ unsigned short __Y_Width;
-	/* 0x16A */ unsigned long data_8;
-	/* 0x16E */ unsigned short __Z_Width;
-	/* 0x170 */ unsigned short Z_Width;
-	/* 0x172 */ unsigned long data_9;
+	union {
+		struct {
+			/* 0x15E */ unsigned short __X_Width;
+			/* 0x160 */ unsigned short X_Width;
+			/* 0x162 */ unsigned long data_7;
+			/* 0x166 */ unsigned short Y_Width;
+			/* 0x168 */ unsigned short __Y_Width;
+			/* 0x16A */ unsigned long data_8;
+			/* 0x16E */ unsigned short __Z_Width;
+			/* 0x170 */ unsigned short Z_Width;
+			/* 0x172 */ unsigned long data_9;
+		};
+		// Axis-aligned model bounding box in 16.16 fixed point:
+		// [0..2] = min x/y/z (+0x15E/+0x162/+0x166), [3..5] = max x/y/z (+0x16A/+0x16E/+0x172).
+		int ModelBoundsFx[6];
+	};
 	/* 0x176 */ unsigned long data_10;
 	/* 0x17A */ unsigned long data_11;
 	/* 0x17E */ unsigned long data_12;
@@ -1522,7 +1530,8 @@ struct UnitStruct {
   //   0x200:      sonar/los
   //   0x10000000: alive (Ghidra; tdraw previously documented 0x1000000 — off-by-nibble)
   unsigned int UnitSelected;
-  char data11[4];
+  unsigned char ZBufferFlag;        // 0x114: bit 0 = allocate 2-plane height-key image (from FBI ZBuffer)
+  char data11[3];                   // 0x115..0x117
 }; //0x118
 
 // A unit's posed model: this header, then a PrimitiveStruct a piece (0x480C40 indexes them from +0x22).
@@ -2468,6 +2477,7 @@ static_assert(offsetof(GameingState, TNTFileSize)             == 0xA04,  "Gamein
 static_assert(offsetof(GameingState, surfaceMetal)            == 0xD30,  "GameingState.surfaceMetal");
 static_assert(offsetof(GameingState, mapStartPosAry_)         == 0xDB4,  "GameingState.mapStartPosAry_");
 static_assert(offsetof(GameingState, mapFeatures)             == 0xDBC,  "GameingState.mapFeatures");
+static_assert(offsetof(GameingState, mapFeatureCount)         == 0xDC0,  "GameingState.mapFeatureCount");
 static_assert(sizeof(MapFeatureStruct)                        == 0x88,   "MapFeatureStruct stride");
 static_assert(offsetof(GUI6IDControl, picture)                == 0xC2,   "GUI6IDControl.picture");
 
@@ -2477,6 +2487,8 @@ static_assert(sizeof(SortGridBucket)                          == 0x0A,   "SortGr
 static_assert(offsetof(SortGridBucket, pUnitListHead)         == 0x06,   "SortGridBucket list head");
 static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map tile stride");
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
+static_assert(offsetof(FeatureStruct, FeatureDefIndex)        == 0x08,   "FeatureStruct.FeatureDefIndex");
+static_assert(offsetof(FeatureStruct, field_0c)               == 0x0C,   "FeatureStruct.field_0c");
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
 static_assert(offsetof(PlayerStruct, PlayerActive)            == 0x00,   "PlayerStruct.PlayerActive");
@@ -2631,6 +2643,11 @@ static_assert(offsetof(TAdynmemStruct, UNITINFOCount)         == 0x1438F,"TAdynm
 static_assert(offsetof(TAdynmemStruct, UnitDef)               == 0x1439B,"TAdynmemStruct.UnitDef");
 static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynmemStruct.State_GUI_CallBack");
 static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
+static_assert(sizeof(FeatureDefStruct::Name)                  == 0x80,   "FeatureDefStruct.Name");
+static_assert(offsetof(FeatureDefStruct, Description)         == 0x80,   "FeatureDefStruct.Description");
+static_assert(offsetof(FeatureDefStruct, FootprintX)          == 0x94,   "FeatureDefStruct.FootprintX");
+static_assert(offsetof(FeatureDefStruct, FootprintZ)          == 0x96,   "FeatureDefStruct.FootprintZ");
+static_assert(offsetof(FeatureDefStruct, Metal)               == 0xF0,   "FeatureDefStruct.Metal");
 static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");
 static_assert(offsetof(FeatureDefStruct, FeatureMask)         == 0xFE,   "FeatureDefStruct.FeatureMask");
 static_assert(offsetof(TAdynmemStruct, desktopGUI)            == 0x519,  "TAdynmemStruct.desktopGUI");
@@ -2741,6 +2758,14 @@ static_assert(offsetof(UnitStruct, EnergyMake) == 0xCC && offsetof(UnitStruct, E
 	&& offsetof(UnitStruct, MetalMake) == 0xE4 && offsetof(UnitStruct, MetalUse) == 0xE8, "UnitStruct economy (data17_2 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(TAdynmemStruct, DrawRowBuckets_p)      == 0x141FB, "TNTMemStruct.DrawRowBuckets_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowWritePtrs_p)    == 0x141FF, "TNTMemStruct.DrawRowWritePtrs_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowCounts_p)       == 0x14203, "TNTMemStruct.DrawRowCounts_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowWidth)          == 0x1424B, "TNTMemStruct.DrawRowWidth");
+static_assert(offsetof(TAdynmemStruct, DrawRows)              == 0x1424F, "TNTMemStruct.DrawRows");
+static_assert(offsetof(UnitDefStruct, ModelBoundsFx)          == 0x15E,   "UNITINFO ModelBoundsFx");
+static_assert(offsetof(UnitStruct, ZBufferFlag)               == 0x114,   "UnitStruct.ZBufferFlag");
+static_assert(sizeof(UnitStruct)                              == 0x118,   "UnitStruct size changed");
 static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");
 static_assert(offsetof(_GUI0IDControl, height)                == 0x19,    "a gadget's height (0x444B43)");
 static_assert(offsetof(TAdynmemStruct, LoadProgress)          == 0x38D70, "the loading bar (data_33_pre split)");

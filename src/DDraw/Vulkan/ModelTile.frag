@@ -100,7 +100,7 @@ void main()
         color = palette(palBase, 0u);
         return;
     }
-    if (flags.y == 2u)
+    if (flags.y == 2u || flags.y == 3u)
     {
         if (flags.z == 1u && plane() <= cuts.z)
             discard;
@@ -118,7 +118,8 @@ void main()
         }
         else if (uint(indexAndTexture.x) == flags.w)
             discard;
-        color = palette(palBase, 0u);
+        vec4 shadowColor = palette(palBase, 0u);
+        color = (flags.y == 3u) ? vec4(shadowColor.rgb * 0.5, 0.5) : shadowColor;
         return;
     }
     if ((cuts.w >= 0.0 && plane() <= cuts.w) || (flags.z == 1u && plane() <= cuts.z))

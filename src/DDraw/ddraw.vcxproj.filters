@@ -360,6 +360,9 @@
     <ClCompile Include="TransportUnloadOrientationFix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FactoryExitDepth.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="FactoryPadFacing.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -734,6 +737,9 @@
     <ClInclude Include="mappedmap.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="MegamapFeatureFilter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="maprect.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1077,6 +1083,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TransportUnloadOrientationFix.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FactoryExitDepth.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FactoryExitDepthCore.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="FactoryPadFacing.h">

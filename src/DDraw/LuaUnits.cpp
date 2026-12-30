@@ -2588,7 +2588,7 @@ namespace
 	void Spray(UnitStruct* unit, const UnitStruct* frame)
 	{
 		int from[3] = { 0, 0, 0 };
-		const int* bounds = reinterpret_cast<const int*>(&frame->UnitType->__X_Width);  // six dwords from def +0x15E
+		const int* bounds = frame->UnitType->ModelBoundsFx;
 		int at[3];
 		PlaceOf(frame, at);
 		int box[6] = { at[0] + bounds[0], at[1], at[2] + bounds[2], at[0] + bounds[3], at[1] + bounds[4], at[2] + bounds[5] };

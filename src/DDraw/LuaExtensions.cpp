@@ -67,7 +67,7 @@ namespace
 
 	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->XPos__); }
 	// The type's box about its place: the least x, y and z, then the greatest.
-	const int* BoxOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->UnitType->__X_Width); }
+	const int* BoxOf(const UnitStruct* unit) { return unit->UnitType->ModelBoundsFx; }
 	const int* PlaceOf(const ProjectileStruct* shot) { return reinterpret_cast<const int*>(&shot->data0_1); }
 	const int* SpeedOf(const ProjectileStruct* shot) { return &shot->XSpeed; }
 
@@ -127,19 +127,19 @@ namespace
 		FeatureStruct* square = host ? SquareOf(PlaceOf(shot)) : NULL;
 		if (!square)
 			return s_collision(weapon, shot);
-		unsigned short* const slots = reinterpret_cast<unsigned short*>(square);        // who is on the ground there, who in the air
+		unsigned short* const slots[2] = { &square->occupyingUnitNumber, &square->airborneUnitNumber };
 		unsigned short was[2];
 		for (int i = 0; i < 2; i++)
 		{
-			const UnitStruct* there = UnitAt(slots[i]);
-			was[i] = there && there == host ? slots[i] : 0;
+			const UnitStruct* there = UnitAt(*slots[i]);
+			was[i] = there && there == host ? *slots[i] : 0;
 			if (was[i])
-				slots[i] = 0;
+				*slots[i] = 0;
 		}
 		s_collision(weapon, shot);
 		for (int i = 0; i < 2; i++)
-			if (was[i] && !slots[i] && UnitAt(was[i]))
-				slots[i] = was[i];
+			if (was[i] && !*slots[i] && UnitAt(was[i]))
+				*slots[i] = was[i];
 	}
 
 	void __stdcall Collision(WeaponStruct* weapon, ProjectileStruct* shot)
@@ -209,8 +209,8 @@ namespace
 			{
 				if (x < 0 || z < 0 || x >= ta->FeatureMapSizeX || z >= ta->FeatureMapSizeY)
 					continue;
-				const unsigned short* there = reinterpret_cast<const unsigned short*>(&ta->FeatureMap[z * ta->FeatureMapSizeX + x]);
-				if (there[0] == (uint16_t)unit->UnitInGameIndex || there[1] == (uint16_t)unit->UnitInGameIndex)
+				const FeatureStruct& there = ta->FeatureMap[z * ta->FeatureMapSizeX + x];
+				if (there.occupyingUnitNumber == (uint16_t)unit->UnitInGameIndex || there.airborneUnitNumber == (uint16_t)unit->UnitInGameIndex)
 					return true;
 			}
 		return false;

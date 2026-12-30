@@ -36,7 +36,11 @@ typedef struct _GAFFrame
 	unsigned short FramePointers;//0x0
 	unsigned int Unknown0;//0x0 ??
 	unsigned char * PtrFrameBits;
-	unsigned int FPS;
+	union
+	{
+		unsigned int FPS;
+		unsigned char * pZBuffer; // 0x14: height-key plane on 2-plane 3DO/CompositeBuffer frames
+	};
 } GAFFrame, * PGAFFrame;
 
 

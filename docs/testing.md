@@ -58,6 +58,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `fnt-file` | `FntFile.h`, `FontGuard.*`, `LeBytes.h` | g++ | 5 s | Fonts (.fnt): every letter of a mended one can be drawn, and a whole one draws as it did |
 | `list-file` | `ListFile.h`, `ListGuard.*` | g++ | 5 s | Lists of unit limits (.lst): read no further than the file, and a whole one gives its limits |
 | `palette-file` | `PaletteFile.h`, `PaletteGuard.*` | g++ | 5 s | Palettes and colour tables: never more copied than the file has |
+| `megamap-features` | `MegamapFeatureFilter.h`, `UnitMinimap.cpp`, `MappedMAP.cpp`, `mappedmap.h`, `fullscreenminimap.cpp` | g++ | 5 s | Which map features are baked onto the megamap, excluding battle smudges |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
 | `path-shape` | `PathSearch.*`, `PathWeight.h`, `config*.h` | g++ | 10 s | The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and wander no more than at the engine's, and none made straight is longer or worse |
 | `path-weave` | `PathSearch.*`, `PathWeight.h`, `Pathfinder.*`, `config*.h` | 1 game | 45 min | Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive |
@@ -72,6 +73,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `mex-queue` | `MexUpgrade*.*` | g++ | 5 s | Clearing the old extractor, with the engine's queue rules |
 | `mex-row` | `MexUpgrade*.*`, `TABugFix.cpp`, `tahook.cpp` | g++ | 5 s | Rows of extractors: which slot asks for what |
 | `mex-abi` | `TABugFix.cpp` | Windows |  | The prepared click inside a native caller |
+| `factory-exit-depth` | `FactoryExitDepth*.*` | MSVC | 5 s | Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore |
 <!-- tests.py map: end -->
 
 A result is `passed`, `FAILED` or `not run`. A test that is not run says why, and says nothing about your change.
