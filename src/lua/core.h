@@ -54,6 +54,8 @@ typedef struct LcGuard
 	const char *stack;                          /* the processor's stack where the outermost call began */
 	int over;                                   /* LC_OVER_...: the call is being ended, or the last one was */
 	int counted, slices;                        /* its instructions are; LC_SLICEs of them left */
+	int inner;                                  /* LC_SLICEs left to the calls made inside the outermost one,
+	                                               together; -1 before the first */
 	unsigned long began;                        /* the outermost call, by the system's milliseconds */
 	int slow;                                   /* it has run over LC_SLOW_MS by them */
 	int lines;                                  /* written in the outermost call */
@@ -68,11 +70,19 @@ LcGuard *LC LcGuardOf(lua_State *L);
 void LC LcEnter(LcGuard *g, const void *stack);
 void LC LcLeave(LcGuard *g);
 
-/* Before each call into Lua, and again when one made from inside it has returned: the count starts
-   anew, `instructions` of it, or none counted for 0. The clock does not: it runs from the outermost
-   call, whose `slow` it marks. Disarm when the outermost has returned. */
+/* Before each call into Lua: the count starts anew, `instructions` of it, or none counted for 0. The
+   clock does not: it runs from the outermost call, whose `slow` it marks. Disarm when the outermost
+   has returned.
+   A call made from inside another (the game's SET starts Activate from inside the script's call) may
+   run on one machine only, so it must not change the outer call's count: LcHold before it takes what
+   the outer one has left, to the instruction, and LcResume after it gives that back. The calls made
+   inside the outermost one share one count of `instructions` among them, so a loop that makes them
+   is ended too, on the machine that makes them. */
 void LC LcArm(lua_State *L, int instructions);
 void LC LcDisarm(lua_State *L);
+typedef struct LcHeld { int over, counted, slices, count, debt; } LcHeld;
+void LC LcHold(lua_State *L, LcHeld *held);
+void LC LcResume(lua_State *L, const LcHeld *held);
 
 /* print's line: the arguments as texts with a space between, left on the stack. An error past
    LC_MAX_LINES in one call, and for a tostring that gives no text. */

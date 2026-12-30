@@ -89,6 +89,7 @@ void LC LcEnter(LcGuard *g, const void *stack)
 		g->lines = 0;
 		g->over = 0;
 		g->slow = 0;
+		g->inner = -1;
 		g->began = GetTickCount();
 	}
 }
@@ -124,8 +125,37 @@ void LC LcArm(lua_State *L, int instructions)
 	LcGuard *const g = LcGuardOf(L);
 	g->over = 0;
 	g->counted = instructions > 0;
-	g->slices = instructions / LC_SLICE;
+	if (g->calls <= 1 || g->slices < 0) g->slices = instructions / LC_SLICE;
+	else if (g->counted && g->slices <= 0) g->over = LC_OVER_COUNT;    /* inside another: the shared count is spent */
 	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);
+}
+
+/* LuaJIT's countdown to the next call of the hook, and its debt (3rdparty/luajit/src/lj_dispatch.c). */
+LUA_API int lua_tadr_getcount(lua_State *L, int *debt);
+LUA_API void lua_tadr_setcount(lua_State *L, int count, int debt);
+
+void LC LcHold(lua_State *L, LcHeld *held)
+{
+	LcGuard *const g = LcGuardOf(L);
+	held->over = g->over;
+	held->counted = g->counted;
+	held->slices = g->slices;
+	held->count = lua_tadr_getcount(L, &held->debt);
+	if (g->calls == 1) g->slices = g->inner;    /* from the outermost: the call inside counts from the shared count */
+}
+
+void LC LcResume(lua_State *L, const LcHeld *held)
+{
+	LcGuard *const g = LcGuardOf(L);
+	if (g->calls == 1)
+	{   /* the outermost again, at the instruction it was at */
+		g->inner = g->slices;
+		g->slices = held->slices;
+	}                                           /* else one inside it, which goes on from the shared count */
+	g->over = held->over;
+	g->counted = held->counted;
+	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);
+	if (g->calls == 1 && !g->over) lua_tadr_setcount(L, held->count, held->debt);
 }
 
 void LC LcDisarm(lua_State *L) { lua_sethook(L, NULL, 0, 0); }

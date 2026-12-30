@@ -1711,7 +1711,7 @@ A script's mistake does not stop the game, and a script cannot hold it for long.
 |---|---|
 | The file does not compile, or fails while loading | Logged. The units run their COB script, or stand still when there is no `.cob`. |
 | An error in a callback or a thread | Logged with its line. That thread ends; the unit's other threads go on. |
-| A call that runs 1,000,000 Lua instructions without waiting | Ended as an error: "ran too long without waiting and was stopped". |
+| A call that runs 1,000,000 Lua instructions without waiting | Ended as an error: "ran too long without waiting and was stopped". A callback the game starts from inside it, such as `Activate` from `self:SetOn`, runs on the owner's machine only, so it does not change that count; the callbacks started inside one call have 1,000,000 among them. |
 | A call that takes over a second by the clock | Not ended: the clock is not the same on every machine. The log says so, once for each script. |
 | One text or one table over 8 MB (a text of 8 million bytes, a table of 524,288 values in a row or 262,144 keys) | An error: "not enough memory". |
 | The same error again | Counted, not logged again. `+units errors` shows each with its count. |
@@ -1739,7 +1739,7 @@ Every line goes to TADR's log as `[Units] NAME: text`, and the newest are shown 
 | Targets `ChooseTarget` is given | 64, the nearest |
 | Units on one unit that `UnitArrived` and `UnitLeft` tell of | 64 |
 | Aircraft `CanCallIn` is asked about in one second | 16, the nearest |
-| Lua memory of all unit scripts together | 128 MB. Past it: "not enough memory" |
+| Lua memory of all unit scripts together | 128 MB. Past it: "not enough memory". The memory counts what Lua has not yet let go, and some calls run on the owner's machine only, so near it one machine can refuse before another. A table's size near 8 MB depends on when Lua last grew it, which differs the same way |
 | A unit's table in a saved game | 256 KB, tables 48 deep. One over that is left out |
 | A message | a name of 31 bytes, 8 values, texts of 32 bytes, 200 bytes in all |
 | Units a list reaches | 32 |
@@ -1787,6 +1787,8 @@ What one instruction does counts too, by its size, so that no call can take long
 The count is the same on every machine, so a call ends at the same instruction on each, and in a recording played back. The clock is not, so it ends nothing.
 
 **`pairs` and `next` go through a table's keys in an order that can differ from one machine to another**: Lua orders a table's keys by a number it works out from each, from a seed this LuaJIT draws anew in each game for a text, and from where it lies in memory for a table or a function. A script whose copies must do the same things in the same order, a network game's copies of a unit, starts threads, turns pieces or sends from an `ipairs` loop, or from a list of the keys it sorts first, and not from `pairs`.
+
+**A table with `__mode` in its metatable, a weak table, loses its entries when Lua lets their values go**, which happens at different times on different machines. Such a table is fine as a cache; a script whose copies must agree does not read from it what to do.
 
 All unit scripts share one Lua state, but each file has its own globals: a global set in one file is not seen in another.
 

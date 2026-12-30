@@ -363,6 +363,28 @@ LUA_API int lua_gethookcount(lua_State *L)
   return (int)G(L)->hookcstart;
 }
 
+/* TADR: the count hook's countdown, to the next call of the hook, and the
+** debt (lj_dispatch_debt), read and set: for a host that runs a call inside
+** another, which may run on one machine only, and gives the outer one back
+** exactly the count it had left. Set only with the count hook armed, the
+** countdown from 1 to the hook's count.
+*/
+LUA_API int lua_tadr_getcount(lua_State *L, int *debt)
+{
+  global_State *g = G(L);
+  if (debt) *debt = (int)g->hookdebt;
+  return (int)g->hookcount;
+}
+
+LUA_API void lua_tadr_setcount(lua_State *L, int count, int debt)
+{
+  global_State *g = G(L);
+  if ((g->hookmask & LUA_MASKCOUNT) && count > 0 && count <= (int)g->hookcstart) {
+    g->hookcount = (int32_t)count;
+    g->hookdebt = debt > 0 ? (int32_t)debt : 0;
+  }
+}
+
 /* Call a hook. */
 static void callhook(lua_State *L, int event, BCLine line)
 {

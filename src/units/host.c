@@ -267,8 +267,7 @@ static int Panic(lua_State *L)
 	return 0;
 }
 
-/* A call may run BUDGET instructions (core.h). Before each call into Lua, and again when one made
-   from inside it has returned. */
+/* A call may run BUDGET instructions (core.h). Before each call into Lua. */
 static void Arm(lua_State *L) { LcArm(L, BUDGET); }
 
 /* Everything the game asks of the host runs as the body of one protected call, on the state that
@@ -280,15 +279,17 @@ static int Protected(lua_CFunction body, void *with, Kind *k)
 	const double start = Milliseconds();
 	const LcFpu *const outer = s_fpu;
 	LcFpu fpu;
+	LcHeld held;
 	int bad, slow;
 	LcFpuEnter(&fpu);
 	s_fpu = &fpu;
+	if (s_guard.calls) LcHold(L, &held);        /* made from inside a call: the outer one's count is kept */
 	LcEnter(&s_guard, &fpu);
 	bad = lua_cpcall(L, body, with);
 	LcLeave(&s_guard);
 	slow = !s_guard.calls && s_guard.slow;
 	if (!s_guard.calls) s_easing = 0;           /* a call that failed for memory may have left it set */
-	if (s_guard.calls) Arm(L);                  /* the call this one was made from goes on */
+	if (s_guard.calls) LcResume(L, &held);      /* the call this one was made from goes on, at its own count */
 	else LcDisarm(L);
 	if (bad)
 	{

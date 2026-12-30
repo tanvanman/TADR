@@ -173,6 +173,7 @@ static int UG Get(void *unit, int id, int a, int b, int c, int d)
 }
 
 /* The engine's SET starts Activate or Deactivate when the switch changes (0x48B090), from inside the script's own call. */
+static int s_noActivate;                    /* as on another machine than the owner's: SET starts nothing */
 static void UG Set(void *unit, int id, int value)
 {
 	Fake *f = (Fake *)unit;
@@ -180,7 +181,7 @@ static void UG Set(void *unit, int id, int value)
 	if (id == 1 && f->values[1] != value)
 	{
 		f->values[1] = value;
-		UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, 0);
+		if (!s_noActivate) UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, 0);
 		return;
 	}
 	f->values[id] = value;
@@ -625,6 +626,15 @@ static int Times(const char *text)
 	int n = 0;
 	for (; (at = strstr(at, text)) != NULL; at += strlen(text)) n++;
 	return n;
+}
+/* The first logged line that has `text`, from there to its end; empty with none. */
+static void LoggedLine(const char *text, char *out, size_t size)
+{
+	const char *at = strstr(s_log, text);
+	size_t n = 0;
+	if (at) while (at[n] && at[n] != '\n' && n + 1 < size) n++;
+	if (at) memcpy(out, at, n);
+	out[n] = 0;
 }
 static void Forget(void) { s_log[0] = 0; s_answerCount = 0; s_sentCount = 0; }
 
@@ -1182,7 +1192,7 @@ static void Stall(void)
 	Check(Answered(0xE2) == 0 && Error("stall", "not enough memory") == 1, "stall: one text over 8 MB is refused");
 	Call(a, "AimPrimary", 50 * DEGREE, 0, 0xE3, 0);
 	Ticks(1);
-	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:24: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
+	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:33: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
 	Check(UgHostKindRuns(kind), "stall: the script runs on after those");
 
 	for (i = 0; i < (int)(sizeof SLOW / sizeof SLOW[0]); i++)
@@ -1197,6 +1207,29 @@ static void Stall(void)
 			"stall: %s for ever is ended by the count (%u ms)", SLOW[i].what, (unsigned)began);
 	}
 	Check(UgHostKindRuns(kind) && !Logged("held the game"), "stall: the script runs on after them all, and the clock said nothing");
+
+	{   /* SET enters the host from inside the call (it queues Activate), on the owner's machine alone: the call ends at the
+	       same instruction without it. The queue fills, so the errors pass the 100 the host lists: the answer tells. */
+		char owner[64] = "", other[64] = "";
+		DWORD took[2];
+		for (i = 0; i < 2; i++)
+		{
+			s_noActivate = i;
+			Forget();
+			began = GetTickCount();
+			Call(a, "AimPrimary", 170 * DEGREE, 0, 0xD0 + i, 0);
+			Ticks(1);
+			took[i] = GetTickCount() - began;
+			Check(Answered(0xD0 + i) == 0 && took[i] < 3000,
+				"stall: a switch thrown for ever is ended by the count, %s (%u ms)", i ? "where SET starts nothing" : "where SET starts Activate each time", (unsigned)took[i]);
+			Forget();
+			Call(a, "AimPrimary", 10 * DEGREE, 0, 0xD2 + i, 0);
+			Ticks(1);
+			LoggedLine("stall flips", i ? other : owner, sizeof owner);
+		}
+		s_noActivate = 0;
+		Check(owner[0] && !strcmp(owner, other), "stall: and at the same turn of the loop either way (%s, %s)", owner, other);
+	}
 
 	Forget();
 	s_slowTurn = 1;

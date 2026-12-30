@@ -19,6 +19,7 @@
 #include "CobInterpreter.h"
 #include "LuaUnits.h"
 #include "ExtraWeapons.h"
+#include "HpiFile.h"
 
 extern PALETTEENTRY TAPalette[];
 bool TenPlayerReplay_IsFunnelPlayer(const PlayerStruct* player);     // its header takes min and max away
@@ -493,15 +494,14 @@ void LuaFacts::StretchOf(const PlayerStruct& player, int* first, int* last)
 	}
 }
 
-// The engine's categories: a sorted array of { name, mask } from *0x51E6B4 to *0x51E6B8, a mask
-// one bit a unit type by the type's row (docs/engine-map/units.md, the unit-category map). Read
-// only: the engine's own lookup 0x488C50 adds a name it does not find. The masks are as long as
+// The engine's categories (TAUnitCategories_Ptr), a mask one bit a unit type by the type's row
+// (docs/engine-map/units.md, the unit-category map). Read only: the engine's own lookup 0x488C50
+// adds a name it does not find. The masks are as long as
 // the engine made them: its `push` at 0x488CC2, 0x40 bytes unless LimitCrack has raised it.
 static const unsigned* CategoryMask(const char* name, unsigned* types)
 {
-	struct Entry { const char* name; const uint32_t* mask; };
-	const Entry* at = *reinterpret_cast<const Entry* const*>(0x51E6B4);
-	const Entry* end = *reinterpret_cast<const Entry* const*>(0x51E6B8);
+	const UnitCategoryEntry* at = TAUnitCategories_Ptr->first;
+	const UnitCategoryEntry* end = TAUnitCategories_Ptr->end;
 	const unsigned char* push = reinterpret_cast<const unsigned char*>(0x488CC2);
 	const unsigned bytes = push[0] == 0x68 ? *reinterpret_cast<const uint32_t*>(push + 1) : 0x40;
 	if (!at || end < at || (size_t)(end - at) > 4096)
@@ -509,10 +509,10 @@ static const unsigned* CategoryMask(const char* name, unsigned* types)
 	*types = bytes * 8;
 	while (at < end)                                // the halves, as 0x488C50 does
 	{
-		const Entry* half = at + (end - at) / 2;
-		const int off = half->name ? _stricmp(half->name, name) : 0;
+		const UnitCategoryEntry* half = at + (end - at) / 2;
+		const int off = half->Name ? _stricmp(half->Name, name) : 0;
 		if (!off)
-			return half->name ? reinterpret_cast<const unsigned*>(half->mask) : NULL;
+			return half->Name ? half->Mask : NULL;
 		if (off < 0)
 			at = half + 1;
 		else
@@ -639,7 +639,11 @@ void* LuaFacts::ReadArchived(const char* path, unsigned* size)
 }
 
 // The archives' own directories, as the engine holds them (docs/engine-map/process.md, the directory
-// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too.
+// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too. The
+// archive guard has checked them, in the file's own layout (HpiFile.h).
+static_assert(sizeof(HPIDirectoryEntry) == HpiFile::kEntry && sizeof(HPIDirectory) == HpiFile::kFolder
+	&& offsetof(HPIDirectoryBlock, Root) == HpiFile::kOffRoot && sizeof(HPIStoredFile) == HpiFile::kFile,
+	"the directory as the archive guard checks it");
 void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const char* path, int depth))
 {
 	const TAProgramStruct* program = *TAProgramStruct_PtrPtr;

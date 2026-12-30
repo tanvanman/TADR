@@ -107,7 +107,7 @@ namespace
 	using LuaFacts::OnMap;
 	using LuaFacts::PointOf;
 
-	// The engine's vtable of a COB object, as its runner calls it (CobInterpreter.cpp, EVERY EFFECT).
+	// The ids of COB's GET, by the cases of its jump table 0x480AC4 (docs/engine-map/cob.md, GET).
 	const int GET_PIECE_XZ = 7, GET_PIECE_Y = 8;        // 0x480811, 0x48083F
 
 	typedef void (__thiscall *DoneFn)(void* object, int32_t value);
@@ -940,7 +940,7 @@ namespace
 	}
 	// A patrol that begins and finds this mark on none of its unit's orders adds a point where the unit
 	// is (0x43A020), and then marks itself.
-	const unsigned kOwnPoints = 0x8000;
+	const unsigned kOwnPoints = orderstate::OWN_POINTS;
 	const char* OrderName(int action)
 	{
 		const COBHandle* handle = action > 0 ? HandleOf(action) : NULL;
@@ -1454,7 +1454,7 @@ namespace
 	{
 		UnitOrdersStruct* node = *link;
 		if (node != unit->UnitOrders)
-			node->Order_State |= 0x10000;
+			node->Order_State |= orderstate::NOT_HEAD;
 		*link = node->NextOrder;
 		reinterpret_cast<OrderEndFn>(VA_ORDER_END)(node);
 		free_SafeWay(node);
@@ -2111,7 +2111,7 @@ namespace
 	typedef void (__stdcall *OfUnitFn)(UnitStruct* unit);
 	const DWORD VA_MOVER_MAKE = 0x0043DC00u, VA_COURSE_END = 0x0043DD10u, VA_SET_LAYER = 0x0043D210u, VA_SLOTS_MAKE = 0x0049E070u,
 	            VA_SIGHT_AWAY = 0x00482090u, VA_SIGHT_NEW = 0x00482AC0u;
-	const unsigned kCloakWanted = UnitCloakOn_State, kAvailable = 0x800000, kOnOff = UNITINFOMASK_1::onoffable;
+	const unsigned kCloakWanted = UnitCloakOn_State, kAvailable = available, kOnOff = UNITINFOMASK_1::onoffable;
 
 	double Eased(const Unit* u, double from, double to)
 	{
@@ -2166,7 +2166,7 @@ namespace
 		bool attacks, went;
 		unsigned patrols;                       // kOwnPoints, where the order has it
 		int action, param[3], at[3], moves;     // moves: its row in kMoveOrders, -1 for none
-		short leash[4];
+		short leashX, leashZ, rememberX, rememberY;     // the engine copies an order's with the rest of it (0x43AA4B, 0x43AA5F)
 		uint16_t target;
 	};
 
@@ -2190,11 +2190,14 @@ namespace
 			k.param[0] = (int)node->BuildUnitID;
 			k.param[1] = node->BuildCount;
 			k.param[2] = node->OrderParam3;
-			memcpy(k.leash, &node->LeashOriginX, sizeof k.leash);
+			k.leashX = node->LeashOriginX;
+			k.leashZ = node->LeashOriginZ;
+			k.rememberX = node->RemeberX;
+			k.rememberY = node->RemeberY;
 			k.target = node->AttackTargat ? (uint16_t)node->AttackTargat->UnitInGameIndex : 0;
 			// The engine's own, for a unit with nothing to do: it gives the new type's. An order put first
 			// on such a unit has the mark too (0x43ACF2), with the engine's still behind it.
-			const bool own = (node->Order_State & 0x4000) != 0 && !node->NextOrder && !k.went;
+			const bool own = (node->Order_State & orderstate::DEFAULT_MISSION) != 0 && !node->NextOrder && !k.went;
 			unit->UnitOrders = node->NextOrder;
 			if (!own && !k.attacks && k.moves < 0)
 				k.node = node;
@@ -2243,7 +2246,10 @@ namespace
 				node = MakeOrder(ActionNow(unit, k, target, flew), target, k.at, k.param);
 				if (!node)
 					continue;
-				memcpy(&node->LeashOriginX, k.leash, sizeof k.leash);
+				node->LeashOriginX = k.leashX;
+				node->LeashOriginZ = k.leashZ;
+				node->RemeberX = k.rememberX;
+				node->RemeberY = k.rememberY;
 				node->Order_State |= k.patrols;
 			}
 			reinterpret_cast<OrderFirstFn>(VA_ORDER_FIRST)(unit, node);
@@ -2321,6 +2327,7 @@ namespace
 		unit->YGridPos = grid[1];
 		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & isairbase) << 21)
 			| ((def->UnitTypeMask_0 & 0x10000) << 15);     // bits 30 and 31, as the create has them from the type's bits 9 and 16
+			                                                // (0x485AE7..0x485B03, 0x485AAD..0x485AC5); what bit 16 means is not known
 		unit->ZBufferFlag = (unsigned char)((unit->ZBufferFlag & ~1u) | ((def->UnitTypeMask_0 & zbuffer) ? 1u : 0u));   // as the create (0x485ACB)
 		MakeSlots(u, unit, was);
 
@@ -2354,7 +2361,7 @@ namespace
 			reinterpret_cast<OfUnitFn>(VA_SIGHT_NEW)(unit);
 		GiveOrders(u, unit, kept, Flies(was));      // an aircraft on the ground has an aircraft's orders
 		LuaDrones::Reordered(unit);
-		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & 0x4000)))
+		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & orderstate::DEFAULT_MISSION)))
 			GoFirst(u, unit, PlaceIn(unit));        // an aircraft without an order has no goal, and the other machines would leave it on the ground
 		if (unit->UnitSelected & UnitSelected_State)
 			reinterpret_cast<RelabelFn>(VA_PAGES)(unit);

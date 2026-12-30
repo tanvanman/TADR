@@ -786,6 +786,7 @@ TAdynmemStruct * * TAmainStruct_PtrPtr= (TAdynmemStruct * *)0x0511DE8;
 TAProgramStruct * * TAProgramStruct_PtrPtr= (TAProgramStruct * *)0x051FBD0;
 EngineVector<void*> * * TAFeatureFiles_PtrPtr= (EngineVector<void*> * *)0x0511FB4;
 char * * TAMapNames_PtrPtr= (char * *)0x05122D4;
+EngineVector<UnitCategoryEntry> * TAUnitCategories_Ptr= (EngineVector<UnitCategoryEntry> *)0x051E6B0;
 
 DWORD Sfx_mallocBufSizeAddr= 0x00471C87;
 

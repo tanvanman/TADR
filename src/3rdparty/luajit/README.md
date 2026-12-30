@@ -37,6 +37,10 @@ With no count hook set, nothing differs.
   ends a call by its count ends it at the same instruction on every machine. A buffer's growth and
   a table's rehash are not charged for that reason: both are paid for by the instructions that
   filled them, except a table kept near full while keys come and go.
+- `lua_tadr_getcount` and `lua_tadr_setcount` (`src/lj_dispatch.c`) read and set the countdown to
+  the hook's next call, and the debt. Upstream's `lua_gethookcount` gives only the count the hook
+  was set with. A host that runs a call inside another, where the inner one may run on one machine
+  only, gives the outer one back exactly what it had left.
 
 `build.bat` (Windows, run by `src/DDraw/ddraw.vcxproj`) and `build-linux.sh` (msvc-wine) make
 `out/lua51.lib` and `out/luajit.h`, and do nothing when those are newer than the sources. Both

@@ -78,6 +78,14 @@ template <class T> struct EngineVector
 	T* cap;
 };
 
+// A unit category, an entry of the sorted map at 0x51E6B0 (docs/engine-map/units.md, the
+// unit-category map): 8 bytes, the stride of its lookup 0x488C50 (0x488C67..0x488C69).
+struct UnitCategoryEntry
+{
+	const char* Name;                    // 0x00: the text of a refcounted string (_stricmp at 0x488C7E)
+	unsigned* Mask;                      // 0x04: one bit a unit type by its row (0x488CB5)
+};
+
 struct Point3{
 	int x;
 	int y;
@@ -1070,10 +1078,16 @@ struct CobHeader {
 	unsigned char* ByteCodeStart;
 	unsigned *Sounds;				// 0x28: SoundCount 8-byte entries, each one's second word relocated (0x4B2512)
 };
+static_assert(offsetof(CobHeader, Version) == 0x00, "CobHeader::Version moved");
 static_assert(offsetof(CobHeader, MethodCount) == 0x04, "CobHeader::MethodCount moved");
+static_assert(offsetof(CobHeader, PieceCount) == 0x08, "CobHeader::PieceCount moved");
+static_assert(offsetof(CobHeader, BytecodeLength) == 0x0C, "CobHeader::BytecodeLength moved");
 static_assert(offsetof(CobHeader, StaticVariablesCount) == 0x10, "CobHeader::StaticVariablesCount moved");
 static_assert(offsetof(CobHeader, SoundCount) == 0x14, "CobHeader::SoundCount moved");
 static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::MethodEntryPoints moved");
+static_assert(offsetof(CobHeader, MethodNameOffsets) == 0x1C, "CobHeader::MethodNameOffsets moved");
+static_assert(offsetof(CobHeader, PieceNameOffsets) == 0x20, "CobHeader::PieceNameOffsets moved");
+static_assert(offsetof(CobHeader, ByteCodeStart) == 0x24, "CobHeader::ByteCodeStart moved");
 static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
 static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
 
@@ -1567,8 +1581,8 @@ struct UnitOrdersStruct {
   Position_Dword Pos;                // 0x22
   short LeashOriginX;                // 0x2E: Maneuver leash origin X (whole world units, set by 0x43B1F0 / 0x43B400)
   short LeashOriginZ;                // 0x30: Maneuver leash origin Z (whole world units, set by 0x43B1F0 / 0x43B400)
-  short RemeberX;                    // 0x32
-  short RemeberY;                    // 0x34
+  short RemeberX;                    // 0x32: the order maker 0x43A0C0 zeroes 0x2E..0x35 (0x43A108, 0x43A10F); 0x43A970
+  short RemeberY;                    // 0x34: copies them with the rest of an order (0x43AA4B, 0x43AA5F)
   unsigned int BuildUnitID;          // 0x36
   int BuildCount;                    // 0x3A
   int OrderParam3;                   // 0x3E
@@ -2334,6 +2348,7 @@ enum UNITINFOMASK_0
 	hidedamage		 = 0x4000,
 	floater          = 0x80000,   // Floater=1: a landed or standing unit is put at the sea's level less its waterline (0x48A938)
 	activatewhenbuilt = 0x40000,
+	available        = 0x800000,  // [INFERRED name] the create makes no unit of a type without it (0x485FA0..0x485FAA)
 	antiweapons      = 0x20000000
 };
 enum UNITINFOMASK_1
@@ -2365,6 +2380,17 @@ namespace ordertype
 		RECLAIM          = 0xC,
 		CAPTURE          = 0xD,
 		BUILD         = 0xE
+	};
+}
+
+// Bits of UnitOrdersStruct::Order_State.
+namespace orderstate
+{
+	enum ORDERSTATE
+	{
+		DEFAULT_MISSION  = 0x4000,    // the order the unit controller makes for a unit with none (0x43BA08)
+		OWN_POINTS       = 0x8000,    // a patrol has added the point where its unit began (0x43A020, 0x43A0A9..0x43A0B0)
+		NOT_HEAD         = 0x10000    // ended while not first: its end leaves the unit's weapon slots alone (0x43B068; tested at 0x43A2AB)
 	};
 }
 
@@ -2664,6 +2690,10 @@ static_assert(sizeof(HPIDirectoryEntry)                       == 9,      "HPIDir
 static_assert(offsetof(HPIDirectoryEntry, Child)              == 0x04,   "HPIDirectoryEntry.Child");
 static_assert(offsetof(HPIDirectoryEntry, Flag)               == 0x08,   "HPIDirectoryEntry.Flag");
 static_assert(sizeof(HPIDirectory)                            == 8,      "HPIDirectory size");
+static_assert(sizeof(UnitCategoryEntry)                       == 8,      "UnitCategoryEntry size (0x488C67)");
+static_assert(offsetof(UnitCategoryEntry, Mask)               == 0x04,   "UnitCategoryEntry.Mask (0x488CB5)");
+static_assert(offsetof(EngineVector<UnitCategoryEntry>, first) == 0x04,  "the category map's begin (0x51E6B4)");
+static_assert(offsetof(EngineVector<UnitCategoryEntry>, end)  == 0x08,   "the category map's end (0x51E6B8)");
 static_assert(offsetof(HPIDirectory, First)                   == 0x04,   "HPIDirectory.First");
 static_assert(offsetof(HPIDirectoryBlock, Root)               == 0x10,   "HPIDirectoryBlock.Root");
 static_assert(sizeof(OPENTAFILE)                              == 0x118,  "OPENTAFILE size");
@@ -2754,6 +2784,8 @@ static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitS
 static_assert(offsetof(UnitStruct, BuildWorkFlags)            == 0xBB,    "UnitStruct.BuildWorkFlags");
 static_assert(offsetof(UnitOrdersStruct, LeashOriginX)        == 0x2E,    "UnitOrdersStruct.LeashOriginX");
 static_assert(offsetof(UnitOrdersStruct, LeashOriginZ)        == 0x30,    "UnitOrdersStruct.LeashOriginZ");
+static_assert(offsetof(UnitOrdersStruct, RemeberX)            == 0x32,    "UnitOrdersStruct.RemeberX (0x43A10F)");
+static_assert(offsetof(UnitOrdersStruct, RemeberY)            == 0x34,    "UnitOrdersStruct.RemeberY (0x43A10F)");
 static_assert(offsetof(UnitOrdersStruct, BuildCount)          == 0x3A,    "UnitOrdersStruct.BuildCount");
 static_assert(offsetof(UnitOrdersStruct, OrderParam3)         == 0x3E,    "UnitOrdersStruct.OrderParam3");
 static_assert(sizeof(GUI1IDControl)                           == 0x15B,   "GUI1IDControl stride");
