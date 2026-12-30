@@ -1,6 +1,8 @@
 #include "TextField.h"
 #include "../DialogBase.h"
 
+#include <cstring>
+
 TextField::TextField(int x, int y, int width, int height, const std::string& text, const std::string &registryKey) :
 	Label(x, y, width, height, text),
 	m_maxLines((height - 5) / 10),
@@ -20,7 +22,7 @@ bool TextField::DoMessage(DialogBase* dialog, HWND winProchWnd, UINT msg, WPARAM
 				m_text.pop_back();
 			}
 		}
-		else if (m_currentLines <= m_maxLines)
+		else if (ch != 0 && m_currentLines <= m_maxLines)
 		{
 			m_text.push_back(ch);
 		}
@@ -43,11 +45,19 @@ void TextField::RegistryRead(HKEY hKey)
 {
 	if (!m_registryKey.empty())
 	{
-		char buffer[1024];
+		char buffer[1024] = {};
+		DWORD type = 0;
 		DWORD size = sizeof(buffer);
-		if (RegQueryValueEx(hKey, m_registryKey.c_str(), NULL, NULL, (unsigned char*)&buffer, &size) == ERROR_SUCCESS)
+		if (RegQueryValueEx(hKey, m_registryKey.c_str(), NULL, &type, reinterpret_cast<BYTE*>(buffer), &size) == ERROR_SUCCESS &&
+			(type == REG_SZ || type == REG_EXPAND_SZ))
 		{
-			m_text = buffer;
+			if (size > sizeof(buffer))
+			{
+				size = sizeof(buffer);
+			}
+			const char* nul = static_cast<const char*>(std::memchr(buffer, '\0', size));
+			const size_t len = nul ? static_cast<size_t>(nul - buffer) : static_cast<size_t>(size);
+			m_text.assign(buffer, len);
 		}
 	}
 }
@@ -56,6 +66,8 @@ void TextField::RegistryWrite(HKEY hKey)
 {
 	if (!m_registryKey.empty())
 	{
-		RegSetValueEx(hKey, m_registryKey.c_str(), NULL, REG_SZ, (unsigned char*)m_text.c_str(), m_text.size());
+		RegSetValueEx(hKey, m_registryKey.c_str(), NULL, REG_SZ,
+			reinterpret_cast<const BYTE*>(m_text.c_str()),
+			static_cast<DWORD>(m_text.size() + 1));
 	}
 }
