@@ -17,11 +17,11 @@
 
 // defined in UnitMinimap.cpp — bakes indestructible-feature markers
 // into the megamap terrain image before the fog pass.
-void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height);
+void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height, int tntFeatureDefCount);
 
 #if USEMEGAMAP
 
-MappedMap::MappedMap (int Width, int Height)
+MappedMap::MappedMap (int Width, int Height, int tntFeatureDefCount)
 {
 	Width_m= Width;
 	Height_m= Height;
@@ -29,6 +29,7 @@ MappedMap::MappedMap (int Width, int Height)
 	m_baseBits= static_cast<LPBYTE>(malloc ( Width_m* Height_m+ 1));
 	m_basePixelSrc= NULL;
 	m_baseFeatureMap= NULL;
+	m_tntFeatureDefCount = tntFeatureDefCount;
 	m_lastDrawGameTime = -1;
 
 	// Sentinel keys so the first NowDrawMapped call always rebuilds the LUT.
@@ -126,7 +127,7 @@ BadEnd:
 #if MEGAMAP_FEATURES
 		// Bake feature markers into the terrain BEFORE the fog pass, so the
 		// LOS/gray pass fogs them for free and they layer under unit blips.
-		DrawFeaturesIntoMappedBits(m_baseBits, Width_m, Height_m);
+		DrawFeaturesIntoMappedBits(m_baseBits, Width_m, Height_m, m_tntFeatureDefCount);
 #endif
 
 		m_basePixelSrc = PixelBits;

@@ -819,6 +819,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="LimitCrack.h" />
     <ClInclude Include="mapParse.h" />
     <ClInclude Include="mappedmap.h" />
+    <ClInclude Include="MegamapFeatureFilter.h" />
     <ClInclude Include="maprect.h" />
     <ClInclude Include="MenuResolution.h" />
     <ClInclude Include="minimaphandler.h" />

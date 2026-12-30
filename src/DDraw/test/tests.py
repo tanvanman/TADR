@@ -210,6 +210,8 @@ TESTS = [
          'list_file_test.cpp', 'ListFile.h ListGuard.*', cpp),
     Test('palette-file', 'g++', 5, 'Palettes and colour tables: never more copied than the file has',
          'palette_file_test.cpp', 'PaletteFile.h PaletteGuard.*', cpp),
+    Test('megamap-features', 'g++', 5, 'Which map features are baked onto the megamap, excluding battle smudges',
+         'megamap_feature_filter_test.cpp', 'MegamapFeatureFilter.h UnitMinimap.cpp MappedMAP.cpp mappedmap.h fullscreenminimap.cpp', cpp),
     Test('drawn-move', 'g++', 50, 'Drawn move formations: the geometry and the input, against a fake engine',
          'run_drawn_move_tests.py drawn_move_geometry_test.cpp drawn_move_input_test.py drawn_move_input_cases.h '
          'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',
