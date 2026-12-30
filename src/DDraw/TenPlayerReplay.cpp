@@ -200,6 +200,48 @@ static int __stdcall ReplayStatsPlayerProc(PInlineX86StackBuffer stack)
 	return X86STRACKBUFFERCHANGE;
 }
 
+#if COMMANDER_INITIAL_SYNC_ENABLE
+// ===========================================================================
+// The viewer's slot turns remote
+// ---------------------------------------------------------------------------
+// A unit's mover gets its path class once, from its owner's controller, as the unit is made (0x43DC00):
+// a remote player's class (0x4FD488) reads the unit's part of a 0x2C message, a local one's (0x4FD458)
+// reads nothing (0x44EFD0, `ret 4`). The viewer's Commander is made while the slot is still local. With
+// its mover kept, every 0x2C list that names it is read on from the wrong bit: units nobody built, and
+// a crash at 0x44E66A once an aircraft among them reaches a goal with no target.
+// So the movers are made again. The destroy and the free are the unit teardown's own (0x486DA9..0x486DBF),
+// and a unit's orders look their goal up in its present mover (0x43A264), so none points at the old one.
+// Under CommanderInitialSync's switch, which brought the fault out: with it off, the 0x09 messages recorded after
+// the turn make the Commander again as a remote unit, with a remote mover (measured on the recording that crashed).
+typedef void (__fastcall* FreeMoveClassFn)(UnitMoverStruct* mover);	// __thiscall, no stack arguments
+typedef void (__stdcall* AllocateMovementClassFn)(UnitStruct* unit);
+static const FreeMoveClassFn         FreeMoveClass         = (FreeMoveClassFn)0x43DD10;
+static const AllocateMovementClassFn AllocateMovementClass = (AllocateMovementClassFn)0x485E50;
+
+static void MakeSlotRemote(PlayerStruct* player)
+{
+	if (player->My_PlayerType == Player_RemoteHuman) return;
+	player->My_PlayerType = Player_RemoteHuman;
+
+	unsigned rebuilt = 0;
+	if (player->Units && player->UnitsAry_End)
+	{
+		for (UnitStruct* unit = player->Units; unit <= player->UnitsAry_End; ++unit)
+		{
+			if (!unit->UnitID || !unit->Mover) continue;
+			const auto turn = unit->Turn;	// 0x485E50 also sets the heading to the type's default
+			FreeMoveClass(unit->Mover);
+			free_SafeWay(unit->Mover);
+			unit->Mover = NULL;
+			AllocateMovementClass(unit);
+			unit->Turn = turn;
+			++rebuilt;
+		}
+	}
+	IDDrawSurface::OutptFmtTxt("[TenPlayerReplay] slot %d is remote now: %u mover(s) made again", (int)player->PlayerAryIndex, rebuilt);
+}
+#endif // COMMANDER_INITIAL_SYNC_ENABLE
+
 // ===========================================================================
 // HAPINET_receivepacket detour (0x4c9840)
 // ---------------------------------------------------------------------------
@@ -258,7 +300,11 @@ int __stdcall HapiReceive_Detour(HAPINETStruct* hapi, void* outBuf, int* bufSize
 			if (LOCAL_HUMAN_PLAYER)
 			{
 				taPtr->hapinet.fromDpid = LOCAL_HUMAN_PLAYER->DirectPlayID;
+#if COMMANDER_INITIAL_SYNC_ENABLE
+				MakeSlotRemote(LOCAL_HUMAN_PLAYER);
+#else
 				LOCAL_HUMAN_PLAYER->My_PlayerType = Player_RemoteHuman;
+#endif
 				unsigned char startingTeam = 5;
 				if (ReplayFunnelStartingTeam(buffer, actualSize, startingTeam))
 				{
