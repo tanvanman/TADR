@@ -1212,7 +1212,7 @@ Two things differ from plain Lua:
 
 ## For TADR's developers
 
-The guards on what a script may do (memory, time, depth, lines, the libraries it gets) are not the widgets' own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [units' scripts](lua-unit-scripts.md) run on too, so that a guard added for one is there for the other. It is in the build when either `LUA_ENABLE` or `LUA_ENABLE` is 1.
+The guards on what a script may do (memory, time, depth, lines, the libraries it gets) are not the widgets' own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [units' scripts](lua-unit-scripts.md) run on too, so that a guard added for one is there for the other. It is in the build when `LUA_ENABLE` is 1.
 
 `src/widgets` runs the widgets and knows nothing of the game. Everything it learns comes through the functions of `WgGame` in [host.h](../src/widgets/host.h), which [HudWidgets.cpp](../src/DDraw/HudWidgets.cpp) fills in.
 
