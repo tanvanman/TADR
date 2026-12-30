@@ -2223,7 +2223,7 @@ static void Drones(void)
 	Check(!UgHostMenuValue(a->script, 0, &v) && !UgHostMenuValue(NULL, 0, &v), "drones: a menu starts empty");
 	Forget();
 	Call(a, "StopMoving", 0, 0, 0, 1);
-	Check(Logged("set true true true") && Logged("again true true") && Logged("long false") && Logged("text false") && Logged("sort false") && Logged("read 12 nil busy false"), "drones: SetMenu, what it takes, and self.menu");
+	Check(Logged("set true true true") && Logged("again true true") && Logged("long false") && Logged("text false") && Logged("sort false") && Logged("nan false") && Logged("read 12 nil busy false"), "drones: SetMenu, what it takes, and self.menu");
 	Check(UgHostMenuValue(a->script, 0, &v) && !strcmp(v.name, "aa") && v.is == LC_VALUE_NUMBER && v.number == 12, "drones: a value set again keeps its place");
 	Check(UgHostMenuValue(a->script, 1, &v) && !strcmp(v.name, "state") && v.is == LC_VALUE_TEXT && !strcmp(v.text, "busy") && !UgHostMenuValue(a->script, 2, &v), "drones: nil takes one away");
 	Call(a, "MoveRate1", 0, 0, 0, 1);

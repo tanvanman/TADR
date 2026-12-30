@@ -1395,6 +1395,7 @@ static int U_SetMenu(lua_State *L)
 	size_t n, length = 0;
 	const char *name = luaL_checklstring(L, 2, &n), *text = NULL;
 	const int type = lua_type(L, 3);
+	const double number = type == LUA_TNUMBER ? Number(L, 3) : 0;      /* refuses one that is no number before anything changes */
 	UgMenuValue *v;
 	int i;
 	luaL_argcheck(L, n >= 1 && n < UG_MENU_TEXT && !memchr(name, 0, n), 2, "a name of 1 to 31 bytes is expected");
@@ -1422,7 +1423,7 @@ static int U_SetMenu(lua_State *L)
 	memset(v, 0, sizeof *v);
 	Copy(v->name, sizeof v->name, name);
 	v->is = type == LUA_TBOOLEAN ? (lua_toboolean(L, 3) ? LC_VALUE_TRUE : LC_VALUE_FALSE) : type == LUA_TNUMBER ? LC_VALUE_NUMBER : LC_VALUE_TEXT;
-	if (type == LUA_TNUMBER) v->number = Number(L, 3);
+	v->number = number;
 	if (text) Copy(v->text, sizeof v->text, text);
 	lua_pushboolean(L, 1);
 	return 1;

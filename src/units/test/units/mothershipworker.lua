@@ -57,6 +57,7 @@ function script:StopMoving()
 	print("long", pcall(self.SetMenu, self, ("x"):rep(32), 1))
 	print("text", pcall(self.SetMenu, self, "t", ("x"):rep(33)))
 	print("sort", pcall(self.SetMenu, self, "t", {}))
+	print("nan", pcall(self.SetMenu, self, "aa", 0 / 0), self.menu.aa)
 	print("read", self.menu.aa, self.menu.rebuild, self.menu.state, pcall(function() self.menu.aa = 5 end))
 end
 
