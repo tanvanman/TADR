@@ -364,6 +364,7 @@ death, mode 0 — runs every step but the statistics, `Killed`, the explosion an
 | `0x486D93..0x486D9B` | `mov eax,[esi+0x9E]`; `cmp eax,ebx` at `0x486D99`; `je` | a NULL model skips the free |
 | **`0x486D9E`** | `call 0x45AAA0` | **`FreeObjectState(unit+0x9E)` — the model object is freed here** |
 | **`0x486DA3`** | `mov [esi+0x9E],ebx` (0) | **the pointer is nulled — the instruction after the free returns** |
+| `0x486DA9..0x486DAD` | `mov edi,[esi]`; `cmp edi,ebx`; `je 0x486DC1` | the mover `[unit+0]` loaded; a NULL one skips its destroy and free (TADR's `TenPlayerReplay.cpp` and `Pathfinder.cpp` cite the teardown from here) [DISASSEMBLED 2026-12-30] |
 | `0x486DB1` / `0x486DB7` | `call 0x43DD10`; `call 0x4B4F20` | `FreeMoveClass` + free of `[unit+0]`, nulled at `0x486DBF` |
 | `0x486DC7` | `mov word [esi+0xA6],0` | the unit's type (the UNITINFO index, the model it draws) cleared: 0 is what first-free's test at `0x486036` takes as a free slot. B4 stamps the free just before it, at `0x486DC1` |
 | **`0x486DCE`** | `and ebp,0xEFFFFFFF` → `[esi+0x110]` | **the alive bit `0x10000000` cleared — after the free** |

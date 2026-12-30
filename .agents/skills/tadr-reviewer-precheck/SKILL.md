@@ -1,6 +1,6 @@
 ---
 name: tadr-reviewer-precheck
-description: The final pass on a TADR pull request before it is opened or pushed -- a fresh, read-only reviewer applies the rules tanvanman/TADR's automated reviewer enforces, reconstructed from its own past reviews, to the branch's diff, and predicts what it would block on or nit. Use before opening or pushing a TADR pull request, or when asked what the TADR reviewer would say about a change.
+description: The final pass on a TADR pull request before it is opened or pushed -- two fresh, read-only reviewers apply the rules tanvanman/TADR's automated reviewer enforces, reconstructed from its own past reviews, to the branch's diff, and predicts what it would block on or nit. Use before opening or pushing a TADR pull request, or when asked what the TADR reviewer would say about a change.
 ---
 
 # The TADR reviewer's rules, run before it does
@@ -33,17 +33,35 @@ its fixes. A finding it raises is cheaper here than in a round trip with the mai
    - *declined* by the pull request's author. Tell them each open nit; it is theirs to decline, not
      yours to drop;
    - *open*.
-4. **Dispatch the reviewer.** A fresh subagent, read-only, never the session that wrote the change: the
-   author is the worst judge of its own diff. Its prompt is `references/brief.md` with the blanks
-   filled, the list from step 3 among them. Done when its report covers every section of the checklist
-   (*The rules, in order of what the reviewer does now*) as passed, a finding, or not applicable, and
-   ends with the verdict paragraph the reviewer would write.
-5. **Verify, then fix.** Check each finding against the code and the disassembly before acting on it.
+
+   A pass's own findings go on the list too, and so does every one a reviewer of this skill let through
+   on a condition it did not check ("acceptable if the object has no type"): that one is *open* until
+   the condition is checked, and stays on the list for the next round, which is told to check it.
+4. **List the raw offsets.** `scripts/offsets.py --out <file>`, run in the worktree (`python3` on Linux,
+   `py` on Windows from a Visual Studio developer prompt): each read or write at a constant offset the
+   range adds in a form the script knows, moved lines included, with the `tamem.h` members at that
+   offset from the compiler's own layouts, and the structures the range declares outside `tamem.h`. It
+   finds them by pattern: the structures reviewer reads the range for the rest. Done when it ran and its
+   header names the compiler's layouts, or says it fell back to the static_asserts, which the hand-over
+   then says. It stops with an error, and lists nothing, when git cannot give the range.
+5. **Dispatch the reviewers.** Two fresh subagents, read-only, never the session that wrote the change:
+   the author is the worst judge of its own diff.
+   - The reviewer: `references/brief.md` with the blanks filled, the list from step 3 among them.
+   - The structures reviewer, for the checklist's section 2 alone: `references/brief-offsets.md`, with
+     step 4's list and step 3's raw-offset lines. It is apart because a reviewer with every patch site
+     to check lets that rule through.
+
+   Fill the briefs in; add to them what this change needs, but do not write a brief of your own in
+   their place: their rules are what the reviewer was found to let through. Done when the reviewer's
+   report covers every section of the checklist (*The rules, in order of what the reviewer does now*)
+   as passed, a finding, or not applicable, and ends with the verdict paragraph the reviewer would
+   write, and the structures reviewer's gives every entry of the list a verdict.
+6. **Verify, then fix.** Check each finding against the code and the disassembly before acting on it.
    Fix the real ones; rebuild every configuration the change touches; run the pass again if a fix changed
    engine code. A finding you judge wrong gets its answer in the pull request's description, where the
    reviewer will look for it. Work the open lines of step 3's list the same way, and give each its new
    state.
-6. **Hand over** the predicted verdict, the list from step 3, the findings fixed, the findings left and
+7. **Hand over** the predicted verdict, the list from step 3, the findings fixed, the findings left and
    why, and the lines the description needs. Say that the nits are fixed only when no line of that list
    is open. The reviewer blocks when the description and the code disagree, so the description is part of
    the pass's output.

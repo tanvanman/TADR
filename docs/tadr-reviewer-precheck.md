@@ -29,13 +29,26 @@ Then ask in plain words:
    (below).
 3. **Lists what the reviewer already asked for**, on a pull request that is already open: every blocker
    and nit of every earlier round, each fixed, answered or declined by you. The reviewer repeats a nit
-   nobody answered, and a later round can leave one out and raise it again after.
-4. **Dispatches a reviewer**: a fresh, read-only agent, never the one that wrote the change. It checks
-   every address and byte the change relies on against the disassembly of each mod's `TotalA.exe`,
-   then applies the checklist section by section.
-5. **Verifies each finding** against the code before it is fixed. A finding judged wrong is answered
+   nobody answered, and a later round can leave one out and raise it again after. A finding an earlier
+   pass let through on a condition it did not check stays on the list until it is checked.
+4. **Lists the raw offsets** the branch adds, with `scripts/offsets.py`: each read or write at a
+   constant offset from a pointer in a form the script knows, moved lines included, with the `tamem.h`
+   members at that offset, and each structure the branch declares beside `tamem.h`. It works by
+   pattern, so the second reviewer reads the branch for what it misses. The layouts are the compiler's own (MSVC's `/d1reportAllClassLayout`, through msvc-wine on
+   Linux, a Visual Studio developer prompt on Windows), so a field no `static_assert` covers is found
+   too; without a compiler it falls back to the asserts, and says so.
+5. **Dispatches two reviewers**: fresh, read-only agents, never the one that wrote the change. The
+   first checks every address and byte the change relies on against the disassembly of each mod's
+   `TotalA.exe`, then applies the checklist section by section. The second checks section 2 alone, raw
+   offsets where `tamem.h` has the type, entry by entry from step 4's list: each is a field, a generic
+   member to split, a structure with no type (with the search of `tamem.h` that shows it), or not a
+   structure. That rule has a reviewer of its own because the first one, with every patch site to
+   check, let it through: on #122 it passed a moved line as already merged, and on #124 it waived
+   `draw + 0x10` as "acceptable if the draw object has no type", where `tamem.h` has
+   `ModelDrawContext::scratch`.
+6. **Verifies each finding** against the code before it is fixed. A finding judged wrong is answered
    in the pull request's description, where the reviewer looks.
-6. **Hands over** the predicted verdict, in the reviewer's own form ("Approving ..." or "Requesting
+7. **Hands over** the predicted verdict, in the reviewer's own form ("Approving ..." or "Requesting
    changes ..."), the earlier rounds' list, the findings fixed and left, and the lines the description
    needs: the reviewer blocks when the description and the code disagree.
 
@@ -45,7 +58,7 @@ Then ask in plain words:
 fired, whether it has ever blocked (BLOCKER) or only been noted (nit), whether `CONTRIBUTING.md`
 states it, and how recently the reviewer applied it, so the agent weighs what the reviewer does now
 over what it did a month ago. Its header names the reviews it was built from. `references/brief.md`
-is the reviewer agent's prompt.
+is the reviewer agent's prompt, and `references/brief-offsets.md` the structures reviewer's.
 
 ## Keeping the rules current
 
