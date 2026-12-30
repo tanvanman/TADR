@@ -21,6 +21,8 @@ namespace TDrawVulkan
         const uint8_t* waterTable;
         const uint8_t* atlas;
         bool constructing;
+        bool attached = false;
+        float depthBias = 0.0f;
         uint64_t meshSerial = 0;
     };
 

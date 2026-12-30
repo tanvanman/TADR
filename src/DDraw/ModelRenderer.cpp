@@ -33,6 +33,9 @@
 #if TRANSPORT_ANIMATIONS_ENABLE
 #include "TransportAnimations.h"
 #endif
+#if FACTORY_EXIT_DEPTH_ENABLE
+#include "FactoryExitDepth.h"
+#endif
 #else
 #include "../../tools/model-test-host.h"
 // Keep the production observer in the standalone tests without the DLL/UI host.
@@ -488,6 +491,9 @@ namespace
         if(!Read(root,EngineOff::MainGameOptionMask,render) || render!=packet->renderFlags ||
             !Read(object,EngineOff::ObjectOwner,owner) || owner!=model.owner || !Read(owner,EngineOff::UnitInGameIndex,id) || id!=model.id ||
             !Read(object,EngineOff::ObjectModelTurn,body) || body!=model.body)return nullptr;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        if(FactoryExitDepth::HasTemporaryExitChildren(reinterpret_cast<const UnitStruct*>(owner)))return nullptr;
+#endif
         ++postSimModelUses;
         return &model.unit;
     }
@@ -648,15 +654,19 @@ namespace
         return !Read(main,EngineOff::MainCameraToUnit,cameraUnit) || !Read(main,EngineOff::MainCameraToProj,cameraProjectile) || !Read(main,EngineOff::MainCameraHold,hold) ||
             cameraUnit!=nullptr || cameraProjectile!=nullptr || hold!=0;
     }
-    void AttachMotion(HardwareFrameBridge::Unit& unit,const std::shared_ptr<const VisualMotion::Track>& motion)
+    void AttachMotion(HardwareFrameBridge::Unit& unit,const std::shared_ptr<const VisualMotion::Track>& motion,bool preserveExisting=false)
     {
-        if(unit.skinned.use_count()==1)const_cast<GpuModels::Instance&>(*unit.skinned).motion=motion;
-        else{auto instance=std::make_shared<GpuModels::Instance>(*unit.skinned);instance->motion=motion;unit.skinned=instance;}
-        for(auto& child:unit.attached){auto copy=std::make_shared<HardwareFrameBridge::Unit>(*child.unit);AttachMotion(*copy,motion);child.unit=copy;}
+        if(!preserveExisting || !unit.skinned->motion)
+        {
+            if(unit.skinned.use_count()==1)const_cast<GpuModels::Instance&>(*unit.skinned).motion=motion;
+            else{auto instance=std::make_shared<GpuModels::Instance>(*unit.skinned);instance->motion=motion;unit.skinned=instance;}
+        }
+        for(auto& child:unit.attached){auto copy=std::make_shared<HardwareFrameBridge::Unit>(*child.unit);AttachMotion(*copy,motion,true);child.unit=copy;}
     }
 #ifndef TADR_MODEL_TEST
     struct LiveSubjectState
     {
+        const UnitStruct* owner=nullptr;
         std::array<int,3> position={};
         DWORD flags=0,unitFlags=0;
         WORD render=0,air=0,displayFlags=0;
@@ -674,6 +684,7 @@ namespace
             out.blend=mainStruct->mapDebugMode;
             const UnitStruct* owner=obj->ThisUnit;
             if(!owner)return false;
+            out.owner=owner;
             const UnitDefStruct* definition=owner->UnitType;
             if(!definition)return false;
             out.flags=definition->UnitTypeMask_0;
@@ -689,6 +700,48 @@ namespace
         }
         __except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
+#if FACTORY_EXIT_DEPTH_ENABLE
+    struct LiveExitChild
+    {
+        uintptr_t identityToken=0;
+        std::array<int,3> position={};
+        int ground=0;
+        bool hasShadow=false;
+        bool aircraft=false;
+    };
+    size_t ReadLiveExitChildren(const UnitStruct* factory,LiveExitChild* out,size_t maxCount)
+    {
+        if(!factory || !FactoryExitDepth::HasTemporaryExitChildren(factory))return 0;
+        size_t count=0;
+        __try
+        {
+            const UnitStruct* cargo=factory->FirstTransportedUnit_p;
+            size_t hops=0;
+            while(cargo && hops<64 && count<maxCount)
+            {
+                ++hops;
+                if(FactoryExitDepth::IsAttachedExitChild(cargo) && cargo->Object3do && cargo->UnitType)
+                {
+                    LiveExitChild& item=out[count++];
+                    item.identityToken=reinterpret_cast<uintptr_t>(SubjectIdentity(cargo->Object3do));
+                    memcpy(item.position.data(),&cargo->XPos__,sizeof(item.position));
+                    item.aircraft=(cargo->UnitType->UnitTypeMask_0&0x800)!=0;
+                    int shadowDeltaY=0;
+                    item.hasShadow=FactoryExitDepth::ShouldCastHardwareExitShadow(cargo,factory,shadowDeltaY);
+                    if(item.hasShadow)
+                    {
+                        using Ground=int(__stdcall*)(const void*);
+                        item.ground=reinterpret_cast<Ground>(0x485070)(item.position.data());
+                    }
+                    else item.ground=0;
+                }
+                cargo=cargo->pNextUnitInSortBucket;
+            }
+        }
+        __except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+        return count;
+    }
+#endif
 #endif
     bool PrepareSubject(Deferred draw,const BYTE* main,bool early,const HardwareFrameBridge::Unit* snapshot=nullptr)
     {
@@ -777,16 +830,62 @@ namespace
         if(early && shadowPath==NativeShadowPolicy::Engine)return false;
         const bool hasNativeShadow=(shadowPath==NativeShadowPolicy::BodyAndShadow || shadowPath==NativeShadowPolicy::BodyAndSilhouette);
         std::shared_ptr<const VisualMotion::Track> motion;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        struct ExitOutlineEntry {std::array<int,3> position;uint64_t identity;std::shared_ptr<const VisualMotion::Track> motion;};
+        std::vector<ExitOutlineEntry> exitOutlines;
+#endif
         if(ModelOptions::Smooth())
         {
             // Follow-camera root +142F3 is compared only, never dereferenced.
             // Stock terrain/camera already use current positions; delaying unit
             // travel again makes tracked bodies slide against the current view.
-            auto track=worldMotion.Capture(unit.skinned->current,position,{{record.camera[0],record.camera[1],record.camera[2]}},hasNativeShadow,ground,aircraft,following);
-            if(!track.Empty())
+            const std::array<int32_t,3> cam={{record.camera[0],record.camera[1],record.camera[2]}};
+            auto track=worldMotion.Capture(unit.skinned->current,position,cam,hasNativeShadow,ground,aircraft,following);
+            int px=track.Empty()?0:track.PadX(),py=track.Empty()?0:track.PadY();
+            bool hasExitMotion=false;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+            LiveExitChild exitInfos[16]={};
+            const size_t exitCount=ReadLiveExitChildren(liveState.owner,exitInfos,16);
+            if(exitCount>0 && !unit.attached.empty())
             {
-                int px=track.PadX(),py=track.PadY();if(unit.width+2*px>2048 || unit.height+2*py>2048)return false;
-                motion=std::make_shared<const VisualMotion::Track>(track);AttachMotion(unit,motion);
+                for(size_t ei=0;ei<exitCount;++ei)
+                {
+                    const auto& info=exitInfos[ei];
+                    const HardwareFrameBridge::Unit* bodyMatch=nullptr;
+                    for(const auto& child:unit.attached)
+                    {
+                        if(child.unit && child.unit->skinned && child.unit->identityToken==info.identityToken)
+                        {bodyMatch=child.unit.get();break;}
+                    }
+                    if(!bodyMatch)continue;
+                    const uint64_t childSampleId=bodyMatch->skinned->current.identity;
+                    auto childTrack=worldMotion.Capture(bodyMatch->skinned->current,info.position,cam,info.hasShadow,info.ground,info.aircraft,following);
+                    auto childMotion=std::make_shared<const VisualMotion::Track>(childTrack);
+                    if(!childTrack.Empty())
+                    {
+                        px=(std::max)(px,childTrack.PadX());
+                        py=(std::max)(py,childTrack.PadY());
+                    }
+                    for(auto& child:unit.attached)
+                    {
+                        if(!child.unit || !child.unit->skinned)continue;
+                        if(child.unit->skinned->current.identity!=childSampleId)continue;
+                        auto copy=std::make_shared<HardwareFrameBridge::Unit>(*child.unit);
+                        auto inst=std::make_shared<GpuModels::Instance>(*copy->skinned);
+                        inst->motion=childMotion;
+                        copy->skinned=inst;
+                        child.unit=copy;
+                    }
+                    exitOutlines.push_back({info.position,childSampleId,childMotion});
+                    hasExitMotion=true;
+                }
+            }
+#endif
+            if(!track.Empty() || hasExitMotion)
+            {
+                if(unit.width+2*px>2048 || unit.height+2*py>2048)return false;
+                motion=std::make_shared<const VisualMotion::Track>(track);
+                AttachMotion(unit,motion,false);
                 unit.width+=2*px;unit.height+=2*py;unit.hotX+=px;unit.hotY+=py;
             }
         }
@@ -832,6 +931,16 @@ namespace
                 if(found==outlineMotion.end())outlineMotion.emplace(relative,std::make_pair(sampleIdentity,motion));
                 else if(found->second.first==sampleIdentity)found->second.second=motion;else found->second.second.reset();
             }
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+            for(const auto& eo:exitOutlines)
+            {
+                if(outlineMotion.size()>=4096)break;
+                std::array<int32_t,3> relative={{static_cast<int32_t>(static_cast<uint32_t>(eo.position[0])-record.camera[0]),eo.position[1],static_cast<int32_t>(static_cast<uint32_t>(eo.position[2])-record.camera[2])}};
+                auto found=outlineMotion.find(relative);
+                if(found==outlineMotion.end())outlineMotion.emplace(relative,std::make_pair(eo.identity,eo.motion));
+                else if(found->second.first==eo.identity)found->second.second=eo.motion;else found->second.second.reset();
+            }
+#endif
             if((shadowPath==NativeShadowPolicy::BodyAndShadow || shadowPath==NativeShadowPolicy::BodyAndSilhouette) &&
                 !HardwareFrameBridge::CaptureEffect(std::move(shadow),captured.target.lpSurface,captured.target.lPitch,captured.target.ScreenRect,x+5,y+shadowDy,true))
             {HardwareFrameBridge::RejectCandidate("native-shadow-admission");return false;}

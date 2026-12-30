@@ -187,6 +187,7 @@ CTAHook::CTAHook(BOOL VidMem)
 	if(strcmp(Text,"Total Annihilation Class")==0)
 		TAhWnd = TopWindow;
 
+	ShareText[0] = '\0';
 	QueuePos = 0;
 	Delay = 5;
 	MexSnapRadius = CTAHook::GetDefaultMexSnapRadius();
@@ -1032,7 +1033,12 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 void CTAHook::Set(int KeyCodei, const char *ChatMacroi, bool OptimizeRowsi, bool FullRingsi, int iDelay, int iMexSnapRadius, int iWreckSnapRadius, int iClickSnapOverrideKey)
 {
 	VirtualKeyCode = KeyCodei;
-	lstrcpyA(ShareText, ChatMacroi);
+	if (ChatMacroi) {
+		lstrcpynA(ShareText, ChatMacroi, sizeof(ShareText));
+	}
+	else {
+		ShareText[0] = '\0';
+	}
 	OptimizeRows = OptimizeRowsi;
 	FullRingsEnabled = FullRingsi;
 	Delay = iDelay;

@@ -15,6 +15,8 @@
 // The search writes its Scratch and its Result and nothing else, so searches on different scratches
 // run side by side (Pathfinder.cpp).
 //
+// ONE THING IS NOT THE ENGINE'S, and only where a query asks for it: Query::straighten.
+//
 // Where it differs from the engine's in how, not in what: a heap entry carries a copy of its node's
 // f, so a sift stays inside the heap; a cell's read takes the map, the grids' sizes, the explored map
 // and the patch from a view made once a walk or an A* pass; the grid's reset steps from one touched
@@ -61,6 +63,7 @@ namespace PathSearch
 		const uint16_t* explored;   // main+0x14273: a u16 per 32-px block, (w >> 1) a row, bit p player p's
 		uint8_t seat;               // the player whose explored bit is read
 		int32_t weight;             // the heuristic's weight, 16.16
+		bool straighten;            // TADR's: the path found is made straight where it can be (Straighten); false is the engine's
 		int16_t sx, sz;             // the searcher's cell, unit +0x76, +0x78
 		uint16_t heading;           // unit +0x66
 		Goal goal;

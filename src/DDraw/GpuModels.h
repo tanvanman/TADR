@@ -65,9 +65,10 @@ namespace GpuModels
         std::shared_ptr<const UnitPose::Sample> previous;
         std::shared_ptr<const VisualMotion::Track> motion;
         bool smooth=true,lit=false;
-        uint8_t shadow=0; // 0=none, 1=structure slant shadow, 2=mobile silhouette shadow
+        uint8_t shadow=0; // 0=none, 1=structure slant shadow, 2=mobile silhouette shadow, 3=in-tile attached exit shadow
         UnitPose::Vec3 sun;
         float shadeScale=5,zeroShade=5;
+        float depthBias=0; // heightKey-only offset (leaves screen projection & localHeight waterline intact)
         bool constructing=false;
         float nanoThreshold=0,wireIndex=160;
         std::array<float,3> nanoColors={{-1,-1,-1}}; // above, band, below
@@ -78,19 +79,44 @@ namespace GpuModels
     void Construction(Instance& instance,float remaining,unsigned slot,uint32_t tick);
     bool Valid(const Instance& instance);
 #if HARDWARE_RENDERER_ENABLE
-    bool PrepareNativeTile(const Instance& instance, unsigned width,unsigned height,int hotX,int hotY,
+    bool PrepareNativeTile(const Instance& instance, unsigned width,unsigned height,float hotX,float hotY,
         BYTE key,float bias,unsigned scale,unsigned scaleY,UnitPose::Vec3 origin,int64_t now,int64_t frequency,
         TDrawVulkan::ModelTileParams& params,UnitPose::Result& pose,std::vector<float>& flags,std::array<float,4>& bounds,
         const UnitPose::Result* reusedPose = nullptr);
 #endif
     UnitPose::Vec3 ViewOffset(const Instance& instance);
+    // For an attached child (depth > 0) with its own independent VisualMotion::Track
+    // (distinct from the parent's), return the hotspot delta needed to place the child
+    // at its own smoothly interpolated screen position inside the parent's tile.
+    inline UnitPose::Vec3 ChildMotionDelta(const Instance* rootInst,const Instance& childInst,UnitPose::Vec3 origin,int64_t now,int64_t frequency,bool localTile)
+    {
+        if(!childInst.motion || !rootInst || !rootInst->motion || childInst.motion.get()==rootInst->motion.get())return {};
+        const auto& ct=*childInst.motion;
+        const auto& rt=*rootInst->motion;
+        const bool isShadow=(childInst.shadow!=0);
+        float childScreenX=static_cast<float>(ct.anchorX+(isShadow?5:0));
+        float childScreenY=static_cast<float>(isShadow?ct.shadowAnchorY:ct.anchorY);
+        float rootScreenX=static_cast<float>(rt.anchorX);
+        float rootScreenY=static_cast<float>(rt.anchorY);
+        if(localTile)
+        {
+            const auto cm=VisualMotion::Offset(ct,now,frequency,isShadow);
+            const auto rm=VisualMotion::Offset(rt,now,frequency,false);
+            childScreenX+=cm.x;childScreenY+=cm.y;
+            rootScreenX+=rm.x;rootScreenY+=rm.y;
+        }
+        const float tileProjX=origin.x;
+        const float tileProjY=-origin.z-0.5f*origin.y;
+        return {(childScreenX-rootScreenX)-tileProjX,(childScreenY-rootScreenY)-tileProjY,0.f};
+    }
     // Travel belongs to composition: keep the local texel/raster phase fixed.
     void LocalTiles(bool enabled);
+    bool LocalTiles();
     bool RenderStamp(const Instance& instance,std::vector<BYTE>& bytes);
     // Existing context/FBO, already cleared by the caller. No context switch or
     // CPU pixel return. The caller's framebuffer contains true-colour model pixels.
-    bool Draw(const Instance& instance,unsigned width,unsigned height,int hotX,int hotY,
-              BYTE key,float heightBias,const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin={},float rasterScale=4,float rasterScaleY=0);
+    bool Draw(const Instance& instance,unsigned width,unsigned height,float hotX,float hotY,
+              BYTE key,float heightBias,const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin={},float rasterScale=4,float rasterScaleY=0,bool attached=false);
     struct RecoveryGeometry;
     std::shared_ptr<RecoveryGeometry> CreateRecoveryGeometry(uintptr_t identity=0,size_t* remaining=nullptr);
     struct RecoveryCacheProfile {uint64_t hits=0,builds=0,replacements=0;size_t entries=0,bytes=0;};
@@ -105,7 +131,7 @@ namespace GpuModels
     // Rare fallback uses owned geometry/materials only. Shared depth preserves
     // attached groups without re-entering TA or modifying its sprite arena.
     bool RecoverIndexed(const Instance& instance,unsigned width,unsigned height,int hotX,int hotY,BYTE key,float heightBias,
-        const std::vector<BYTE>& shade,std::vector<BYTE>& pixels,std::vector<float>& depth,const RECT& clip,UnitPose::Vec3 origin={},RecoveryGeometry* prepared=nullptr,size_t* remaining=nullptr);
+        const std::vector<BYTE>& shade,std::vector<BYTE>& pixels,std::vector<float>& depth,const RECT& clip,UnitPose::Vec3 origin={},RecoveryGeometry* prepared=nullptr,size_t* remaining=nullptr,bool attached=false);
     struct InstanceDraw
     {
         const Instance* instance=nullptr;unsigned width=0,height=0;int hotX=0,hotY=0;

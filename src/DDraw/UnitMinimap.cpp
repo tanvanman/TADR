@@ -14,10 +14,12 @@
 
 #include "fullscreenminimap.h"
 #include "MegamapControl.h"
+#include "MegamapFeatureFilter.h"
 #include "dialog.h"
 #include "gaf.h"
 #include "iddrawsurface.h"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 using namespace std;
@@ -1966,17 +1968,29 @@ static void BlitMexSpriteToMappedBits(
 	}
 }
 
-void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height)
+static_assert(static_cast<unsigned short>(FeatureMasks::geothermal)     == MegamapFeatureFilter::kMaskGeothermal,     "geothermal mask");
+static_assert(static_cast<unsigned short>(FeatureMasks::reclaimable)    == MegamapFeatureFilter::kMaskReclaimable,    "reclaimable mask");
+static_assert(static_cast<unsigned short>(FeatureMasks::indestructible) == MegamapFeatureFilter::kMaskIndestructible, "indestructible mask");
+static_assert(PLAYERNUM == MegamapFeatureFilter::kPlayerSlotCount, "player slot count");
+static_assert(sizeof(FeatureDefStruct::Name)        == MegamapFeatureFilter::kFeatureNameCap, "FeatureDefStruct.Name cap");
+static_assert(sizeof(MapFeatureStruct::Name)        == MegamapFeatureFilter::kFeatureNameCap, "MapFeatureStruct.Name cap");
+static_assert(sizeof(FeatureDefStruct::Description) == MegamapFeatureFilter::kFeatureDescCap, "FeatureDefStruct.Description cap");
+
+void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height, int tntFeatureDefCount)
 {
 	if (!bits || Width <= 0 || Height <= 0)
 		return;
 
-	int fw = (*TAmainStruct_PtrPtr)->FeatureMapSizeX;
-	int fh = (*TAmainStruct_PtrPtr)->FeatureMapSizeY;
-	FeatureStruct* fmap = (*TAmainStruct_PtrPtr)->FeatureMap;
-	FeatureDefStruct* fdef = (*TAmainStruct_PtrPtr)->FeatureDef;
-	int               ndef = (*TAmainStruct_PtrPtr)->NumFeatureDefs;
-	if (fmap == NULL || fdef == NULL || fw <= 0 || fh <= 0)
+	TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+	if (!ta)
+		return;
+
+	int fw = ta->FeatureMapSizeX;
+	int fh = ta->FeatureMapSizeY;
+	FeatureStruct* fmap = ta->FeatureMap;
+	FeatureDefStruct* fdef = ta->FeatureDef;
+	int               ndef = ta->NumFeatureDefs;
+	if (fmap == NULL || fdef == NULL || fw <= 0 || fh <= 0 || ndef <= 0)
 		return;
 	if (!gMexCacheInit) { MexCacheFlush(); gMexCacheInit = true; }
 	if (gMexCacheMap != (void*)fmap) { MexCacheFlush(); gMexCacheMap = (void*)fmap; }
@@ -2011,6 +2025,39 @@ void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height)
 	MegamapPaletteSubset fullPalette;
 	MegamapBuildPaletteSubsetFromMask(&fullPalette, pal, allMask);
 
+	// Precompute per-def eligibility once per map so runtime-spawned battle
+	// smudges, craters, and destroyed-prop remnants are not baked when the
+	// megamap is opened or rebuilt late in a game.
+	std::vector<const char*> otaFeatureNames;
+	GameingState* gs = ta->GameingState_Ptr;
+	if (gs && gs->mapFeatures && gs->mapFeatureCount > 0)
+	{
+		otaFeatureNames.reserve(static_cast<size_t>(gs->mapFeatureCount));
+		for (int i = 0; i < gs->mapFeatureCount; ++i)
+		{
+			otaFeatureNames.push_back(gs->mapFeatures[i].Name);
+		}
+	}
+
+	std::vector<std::uint8_t> defEligible(static_cast<size_t>(ndef), 0);
+	for (int di = 0; di < ndef; ++di)
+	{
+		MegamapFeatureFilter::FeatureDefInfo info;
+		info.name        = fdef[di].Name;
+		info.description = fdef[di].Description;
+		info.footprintX  = fdef[di].FootprintX;
+		info.footprintZ  = fdef[di].FootprintZ;
+		info.metal       = fdef[di].Metal;
+		info.featureMask = static_cast<std::uint16_t>(fdef[di].FeatureMask);
+		if (MegamapFeatureFilter::ShouldBakeFeatureDef(
+			di, info, tntFeatureDefCount,
+			otaFeatureNames.empty() ? NULL : otaFeatureNames.data(),
+			static_cast<int>(otaFeatureNames.size())))
+		{
+			defEligible[static_cast<size_t>(di)] = 1;
+		}
+	}
+
 	std::vector<int> errCur, errNext;
 
 	for (int gy = 0; gy < fh; ++gy)
@@ -2018,25 +2065,19 @@ void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height)
 		{
 			FeatureStruct* cell = &fmap[gy * fw + gx];
 			unsigned short di = cell->FeatureDefIndex;
-			if (di == 0xffff || di == 0xfffe) continue;
-			if (di >= (unsigned short)ndef)   continue;
+			if (!MegamapFeatureFilter::ShouldBakeFeatureCell(di, cell->field_0c, ndef, defEligible.data()))
+				continue;
 
-			// keep: indestructible AND not reclaimable
-			bool indestruct = (fdef[di].FeatureMask & (unsigned short)FeatureMasks::indestructible) != 0;
-			bool reclaim = (fdef[di].FeatureMask & (unsigned short)FeatureMasks::reclaimable) != 0;
-			if (!(indestruct && !reclaim)) continue;
-
-			bool isSpire = indestruct && NameEqI(Def_Desc(&fdef[di]), "Spire");
+			bool isSpire = NameEqI(fdef[di].Description, "Spire");
 
 			int dotColor = (fdef[di].Metal > 0.0f) ? SPOT_COLOR
 				: isSpire ? SPIRE_COLOR
 				: OTHER_COLOR;
 
 			// AF centering: each feature centres on its OWN footprint (footX/footZ),
-			// not a fixed offset. footprint at +0x94 (two shorts: X, Z).
-			short* fpXZ = (short*)((char*)&fdef[di] + 0x94);
-			int footX = fpXZ[0];
-			int footZ = fpXZ[1];
+			// not a fixed offset.
+			int footX = fdef[di].FootprintX;
+			int footZ = fdef[di].FootprintZ;
 			if (footX < 1) footX = 1;     // guard bad/zero footprints
 			if (footZ < 1) footZ = 1;
 			int worldX = gx * 16 + footX * 8;
@@ -2061,7 +2102,9 @@ void DrawFeaturesIntoMappedBits(LPBYTE bits, int Width, int Height)
 			float pxPerWorld = (float)Width / (float)mapRight;
 			const float ARTWORLD = 1.0f;    // art-pixel : world-unit ratio (sizes vs +makeposter)
 			int target = (int)((float)artMaj * ARTWORLD * pxPerWorld + 0.5f);
-			if (target < 2) target = 2;     // sanity floor only (avoid zero-size)
+			if (target < 2) target = 2;     // sanity floor (avoid zero-size)
+			// A picture may be 32768 across on a map of a few cells: no larger than twice the megamap, or its bytes wrap.
+			target = (std::min)(target, 2 * (std::max)(Width, Height));
 
 			MexSprite* spr = GetMexSprite(di, &fdef[di], target, fdef, ndef);
 

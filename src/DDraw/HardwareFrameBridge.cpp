@@ -1567,7 +1567,7 @@ namespace
     bool Valid(const HardwareFrameBridge::Unit& u,unsigned depth=0)
     {
         if(!std::isfinite(u.opacity) || u.opacity<=0 || u.opacity>1 || (u.opacity<1 && (!u.blend || u.blend->size()!=65536)))return false;
-        if(depth>=16 || u.attached.size()>16)return false;
+        if(depth>=16 || u.attached.size()>32)return false;
         if(u.rasterScale!=1 && u.rasterScale!=2 && u.rasterScale!=4)return false;
         unsigned sy=u.rasterScaleY?u.rasterScaleY:u.rasterScale;if(sy!=u.rasterScale && sy*2!=u.rasterScale)return false;
         if(u.skinned)return u.width && u.height && u.width<=2048 && u.height<=2048 && u.stockRGBA.empty() && !u.stockSurfaces && GpuModels::Valid(*u.skinned) &&
@@ -1614,13 +1614,22 @@ namespace
         }
         return true;
     }
-    bool DrawModels(const HardwareFrameBridge::Unit& u,unsigned width,unsigned height,int hotX,int hotY,UnitPose::Vec3 origin={},unsigned depth=0,unsigned scale=4,unsigned scaleY=0)
+    bool DrawModels(const HardwareFrameBridge::Unit& u,unsigned width,unsigned height,int hotX,int hotY,UnitPose::Vec3 origin={},unsigned depth=0,unsigned scale=4,unsigned scaleY=0,const GpuModels::Instance* rootInst=nullptr)
     {
-        if(depth>=16 || !u.skinned || !GpuModels::Draw(*u.skinned,width,height,hotX,hotY,u.key,u.heightBias,u.palette,u.Shade(),origin,static_cast<float>(scale),static_cast<float>(scaleY?scaleY:scale)))return false;
+        if(depth>=16 || !u.skinned)return false;
+        float drawHotX=static_cast<float>(hotX),drawHotY=static_cast<float>(hotY);
+        if(depth>0 && rootInst)
+        {
+            LARGE_INTEGER now,freq;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
+            const auto delta=GpuModels::ChildMotionDelta(rootInst,*u.skinned,origin,now.QuadPart,freq.QuadPart,GpuModels::LocalTiles());
+            drawHotX+=delta.x;drawHotY+=delta.y;
+        }
+        if(!GpuModels::Draw(*u.skinned,width,height,drawHotX,drawHotY,u.key,u.heightBias,u.palette,u.Shade(),origin,static_cast<float>(scale),static_cast<float>(scaleY?scaleY:scale),depth>0))return false;
+        const GpuModels::Instance* nextRoot=(depth==0)?u.skinned.get():rootInst;
         for(const auto& child:u.attached)
         {
             UnitPose::Vec3 offset={origin.x+child.offset.x,origin.y+child.offset.y,origin.z+child.offset.z};
-            if(!child.unit || !DrawModels(*child.unit,width,height,hotX,hotY,offset,depth+1,scale,scaleY))return false;
+            if(!child.unit || !DrawModels(*child.unit,width,height,hotX,hotY,offset,depth+1,scale,scaleY,nextRoot))return false;
         }
         return true;
     }
@@ -1635,10 +1644,17 @@ namespace
         auto append=[&](const void* data,size_t size){if(!size)return;const BYTE* p=static_cast<const BYTE*>(data);stamp.bytes.insert(stamp.bytes.end(),p,p+size);};
         auto put=[&](const auto& value){append(&value,sizeof(value));};
         put(tile.width);put(tile.height);put(tile.scale);put(tile.scaleY);int hotX=root.hotX-tile.crop.left,hotY=root.hotY-tile.crop.top;put(hotX);put(hotY);bool crisp=ModelOptions::Crisp();put(crisp);
+        LARGE_INTEGER stampNow={},stampFreq={};
+        if(!root.attached.empty()){QueryPerformanceCounter(&stampNow);QueryPerformanceFrequency(&stampFreq);}
         auto collect=[&](auto&& self,const HardwareFrameBridge::Unit& u,UnitPose::Vec3 origin,unsigned depth)->bool
         {
             if(depth>=16 || !u.skinned || stamp.bytes.size()>256*1024)return false;
             put(origin);put(u.key);put(u.heightBias);append(u.palette,sizeof(u.palette));
+            if(depth>0)
+            {
+                const auto delta=GpuModels::ChildMotionDelta(root.skinned.get(),*u.skinned,origin,stampNow.QuadPart,stampFreq.QuadPart,GpuModels::LocalTiles());
+                put(delta);
+            }
             const auto& shade=u.Shade();size_t count=u.skinned->lit?shade.size():0;put(count);append(shade.data(),count);
             if(!GpuModels::RenderStamp(*u.skinned,stamp.bytes))return false;
             stamp.meshes.push_back(u.skinned->mesh);count=u.attached.size();put(count);
@@ -1837,13 +1853,20 @@ namespace
     void PrepareModelCrops(Renderer& r,const WorldFrame& frame,unsigned outputWidth,unsigned outputHeight)
     {
         r.modelCrops.clear();
+        LARGE_INTEGER cropNow={},cropFreq={};bool hasCropTime=false;
         for(const auto& layer:frame.layers)
         {
             if(!layer.draw || !layer.unit || !layer.unit->skinned || layer.sprite || layer.nano>=0 || layer.lineColor>=0)continue;
             const auto& u=*layer.unit;float left=0,top=0,right=0,bottom=0;bool first=true,good=true;
+            if(!u.attached.empty() && !hasCropTime){QueryPerformanceCounter(&cropNow);QueryPerformanceFrequency(&cropFreq);hasCropTime=true;}
             auto collect=[&](auto&& self,const HardwareFrameBridge::Unit& value,UnitPose::Vec3 origin,unsigned depth)->void
             {
                 float l,t,rgt,b;if(depth>=16 || !GpuModels::ProjectedBounds(*value.skinned,u.hotX,u.hotY,origin,l,t,rgt,b)){good=false;return;}
+                if(depth>0 && u.skinned)
+                {
+                    const auto delta=GpuModels::ChildMotionDelta(u.skinned.get(),*value.skinned,origin,cropNow.QuadPart,cropFreq.QuadPart,GpuModels::LocalTiles());
+                    l+=delta.x;rgt+=delta.x;t+=delta.y;b+=delta.y;
+                }
                 if(first){left=l;top=t;right=rgt;bottom=b;first=false;}else{left=(std::min)(left,l);top=(std::min)(top,t);right=(std::max)(right,rgt);bottom=(std::max)(bottom,b);}
                 for(const auto& child:value.attached){auto offset=origin;offset.x+=child.offset.x;offset.y+=child.offset.y;offset.z+=child.offset.z;self(self,*child.unit,offset,depth+1);}
             };
@@ -6051,7 +6074,7 @@ namespace HardwareFrameBridge
                 std::vector<float> depth(static_cast<size_t>(clip.right-clip.left)*(clip.bottom-clip.top),-1e30f);
                 auto recover=[&](auto&& self,const Unit& value,UnitPose::Vec3 origin,unsigned nesting)->bool
                 {
-                    if(nesting>=16 || !value.skinned || !GpuModels::RecoverIndexed(*value.skinned,u.width,u.height,u.hotX,u.hotY,u.key,value.heightBias,value.Shade(),layer->softwarePixels,depth,clip,origin,GeometryForRecovery(*layer),&g_recoveryGeometryRemaining))return false;
+                    if(nesting>=16 || !value.skinned || !GpuModels::RecoverIndexed(*value.skinned,u.width,u.height,u.hotX,u.hotY,u.key,value.heightBias,value.Shade(),layer->softwarePixels,depth,clip,origin,GeometryForRecovery(*layer),&g_recoveryGeometryRemaining,nesting>0))return false;
                     for(const auto& child:value.attached){auto offset=origin;offset.x+=child.offset.x;offset.y+=child.offset.y;offset.z+=child.offset.z;if(!child.unit || !self(self,*child.unit,offset,nesting+1))return false;}
                     return true;
                 };

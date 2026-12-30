@@ -366,7 +366,8 @@ void FullScreenMinimap::InitMinimap (TNTHeaderStruct * TNTPtr, RECT * GameScreen
 			delete Mapped_p;
 			Mapped_p= NULL;
 		}
-		Mapped_p= new MappedMap ( MinimapAspect.x, MinimapAspect.y);
+		const int tntFeatureDefCount = TNTPtr ? (TNTPtr->tileanims > 0 ? TNTPtr->tileanims : 0) : -1;
+		Mapped_p= new MappedMap ( MinimapAspect.x, MinimapAspect.y, tntFeatureDefCount);
 
 		if (NULL!=Controler)
 		{

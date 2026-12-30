@@ -52,6 +52,16 @@ def cpp(test, a, work):
     return [str(toolchain.compile(toolchain.pick('auto'), HERE / test.files[0], work / 'test', optimize=True))]
 
 
+def hpi_file(test, a, work):
+    """With zlib where g++ has it: without it, only the archives' stored blocks are tried."""
+    source = HERE / test.files[0]
+    if toolchain.pick('auto') == 'gcc':
+        flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-O2', '-g', '-fsanitize=address,undefined']
+        if subprocess.run(['g++', *flags, '-DWITH_ZLIB', str(source), '-lz', '-o', str(work / 'test')], capture_output=True).returncode == 0:
+            return [str(work / 'test')]
+    return cpp(test, a, work)
+
+
 def script(test, a, work):
     return [sys.executable, str(HERE / test.files[0])]
 
@@ -83,6 +93,10 @@ def cobvm(test, a, work):
     if os.name == 'nt':
         return script(test, a, work)
     return win32(work, '/std:c++17', '/EHa', '/O2', '/MT', '/utf-8', '/DTDRAW_CONFIG_OTA', str(HERE / 'cobvm_test.cpp'))
+
+
+def factory_exit_depth(test, a, work):
+    return win32(work, '/std:c++17', '/EHsc', '/O2', '/MT', '/DTDRAW_CONFIG_PROTA', str(HERE / test.files[0]))
 
 
 def stock_exe(a):
@@ -173,18 +187,40 @@ TESTS = [
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',
-         'tnt_file_test.cpp', 'TntFile.h', cpp),
+         'tnt_file_test.cpp', 'TntFile.h LeBytes.h', cpp),
     Test('tdf-parse', 'g++', 10, 'The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access',
          'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse),
     Test('tdf-parse-exe', 'MSVC, TotalA.exe', 15, "The same texts through the exe's own parser: the same trees, or both refuse",
          'tdf_parse_test.cpp', 'TdfParse.h OtaFile.h', tdf_parse_exe),
     Test('word-wrap', 'g++', 5, "The word wrap of briefings and message boxes, against the engine's own steps",
          'word_wrap_test.cpp', 'WordWrap.h', cpp),
+    Test('hpi-file', 'g++', 10, 'Archives (.hpi, .ufo, .ccx, .gp3): what is left of a damaged one, the engine can follow and unpack',
+         'hpi_file_test.cpp', 'HpiFile.h ArchiveGuard.* LeBytes.h EngineFiles.h', hpi_file),
+    Test('gaf-file', 'g++', 10, 'Pictures (.gaf): what the check passes, the engine can load and draw',
+         'gaf_file_test.cpp', 'GafFile.h SpriteGuard.* ByteClaims.h LeBytes.h', cpp),
+    Test('model-file', 'g++', 10, 'Models (.3do): what is left of a damaged one, the engine can load and draw',
+         'model_file_test.cpp', 'ModelFile.h ModelGuard.* ByteClaims.h LeBytes.h', cpp),
+    Test('pcx-file', 'g++', 5, 'Pictures (.pcx): read no further than the file, and a whole one as the engine reads it',
+         'pcx_file_test.cpp', 'PcxFile.h PictureGuard.* pcxread.* PCX.CPP PCX.H LeBytes.h', cpp),
+    Test('wav-file', 'g++', 5, "Sounds (.wav): the search for a sound's chunks always ends, and finds what the engine finds",
+         'wav_file_test.cpp', 'WavFile.h SoundGuard.*', cpp),
+    Test('fnt-file', 'g++', 5, 'Fonts (.fnt): every letter of a mended one can be drawn, and a whole one draws as it did',
+         'fnt_file_test.cpp', 'FntFile.h FontGuard.* LeBytes.h', cpp),
+    Test('list-file', 'g++', 5, 'Lists of unit limits (.lst): read no further than the file, and a whole one gives its limits',
+         'list_file_test.cpp', 'ListFile.h ListGuard.*', cpp),
+    Test('palette-file', 'g++', 5, 'Palettes and colour tables: never more copied than the file has',
+         'palette_file_test.cpp', 'PaletteFile.h PaletteGuard.*', cpp),
+    Test('megamap-features', 'g++', 5, 'Which map features are baked onto the megamap, excluding battle smudges',
+         'megamap_feature_filter_test.cpp', 'MegamapFeatureFilter.h UnitMinimap.cpp MappedMAP.cpp mappedmap.h fullscreenminimap.cpp', cpp),
     Test('drawn-move', 'g++', 50, 'Drawn move formations: the geometry and the input, against a fake engine',
          'run_drawn_move_tests.py drawn_move_geometry_test.cpp drawn_move_input_test.py drawn_move_input_cases.h '
          'drawn_move_test_engine.h drawn_move_toolchain.py drawn_move_bench.py drawn_move_bench_cases.h',
          'DrawnMove*.* Widgets/VirtualKeyField.cpp dialog.cpp MegamapControl.cpp tahook.cpp config*.h',
          script),
+    Test('path-shape', 'g++', 10, 'The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and '
+         "wander no more than at the engine's, and none made straight is longer or worse", 'path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h config*.h', script),
+    Test('path-weave', '1 game', 2700, "Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive",
+         'path_weave_test.py path_shape_test.py path_shape_test.cpp', 'PathSearch.* PathWeight.h Pathfinder.* config*.h', in_game),
     Test('build-rectangle', 'g++', 5, 'The order buildings of a dragged rectangle are laid in',
          'build_rectangle_geometry_test.cpp', 'BuildRectangle*.*', cpp),
     Test('chat-font', 'Windows', 0, 'The chat font: every size, drawn as GDI draws it',
@@ -208,6 +244,8 @@ TESTS = [
          script),
     Test('mex-abi', 'Windows', 0, 'The prepared click inside a native caller', 'mex_upgrade_prepared_abi_test.py',
          'TABugFix.cpp', windows),
+    Test('factory-exit-depth', 'MSVC', 5, 'Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore',
+         'factory_exit_depth_test.cpp', 'FactoryExitDepth*.*', factory_exit_depth),
 ]
 
 # In the test folder, and not a test: what the tests share, and checks of a DLL you built

@@ -5,7 +5,7 @@
 class MappedMap
 {
 public:
-	MappedMap (int Width, int Height);
+	MappedMap (int Width, int Height, int tntFeatureDefCount = -1);
 	~MappedMap();
 
 	BOOL NowDrawMapped (LPBYTE PixelBits,  POINT * AspectSrc);
@@ -23,6 +23,7 @@ private:
 	LPBYTE m_baseBits;
 	LPBYTE m_basePixelSrc;     // terrain source the base was built from
 	void*  m_baseFeatureMap;   // feature map the base was built from
+	int    m_tntFeatureDefCount; // TNTHeaderStruct::tileanims (< 0 if unknown)
 
 	BYTE TAGrayTABLE[256];
 

@@ -325,8 +325,9 @@ typedef struct _GUIInfo
 	int field_70;
 	int EditCaret;   // the edited field's caret, a character offset (0x49FCD5, 0x4A0AB6, 0x4AB6E3)
 	int SliderThumbDragging;
-	char field_7C[60];
-	char  field_B8[2042];
+	char field_7C[0x36];
+	unsigned char MenuPalette[0x400];    // 0xB2: the menus' palette, 256 RGBX (copied in at 0x4AC7DE)
+	char field_4B2[0x400];               // 0x4B2..0x8B2
 	union {
 		unsigned char RadarObjecColor[16];
 		unsigned char WeaponColorLut[256]; // 0x8B2..0x9B2 (TAdynmem + 0xDCB..0xECB): palette lookup table used by weapon/laser/radar draws
@@ -465,7 +466,8 @@ struct CompositeBitmap
 
 struct ModelDrawContext
 {
-	unsigned char cache[0x10];           // 0x00: circular sprite-cache arena header
+	DWORD CacheSize;                     // 0x00: the bytes of the sprite cache's arena (0x4379DD, from 0x42D473)
+	unsigned char cache[0xC];            // 0x04: the rest of the arena's header (its block at 0x4379DA)
 	CompositeBitmap* scratch;            // 0x10: composite scratch planes
 };
 
@@ -538,8 +540,10 @@ struct TAdynmemStruct{
 	//char data7[4];
 	int NumProjectiles;
 	ProjectileStruct *Projectiles;    //0x141F7
-	char data13a[3];                  //0x141f8
-	char data13b[9];                  //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	// TNTMemStruct (0x141fb..0x1428f, size 0x94): Pass-A/B unit draw-row bucket table
+	UnitStruct **DrawRowBuckets_p;    //0x141fb = 0x141fb + 0x00
+	UnitStruct ***DrawRowWritePtrs_p; //0x141ff = 0x141fb + 0x04
+	unsigned short *DrawRowCounts_p;  //0x14203 = 0x141fb + 0x08
 	void *Pathfinder_p;               //0x14207: the pathfinder object, stored by the per-game init's caller (0x44F6BE)
 	WreckageInfoStruct *WreckageInfo; //0x1420B = 0x141fb + 0x10
 	unsigned int Feature_Unit;
@@ -844,12 +848,11 @@ struct FeatureStruct{
 	unsigned short FeatureDefIndex;
 	unsigned char FeatureDefDy;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
 	unsigned char FeatureDefDx;  // if FeatureDefIndex is 0xfffe, offset in map coordinates to the real FeatureDefIndex
-	unsigned char field_0c;
+	unsigned char field_0c;      // bit 0: wreck record, bit 1: yard mark, bit 2: draw mark, bits 3..6: owner nibble (0..9 player, 10 neutral, 11 ProTA DrawPlayer11DT map feature)
 }; //0xD
 
 struct FeatureDefStruct {
-	char Name[0x20];
-	char data1[0x60];
+	char Name[0x80];
 	char Description[20];
 	short FootprintX;
 	short FootprintZ;
@@ -1136,15 +1139,22 @@ struct UnitDefStruct {
 	/* 0x152 */ int canbuildCount;
 	/* 0x156 */ short* CANBUILD_ptr;
 	/* 0x15A */ int buildLimit;
-	/* 0x15E */ unsigned short __X_Width;
-	/* 0x160 */ unsigned short X_Width;
-	/* 0x162 */ unsigned long data_7;
-	/* 0x166 */ unsigned short Y_Width;
-	/* 0x168 */ unsigned short __Y_Width;
-	/* 0x16A */ unsigned long data_8;
-	/* 0x16E */ unsigned short __Z_Width;
-	/* 0x170 */ unsigned short Z_Width;
-	/* 0x172 */ unsigned long data_9;
+	union {
+		struct {
+			/* 0x15E */ unsigned short __X_Width;
+			/* 0x160 */ unsigned short X_Width;
+			/* 0x162 */ unsigned long data_7;
+			/* 0x166 */ unsigned short Y_Width;
+			/* 0x168 */ unsigned short __Y_Width;
+			/* 0x16A */ unsigned long data_8;
+			/* 0x16E */ unsigned short __Z_Width;
+			/* 0x170 */ unsigned short Z_Width;
+			/* 0x172 */ unsigned long data_9;
+		};
+		// Axis-aligned model bounding box in 16.16 fixed point:
+		// [0..2] = min x/y/z (+0x15E/+0x162/+0x166), [3..5] = max x/y/z (+0x16A/+0x16E/+0x172).
+		int ModelBoundsFx[6];
+	};
 	/* 0x176 */ unsigned long data_10;
 	/* 0x17A */ unsigned long data_11;
 	/* 0x17E */ unsigned long data_12;
@@ -1443,7 +1453,8 @@ struct UnitStruct {
   //   0x200:      sonar/los
   //   0x10000000: alive (Ghidra; tdraw previously documented 0x1000000 — off-by-nibble)
   unsigned int UnitSelected;
-  char data11[4];
+  unsigned char ZBufferFlag;        // 0x114: bit 0 = allocate 2-plane height-key image (from FBI ZBuffer)
+  char data11[3];                   // 0x115..0x117
 }; //0x118
 
 // A unit's posed model: this header, then a PrimitiveStruct a piece (0x480C40 indexes them from +0x22).
@@ -1578,15 +1589,42 @@ struct SmokeGraphics{
 	SmokeParticleStruct* me;
 };*///?
 
+// The C library's FILE, as the engine's own runtime has it (0x4E4990 opens one).
+struct TAStdioFile
+{
+	char field_0[0x10];
+	int Handle;                          // 0x10: what _filelength (0x4E79D0) takes (0x4BBC70)
+};
+
+// A file's record in an archive's directory, 9 bytes.
+struct HPIStoredFile
+{
+	int DataOffset;                      // 0x00: where its data starts in the archive (0x4BB45C)
+	int Size;                            // 0x04: its unpacked size (0x4BB417)
+	unsigned char Packed;                // 0x08: 0 for a file stored whole (0x4BB40C)
+};
+
+// An open archive, 0x118 bytes (0x4BDD9D).
+struct HPIArchive
+{
+	TAStdioFile* Stream;                 // 0x00 (0x4BDDBC); null while it is shut (0x4BB3A7, 0x4BB607)
+	DWORD Position;                      // 0x04: where in it the stream is, -1 unknown (0x4BDDC7, 0x4BB487)
+	unsigned char* Directory;            // 0x08: the header and the directory, read whole (0x4BDF06)
+	int OpenFiles;                       // 0x0C: the files open in it (0x4BB3EE, 0x4BB5E3)
+	int KeepOpen;                        // 0x10: its stream stays open with no file open (0x4BDDD5, 0x4BB5F0)
+	char Path[0x104];                    // 0x14 (0x4BDDB9)
+};
+
+// An open file, in an archive or on the disk, 0x118 bytes (0x4BB2E9).
 typedef struct _OPENTAFILE 
 {
-	unsigned CFILE;
-	_OPENTAFILE* Parent_ptr;
-	unsigned int  *CHUNKSizes_Ptr;
-	int Null;
-	unsigned int  Chunk_Sizes;
-	int field_14;
-	char FilePath[256];
+	TAStdioFile* Loose;                  // 0x00: a file on the disk, outside any archive (0x4BB339)
+	HPIArchive* Archive;                 // 0x04: null for a loose file (0x4BB33E, 0x4BB402)
+	const HPIStoredFile* Stored;         // 0x08 (0x4BB3F4)
+	int Position;                        // 0x0C: the place in the file (0x4BB405, 0x4BB7DF)
+	DWORD* PieceSizes;                   // 0x10: the packed size of each piece; null for a file stored whole (0x4BB453)
+	unsigned char* Piece;                // 0x14: the piece Position is in, unpacked; null until it is read (0x4BB8DA, 0x4BB62C)
+	char FilePath[256];                  // 0x18 (0x4BB313)
 } OPENTAFILE, * POPENTAFILE;
 
 
@@ -1665,6 +1703,16 @@ typedef struct _OFFSCREEN
 static_assert(offsetof(OFFSCREEN, ScreenRect) == 28, "OFFSCREEN::ScreenRect moved");
 static_assert(sizeof(OFFSCREEN) == 48, "OFFSCREEN size changed");
 
+// The restriction screen's row of one unit, 0x62 bytes, one a unit in the block at 0x5129B4 (0x44C95E).
+struct UnitLimitRow
+{
+	char field_0[0x52];
+	int UnitIndex;                       // 0x52: the unit's index (0x44B1E1, 0x44C98A)
+	char field_56[4];
+	int Limit;                           // 0x5A: the most a player may build, -1 for no limit (0x44B1FE, 0x44B2E0)
+	char field_5E[4];
+};
+
 /*  105 */
 
 
@@ -1681,7 +1729,7 @@ typedef struct _GUIMEMSTRUCT
 	int ActiveUp;
 	int Update_proc;
 	int field_20;
-	int field_24;
+	OFFSCREEN * Background;   // the picture behind it, or null (0x425B8F)
 	char field_28[19];
 	int field_3B;
 	char field_3F[2];
@@ -2350,6 +2398,7 @@ static_assert(offsetof(GameingState, TNTFileSize)             == 0xA04,  "Gamein
 static_assert(offsetof(GameingState, surfaceMetal)            == 0xD30,  "GameingState.surfaceMetal");
 static_assert(offsetof(GameingState, mapStartPosAry_)         == 0xDB4,  "GameingState.mapStartPosAry_");
 static_assert(offsetof(GameingState, mapFeatures)             == 0xDBC,  "GameingState.mapFeatures");
+static_assert(offsetof(GameingState, mapFeatureCount)         == 0xDC0,  "GameingState.mapFeatureCount");
 static_assert(sizeof(MapFeatureStruct)                        == 0x88,   "MapFeatureStruct stride");
 static_assert(offsetof(GUI6IDControl, picture)                == 0xC2,   "GUI6IDControl.picture");
 
@@ -2359,6 +2408,8 @@ static_assert(sizeof(SortGridBucket)                          == 0x0A,   "SortGr
 static_assert(offsetof(SortGridBucket, pUnitListHead)         == 0x06,   "SortGridBucket list head");
 static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map tile stride");
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
+static_assert(offsetof(FeatureStruct, FeatureDefIndex)        == 0x08,   "FeatureStruct.FeatureDefIndex");
+static_assert(offsetof(FeatureStruct, field_0c)               == 0x0C,   "FeatureStruct.field_0c");
 static_assert(sizeof(UnitStruct)                              == 0x118,  "UnitStruct stride");
 static_assert(sizeof(PlayerStruct)                            == 0x14B,  "PlayerStruct stride");
 static_assert(offsetof(PlayerStruct, PlayerActive)            == 0x00,   "PlayerStruct.PlayerActive");
@@ -2377,6 +2428,8 @@ static_assert(offsetof(TopResourceBarCache, fMetalExpense)    == 0x15,   "TopRes
 static_assert(offsetof(TAdynmemStruct, TopResBar)             == 0x37E3F,"TAdynmemStruct.TopResBar");
 static_assert(offsetof(CompositeBitmap, color)                == 0x10,   "CompositeBitmap.color");
 static_assert(offsetof(CompositeBitmap, depth)                == 0x14,   "CompositeBitmap.depth");
+static_assert(offsetof(ModelDrawContext, CacheSize)           == 0x00,   "ModelDrawContext.CacheSize");
+static_assert(offsetof(ModelDrawContext, cache)               == 0x04,   "ModelDrawContext.cache");
 static_assert(offsetof(ModelDrawContext, scratch)             == 0x10,   "ModelDrawContext.scratch");
 static_assert(offsetof(TAdynmemStruct, ModelMapBuffer)        == 0x1437B,"TAdynmemStruct.ModelMapBuffer");
 static_assert(offsetof(UnitStruct, CarrierPiece)              == 0xF9,   "UnitStruct.CarrierPiece");
@@ -2506,6 +2559,11 @@ static_assert(offsetof(TAdynmemStruct, UNITINFOCount)         == 0x1438F,"TAdynm
 static_assert(offsetof(TAdynmemStruct, UnitDef)               == 0x1439B,"TAdynmemStruct.UnitDef");
 static_assert(offsetof(TAdynmemStruct, State_GUI_CallBack)    == 0x391F1,"TAdynmemStruct.State_GUI_CallBack");
 static_assert(sizeof(FeatureDefStruct)                        == 0x100,  "FeatureDefStruct stride");
+static_assert(sizeof(FeatureDefStruct::Name)                  == 0x80,   "FeatureDefStruct.Name");
+static_assert(offsetof(FeatureDefStruct, Description)         == 0x80,   "FeatureDefStruct.Description");
+static_assert(offsetof(FeatureDefStruct, FootprintX)          == 0x94,   "FeatureDefStruct.FootprintX");
+static_assert(offsetof(FeatureDefStruct, FootprintZ)          == 0x96,   "FeatureDefStruct.FootprintZ");
+static_assert(offsetof(FeatureDefStruct, Metal)               == 0xF0,   "FeatureDefStruct.Metal");
 static_assert(offsetof(FeatureDefStruct, FeatureDead)         == 0xF4,   "FeatureDefStruct.FeatureDead");
 static_assert(offsetof(FeatureDefStruct, FeatureMask)         == 0xFE,   "FeatureDefStruct.FeatureMask");
 static_assert(offsetof(TAdynmemStruct, desktopGUI)            == 0x519,  "TAdynmemStruct.desktopGUI");
@@ -2513,8 +2571,35 @@ static_assert(offsetof(GUIInfo, TheActive_GUIMEM)             == 0x18,   "GUIInf
 static_assert(offsetof(GUIInfo, UIChange_f)                   == 0x60,   "GUIInfo.UIChange_f");
 static_assert(offsetof(GUIInfo, PressedGadgetIndex)           == 0x64,   "GUIInfo.PressedGadgetIndex");
 static_assert(offsetof(GUIInfo, EditCaret)                    == 0x74,   "GUIInfo.EditCaret");
+static_assert(offsetof(GUIInfo, MenuPalette)                  == 0xB2,   "GUIInfo.MenuPalette");
+static_assert(offsetof(GUIInfo, field_4B2)                    == 0x4B2,  "GUIInfo.field_4B2");
+static_assert(offsetof(GUIInfo, RadarObjecColor)              == 0x8B2,  "GUIInfo.RadarObjecColor");
+static_assert(offsetof(TAdynmemStruct, WorldPalette)          == 0x143A7,"TAdynmemStruct.WorldPalette");
+static_assert(offsetof(TAdynmemStruct, radlogo)               == 0x147DF,"TAdynmemStruct.radlogo");
+static_assert(offsetof(TAStdioFile, Handle)                   == 0x10,   "TAStdioFile.Handle");
+static_assert(sizeof(HPIStoredFile)                           == 0x09,   "HPIStoredFile size");
+static_assert(offsetof(HPIStoredFile, Size)                   == 0x04,   "HPIStoredFile.Size");
+static_assert(offsetof(HPIStoredFile, Packed)                 == 0x08,   "HPIStoredFile.Packed");
+static_assert(sizeof(HPIArchive)                              == 0x118,  "HPIArchive size");
+static_assert(offsetof(HPIArchive, Position)                  == 0x04,   "HPIArchive.Position");
+static_assert(offsetof(HPIArchive, Directory)                 == 0x08,   "HPIArchive.Directory");
+static_assert(offsetof(HPIArchive, OpenFiles)                 == 0x0C,   "HPIArchive.OpenFiles");
+static_assert(offsetof(HPIArchive, KeepOpen)                  == 0x10,   "HPIArchive.KeepOpen");
+static_assert(offsetof(HPIArchive, Path)                      == 0x14,   "HPIArchive.Path");
+static_assert(sizeof(OPENTAFILE)                              == 0x118,  "OPENTAFILE size");
+static_assert(offsetof(OPENTAFILE, Archive)                   == 0x04,   "OPENTAFILE.Archive");
+static_assert(offsetof(OPENTAFILE, Stored)                    == 0x08,   "OPENTAFILE.Stored");
+static_assert(offsetof(OPENTAFILE, Position)                  == 0x0C,   "OPENTAFILE.Position");
+static_assert(offsetof(OPENTAFILE, PieceSizes)                == 0x10,   "OPENTAFILE.PieceSizes");
+static_assert(offsetof(OPENTAFILE, Piece)                     == 0x14,   "OPENTAFILE.Piece");
+static_assert(offsetof(OPENTAFILE, FilePath)                  == 0x18,   "OPENTAFILE.FilePath");
+static_assert(sizeof(UnitLimitRow)                            == 0x62,   "UnitLimitRow stride");
+static_assert(offsetof(UnitLimitRow, UnitIndex)               == 0x52,   "UnitLimitRow.UnitIndex");
+static_assert(offsetof(UnitLimitRow, Limit)                   == 0x5A,   "UnitLimitRow.Limit");
 static_assert(offsetof(GUIMEMSTRUCT, per_active)              == 0x00,   "GUIMEMSTRUCT.per_active");
 static_assert(offsetof(GUIMEMSTRUCT, ControlsAry)             == 0x04,   "GUIMEMSTRUCT.ControlsAry");
+static_assert(offsetof(GUIMEMSTRUCT, Background)              == 0x24,   "GUIMEMSTRUCT.Background");
+static_assert(offsetof(_GUI0IDControl, OFFSCREEN_p)           == 0xBC,   "_GUI0IDControl.OFFSCREEN_p");
 static_assert(sizeof(GUI0IDControl)                           == 0x15B,  "gadget record stride");
 static_assert(sizeof(GUI1IDControl)                           == 0x15B,  "GUI1IDControl stride");
 static_assert(sizeof(GUI2IDControl)                           == 0x15B,  "GUI2IDControl stride");
@@ -2569,6 +2654,14 @@ static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-m
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(TAdynmemStruct, DrawRowBuckets_p)      == 0x141FB, "TNTMemStruct.DrawRowBuckets_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowWritePtrs_p)    == 0x141FF, "TNTMemStruct.DrawRowWritePtrs_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowCounts_p)       == 0x14203, "TNTMemStruct.DrawRowCounts_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowWidth)          == 0x1424B, "TNTMemStruct.DrawRowWidth");
+static_assert(offsetof(TAdynmemStruct, DrawRows)              == 0x1424F, "TNTMemStruct.DrawRows");
+static_assert(offsetof(UnitDefStruct, ModelBoundsFx)          == 0x15E,   "UNITINFO ModelBoundsFx");
+static_assert(offsetof(UnitStruct, ZBufferFlag)               == 0x114,   "UnitStruct.ZBufferFlag");
+static_assert(sizeof(UnitStruct)                              == 0x118,   "UnitStruct size changed");
 static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");
 static_assert(offsetof(_GUI0IDControl, height)                == 0x19,    "a gadget's height (0x444B43)");
 static_assert(offsetof(TAdynmemStruct, LoadProgress)          == 0x38D70, "the loading bar (data_33_pre split)");

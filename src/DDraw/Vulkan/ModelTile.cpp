@@ -29,7 +29,7 @@ namespace
         uint32_t waterOff;   // byte offset into FrameData
         uint32_t atlasOff;   // byte offset into FrameData (src=0) or CachedData (src=1)
         uint32_t atlasSrc;   // 0=FrameData, 1=CachedData
-        uint32_t reserved;
+        uint32_t depthBiasBits; // float bits added to heightKey (0 for normal draws)
     };
     static_assert(sizeof(DrawHeader) == 32, "DrawHeader layout");
 
@@ -103,7 +103,7 @@ struct ModelTile::Resources
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet set = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline ordinary = VK_NULL_HANDLE, buildDepth = VK_NULL_HANDLE, buildColor = VK_NULL_HANDLE;
+    VkPipeline ordinary = VK_NULL_HANDLE, buildDepth = VK_NULL_HANDLE, buildColor = VK_NULL_HANDLE, attachedShadow = VK_NULL_HANDLE;
     Image color, depth;
     VkFramebuffer framebuffer = VK_NULL_HANDLE;
     VkExtent2D targetSize = {};
@@ -156,7 +156,7 @@ struct ModelTile::Resources
         ClearTarget();
         ClearStorage();
         ClearMeshCache();
-        for (auto pipeline : {ordinary, buildDepth, buildColor})
+        for (auto pipeline : {ordinary, buildDepth, buildColor, attachedShadow})
             if (pipeline) DestroyPipeline(device, pipeline, nullptr);
         if (layout) DestroyPipelineLayout(device, layout, nullptr);
         if (pool) DestroyDescriptorPool(device, pool, nullptr);
@@ -238,15 +238,17 @@ struct ModelTile::Resources
         const auto vertex = Shader(ModelTileVertexSpirv, sizeof(ModelTileVertexSpirv));
         const auto fragment = Shader(ModelTileFragmentSpirv, sizeof(ModelTileFragmentSpirv));
         const bool result = vertex && fragment &&
-            BuildPipeline(vertex, fragment, true, true, ordinary) &&
-            BuildPipeline(vertex, fragment, true, false, buildDepth) &&
-            BuildPipeline(vertex, fragment, false, true, buildColor);
+            BuildPipeline(vertex, fragment, true, true, VK_COMPARE_OP_LESS_OR_EQUAL, false, ordinary) &&
+            BuildPipeline(vertex, fragment, true, false, VK_COMPARE_OP_LESS_OR_EQUAL, false, buildDepth) &&
+            BuildPipeline(vertex, fragment, false, true, VK_COMPARE_OP_LESS_OR_EQUAL, false, buildColor) &&
+            BuildPipeline(vertex, fragment, true, true, VK_COMPARE_OP_LESS, true, attachedShadow);
         if (vertex) DestroyShaderModule(device, vertex, nullptr);
         if (fragment) DestroyShaderModule(device, fragment, nullptr);
         return result;
     }
 
-    bool BuildPipeline(VkShaderModule vertex, VkShaderModule fragment, bool depthWrite, bool colorWrite, VkPipeline& result)
+    bool BuildPipeline(VkShaderModule vertex, VkShaderModule fragment, bool depthWrite, bool colorWrite,
+        VkCompareOp depthOp, bool premultipliedBlend, VkPipeline& result)
     {
         using V = GpuModels::Vertex;
         const VkPipelineShaderStageCreateInfo stages[] = {
@@ -282,9 +284,19 @@ struct ModelTile::Resources
         VkPipelineDepthStencilStateCreateInfo testing{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         testing.depthTestEnable = VK_TRUE;
         testing.depthWriteEnable = depthWrite;
-        testing.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        testing.depthCompareOp = depthOp;
         VkPipelineColorBlendAttachmentState blend{};
         if (colorWrite) blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        if (premultipliedBlend)
+        {
+            blend.blendEnable = VK_TRUE;
+            blend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+            blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            blend.colorBlendOp = VK_BLEND_OP_ADD;
+            blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            blend.alphaBlendOp = VK_BLEND_OP_ADD;
+        }
         VkPipelineColorBlendStateCreateInfo blending{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         blending.attachmentCount = 1;
         blending.pAttachments = &blend;
@@ -589,6 +601,7 @@ struct ModelTile::Resources
             header.shadeOff = NoOffset;
             header.waterOff = NoOffset;
             header.atlasOff = NoOffset;
+            std::memcpy(&header.depthBiasBits, &model.depthBias, sizeof(header.depthBiasBits));
 
             // Pack only this model's actual bones and flags.
             const VkDeviceSize boneOffset = AlignUp(frameUsed, 16);
@@ -890,8 +903,8 @@ struct ModelTile::Resources
                     CmdDraw(cmd, model.animVertexCount, 1, 0, 0);
                 }
             };
-            bindPipeline(model.constructing ? buildDepth : ordinary);
-            emit(0);
+            bindPipeline(model.constructing ? buildDepth : (model.params.flags[1] == 3u ? attachedShadow : ordinary));
+            emit(model.attached ? 3u : 0u);
             if (model.constructing)
             {
                 bindPipeline(buildColor);

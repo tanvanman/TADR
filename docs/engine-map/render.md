@@ -1140,6 +1140,14 @@ sampling steps a **16.16 accumulator**, not `(x * sw) / dw`: with `sw=32, dw=20`
 is 104857, so x=5 accumulates 524285 and shifts to 7 where the division gives 8, and sixteen of the
 badge's 400 pixels differ on exactly that.
 
+**What it reads outside the frame** [MEASURED 2026-12-26, the exe's own code on made files]. A frame with a side of 0
+has a NULL-`uv` corner at -1, and the span routine for a frame 16 wide (`0x4CD962`) masks the row to 12 bits
+(`0x4CD989`), so row -1 is read 0xFFF0 bytes past the pixels. A menu's picture (`0x4A4980`) is drawn from the texel
+(1,1) whatever its size (`0x4A4A0A`), so one a single row high is read a row past its end, and it looks only at
+the compressed byte (`0x4A4A68`): one with sub-frames is read as pixels from its table of them. The decoders of
+compressed rows load the length of the next row before they test for the last (`0x4CC575`, then `0x4CC583`): 2 bytes
+past the last row. TADR's `GafFile.h` and `ArchiveGuard.cpp` make room for these, or make the frame clear.
+
 **And the uv quad is a WINDOW, not necessarily the whole frame** [MEASURED 2026-09-21, landing 8e].
 The badge is the degenerate case and reading only it makes `uv` look like a formality.
 `SKIRMISH.GUI`'s four player-colour swatches use the same function with a genuine sub-rectangle:
@@ -2341,7 +2349,11 @@ blitted at `sx+0x85` against the body's `sx+0x80`, a body pixel and the scratch 
 erases land on the same screen pixel — the body's own footprint is cut out of the shadow
 exactly where the body is then drawn. [DERIVED from the disassembly, not measured on its own;
 the G13k note's "the engine erases it from +5" does not follow from these operands, and the
-2026-09-07 toggle masks show no strip.]
+2026-09-07 toggle masks show no strip.] The count of columns is tested for 0 only (`0x4B9E26`), so a
+body wholly left of the shifted scratch, which gives fewer, loops for some four billion and writes past the
+scratch into the heap: a structure's model with nothing to draw does, its body and its shadow both 4x4 at
+(2,2) (`0x4581E0`, `0x45A510`) [DISASSEMBLED 2026-12-26; the count and the fault from the three functions'
+own bytes run outside the game]. TADR's `ModelGuard.cpp` makes the `je` at `0x4B9E28` a `jle`.
 
 **Neither path erases a structure's shadow at the waterline.** `0x459319` (A) and `0x4595E9`
 via `0x459576` (B) blit `Object3do+0x14` straight after `0x45A790` returns; the `0x4BA1B0`
@@ -2593,6 +2605,11 @@ key byte at `srcFrame+0x8`; otherwise compare `dstDepth` against `srcDepth + dbi
 **`jg` keeps the destination** — i.e. the source wins on `dstDepth <= srcDepth + dbias`, larger
 depth = higher/nearer, the same convention the intra-model rasteriser uses. On a win it writes
 the colour and sets `dstDepth = srcDepth + dbias`.
+
+It leaves when the place it starts at is negative in x or y (`0x4B90D5`, `0x4B90DD`), and does not test
+the far edges: cargo past the end of the scratch is painted past it. TADR's `ModelGuard.cpp` tests that at
+`0x4B90E3`, where `ebp` is the source, `edx` the destination, `ebx` and `eax` the place, and leaves by
+`0x4B919A` [DISASSEMBLED 2026-12-26].
 
 **Two negative results.**
 

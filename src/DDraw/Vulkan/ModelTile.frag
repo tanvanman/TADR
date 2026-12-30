@@ -100,7 +100,7 @@ void main()
         color = palette(palBase, 0u);
         return;
     }
-    if (flags.y == 2u)
+    if (flags.y == 2u || flags.y == 3u)
     {
         if (flags.z == 1u && plane() <= cuts.z)
             discard;
@@ -118,7 +118,8 @@ void main()
         }
         else if (uint(indexAndTexture.x) == flags.w)
             discard;
-        color = palette(palBase, 0u);
+        vec4 shadowColor = palette(palBase, 0u);
+        color = (flags.y == 3u) ? vec4(shadowColor.rgb * 0.5, 0.5) : shadowColor;
         return;
     }
     if ((cuts.w >= 0.0 && plane() <= cuts.w) || (flags.z == 1u && plane() <= cuts.z))
@@ -151,7 +152,8 @@ void main()
     // Retail unit rasterizers (0x4C0B10/0x4C7A20/0x4C8020) write color-key
     // pixels to both color and depth without discarding, which lets models use
     // color-key polygons (e.g. popup-turret underground covers) as Z-masks.
-    // Keep discard only for build-color/wireframe overlays where depth is fixed.
+    // Keep discard for build-color/wireframe overlays (1/2) and attached units
+    // (3) that share a carrier's tile/depth buffer.
     if (atlas.z != 0u && color.a <= 0.0)
         discard;
 }

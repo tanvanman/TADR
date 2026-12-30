@@ -13,6 +13,9 @@
 #if TRANSPORT_ANIMATIONS_ENABLE
 #include "TransportAnimations.h"
 #endif
+#if FACTORY_EXIT_DEPTH_ENABLE
+#include "FactoryExitDepth.h"
+#endif
 #include "TeamColorNanolathe.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -171,12 +174,18 @@ namespace
             for(size_t k=0;k<bytes;++k){h^=p[k];h*=1099511628211ull;}
         };
         mix(&count,sizeof(count));
+        size_t totalArea=0;
         for(unsigned k=0;k<count;++k)
         {
             const Image* img=nullptr;
             if(!Read(f.sequence,kFramePtrsOff+k*8,img) || !img)return false;
             Image hdr={};
             if(!Copy(img,&hdr,sizeof(hdr)) || !hdr.width || !hdr.height || hdr.width>256 || hdr.height>256 || hdr.compressed || hdr.children || !hdr.pixels)return false;
+            totalArea+=static_cast<size_t>(hdr.width)*hdr.height;
+            // Cap per-sequence packed area to 1/16 of the 512x8192 atlas shelf so
+            // oversized sequences fall back to per-frame packing instead of
+            // causing the whole unit to fail atlas packing.
+            if(totalArea>512u*512u)return false;
             outFrames[k]=img;
             if(outHash)
             {
@@ -1161,14 +1170,10 @@ namespace ModelCapture
             return false;
         }
         body=hdr.body;position=hdr.position;
-        if((cloak&4) && (capturePath.size()>1 || cargo)){refusal="cloaked attached group remains software";return false;}
 #else
         if(!Read(object,0,count) || !count || count>256 || !Read(object,0xC,unit) || !Read(unit,0x92,definition) || !Read(unit,0xFF,owner) || owner>=10 || !Read(unit,0xA8,id) || !Read(unit,0x104,remaining) || !std::isfinite(remaining) || remaining<0 || remaining>1 || !Read(definition,0x241,defFlags))return false;
         refusal="cargo or cloak state";
         if(!Read(unit,0x8A,cargo) || !Read(unit,0x10E,cloak))return false;
-        // One group has one transparency pass. Mixed cloak states in attached
-        // cargo keep the complete engine group until they have separate layers.
-        if((cloak&4) && (capturePath.size()>1 || cargo)){refusal="cloaked attached group remains software";return false;}
         main=testRoot;
         refusal="root or player palette";
         if((!main && !Read(reinterpret_cast<const void*>(0x511DE8),0,main)) || !Read(main,0x1B8A+owner*0x14B,player) || !Read(player,0x96,color))return false;
@@ -1370,7 +1375,10 @@ namespace ModelCapture
 #else
         if(!ReadActivePalette(main,result.palette))return false;
 #endif
-        if(cloak&4)
+        // Retail 0x459200 composites attached children into the root's
+        // CompositeBuffer without checking child cIsCloaked&4, then blits the
+        // group once using only the root's cIsCloaked&4 flag.
+        if((cloak&4) && capturePath.size()==1)
         {
             refusal="cloak palette blend table";
             result.opacity=.5f;result.blend=BlendTable();if(!result.blend)return false;
@@ -1410,6 +1418,24 @@ namespace ModelCapture
             }
         }
         std::vector<const BYTE*> children;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        auto computeMinPosedLocalY=[](const GpuModels::Instance& inst)->float
+        {
+            if(!inst.mesh || inst.mesh->vertices.empty())return 0.f;
+            UnitPose::Result posed;
+            if(!UnitPose::Compose(inst.mesh->skeleton,inst.current,nullptr,0,0,false,posed))return 0.f;
+            float minY=1e30f;
+            for(const auto& v:inst.mesh->vertices)
+            {
+                const size_t piece=static_cast<size_t>(v.piece+.5f);
+                if(piece>=posed.matrices.size() || !(posed.flags[piece]&1))continue;
+                const UnitPose::Vec3 p=UnitPose::Transform(posed.matrices[piece],v.position);
+                if(p.y<minY)minY=p.y;
+            }
+            return minY<1e29f?minY:0.f;
+        };
+        std::vector<HardwareFrameBridge::Unit::Attached> pendingExitShadows;
+#endif
         while(cargo)
         {
             refusal="cyclic or oversized factory cargo list";
@@ -1437,11 +1463,84 @@ namespace ModelCapture
                 float childRadius=(std::max)(static_cast<float>(child.hotX),child.hotY/1.118034f)+sqrtf(Dot(offset,offset));
                 radius=(std::max)(radius,childRadius);
                 if(radius>900)return false;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+                const UnitStruct* const childUnitPtr=reinterpret_cast<const UnitStruct*>(cargo);
+                const UnitStruct* const parentUnitPtr=reinterpret_cast<const UnitStruct*>(unit);
+                if(child.skinned && FactoryExitDepth::IsSubmergedExitChild(childUnitPtr))
+                {
+                    const float minY=computeMinPosedLocalY(*child.skinned);
+                    const float targetBaseY=static_cast<float>(sea-altitude)+2.f;
+                    const float lift=targetBaseY-(minY+offset.y);
+                    if(lift>0.f)
+                    {
+                        auto adjusted=std::make_shared<GpuModels::Instance>(*child.skinned);
+                        adjusted->depthBias=lift;
+                        child.skinned=adjusted;
+                    }
+                }
+                else if(child.skinned)
+                {
+                    int shadowDeltaY=0;
+                    if(FactoryExitDepth::ShouldCastHardwareExitShadow(childUnitPtr,parentUnitPtr,shadowDeltaY))
+                    {
+                        const float minY=computeMinPosedLocalY(*child.skinned);
+                        const float bodyLift=3.f-minY;
+                        if(bodyLift>0.f)
+                        {
+                            auto adjusted=std::make_shared<GpuModels::Instance>(*child.skinned);
+                            adjusted->depthBias=bodyLift;
+                            child.skinned=adjusted;
+                        }
+                        UnitPose::Vec3 shadowOffset={offset.x+5.f,offset.y,offset.z-static_cast<float>(shadowDeltaY)};
+                        const float shadowRadius=(std::max)(static_cast<float>(child.hotX),child.hotY/1.118034f)+sqrtf(Dot(shadowOffset,shadowOffset));
+                        if(shadowRadius<=900.f)
+                        {
+                            radius=(std::max)(radius,shadowRadius);
+                            HardwareFrameBridge::Unit shadowChild=child;
+                            shadowChild.identityToken=0;
+                            shadowChild.attached.clear();
+                            auto shadowPose=std::make_shared<GpuModels::Instance>(*child.skinned);
+                            shadowPose->shadow=3;
+                            shadowPose->lit=false;
+                            shadowPose->constructing=false;
+                            shadowPose->depthBias=2.5f;
+                            if(child.skinned->waterMode!=0 && child.skinned->waterCut>=0.f)
+                            {
+                                shadowPose->waterMode=1;
+                                shadowPose->waterCut=child.skinned->waterCut;
+                            }
+                            else
+                            {
+                                shadowPose->waterMode=0;
+                                shadowPose->waterCut=-1.f;
+                            }
+                            shadowPose->digCut=-1.f;
+                            shadowPose->water.clear();
+                            shadowChild.skinned=shadowPose;
+                            pendingExitShadows.push_back({std::make_shared<const HardwareFrameBridge::Unit>(std::move(shadowChild)),shadowOffset});
+                        }
+                    }
+                }
+#endif
                 result.hotX=static_cast<int>(ceilf(radius))+2;result.hotY=static_cast<int>(ceilf(radius*1.118034f))+2;result.width=result.hotX*2;result.height=result.hotY*2;
                 result.attached.push_back({std::make_shared<const HardwareFrameBridge::Unit>(std::move(child)),offset});
             }
             cargo=next;
         }
+        // On the non-depth 0x459200 path (hasHeight==false), a cloaked root
+        // blits blended while attached child pieces draw opaque via DrawPiece.
+        if(!hasHeight && (cloak&4) && capturePath.size()==1 && !result.attached.empty())
+        {
+            refusal="cloaked non-depth attached group remains software";
+            return false;
+        }
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        for(auto& exitShadow:pendingExitShadows)
+        {
+            if(result.attached.size()>=32)break;
+            result.attached.push_back(std::move(exitShadow));
+        }
+#endif
         refusal="owned mesh or pose validation";if(!GpuModels::Valid(*instance))return false;
         prior.current.identity=sample.identity;prior.current.model=sample.model;prior.current.epoch=sample.epoch;
         prior.current.tick=sample.tick;prior.current.tickStart=sample.tickStart;prior.current.body=sample.body;
@@ -1607,6 +1706,18 @@ namespace ModelCapture
         bool cloakCapture=Capture(object.data(),16,16,0,0,1,true,cloaked) && cloaked.opacity==.5f && cloaked.blend && cloaked.blend->size()==65536;
         cloakFlags=0;write(unit,0x10E,&cloakFlags,2);
         cloakCapture=Capture(object.data(),16,16,0,0,1,true,finished) && finished.opacity==1 && !finished.blend && cloakCapture;
+        // Retail 0x459200 ignores child cIsCloaked&4 in attached groups and
+        // applies root cIsCloaked&4 to the whole depth-composited group.
+        pointer=childUnit.data();write(unit,0x8A,&pointer,4);pointer=nullptr;write(childUnit,0x8E,&pointer,4);
+        cloakFlags=4;write(childUnit,0x10E,&cloakFlags,2);
+        cloakCapture=Capture(object.data(),16,16,0,0,1,true,finished) && finished.opacity==1 && !finished.blend &&
+            finished.attached.size()==1 && finished.attached[0].unit->opacity==1 && !finished.attached[0].unit->blend && cloakCapture;
+        cloakFlags=4;write(unit,0x10E,&cloakFlags,2);
+        cloakCapture=Capture(object.data(),16,16,0,0,1,true,cloaked) && cloaked.opacity==.5f && cloaked.blend && cloaked.blend->size()==65536 &&
+            cloaked.attached.size()==1 && cloaked.attached[0].unit->opacity==1 && !cloaked.attached[0].unit->blend && cloakCapture;
+        cloakCapture=!Capture(object.data(),16,16,0,0,1,false,cloaked) && cloakCapture;
+        cloakFlags=0;write(unit,0x10E,&cloakFlags,2);write(childUnit,0x10E,&cloakFlags,2);
+        pointer=nullptr;write(unit,0x8A,&pointer,4);
         printf("Capture cloak: visibleCloakedRootHasOwnedBlendAndNormalRootReturnsOpaque=%u\n",cloakCapture);ok=ok && cloakCapture;
         // 3DO map features (Dragon's Teeth, corpses) share one singleton Feature_Unit
         // at main+0x1420F with distinct Object3do instances; each must get a distinct

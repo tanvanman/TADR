@@ -49,6 +49,8 @@ DialogBase::DialogBase(bool vidMem, int width, int height, int rowHeight)
     , posYPrev(0)
     , SurfaceMemory(nullptr)
     , lPitch(0)
+    , SurfaceWidth(0)
+    , SurfaceHeight(0)
 {
     LPDIRECTDRAW taDD = (LPDIRECTDRAW)LocalShare->TADirectDraw;
 
@@ -475,22 +477,38 @@ int DialogBase::DrawTextField(int pX, int pY, int width, int height,
     {
         SurfaceMemory = ddsd.lpSurface;
         lPitch        = ddsd.lPitch;
+        SurfaceWidth  = static_cast<int>(ddsd.dwWidth);
+        SurfaceHeight = static_cast<int>(ddsd.dwHeight);
 
-        FillRect(pX, pY, pX + width, pY + height, 0);
+        const int boxBottom = pY + height;
+        FillRect(pX, pY, pX + width, boxBottom, 0);
         pY += 7;
 
         int  CharsPerLine = (width - 4) / 8;
         char Line[100];
+        const int maxLineChars = static_cast<int>(sizeof(Line)) - 2;
+        if (CharsPerLine < 1)
+            CharsPerLine = 1;
+        else if (CharsPerLine > maxLineChars)
+            CharsPerLine = maxLineChars;
+
         Line[0] = '\0';
-        char LineNum  = 0;
-        char LinePos  = 0;
+        int  LineNum  = 0;
+        int  LinePos  = 0;
         bool WasLineBreak = false;
+
+        auto drawLineIfVisible = [&]()
+        {
+            const int lineY = pY + LineNum * 9;
+            if (lineY >= 0 && lineY + 8 <= boxBottom)
+                DrawTinyText(Line, pX + 2, lineY, color);
+        };
 
         for (size_t i = 0; i < text.size(); i++)
         {
             if (LinePos > CharsPerLine)
             {
-                DrawTinyText(Line, pX + 2, pY + LineNum * 9, color);
+                drawLineIfVisible();
                 LineNum++;
                 LinePos  = 0;
                 Line[0]  = ' ';
@@ -508,7 +526,7 @@ int DialogBase::DrawTextField(int pX, int pY, int width, int height,
             }
             else
             {
-                DrawTinyText(Line, pX + 2, pY + LineNum * 9, color);
+                drawLineIfVisible();
                 if (!WasLineBreak)
                     LineNum++;
                 LinePos  = 0;
@@ -516,7 +534,8 @@ int DialogBase::DrawTextField(int pX, int pY, int width, int height,
                 WasLineBreak = false;
             }
         }
-        DrawTinyText(Line, pX + 2, pY + LineNum * 9, color);
+        drawLineIfVisible();
+        SurfaceMemory = nullptr;
         lpDialogSurf->Unlock(NULL);
         return LineNum + (LinePos == CharsPerLine);
     }
@@ -526,17 +545,33 @@ int DialogBase::DrawTextField(int pX, int pY, int width, int height,
 // -----------------------------------------------------------------------
 // DrawTinyText: 8×8 bitmap font, writes directly into SurfaceMemory.
 // -----------------------------------------------------------------------
-void DialogBase::DrawTinyText(char* str, int posx, int posy, char color)
+void DialogBase::DrawTinyText(const char* str, int posx, int posy, char color)
 {
-    if (!SurfaceMemory)
+    if (!SurfaceMemory || !str)
         return;
 
     char* SurfMem = (char*)SurfaceMemory;
-    for (size_t i = 0; i < strlen(str); i++)
+    const size_t len = strlen(str);
+    for (size_t i = 0; i < len; i++)
+    {
+        const unsigned char ch = static_cast<unsigned char>(str[i]);
         for (int j = 0; j < 8; j++)
+        {
+            const int y = posy + j;
+            if (y < 0 || y >= SurfaceHeight)
+                continue;
+            const unsigned char rowBits = static_cast<unsigned char>(ThinFont[ch * 8 + j]);
             for (int k = 0; k < 8; k++)
-                if (ThinFont[str[i] * 8 + j] & (1 << k))
-                    SurfMem[(posx + (i * 8) + (7 - k)) + (posy + j) * lPitch] = color;
+            {
+                if (rowBits & (1u << k))
+                {
+                    const int x = posx + static_cast<int>(i) * 8 + (7 - k);
+                    if (x >= 0 && x < SurfaceWidth)
+                        SurfMem[x + y * lPitch] = color;
+                }
+            }
+        }
+    }
 }
 
 // -----------------------------------------------------------------------
@@ -547,7 +582,14 @@ void DialogBase::FillRect(int x, int y, int x2, int y2, char color)
     if (!SurfaceMemory)
         return;
 
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x2 > SurfaceWidth) x2 = SurfaceWidth;
+    if (y2 > SurfaceHeight) y2 = SurfaceHeight;
+    if (x >= x2 || y >= y2)
+        return;
+
     char* SurfMem = (char*)SurfaceMemory;
     for (int i = y; i < y2; i++)
-        memset(&SurfMem[x + i * lPitch], color, x2 - x);
+        memset(&SurfMem[x + i * lPitch], color, static_cast<size_t>(x2 - x));
 }

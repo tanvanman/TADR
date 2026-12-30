@@ -271,3 +271,6 @@
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
 #define HARDWARE_RENDERER_ENABLE 0
+
+// Display-only Pass-A factory-exit depth fix (software + hardware renderer); see FactoryExitDepth.h.
+#define FACTORY_EXIT_DEPTH_ENABLE 0

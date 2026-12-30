@@ -55,7 +55,8 @@
     {"label": "Damaged or malicious map files are refused safely", "macros": ["TNT_GUARD_ENABLE"], "kind": "bool"},
     {"label": "Clear stale attacker pointers; guards ignore dead attack", "macros": ["STALE_ATTACKER_GUARD_ENABLE"], "kind": "bool"},
     {"label": "built-in display backend and Vulkan hardware renderer", "macros": ["HARDWARE_RENDERER_ENABLE"], "kind": "bool"},
-    {"label": "faster ground pathfinder, on helper threads", "macros": ["FAST_PATHFINDER_ENABLE"], "kind": "bool"}
+    {"label": "faster ground pathfinder, on helper threads", "macros": ["FAST_PATHFINDER_ENABLE"], "kind": "bool"},
+    {"label": "units exiting factories draw above build pads", "macros": ["FACTORY_EXIT_DEPTH_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",
