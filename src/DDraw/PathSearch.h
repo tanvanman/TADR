@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "PathCrowd.h"
+
 // One ground unit's path search, whole, on maps it only reads: the engine's search start 0x40E630
 // after its watermark, the A* passes of the scheduler's in-search branch (0x40ED90..0x40EEE2) to
 // their end, and the extraction 0x40E050. The pops, their order and every result are the engine's;
@@ -15,7 +17,7 @@
 // The search writes its Scratch and its Result and nothing else, so searches on different scratches
 // run side by side (Pathfinder.cpp).
 //
-// ONE THING IS NOT THE ENGINE'S, and only where a query asks for it: Query::straighten.
+// TWO THINGS ARE NOT THE ENGINE'S, and only where a query asks for them: Query::straighten and Query::crowd.
 //
 // Where it differs from the engine's in how, not in what: a heap entry carries a copy of its node's
 // f, so a sift stays inside the heap; a cell's read takes the map, the grids' sizes, the explored map
@@ -33,6 +35,7 @@ namespace PathSearch
 	const uint32_t GOALF_WALKOUT = 0x200;   // the start is off the grid, or the bug walk did not reach it
 
 	const int kWaypoints = 20;              // set path 0x44F080 keeps at most 20 corners
+	static_assert(PathCrowd::kCorners == kWaypoints, "a booking holds every corner of a path");
 
 	// One ground goal: the point (vtable 0x4FD328), the annulus (0x4FD358) or the ring around a
 	// rectangle (0x4FD388), each with its own fields as the engine stores them.
@@ -64,6 +67,7 @@ namespace PathSearch
 		uint8_t seat;               // the player whose explored bit is read
 		int32_t weight;             // the heuristic's weight, 16.16
 		bool straighten;            // TADR's: the path found is made straight where it can be (Straighten); false is the engine's
+		PathCrowd::View crowd;      // TADR's: what the ground costs that other paths have booked (PathCrowd.h); no map is the engine's
 		int16_t sx, sz;             // the searcher's cell, unit +0x76, +0x78
 		uint16_t heading;           // unit +0x66
 		Goal goal;
@@ -105,7 +109,7 @@ namespace PathSearch
 		int32_t link;               // its heap position; on the free list, the next free node
 		int16_t x, z;
 		int32_t g, f;
-		int16_t pen;                // 30 for a bad cell
+		int16_t pen;                // 30 for a bad cell, and the crowd's charge
 		int16_t straight;           // steps since the last turn
 	};
 

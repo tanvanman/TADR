@@ -114,6 +114,7 @@ The best explained ones: these are named in a heading.
 | `0x4469C0` | [`0x4469C0` — next player on the same team](tadr-sites.md#0x4469c0--next-player-on-the-same-team) |
 | `0x44B140` | [The lists of unit limits: `0x44B3C0`, `0x44B140`](ui.md#the-lists-of-unit-limits-0x44b3c0-0x44b140) |
 | `0x44B3C0` | [The lists of unit limits: `0x44B3C0`, `0x44B140`](ui.md#the-lists-of-unit-limits-0x44b3c0-0x44b140) |
+| `0x44E5B0` | [`0x44E5B0` — has an aircraft reached its goal?](tadr-sites.md#0x44e5b0--has-an-aircraft-reached-its-goal) |
 | `0x44E6C0` | [`0x44E6C0` — set an aircraft's cruise altitude](tadr-sites.md#0x44e6c0--set-an-aircrafts-cruise-altitude) |
 | `0x45544D` | [A weapon's ID, and the messages that carry it — `0x42E440`, `0x49D270`, `0x45544D`, `0x42454B` [DISASSEMBLED + MEASURED 2026-09-24]](weapons.md#a-weapons-id-and-the-messages-that-carry-it--0x42e440-0x49d270-0x45544d-0x42454b-disassembled--measured-2026-09-24) |
 | `0x456DE0` | [The load-progress packet — `0x456DE0` [DISASSEMBLED 2026-12-21]](network.md#the-load-progress-packet--0x456de0-disassembled-2026-12-21) |

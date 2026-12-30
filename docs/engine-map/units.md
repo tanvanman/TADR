@@ -419,7 +419,10 @@ at most 25, `0x44F205`), the waypoints shift down by one, and a count that falls
 0 (`0x44F231`); then bit 1 as above. **Set goal `0x44F2A0`, with a goal** [DISASSEMBLED
 2026-11-20], after it abandons the course's search and flags the old goal's order `0x80`: bit 0 is
 cleared and bit 1 set (`0x44F2D2..0x44F2EA`); a path of 3 waypoints or more whose last one is in the
-new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`); else,
+new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`), and where
+the 10-tick rule then zeroes its `last`, no search is asked for: `last` 0 with bit 1 clear (MEASURED
+2026-12-28 under TADR's scheduler, 60 units ordered twice to one place: an attack's goal kept 43 of their
+paths, a move's none); else,
 when the goal's `+0x20` gives a point: a path of 3 or more is kept, bit 0 set, when its end is less than
 half as far from that point as the unit is (`0x44F347..0x44F3D4`: two `_hypot` `0x4FB440` calls, the
 end's doubled at `0x44F3CE`, which wraps for an end 16 384 px away or more: kept too)
@@ -1421,6 +1424,27 @@ reclamation. Inspect `0x43DC00..0x43DD18` in the pristine executable. `[vt+0x1C]
 | `0x4FD980` | air base (`0x490940` first) | never | nothing | `0x44EFD0` |
 | `0x4FD9B0` | local air mover | `0x4908B0` | `0x4908C0` | `0x44EFD0` |
 | `0x4FD9E0` | remote air proxy | never | nothing | `0x490A10` |
+
+**A unit keeps the class it was made with** [DISASSEMBLED 2026-12-29]. Only the create reads the
+owner's `+0x73`; no stock path makes a mover again when it changes. So a seat that turns from local
+(1) to remote (3) in a running game leaves its units on the local class, whose reader `0x44EFD0`
+takes nothing of a `0x2C` message, and the receiver reads the rest of the list from the wrong bit:
+it makes units of random types and gives aircraft random goals. TADR's 10-player replay turns the
+viewer's seat like this, after its Commander is made. With the exe's own reader run in an emulator (a test tool that is not in
+this repository) on the recording of a game that crashed at `0x44E66A`, all 1,111 lists that name that Commander were misread; with its mover made
+again (`0x43DD10`, `0x4B4F20`, `0x485E50`) all 1,111 were read [MEASURED 2026-12-29]. Watched in the game, the
+recording crashes at `0x44E66A` at tick 7,933 to 8,324 of it (3 of 3), the emulator's first fatal goal being at 7,933, and
+plays to its end with the mover made again [MEASURED 2026-12-29]. `0x485E50` does what both
+creates do (`0x4860C4..0x4860ED`, `0x4862D8..0x486301`), the heading `+0x66` included. After that both
+call only one thing that writes to the mover, the footprint stamp `0x47CC30` (`0x48610F`, `0x48630C`): the time, into
+`+0x26` (`0x47CC54`). A mover made again has 0 there until the unit changes cell (`0x43DA41`). TADR: `MakeSlotRemote` in `TenPlayerReplay.cpp`, under
+`COMMANDER_INITIAL_SYNC_ENABLE`. With that switch 0 the recorded `0x09` messages that come after the
+turn go through `0x4861D0`, which makes the Commander again as a remote unit (81 re-creates in the
+same recording, none with the switch 1), so in that recording its mover is right without this [MEASURED 2026-12-29].
+Three more recordings, from the TA Forever server, watched to tick 30,000 as the 10th player's faction without this: 16, 19 and 1
+units nobody built, and the second crashed at `0x44E66A` in one of its two games. In the third the Commander's upgrade made
+its mover again as a remote one at tick 12,024, which
+ended the misreading there. With this, none in any of the three [MEASURED 2026-12-30].
 
 The step `[vt+0x08]` is what the movement pass `0x43DD20` (thiscall on the move object, the unit
 as its argument, `ret 4`) calls first, at `0x43DD28`, before `0x43D290` (def `+0x241` bit 11) or
