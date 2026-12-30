@@ -19,7 +19,6 @@
 #include "CobInterpreter.h"
 #include "LuaUnits.h"
 #include "ExtraWeapons.h"
-#include "HpiFile.h"
 
 extern PALETTEENTRY TAPalette[];
 bool TenPlayerReplay_IsFunnelPlayer(const PlayerStruct* player);     // its header takes min and max away
@@ -148,7 +147,7 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 	const bool mine = viewer && u->cOwnerID == (unsigned char)(viewer - Main()->Players);
 	if (!u->UnitID || !def || !viewer || (!mine && !CheckUnitInPlayerLOS(viewer, u)))
 		return false;
-	const bool all = mine || (Main()->GameStateMask & 2) != 0;     // bit 1: TA's debug display
+	const bool all = mine || (Main()->GameStateMask & GameState_Debug) != 0;
 	const bool hides = (def->UnitTypeMask_0 & UNITINFOMASK_0::hidedamage) != 0;
 	memset(out, 0, sizeof *out);
 	out->id = u->UnitInGameIndex;
@@ -165,7 +164,7 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 			CopyText(out->title, sizeof out->title, u->Owner_PlayerPtr0->Name, sizeof u->Owner_PlayerPtr0->Name);
 	}
 	out->seesHealth = mine || !hides;
-	out->maxHealth = def->nMaxHP;
+	out->maxHealth = (int)def->MaxHealth;
 	out->health = max(0, min((int)u->Health, out->maxHealth));
 	out->progress = u->Nanoframe != 0.0f ? min(1.0 - u->Nanoframe, 0.9999) : 1.0;
 	out->seesEconomy = all;
@@ -213,7 +212,7 @@ int LuaFacts::UnitInfo(const UnitDefStruct* def, LcUnitInfo* out)
 	out->metal = def->buildcostmetal;
 	out->energy = def->buildcostenergy;
 	out->buildTime = def->buildtime;
-	out->health = def->nMaxHP;
+	out->health = def->nMaxHP;                  // what the create gives a new one (0x485B17)
 	out->mobile = def->bmcode != 0;
 	out->builds = (def->UnitTypeMask_0 & UNITINFOMASK_0::builder) && def->nWorkerTime > 0;
 	// a slot without a weapon may have the null record, whose ID is 0 (read at 0x49E0C2)
@@ -640,10 +639,7 @@ void* LuaFacts::ReadArchived(const char* path, unsigned* size)
 
 // The archives' own directories, as the engine holds them (docs/engine-map/process.md, the directory
 // in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too. The
-// archive guard has checked them, in the file's own layout (HpiFile.h).
-static_assert(sizeof(HPIDirectoryEntry) == HpiFile::kEntry && sizeof(HPIDirectory) == HpiFile::kFolder
-	&& offsetof(HPIDirectoryBlock, Root) == HpiFile::kOffRoot && sizeof(HPIStoredFile) == HpiFile::kFile,
-	"the directory as the archive guard checks it");
+// archive guard has checked them, in the file's own layout (ArchiveGuard.cpp ties the types to HpiFile.h).
 void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const char* path, int depth))
 {
 	const TAProgramStruct* program = *TAProgramStruct_PtrPtr;

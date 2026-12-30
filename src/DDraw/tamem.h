@@ -516,11 +516,11 @@ struct TAdynmemStruct{
 	char LOS_Sight_PlayerID;
 	char WorkStatusMask ;// 02A44 
 	char data7[0x231];  
-	POINT CurtMousePostion;//0x2C76
-	int field_2C7E;
-	int field_2C82;
-	unsigned int MouseMessage;	//0x2C86, the WM_ of the mouse record the game acts on
-	int field_2C8A;
+	POINT CurtMousePostion;//0x2C76: the mouse record the game acts on, a MOUSEEVENT, which IdleTick copies here (0x4999C4)
+	unsigned int MouseKeys;		//0x2C7E: its fwKeys
+	unsigned int MousePressTime;	//0x2C82: its PressTime_sec
+	unsigned int MouseMessage;	//0x2C86: its Msg, the WM_
+	unsigned int MouseDblClick;	//0x2C8A: its DblClick
 	short BuildPosX; //0x2C8E
 	short BuildPosY;
 	unsigned int CircleSelect_Pos1TAx;
@@ -801,6 +801,7 @@ struct TAdynmemStruct{
 	short GameStateMask;	// 0x3923B: & 0x0020 victory, & 0x0040 defeat (set after victoryCountdown<0)
 							// Display logic at 0x46A174 reads these to draw VICTORY / DEFEAT sprites.
 							// Bits 0x04, 0x10 are intermediate flags during victory evaluation.
+							// Bit 0x02 is the debug mode (GameState_Debug).
 
 };
 
@@ -1212,8 +1213,13 @@ struct UnitDefStruct {
 	/* 0x1EE */ WeaponStruct* weapon1;
 	/* 0x1F2 */ WeaponStruct* weapon2;
 	/* 0x1F6 */ WeaponStruct* weapon3;
-	/* 0x1FA */ unsigned short nMaxHP;   // the engine reads it as a dword with data8 (high word)
-	/* 0x1FC */ unsigned short data8;
+	union {
+		/* 0x1FA */ unsigned int MaxHealth;   // the dword the engine compares a unit's health with (0x4024B6, 0x4043B0)
+		struct {
+			/* 0x1FA */ unsigned short nMaxHP;   // its low word: the health the create gives a unit (0x485B17)
+			/* 0x1FC */ unsigned short data8;    // its high word
+		};
+	};
 	/* 0x1FE */ unsigned short nWorkerTime;
 	/* 0x200 */ unsigned short nHealTime;
 	/* 0x202 */ unsigned short nSightDistance;
@@ -1260,6 +1266,7 @@ static_assert(offsetof(UnitDefStruct, FootX)       == 0x14A, "UnitDefStruct::Foo
 static_assert(sizeof(UnitDefStruct)                == 0x249, "UnitDefStruct size changed");
 // The engine treats nMaxHP + data8 as one dword (HealthBarColors, RepairRateFix read it that way).
 static_assert(offsetof(UnitDefStruct, nMaxHP)      == 0x1FA, "UnitDefStruct::nMaxHP moved");
+static_assert(offsetof(UnitDefStruct, MaxHealth)   == 0x1FA, "UnitDefStruct::MaxHealth moved");
 static_assert(offsetof(UnitDefStruct, data8)       == 0x1FC, "UnitDefStruct::data8 moved");
 // CobInterpreter finds a refused script's type by name and tests its script (0x485F50's definition).
 static_assert(offsetof(UnitDefStruct, UnitName)    == 0x20,  "UnitDefStruct::UnitName moved");
@@ -1271,6 +1278,12 @@ enum UnitState2
 	UnitParalyzed_State2     = 0x10         // set by the Paralyze order 0x402D10
 };
 
+// TAdynmemStruct::GameStateMask's bits that have a name.
+enum GameStateBits
+{
+	GameState_Debug          = 0x0002  // the frame's MODE DEBUG line (0x469FD5); another player's unit's details shown (0x46B121)
+};
+
 enum UnitSelectState
 {
 	UnitValid_State          = 0x4,
@@ -1280,6 +1293,7 @@ enum UnitSelectState
 	UnitCloakOn_State        = 0x00000800, // bit 11: cloak on, as asked (Cloak_On 0x403091, Cloak_Off 0x4030C1)
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
 	UnitLayer_Mask           = 0x00000003, // bits 0 and 1: where the unit is
+	UnitLayer_Ground         = 0x00000001, //   1: on the ground; 0x43D210 stops the unit for it (docs/engine-map/recorder.md)
 	UnitLayer_Air            = 0x00000002, //   2: in the air (docs/engine-map/units.md, the +0x110 bits)
 	UnitDying_State          = 0x00004000, // bit 14: its death is pending (the damage receiver's write, 0x489EE2)
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
@@ -1564,6 +1578,13 @@ static_assert(offsetof(PrimitiveStruct, XTurn) == 0x10, "PrimitiveStruct::XTurn 
 static_assert(offsetof(PrimitiveStruct, YTurn) == 0x14, "PrimitiveStruct::YTurn moved");
 static_assert(offsetof(PrimitiveStruct, DrawState) == 0x26, "PrimitiveStruct::DrawState moved");
 static_assert(offsetof(PrimitiveStruct, Flags) == 0x28, "PrimitiveStruct::Flags moved");
+// PrimitiveStruct::Flags, as the COB object's setters write them (docs/engine-map/cob.md).
+enum PrimitiveFlags
+{
+	PrimitiveShown  = 1,                // SHOW and HIDE (0x480D50)
+	PrimitiveCached = 2,                // CACHE and DONT_CACHE (0x480DB0)
+	PrimitiveShaded = 4                 // SHADE and DONT_SHADE (0x480DF0)
+};
 static_assert(sizeof(PrimitiveStruct) == 0x36, "a piece is 0x36 bytes (0x480C40)");
 
 
@@ -2569,6 +2590,10 @@ static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDe
 static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
 static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
 static_assert(offsetof(TAdynmemStruct, MouseMessage)          == 0x2C86, "TAdynmemStruct.MouseMessage");
+static_assert(offsetof(TAdynmemStruct, MouseKeys) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, fwKeys)
+	&& offsetof(TAdynmemStruct, MouseMessage) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, Msg)
+	&& offsetof(TAdynmemStruct, MouseDblClick) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, DblClick)
+	&& sizeof(MOUSEEVENT) == 0x18, "the mouse record at 0x2C76 is a MOUSEEVENT");
 static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
 static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
 static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
@@ -2650,6 +2675,12 @@ static_assert(offsetof(ProjectileStruct, Inactive)            == 0x69,   "Projec
 static_assert(offsetof(ProjectileStruct, TargetUnitPtr)       == 0x4E,   "ProjectileStruct.TargetUnitPtr");
 static_assert(offsetof(UnitDefStruct, brakerate)              == 0x19A,  "UnitDefStruct.brakerate");
 static_assert(offsetof(ProjectileStruct, data0_1)             == 0x04,   "ProjectileStruct position (three 16.16 dwords)");
+static_assert(offsetof(ProjectileStruct, XSpeed)              == 0x1C,   "ProjectileStruct.XSpeed");
+static_assert(offsetof(ProjectileStruct, ZSpeed)              == 0x20,   "ProjectileStruct.ZSpeed");
+static_assert(offsetof(ProjectileStruct, YSpeed)              == 0x24,   "ProjectileStruct.YSpeed");
+static_assert(sizeof(Position_Dword)                          == 12,     "Position_Dword: three 16.16 dwords");
+static_assert(offsetof(Position_Dword, z_)                    == 4,      "Position_Dword.z_");
+static_assert(offsetof(Position_Dword, y_)                    == 8,      "Position_Dword.y_");
 static_assert(offsetof(TAdynmemStruct, EndOfUnitsArray_p)     == 0x1435B,"TAdynmemStruct.EndOfUnitsArray_p");
 static_assert(offsetof(TAdynmemStruct, Weapons)               == 0x2CF3, "TAdynmemStruct.Weapons");
 static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");

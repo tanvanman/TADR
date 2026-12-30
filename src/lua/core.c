@@ -90,6 +90,7 @@ void LC LcEnter(LcGuard *g, const void *stack)
 		g->over = 0;
 		g->slow = 0;
 		g->inner = -1;
+		g->innerLines = 0;
 		g->began = GetTickCount();
 	}
 }
@@ -141,21 +142,28 @@ void LC LcHold(lua_State *L, LcHeld *held)
 	held->counted = g->counted;
 	held->slices = g->slices;
 	held->count = lua_tadr_getcount(L, &held->debt);
-	if (g->calls == 1) g->slices = g->inner;    /* from the outermost: the call inside counts from the shared count */
+	held->lines = g->lines;
+	if (g->calls == 1)
+	{   /* from the outermost: the call inside counts from the shared count, and writes from the shared lines */
+		g->slices = g->inner;
+		g->lines = g->innerLines;
+	}
 }
 
 void LC LcResume(lua_State *L, const LcHeld *held)
 {
 	LcGuard *const g = LcGuardOf(L);
 	if (g->calls == 1)
-	{   /* the outermost again, at the instruction it was at */
+	{   /* the outermost again, with its own count and lines */
 		g->inner = g->slices;
 		g->slices = held->slices;
-	}                                           /* else one inside it, which goes on from the shared count */
+		g->innerLines = g->lines;
+		g->lines = held->lines;
+	}                                           /* else one inside it, which goes on from the shared count and lines */
 	g->over = held->over;
 	g->counted = held->counted;
 	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);
-	if (g->calls == 1 && !g->over) lua_tadr_setcount(L, held->count, held->debt);
+	if (!g->over) lua_tadr_setcount(L, held->count, held->debt);    /* at the instruction it was at, at every depth */
 }
 
 void LC LcDisarm(lua_State *L) { lua_sethook(L, NULL, 0, 0); }

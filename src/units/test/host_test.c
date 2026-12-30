@@ -174,6 +174,7 @@ static int UG Get(void *unit, int id, int a, int b, int c, int d)
 
 /* The engine's SET starts Activate or Deactivate when the switch changes (0x48B090), from inside the script's own call. */
 static int s_noActivate;                    /* as on another machine than the owner's: SET starts nothing */
+static int s_nowActivate, s_inSet;          /* the first SET runs it at once, as a Create inside self:Build would run */
 static void UG Set(void *unit, int id, int value)
 {
 	Fake *f = (Fake *)unit;
@@ -181,7 +182,13 @@ static void UG Set(void *unit, int id, int value)
 	if (id == 1 && f->values[1] != value)
 	{
 		f->values[1] = value;
-		if (!s_noActivate) UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, 0);
+		if (!s_noActivate)
+		{
+			const int now = s_nowActivate && !s_inSet;
+			s_inSet++;
+			UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, now);
+			s_inSet--;
+		}
 		return;
 	}
 	f->values[id] = value;
@@ -1192,7 +1199,7 @@ static void Stall(void)
 	Check(Answered(0xE2) == 0 && Error("stall", "not enough memory") == 1, "stall: one text over 8 MB is refused");
 	Call(a, "AimPrimary", 50 * DEGREE, 0, 0xE3, 0);
 	Ticks(1);
-	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:33: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
+	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:43: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
 	Check(UgHostKindRuns(kind), "stall: the script runs on after those");
 
 	for (i = 0; i < (int)(sizeof SLOW / sizeof SLOW[0]); i++)
@@ -1208,27 +1215,47 @@ static void Stall(void)
 	}
 	Check(UgHostKindRuns(kind) && !Logged("held the game"), "stall: the script runs on after them all, and the clock said nothing");
 
-	{   /* SET enters the host from inside the call (it queues Activate), on the owner's machine alone: the call ends at the
-	       same instruction without it. The queue fills, so the errors pass the 100 the host lists: the answer tells. */
-		char owner[64] = "", other[64] = "";
-		DWORD took[2];
-		for (i = 0; i < 2; i++)
+	{   /* SET enters the host from inside the call, on the owner's machine alone: the call ends at the same instruction
+	       without it. It queues Activate; or runs it at once, Lua inside the call, which then enters the host again from
+	       there, once in a loop that never ends. The queue fills, so the errors pass the 100 the host lists: the answer tells. */
+		static const char *HOW[] = { "where SET starts Activate each time", "where SET starts nothing",
+		                             "where SET runs Activate at once", "where Activate loops inside it for ever" };
+		static const int HEADING[] = { 170, 170, 170, 172 };
+		char owner[64] = "", other[64] = "", now[64] = "", deep[64] = "";
+		char *const flipped[] = { owner, other, now, deep };
+		DWORD took[4];
+		for (i = 0; i < 4; i++)
 		{
-			s_noActivate = i;
+			s_noActivate = i == 1;
+			s_nowActivate = i >= 2;
 			Forget();
 			began = GetTickCount();
-			Call(a, "AimPrimary", 170 * DEGREE, 0, 0xD0 + i, 0);
+			Call(a, "AimPrimary", HEADING[i] * DEGREE - DEGREE / 2, 0, 0xD0 + i, 0);
 			Ticks(1);
 			took[i] = GetTickCount() - began;
 			Check(Answered(0xD0 + i) == 0 && took[i] < 3000,
-				"stall: a switch thrown for ever is ended by the count, %s (%u ms)", i ? "where SET starts nothing" : "where SET starts Activate each time", (unsigned)took[i]);
+				"stall: a switch thrown for ever is ended by the count, %s (%u ms)", HOW[i], (unsigned)took[i]);
+			s_nowActivate = 0;
 			Forget();
-			Call(a, "AimPrimary", 10 * DEGREE, 0, 0xD2 + i, 0);
+			Call(a, "AimPrimary", 10 * DEGREE, 0, 0xD8 + i, 0);
 			Ticks(1);
-			LoggedLine("stall flips", i ? other : owner, sizeof owner);
+			LoggedLine("stall flips", flipped[i], sizeof owner);
 		}
 		s_noActivate = 0;
-		Check(owner[0] && !strcmp(owner, other), "stall: and at the same turn of the loop either way (%s, %s)", owner, other);
+		Check(owner[0] && !strcmp(owner, other) && !strcmp(now, other) && !strcmp(deep, other),
+			"stall: and at the same turn of the loop every way (%s, %s, %s, %s)", owner, other, now, deep);
+		for (i = 0; i < 3; i++)
+		{   /* print's 200 lines are the call's own: the calls inside it write from lines of their own */
+			s_noActivate = i == 1;
+			s_nowActivate = i == 2;
+			Forget();
+			Call(a, "AimPrimary", 167 * DEGREE, 0, 0xE8 + i, 0);
+			Ticks(1);
+			s_nowActivate = 0;
+			Check(Logged("stall line 200") && !Logged("stall line 201") && (i < 2 || Logged("stall activated")),
+				"stall: a call writes 200 lines, %s", HOW[i]);
+		}
+		s_noActivate = 0;
 	}
 
 	Forget();

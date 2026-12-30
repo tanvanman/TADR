@@ -456,7 +456,7 @@ namespace
 
 	void Docked(Drone& d, int id, UnitStruct* mother, UgUnit* host, UnitStruct* unit, std::vector<Event>& events)
 	{
-		const int most = unit->UnitType->nMaxHP;
+		const int most = (int)unit->UnitType->MaxHealth;
 		if ((mother->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::isairbase) && !Ordered(d, unit))
 		{	// what else gives it an order there would have it take off
 			Settle(mother, unit);
@@ -783,7 +783,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	case UG_TASK_REPAIR:
 		if (!HasPad(host, unit))
 			return Why(why, "the unit has no repair pad for drones");
-		if (unit->Health >= unit->UnitType->nMaxHP)
+		if (unit->Health >= (int)unit->UnitType->MaxHealth)
 			return Why(why, "the drone is not damaged");
 		break;
 	case UG_TASK_RECLAIM:

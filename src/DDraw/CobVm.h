@@ -75,6 +75,10 @@
 // Settle() before the engine's own readers (the saved game's save).
 namespace CobVm
 {
+	// Opcodes, `word & 0x100FF000` (the runner's dispatch, 0x4B0E69), that a script TADR makes uses too
+	// (CobInterpreter.cpp), and the kinds of operand of PUSH and POP, `word & 7`: the rest are CobVm.cpp's.
+	const uint32_t OP_PUSH = 0x10021000u, OP_LOCAL = 0x10022000u, OP_POP = 0x10023000u, OP_RETURN = 0x10065000u;
+	const uint32_t OPERAND_CONSTANT = 1u, OPERAND_LOCAL = 2u, OPERAND_STATIC = 4u;
 	const unsigned kThreads     = 8u;       // the engine's records: its loop count, 0x4B0D7F, 0x4B08E3
 	const unsigned kSpareThreads = 2u;      // more than those, for a script of up to three weapons
 	const unsigned kWeaponThreads = 2u;     // and for each weapon past the third: one aims, or waits to
@@ -287,7 +291,7 @@ namespace CobVm
 	// are a second, in the engine's numbers, and divided by the object's rate as the opcodes divide them.
 	namespace Pieces
 	{
-		const unsigned SHOWN = 1u, CACHED = 2u, SHADED = 4u;     // PrimitiveStruct::Flags
+		const unsigned SHOWN = PrimitiveShown, CACHED = PrimitiveCached, SHADED = PrimitiveShaded;
 		bool Has(unsigned char* object, uint32_t pieces, int piece);
 		void Move(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t target, int32_t speed, bool now);
 		void Turn(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t target, int32_t speed, bool now);

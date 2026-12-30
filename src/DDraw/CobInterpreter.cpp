@@ -640,9 +640,8 @@ namespace
 	// object, an object's name, its next and its first child each an offset in the file, where the
 	// loaded model has its Model3DONode's pointers (the load makes the file's objects into them in
 	// place). 0 for a file that is not such a tree, or has more than `room` pieces.
+	// ModelGuard.cpp asserts that these are Model3DONode's pNameStr, pSibling and pChild.
 	const uint32_t kNodeName = ModelFile::kOffName, kNodeNext = ModelFile::kOffSibling, kNodeChild = ModelFile::kOffChild;
-	static_assert(ModelFile::kOffName == offsetof(Model3DONode, pNameStr) && ModelFile::kOffSibling == offsetof(Model3DONode, pSibling)
-		&& ModelFile::kOffChild == offsetof(Model3DONode, pChild), "the loaded model's pieces are its file's, made in place");
 	unsigned ModelNames(const unsigned char* model, unsigned size, uint32_t* at, unsigned room)
 	{
 		uint32_t todo[64];
@@ -668,8 +667,9 @@ namespace
 
 	void* MakeScript(unsigned type, const char* path, unsigned* size)
 	{
-		static const uint32_t kKilled[] = {     // Killed(severity, corpsetype) { corpsetype = 1; }
-			0x10022000u, 0x10022000u, 0x10021001u, 1, 0x10023002u, 1, 0x10021001u, 0, 0x10065000u };
+		using namespace CobVm;
+		static const uint32_t kKilled[] = {     // Killed(severity, corpsetype) { corpsetype = 1; return 0; }
+			OP_LOCAL, OP_LOCAL, OP_PUSH | OPERAND_CONSTANT, 1, OP_POP | OPERAND_LOCAL, 1, OP_PUSH | OPERAND_CONSTANT, 0, OP_RETURN };
 		static const char kName[] = "Killed";
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		const char* dot = strrchr(path, '.');

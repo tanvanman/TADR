@@ -173,6 +173,7 @@ namespace
 	void UG Move(void* u, int piece, int axis, int distance, int speed, int now) { CobVm::Pieces::Move(Of(u)->cob, Of(u)->pieces, piece, axis, distance, speed, now != 0); }
 	void UG Spin(void* u, int piece, int axis, int speed, int acceleration) { CobVm::Pieces::Spin(Of(u)->cob, Of(u)->pieces, piece, axis, speed, acceleration); }
 	void UG StopSpin(void* u, int piece, int axis, int deceleration) { CobVm::Pieces::StopSpin(Of(u)->cob, Of(u)->pieces, piece, axis, deceleration); }
+	static_assert(UG_SHOWN == PrimitiveShown && UG_CACHED == PrimitiveCached && UG_SHADED == PrimitiveShaded, "the host's piece flags are the engine's");
 	void UG SetFlag(void* u, int piece, int flag, int on) { CobVm::Pieces::SetFlag(Of(u)->cob, Of(u)->pieces, piece, (unsigned)flag, on != 0); }
 	int UG Angle(void* u, int piece, int axis) { return CobVm::Pieces::Angle(Of(u)->cob, Of(u)->pieces, piece, axis); }
 	int UG Offset(void* u, int piece, int axis) { return CobVm::Pieces::Offset(Of(u)->cob, Of(u)->pieces, piece, axis); }
@@ -1535,7 +1536,7 @@ namespace
 			if (code == kLandingOrder && a->UnitOrders->AttackTargat == unit)
 				coming++;
 			if (code != kStandbyOrder || a->TransporterUnit_p || Unfinished(a) || LuaDrones::MotherOf(id) || (type->UnitTypeMask_0 & isairbase)
-				|| a->Health >= (int)((*reinterpret_cast<const uint32_t*>(&type->nMaxHP) >> 2) * 3))
+				|| a->Health >= (int)((type->MaxHealth >> 2) * 3))
 				continue;
 			int there[3];
 			PlaceOf(a, there);
@@ -2008,7 +2009,7 @@ namespace
 			return Why(why, kTaken), false;
 		return true;
 	}
-	// The unit's health in proportion, as one of the type `to`.
+	// The unit's health in proportion, as one of the type `to`; whole, the health the create gives (0x485B17).
 	short HealthAs(const UnitStruct* unit, const UnitDefStruct* from, const UnitDefStruct* to, short none)
 	{
 		if (from->nMaxHP <= 0)
@@ -2111,7 +2112,7 @@ namespace
 	typedef void (__stdcall *OfUnitFn)(UnitStruct* unit);
 	const DWORD VA_MOVER_MAKE = 0x0043DC00u, VA_COURSE_END = 0x0043DD10u, VA_SET_LAYER = 0x0043D210u, VA_SLOTS_MAKE = 0x0049E070u,
 	            VA_SIGHT_AWAY = 0x00482090u, VA_SIGHT_NEW = 0x00482AC0u;
-	const unsigned kCloakWanted = UnitCloakOn_State, kAvailable = available, kOnOff = UNITINFOMASK_1::onoffable;
+	const unsigned kCloakWanted = UnitCloakOn_State, kAvailable = UNITINFOMASK_0::available, kOnOff = UNITINFOMASK_1::onoffable;
 
 	double Eased(const Unit* u, double from, double to)
 	{
@@ -2345,7 +2346,7 @@ namespace
 			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_ON, 0);    // flying alone had it on
 		if (Mine(u) && !(def->UnitTypeMask_1 & UNITINFOMASK_1::cancloak))
 			unit->UnitSelected &= ~kCloakWanted;       // as the player's own order to decloak (0x4030BE)
-		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitLayer_Mask) | (flies ? UnitLayer_Air : 1u);
+		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitLayer_Mask) | (flies ? UnitLayer_Air : UnitLayer_Ground);
 		memcpy(m->Velocity, moved.Velocity, sizeof m->Velocity);
 		m->Speed = moved.Speed;
 		if (flew && !flies)
@@ -2433,7 +2434,7 @@ namespace
 		if (Unfinished(unit))
 		{   // the engine makes every copy of another machine's unit unfinished, and no message says that
 			// one made whole is not: the owner's round robin would, up to a minute later (0x486299, 0x48B200)
-			const int most = unit->UnitType->nMaxHP;
+			const int most = unit->UnitType->nMaxHP;    // what the create gives (0x485B17)
 			unit->Nanoframe = 0.0f;
 			unit->Health = (short)(health < 1 ? 1 : health > most ? most : health);
 		}
@@ -2570,7 +2571,7 @@ namespace
 	// The layer of a nano spray from a unit to one that stands on it. The engine's is 6, drawn before
 	// every unit that is not on the ground (0x469B18, 0x469BA3), so all of it would lie under the
 	// hull of a carrier in the air: for that one it is 8, the next layer after them (0x469BD7).
-	int SprayLayer(const UnitStruct* carrier) { return (carrier->UnitSelected & UnitLayer_Mask) != 1 ? 8 : 6; }
+	int SprayLayer(const UnitStruct* carrier) { return (carrier->UnitSelected & UnitLayer_Mask) != UnitLayer_Ground ? 8 : 6; }
 
 	// The spray over an aircraft under repair on a Lua unit's pad (SelfRepair, 0x4025AE): the
 	// engine's, in the layer above. Its order is at [esp+0x3C] behind the call, the pad's unit in it.
@@ -3093,7 +3094,7 @@ namespace
 		const bool targetable = LuaUnits::Extension(unit) == LuaUnits::EXTENSION_TARGETABLE;
 		if (targetable && unit->cOwnerID != (*TAmainStruct_PtrPtr)->LocalHumanPlayer_PlayerID)
 			return found;
-		const bool work = Unfinished(unit) || (targetable && unit->Health < (int)unit->UnitType->nMaxHP);
+		const bool work = Unfinished(unit) || (targetable && unit->Health < (int)unit->UnitType->MaxHealth);
 		return work && MayOrder() && BuilderSelected(carrier) ? found : (unsigned short)carrier->UnitInGameIndex;
 	}
 
@@ -4023,8 +4024,10 @@ void LuaUnits::Announce()
 // +units reload [NAME], +units errors, +units time
 void __stdcall LuaUnits::Command(char* argv[])
 {
-	const int count = *(const int*)(argv + 52);     // TA's token line: up to 52 texts, then how many
-	const char* verb = count > 1 ? argv[1] : "";
+	// The dispatcher hands over the line cut into its words (0x4B7910..0x4B79D9).
+	const CommandWords* words = reinterpret_cast<const CommandWords*>(argv);
+	const int count = words->Count;
+	const char* verb = count > 1 ? words->Word[1] : "";
 	if (!Enabled())
 		Say("Lua unit scripts run in a game.");
 	else if (!_stricmp(verb, "reload") && Networked())
@@ -4035,13 +4038,13 @@ void __stdcall LuaUnits::Command(char* argv[])
 	else if (!_stricmp(verb, "reload"))
 	{
 		int loaded = 0, failed = 0;
-		CobInterpreter::ReloadLua(count > 2 ? argv[2] : NULL, &loaded, &failed);
+		CobInterpreter::ReloadLua(count > 2 ? words->Word[2] : NULL, &loaded, &failed);
 		if (failed)
 			Say("Lua: unit scripts reloaded: %d, failed: %d (+units errors)", loaded, failed);
 		else if (loaded || count <= 2)
 			Say("Lua: unit scripts reloaded: %d", loaded);
 		else
-			Say("Lua: no %.20s.lua beside a unit's .cob", argv[2]);
+			Say("Lua: no %.20s.lua beside a unit's .cob", words->Word[2]);
 	}
 	else if (!_stricmp(verb, "errors"))
 	{

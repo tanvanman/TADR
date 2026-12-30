@@ -1788,7 +1788,7 @@ The count is the same on every machine, so a call ends at the same instruction o
 
 **`pairs` and `next` go through a table's keys in an order that can differ from one machine to another**: Lua orders a table's keys by a number it works out from each, from a seed this LuaJIT draws anew in each game for a text, and from where it lies in memory for a table or a function. A script whose copies must do the same things in the same order, a network game's copies of a unit, starts threads, turns pieces or sends from an `ipairs` loop, or from a list of the keys it sorts first, and not from `pairs`.
 
-**A table with `__mode` in its metatable, a weak table, loses its entries when Lua lets their values go**, which happens at different times on different machines. Such a table is fine as a cache; a script whose copies must agree does not read from it what to do.
+**A table with `__mode` in its metatable, a weak table, loses its entries when Lua lets their values go**, which happens at different times on different machines. Such a table is fine as a cache; a script whose copies must agree does not read from it what to do. The same goes for `#` on a table with holes in it, and so for `table.insert` into one: where `#` finds an end depends on how Lua laid the table out. On a list without holes both are the same everywhere.
 
 All unit scripts share one Lua state, but each file has its own globals: a global set in one file is not seen in another.
 

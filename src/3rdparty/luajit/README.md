@@ -11,7 +11,7 @@ rest of upstream's top folder (`doc/`, `etc/`, `README`, `.relver`, `.gitattribu
 `src/.gitignore`, `src/host/README`). `src/luajit_relver.txt` holds the release number that
 upstream's build takes from `.relver` and git.
 
-Three changes were made to the files that are here. `grep -rn TADR src` finds each place, by a comment at its head, and a diff of `src/` against upstream's at the commit above shows every line of them.
+Four changes were made to the files that are here. `grep -rn TADR src` finds each place, by a comment at its head, and a diff of `src/` against upstream's at the commit above shows every line of them.
 Each makes work one instruction does in C count toward the count hook, as instructions do: upstream
 calls the hook between instructions only, so one instruction that works on megabytes, or backtracks,
 takes as long as it likes, and a host that limits a call by its count of instructions cannot stop it.

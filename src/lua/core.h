@@ -56,9 +56,10 @@ typedef struct LcGuard
 	int counted, slices;                        /* its instructions are; LC_SLICEs of them left */
 	int inner;                                  /* LC_SLICEs left to the calls made inside the outermost one,
 	                                               together; -1 before the first */
+	int innerLines;                             /* lines they have written, together */
 	unsigned long began;                        /* the outermost call, by the system's milliseconds */
 	int slow;                                   /* it has run over LC_SLOW_MS by them */
-	int lines;                                  /* written in the outermost call */
+	int lines;                                  /* written in the call that runs: the outermost, or those inside it */
 } LcGuard;
 
 /* A state under `g`, which lives as long as it. NULL without memory. */
@@ -77,10 +78,10 @@ void LC LcLeave(LcGuard *g);
    run on one machine only, so it must not change the outer call's count: LcHold before it takes what
    the outer one has left, to the instruction, and LcResume after it gives that back. The calls made
    inside the outermost one share one count of `instructions` among them, so a loop that makes them
-   is ended too, on the machine that makes them. */
+   is ended too, on the machine that makes them. The lines `print` writes are held the same way. */
 void LC LcArm(lua_State *L, int instructions);
 void LC LcDisarm(lua_State *L);
-typedef struct LcHeld { int over, counted, slices, count, debt; } LcHeld;
+typedef struct LcHeld { int over, counted, slices, count, debt, lines; } LcHeld;
 void LC LcHold(lua_State *L, LcHeld *held);
 void LC LcResume(lua_State *L, const LcHeld *held);
 
