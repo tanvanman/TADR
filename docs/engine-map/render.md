@@ -782,6 +782,13 @@ repeat (`tagpu_nodraw.c`, THE REPOSE). With `edi = main+0x141FB`:
   (slot `row·cap + j`, `j < count[row]`) are walked before the row's features `0x46A610`
   (`0x469A1A..0x469AD3`). The column window `0x469786..0x4697B3` (`eyeX/16 − 10`, cut by the grid's
   width `[edi+0x38]`) bounds only the features. A row's units are the loop `0x4699A8..0x469A18`.
+- **Where site A's sweep begins and ends.** At `0x469975` `[esp+0x14]` is the row count and
+  `[esp+0x68]` is `clip`; `0x469989` then stores the first feature row over the count. No rows
+  (`0x46997B`) and the loop's end (`0x469AF0`) both come to `0x469AF6`, which draws particle layer 5
+  (`push 5`, the ctx, `0x471F90` at `0x469AFD`). A finished unit is no longer in its factory's cargo
+  chain, so it is a row entry like any other: in a row before the factory's it is drawn first, and the
+  factory's picture covers it [DISASSEMBLED 2026-12-30]. TADR: `FactoryExitDepth.cpp` hooks both ends and
+  the cargo merge's call `0x4596D8`, and puts such units back in the chain for the length of the sweep.
 - **The unit tests.** Site A takes `+0x110 & 3 == 1` (`0x4699C3..0x4699D1`) and site B the rest
   (`0x469B6D..0x469B7B`, every row `0 … rows − 1`, the loop `0x469B54..0x469BC7`). Both need the
   draw's first argument `[esp+0x228]` (`0x4699D3`; site B's whole block behind `0x469B09`). Each calls `0x46A530(ctx, unit)` when

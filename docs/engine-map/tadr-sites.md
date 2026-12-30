@@ -111,6 +111,10 @@ Splits at white space, stops at `#`, keeps at most 20 words: the pointers first,
 
 The tail of `0x438AD0`, which gives an order a new goal: `0x438AE3` tests bit `0x0800` of the unit definition's flags (`+0x241`) and `0x438AE6` jumps here when it is set. If the unit has a mover and the order has a goal (`+0x52`): takes the goal off the mover (vtable slot 1 with 0), deletes it and clears `+0x52`. TADR: `UnitActions.pas` hooks `0x438AE3` and resumes at `0x438AE8` (make the goal) or here.
 
+#### `0x44E5B0` — has an aircraft reached its goal?
+
+`thiscall(goal, unit)`, `ret 4`; slot 4 (`[vt+0x10]`, at `0x4FD3C8`) of the air movement goal's vtable `0x4FD3B8`, with no direct call. It asks the goal for its position (`[vt+0x20]`) and answers by the distance to it and the goal's flags at `+0x08`: `0x10`, within the radius at `+0x0A`; `0x01`, there must be a target unit (`+0x1A`), tested for null at `0x44E650`; `0x04`, the unit's heading (`+0x66`) must equal the target's; `0x08`, the altitude must fit. **Flag `0x04` is not covered by a null test:** with no target, `0x44E66A` reads address `0x66` and the game crashes [DISASSEMBLED 2026-12-29]. A 10-player replay reached it with goals misread from a `0x2C` message (*A unit keeps the class it was made with*, in [units.md](units.md)). TADR: `TenPlayerReplay.cpp`.
+
 #### `0x44E6C0` — set an aircraft's cruise altitude
 
 Method of the air movement goal, the object at the order's `+0x52`; 30 callers. Sets flag `0x08` and the altitude at `+0x0C`. With flag `0x20` the target height (`+0x2A`) becomes the altitude plus the higher of the ground below (`0x485070`, called at `0x44E6EA`) and sea level, at most `0x1FF`. TADR: `TerrainFireGate.cpp`.

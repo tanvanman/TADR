@@ -1352,7 +1352,8 @@ namespace
 	// THE LIFETIME of what it follows: a unit's course and mover are freed only by the unit's teardown,
 	// which destroys the course (0x43DD10), frees the mover and then zeroes the unit's +0 and its type +0xA6
 	// (0x486DA9..0x486DC7), on this same thread. So a unit gone since the search fails the type or the
-	// mover test here before any pointer of it is followed (DISASSEMBLED).
+	// mover test here before any pointer of it is followed (DISASSEMBLED). TenPlayerReplay's MakeSlotRemote
+	// frees them too, on this thread, and makes a remote course in their place: that fails the class test.
 	bool JobCourseStands(const Job* j)
 	{
 		Units units;
