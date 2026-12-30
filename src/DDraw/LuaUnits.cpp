@@ -2319,6 +2319,7 @@ namespace
 		unit->YGridPos = grid[1];
 		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & isairbase) << 21)
 			| ((def->UnitTypeMask_0 & 0x10000) << 15);     // bits 30 and 31, as the create has them from the type's bits 9 and 16
+		unit->ZBufferFlag = (unsigned char)((unit->ZBufferFlag & ~1u) | ((def->UnitTypeMask_0 & zbuffer) ? 1u : 0u));   // as the create (0x485ACB)
 		MakeSlots(u, unit, was);
 
 		reinterpret_cast<void* (__thiscall*)(void*, UnitStruct*)>(VA_MOVER_MAKE)(m, unit);
@@ -2712,7 +2713,7 @@ namespace
 	// what it carries (0x459604..0x4596DD): the scratch frame grown to hold it all (0x4589C0), each
 	// carried unit's picture made anew (0x4586A0) and painted in at its place (0x4B90A0), and then the
 	// whole made black (0x4B96A0) as 0x45A470 does. Drawing only.
-	void __stdcall Shadow(unsigned char* draw, void* composite, Object3doStruct* model)
+	void __stdcall Shadow(ModelDrawContext* draw, void* composite, Object3doStruct* model)
 	{
 		typedef void (__thiscall *ShapeFn)(void* draw, void* composite);
 		typedef void (__thiscall *GrowFn)(void* draw, void* composite, Object3doStruct* model);
@@ -2730,7 +2731,6 @@ namespace
 			reinterpret_cast<ShapeFn>(0x0045A470u)(draw, composite);
 			return;
 		}
-		void*& scratch = *reinterpret_cast<void**>(draw + 0x10);
 		reinterpret_cast<GrowFn>(0x004589C0u)(draw, composite, model);
 		const int* at = reinterpret_cast<const int*>(&unit->XPos__);
 		for (UnitStruct* c = NextCarried(unit, NULL); c; c = NextCarried(unit, c))
@@ -2742,9 +2742,9 @@ namespace
 				continue;
 			const int* on = reinterpret_cast<const int*>(&c->XPos__);
 			const int up = (on[1] - at[1]) >> 16;
-			reinterpret_cast<MergeFn>(0x004B90A0u)(c->Object3do->BodyImage, scratch, (on[0] - at[0]) >> 16, ((on[2] - at[2]) >> 16) - (up >> 1), up);
+			reinterpret_cast<MergeFn>(0x004B90A0u)(c->Object3do->BodyImage, draw->scratch, (on[0] - at[0]) >> 16, ((on[2] - at[2]) >> 16) - (up >> 1), up);
 		}
-		reinterpret_cast<BlackFn>(0x004B96A0u)(scratch);
+		reinterpret_cast<BlackFn>(0x004B96A0u)(draw->scratch);
 	}
 
 	// In 0x45A470's place: ecx the draw, the composite on the stack, and the model in the caller's ebp.

@@ -88,11 +88,15 @@ void LC LcEnter(LcGuard *g, const void *stack)
 		g->stack = (const char *)stack;
 		g->lines = 0;
 		g->over = 0;
+		g->slow = 0;
 		g->began = GetTickCount();
 	}
 }
 
-void LC LcLeave(LcGuard *g) { g->calls--; }
+void LC LcLeave(LcGuard *g)
+{
+	if (!--g->calls && !g->slow && GetTickCount() - g->began > LC_SLOW_MS) g->slow = 1;   /* a call of few instructions */
+}
 
 /* Runs every LC_SLICE instructions, in which the processor's stack cannot grow by much. */
 static void Hook(lua_State *L, lua_Debug *ar)
@@ -104,8 +108,11 @@ static void Hook(lua_State *L, lua_Debug *ar)
 	{
 		if ((size_t)((uintptr_t)g->stack - (uintptr_t)&here) > LC_MAX_C_STACK) g->over = LC_OVER_DEPTH;
 		else if (g->counted && --g->slices <= 0) g->over = LC_OVER_COUNT;
-		else if (GetTickCount() - g->began > LC_MAX_MS) g->over = LC_OVER_CLOCK;
-		else return;
+		else
+		{   /* the clock only marks the call: it is not the same on every machine (core.h) */
+			if (!g->slow && GetTickCount() - g->began > LC_SLOW_MS) g->slow = 1;
+			return;
+		}
 		lua_sethook(L, Hook, LUA_MASKCOUNT, 1);
 	}
 	luaL_error(L, "%s", g->over == LC_OVER_DEPTH ? "functions call one another too deep through string.gsub, table.sort, a coroutine or the like"
@@ -115,7 +122,7 @@ static void Hook(lua_State *L, lua_Debug *ar)
 void LC LcArm(lua_State *L, int instructions)
 {
 	LcGuard *const g = LcGuardOf(L);
-	if (g->over != LC_OVER_CLOCK) g->over = 0;
+	g->over = 0;
 	g->counted = instructions > 0;
 	g->slices = instructions / LC_SLICE;
 	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);

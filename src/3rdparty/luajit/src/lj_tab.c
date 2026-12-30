@@ -13,6 +13,7 @@
 #include "lj_gc.h"
 #include "lj_err.h"
 #include "lj_tab.h"
+#include "lj_dispatch.h"
 
 /* -- Object hashing ------------------------------------------------------ */
 
@@ -233,6 +234,8 @@ void lj_tab_resize(lua_State *L, GCtab *t, uint32_t asize, uint32_t hbits)
   Node *oldnode = noderef(t->node);
   uint32_t oldasize = t->asize;
   uint32_t oldhmask = t->hmask;
+  /* TADR: the slots moved and the nodes rehashed count (lj_dispatch_debt) */
+  lj_dispatch_debt(G(L), (size_t)asize * WORK_SLOT + (hbits ? (size_t)WORK_NODE << hbits : 0));
   if (asize > oldasize) {  /* Array part grows? */
     TValue *array;
     uint32_t i;

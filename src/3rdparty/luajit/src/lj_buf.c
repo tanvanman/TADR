@@ -13,6 +13,7 @@
 #include "lj_str.h"
 #include "lj_tab.h"
 #include "lj_strfmt.h"
+#include "lj_dispatch.h"
 
 /* -- Buffer management --------------------------------------------------- */
 
@@ -23,6 +24,7 @@ static void buf_grow(SBuf *sb, MSize sz)
   GCSize flag;
   if (nsz < LJ_MIN_SBUF) nsz = LJ_MIN_SBUF;
   while (nsz < sz) nsz += nsz;
+  lj_dispatch_debt(G(sbufL(sb)), nsz / WORK_BYTES);  /* TADR: copied */
   flag = sbufflag(sb);
   if ((flag & SBUF_FLAG_COW)) {  /* Copy-on-write semantics. */
     lj_assertG_(G(sbufL(sb)), sb->w == sb->e, "bad SBuf COW");

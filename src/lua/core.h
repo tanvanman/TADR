@@ -11,7 +11,7 @@ typedef struct lua_State lua_State;             /* for the DLL's C++, which incl
 #define LC_SLICE 256                            /* instructions between two looks at a call's guards */
 #define LC_MAX_C_STACK (128u << 10)             /* bytes of the processor's stack one call may take, of the game's 1 MB */
 #define LC_MAX_LINES 200                        /* lines print writes in one call */
-#define LC_MAX_MS 1000                          /* a call into Lua, by the clock */
+#define LC_SLOW_MS 1000                         /* a call into Lua, by the clock, that the host is told of */
 #define LC_MAX_BLOCK (8u << 20)                 /* bytes of one text, or of one table's array (524288 values) or keys (262144) */
 
 #ifdef __cplusplus
@@ -32,17 +32,19 @@ void LC LcFpuLeave(const LcFpu *f);
    outside one, Lua would end the process). So is one block over LC_MAX_BLOCK: what a library
    function does to a text or a table in one instruction then takes a few milliseconds at most.
    Time: a call is ended as an error when it has run its count of instructions, if the host counts
-   them, or LC_MAX_MS by the clock, which is looked at every LC_SLICE instructions. From then on
-   every instruction is that error again, so no pcall of the script's own keeps it running. The count
-   is the same on every machine and the clock is not: the clock is there for the call that stays
-   inside its count and holds the game all the same, with instructions that each work on megabytes.
-   The pattern matcher and table.sort count their steps as instructions (the two changes to the
-   LuaJIT in ../3rdparty/luajit), so neither can outrun either limit inside one call.
+   them. From then on every instruction is that error again, so no pcall of the script's own keeps it
+   running. The count is the same on every machine, so a call ends at the same instruction on each,
+   and in a recording played back. What one instruction does in C counts too, by its size: the texts
+   it makes, grows, compares or searches, the table slots it moves or rehashes, the pattern matcher's
+   steps and table.sort's comparisons (the changes to the LuaJIT in ../3rdparty/luajit), so an
+   instruction that works on megabytes is many instructions. The clock ends nothing, as it is not the
+   same on every machine: a call that ran over LC_SLOW_MS by it, looked at every LC_SLICE
+   instructions and when the outermost call returns, is marked `slow` for the host to say so.
    Depth: the same when its functions call one another through C (string.gsub's function, a coroutine
    in a coroutine) until the processor's stack runs low: Lua counts its own stack and not that one,
    and the game dies when it is full.
    Lines: print is an error past LC_MAX_LINES in one call. */
-enum { LC_OVER_COUNT = 1, LC_OVER_CLOCK, LC_OVER_DEPTH };
+enum { LC_OVER_COUNT = 1, LC_OVER_DEPTH };
 typedef struct LcGuard
 {
 	size_t memory, memoryLimit;                 /* the state's Lua memory, and the most it may take */
@@ -53,6 +55,7 @@ typedef struct LcGuard
 	int over;                                   /* LC_OVER_...: the call is being ended, or the last one was */
 	int counted, slices;                        /* its instructions are; LC_SLICEs of them left */
 	unsigned long began;                        /* the outermost call, by the system's milliseconds */
+	int slow;                                   /* it has run over LC_SLOW_MS by them */
 	int lines;                                  /* written in the outermost call */
 } LcGuard;
 
@@ -67,8 +70,7 @@ void LC LcLeave(LcGuard *g);
 
 /* Before each call into Lua, and again when one made from inside it has returned: the count starts
    anew, `instructions` of it, or none counted for 0. The clock does not: it runs from the outermost
-   call, and once it has ended one call it ends every other until that one returns (`over` then
-   stays LC_OVER_CLOCK, for the host to see). Disarm when the outermost has returned. */
+   call, whose `slow` it marks. Disarm when the outermost has returned. */
 void LC LcArm(lua_State *L, int instructions);
 void LC LcDisarm(lua_State *L);
 

@@ -635,8 +635,11 @@ namespace
 	uint32_t FileWord(const unsigned char* at) { uint32_t v; memcpy(&v, at, 4); return v; }
 
 	// The pieces of a model's file by where their names are in it: the tree from the file's first
-	// object, an object's name at +0x1C, its next at +0x2C and its first child at +0x30, each an
-	// offset in the file. 0 for a file that is not such a tree, or has more than `room` pieces.
+	// object, an object's name, its next and its first child each an offset in the file, where the
+	// loaded model has its Model3DONode's pointers (the load makes the file's objects into them in
+	// place). 0 for a file that is not such a tree, or has more than `room` pieces.
+	const uint32_t kNodeName = offsetof(Model3DONode, pNameStr), kNodeNext = offsetof(Model3DONode, pSibling),
+		kNodeChild = offsetof(Model3DONode, pChild);
 	unsigned ModelNames(const unsigned char* model, unsigned size, uint32_t* at, unsigned room)
 	{
 		uint32_t todo[64];
@@ -645,10 +648,10 @@ namespace
 		while (depth)
 		{
 			const uint32_t object = todo[--depth];
-			if (object > size || size - object < 0x34 || count == room)     // a loop in the file ends here too
+			if (object > size || size - object < kNodeChild + 4 || count == room)     // a loop in the file ends here too
 				return 0;
-			const uint32_t name = FileWord(model + object + 0x1C), next = FileWord(model + object + 0x2C),
-				child = FileWord(model + object + 0x30);
+			const uint32_t name = FileWord(model + object + kNodeName), next = FileWord(model + object + kNodeNext),
+				child = FileWord(model + object + kNodeChild);
 			if (name >= size || !memchr(model + name, 0, size - name) || depth + 2 > _countof(todo))
 				return 0;
 			at[count++] = name;

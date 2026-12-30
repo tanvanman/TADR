@@ -61,9 +61,11 @@ static double UG GameTime(void) { return s_tick / 30.0; }
 static int UG Random(int n) { static unsigned seed = 7; seed = seed * 1103515245u + 12345u; return n > 0 ? (int)((seed >> 8) % (unsigned)n) : 0; }
 
 static int UG HasPiece(void *unit, int piece) { return piece >= 0 && piece < ((Fake *)unit)->count; }
+static int s_slowTurn;                   /* a turn takes the game over a second: the clock's only test */
 static void UG Turn(void *unit, int piece, int axis, int angle, int speed, int now)
 {
 	Fake *f = (Fake *)unit;
+	if (s_slowTurn) Sleep(1100);
 	f->spin[piece][axis] = 0;
 	if (now || !speed) { f->angle[piece][axis] = angle; f->turning[piece][axis] = 0; return; }
 	f->target[piece][axis] = angle;
@@ -626,6 +628,16 @@ static int Times(const char *text)
 }
 static void Forget(void) { s_log[0] = 0; s_answerCount = 0; s_sentCount = 0; }
 
+/* How many times errors whose text has `text` were made, all of them. */
+static int Errors(const char *kind, const char *text)
+{
+	UgError e;
+	int i, n = 0;
+	for (i = 0; UgHostErrors(i, &e); i++)
+		if (!strcmp(e.kind, kind) && strstr(e.text, text)) n += e.count;
+	return n;
+}
+
 /* The newest error whose text has `text`; its count, or 0. */
 static int Error(const char *kind, const char *text)
 {
@@ -1147,12 +1159,18 @@ static void Hostile(void)
 	}
 }
 
-/* A script whose instructions are few and slow: the count does not see it, the clock does. */
+/* A script whose instructions are few and slow: what they do in C counts, so the count ends each such
+   call, at the same instruction on every machine. The clock ends nothing: it only says so. */
 static void Stall(void)
 {
+	static const struct { int heading; const char *what; } SLOW[] = {
+		{ 130, "a text reversed" }, { 135, "a text repeated" }, { 140, "a text joined to another" },
+		{ 145, "texts joined by table.concat" }, { 150, "two texts compared" }, { 155, "a plain find" },
+		{ 160, "a table.insert at the front of a long table" }, { 165, "long tables made" } };
 	const int kind = Kind("stall", 5);
-	Fake *a = Make(kind, 5, 47), *b;
+	Fake *a = Make(kind, 5, 47);
 	DWORD began;
+	int i;
 	Call(a, "Create", 0, 0, 0, 1);
 
 	Forget();
@@ -1164,28 +1182,40 @@ static void Stall(void)
 	Check(Answered(0xE2) == 0 && Error("stall", "not enough memory") == 1, "stall: one text over 8 MB is refused");
 	Call(a, "AimPrimary", 50 * DEGREE, 0, 0xE3, 0);
 	Ticks(1);
-	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:13: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
+	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:24: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
 	Check(UgHostKindRuns(kind), "stall: the script runs on after those");
 
+	for (i = 0; i < (int)(sizeof SLOW / sizeof SLOW[0]); i++)
+	{
+		const int errors = Errors("stall", "ran too long");
+		Forget();
+		began = GetTickCount();
+		Call(a, "AimPrimary", SLOW[i].heading * DEGREE, 0, 0xF0 + i, 0);
+		Ticks(1);
+		began = GetTickCount() - began;
+		Check(Answered(0xF0 + i) == 0 && Errors("stall", "ran too long") == errors + 1 && began < 400,
+			"stall: %s for ever is ended by the count (%u ms)", SLOW[i].what, (unsigned)began);
+	}
+	Check(UgHostKindRuns(kind) && !Logged("held the game"), "stall: the script runs on after them all, and the clock said nothing");
+
 	Forget();
-	began = GetTickCount();
-	Call(a, "AimPrimary", 130 * DEGREE, 0, 0xE4, 0);
+	s_slowTurn = 1;
+	Call(a, "AimPrimary", 175 * DEGREE, 0, 0xE5, 0);
 	Ticks(1);
-	began = GetTickCount() - began;
-	Check(Answered(0xE4) == 0 && Error("stall", "ran too long") >= 1 && began >= 900 && began < 3000, "stall: megabytes reversed for ever are ended by the clock (%u ms)", (unsigned)began);
-	Check(!UgHostKindRuns(kind) && Error("stall", "held the game for over a second") == 1, "stall: and the script is switched off");
+	s_slowTurn = 0;
+	Check(Answered(0xE5) == 1 && Logged("[Units] stall: one call held the game for over a second; it was not ended for that"),
+		"stall: a call the clock finds slow runs to its end, and is said");
 	Forget();
-	began = GetTickCount();
-	Call(a, "AimPrimary", 130 * DEGREE, 0, 0xE5, 0);
-	Ticks(3);
-	Check(Answered(0xE5) == -1 && !Logged("stall") && GetTickCount() - began < 500, "stall: its units are asked nothing more, and their threads wait");
-	b = Make(kind, 5, 48);
-	Check(!b->script, "stall: no new unit gets it");
+	s_slowTurn = 1;
+	Call(a, "AimPrimary", 175 * DEGREE, 0, 0xE6, 0);
+	Ticks(1);
+	s_slowTurn = 0;
+	Check(Answered(0xE6) == 1 && !Logged("held the game"), "stall: and is said once");
 	Check(UgHostReloadKind(kind) == 1 && UgHostKindRuns(kind), "stall: loaded again, it runs");
 	Forget();
-	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xE6, 0);
+	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xE7, 0);
 	Ticks(2);
-	Check(Answered(0xE6) == 1 && Logged("stall sorted") && Logged("stall alive"), "stall: and its units answer again");
+	Check(Answered(0xE7) == 1 && Logged("stall sorted") && Logged("stall alive"), "stall: and its units answer again");
 }
 
 static void Meddler(void)

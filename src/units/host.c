@@ -52,7 +52,7 @@ typedef struct Thread
 enum { EASE_LINEAR, EASE_IN, EASE_OUT, EASE_INOUT, EASE_FUNCTION };
 typedef struct Tween { int piece, axis, turn, from, start, ticks, ease, fn; double delta; } Tween;
 
-enum { K_FAILED, K_RUNS, K_STOPPED };           /* failed: or not run yet. stopped: it ran, and is off until its file is loaded again */
+enum { K_FAILED, K_RUNS };                      /* failed: or not run yet */
 /* A unit's fields as a script reads them, on self and on every other unit alike; and the function
    that changes one, where there is one. */
 enum { FD_ID, FD_INFO, FD_NAME, FD_TITLE, FD_OWNER, FD_MINE, FD_HEALTH, FD_MAXHEALTH, FD_PROGRESS, FD_KILLS, FD_X, FD_Y, FD_Z, FD_VX, FD_VY, FD_VZ,
@@ -98,6 +98,7 @@ typedef struct Kind
 {
 	char name[32];
 	int number, state, errors;
+	int slowSaid;                               /* a call of it ran over a second, and the log said so */
 	int env, script, meta;                      /* its globals, its table, its units' metatable */
 	int pieces;                                 /* name -> piece, and number + 1 -> piece */
 	int pieceCount;
@@ -279,13 +280,13 @@ static int Protected(lua_CFunction body, void *with, Kind *k)
 	const double start = Milliseconds();
 	const LcFpu *const outer = s_fpu;
 	LcFpu fpu;
-	int bad, held;
+	int bad, slow;
 	LcFpuEnter(&fpu);
 	s_fpu = &fpu;
 	LcEnter(&s_guard, &fpu);
 	bad = lua_cpcall(L, body, with);
 	LcLeave(&s_guard);
-	held = !s_guard.calls && s_guard.over == LC_OVER_CLOCK;
+	slow = !s_guard.calls && s_guard.slow;
 	if (!s_guard.calls) s_easing = 0;           /* a call that failed for memory may have left it set */
 	if (s_guard.calls) Arm(L);                  /* the call this one was made from goes on */
 	else LcDisarm(L);
@@ -295,10 +296,10 @@ static int Protected(lua_CFunction body, void *with, Kind *k)
 		Report(k, why ? why : "an error that is not a text");
 	}
 	lua_settop(L, top);
-	if (held && k && k->state == K_RUNS)
-	{   /* inside its count of instructions and a second all the same: the next call would be another */
-		k->state = K_STOPPED;
-		Report(k, "one call held the game for over a second; the script is off, and its units stand as they are until it is loaded again");
+	if (slow && k && !k->slowSaid)
+	{   /* inside its count and a second all the same: said, not ended, as the clock differs between machines */
+		k->slowSaid = 1;
+		Log("[Units] %s: one call held the game for over a second; it was not ended for that, as the clock differs between machines", k->name);
 	}
 	if (!s_guard.calls && s_guard.refused)
 	{   /* the scripts' memory was full: what the failed call left is let go now */

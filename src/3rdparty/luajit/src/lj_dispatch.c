@@ -341,6 +341,7 @@ LUA_API int lua_sethook(lua_State *L, lua_Hook func, int mask, int count)
   if (func == NULL || mask == 0) { mask = 0; func = NULL; }  /* Consistency. */
   g->hookf = func;
   g->hookcount = g->hookcstart = (int32_t)count;
+  g->hookdebt = 0;  /* TADR: a new count starts with no debt */
   g->hookmask = (uint8_t)((g->hookmask & ~HOOK_EVENTMASK) | mask);
   lj_trace_abort(g);  /* Abort recording on any hook change. */
   lj_dispatch_update(g, 0);
@@ -411,6 +412,29 @@ void LJ_FASTCALL lj_dispatch_work(lua_State *L, int32_t n)
   }
 }
 
+/* TADR: the same for work done where no hook may be called: in the VM, the
+** string table, a buffer's growth, a table's resize. lj_dispatch_work calls
+** the hook at once; this only counts the countdown down, and what it cannot
+** hold becomes debt, with the countdown set to end at the next instruction.
+** There lj_dispatch_ins hands the debt to lj_dispatch_work. So a call that
+** does a great deal in few instructions is ended by the count, on every
+** machine at the same instruction, and not by the clock. `n` is in
+** instructions; the same conditions as lj_dispatch_work's.
+*/
+void LJ_FASTCALL lj_dispatch_debt(global_State *g, size_t n)
+{
+  if ((g->hookmask & LUA_MASKCOUNT) && g->hookcstart > 0 && !hook_active(g) && n) {
+    int32_t k = n > 0x40000000u ? 0x40000000 : (int32_t)n;
+    if (g->hookcount > k) {  /* The interpreter fires at 0: stay above it. */
+      g->hookcount -= k;
+    } else {
+      k -= g->hookcount - 1;
+      g->hookcount = 1;
+      g->hookdebt = k > 0x40000000 - g->hookdebt ? 0x40000000 : g->hookdebt + k;
+    }
+  }
+}
+
 /* -- Dispatch callbacks -------------------------------------------------- */
 
 /* Calculate number of used stack slots in the current frame. */
@@ -455,9 +479,15 @@ void LJ_FASTCALL lj_dispatch_ins(lua_State *L, const BCIns *pc)
   }
 #endif
   if ((g->hookmask & LUA_MASKCOUNT) && g->hookcount == 0) {
+    int32_t debt = g->hookdebt;  /* TADR: see lj_dispatch_debt() */
+    g->hookdebt = 0;
     g->hookcount = g->hookcstart;
     callhook(L, LUA_HOOKCOUNT, -1);
     L->top = L->base + slots;  /* Fix top again. */
+    if (debt) {  /* TADR */
+      lj_dispatch_work(L, debt);
+      L->top = L->base + slots;
+    }
   }
   if ((g->hookmask & LUA_MASKLINE)) {
     BCPos npc = proto_bcpos(pt, pc) - 1;

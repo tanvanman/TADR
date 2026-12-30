@@ -2305,6 +2305,7 @@ enum UNITINFOMASK_0
 	canfire          = 2,
 	downloadable     = 0x20,
 	builder          = 0x40,
+	zbuffer          = 0x80,      // ZBuffer=1: the create sets UnitStruct::ZBufferFlag bit 0 from it (0x485ACB..0x485AE1)
 	isairbase        = 0x200,
 	canfly           = 0x800,
 	canhover         = 0x1000,
@@ -2479,7 +2480,10 @@ static_assert(offsetof(Object3doStruct, ShadowImage)          == 0x14,   "Object
 static_assert(offsetof(Object3doStruct, ModelTurn)            == 0x18,   "Object3doStruct.ModelTurn");
 static_assert(sizeof(Model3DONode)                            == 0x40,   "Model3DONode size");
 static_assert(offsetof(Model3DONode, VertexCount)             == 0x04,   "Model3DONode.VertexCount");
+static_assert(offsetof(Model3DONode, pNameStr)                == 0x1C,   "Model3DONode.pNameStr");
 static_assert(offsetof(Model3DONode, pVertexArray)            == 0x24,   "Model3DONode.pVertexArray");
+static_assert(offsetof(Model3DONode, pSibling)                == 0x2C,   "Model3DONode.pSibling");
+static_assert(offsetof(Model3DONode, pChild)                  == 0x30,   "Model3DONode.pChild");
 static_assert(sizeof(PrimitiveStruct)                         == 0x36,   "PrimitiveStruct size");
 static_assert(offsetof(PrimitiveStruct, DrawCenter)           == 0x16,   "PrimitiveStruct.DrawCenter");
 static_assert(offsetof(PrimitiveStruct, DrawVertices)         == 0x22,   "PrimitiveStruct.DrawVertices");

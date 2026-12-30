@@ -86,7 +86,10 @@ LJLIB_CF(table_insert)		LJLIB_REC(.)
     if (nargs != 3*sizeof(TValue))
       lj_err_caller(L, LJ_ERR_TABINS);
     /* NOBARRIER: This just moves existing elements around. */
-    for (n = lj_lib_checkint(L, 2); i > n; i--) {
+    n = lj_lib_checkint(L, 2);
+    if (i > n)  /* TADR: each one moved counts (lj_dispatch_work) */
+      lj_dispatch_work(L, (int64_t)i - n > 0x40000000 ? 0x40000000 : (int32_t)(i - n) * WORK_SLOT);
+    for (; i > n; i--) {
       /* The set may invalidate the get pointer, so need to do it first! */
       TValue *dst = lj_tab_setint(L, t, i);
       cTValue *src = lj_tab_getint(t, i-1);

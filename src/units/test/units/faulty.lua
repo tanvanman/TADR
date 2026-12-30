@@ -13,7 +13,7 @@ function script:Aim(weapon, heading)
 	if heading > 100 then local t = nil; return t.field end     -- an error in a thread
 	if heading > 50 then while true do end end                 -- never waits
 	if heading > 20 then while true do pcall(function() while true do end end) end end   -- hides it in pcall
-	if heading > 10 then local t = {}; for i = 1, 1e9 do t[i] = string.rep("x", 1000000) .. i end end   -- eats memory
+	if heading > 10 then local t = {}; for i = 1, 1e9 do t[i] = string.rep("x", 8000000 - i) end end   -- eats memory, 8 MB at a time
 	return true
 end
 function script:FireFrom(weapon) self:Sleep(1); return base end  -- must answer at once
