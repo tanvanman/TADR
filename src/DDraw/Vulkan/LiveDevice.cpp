@@ -178,7 +178,7 @@ namespace
 
 struct LiveDevice::Resources
 {
-    static constexpr uint32_t SlotCount = 2;
+    static constexpr uint32_t SlotCount = 1;
 
     VkInstance instance = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -333,6 +333,14 @@ FrameResult LiveDevice::Present(const IndexedFrameView& base, const WorldLayers*
         return rebuilt == VK_SUCCESS || rebuilt == VK_NOT_READY ? FrameResult::Retry : FrameResult::Failed;
     }
     return FrameResult::Failed;
+}
+
+bool IsIntegratedOnlyGpu()
+{
+    PinnedRuntime* rt = nullptr;
+    const char* reason = nullptr;
+    if (!AcquireSharedDevice(rt, reason) || !rt) return false;
+    return rt->properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
 }
 }
 

@@ -349,7 +349,7 @@
 #define LUA_ENABLE 0
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
-#define HARDWARE_RENDERER_ENABLE 0
+#define HARDWARE_RENDERER_ENABLE 1
 
 // Display-only Pass-A factory-exit depth fix (software + hardware renderer); see FactoryExitDepth.h.
 #define FACTORY_EXIT_DEPTH_ENABLE 0

@@ -12,8 +12,10 @@
     "src/ddsurface.c",
     "src/dllmain.c",
     "src/hook.c",
+    "src/mouse.c",
     "src/opengl_utils.c",
     "src/render_ogl.c",
+    "src/winapi_hooks.c",
     "src/wndproc.c"
   ],
   "files": {

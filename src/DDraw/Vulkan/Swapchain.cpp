@@ -133,7 +133,28 @@ struct Swapchain::Resources
         }
         if (!extent.width || !extent.height)
             return VK_NOT_READY;
-        uint32_t imageCount = caps.minImageCount + 1;
+        VkPresentModeKHR selectedMode = VK_PRESENT_MODE_FIFO_KHR;
+        if (!vsync && GetPhysicalDeviceSurfacePresentModesKHR(adapter, surface, &count, nullptr) == VK_SUCCESS && count)
+        {
+            std::vector<VkPresentModeKHR> modes(count);
+            if (GetPhysicalDeviceSurfacePresentModesKHR(adapter, surface, &count, modes.data()) == VK_SUCCESS)
+            {
+                // Prefer MAILBOX over IMMEDIATE when VSync is off: MAILBOX stays
+                // uncapped and non-blocking without triggering tearing Direct Flip /
+                // DSC / VRR mode-renegotiation black screens on startup and Alt-Tab.
+                for (auto mode : modes)
+                {
+                    if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) selectedMode = mode;
+                    if (mode == VK_PRESENT_MODE_MAILBOX_KHR) { selectedMode = mode; break; }
+                }
+            }
+        }
+        // Keep FIFO at minImageCount (double-buffered) so VSync does not queue
+        // an extra ~16.7 ms swapchain frame of pointer latency. MAILBOX keeps
+        // minImageCount + 1 so the newest completed frame can replace pending ones.
+        uint32_t imageCount = selectedMode == VK_PRESENT_MODE_FIFO_KHR
+            ? caps.minImageCount
+            : (caps.minImageCount + 1);
         if (caps.maxImageCount) imageCount = (std::min)(imageCount, caps.maxImageCount);
         const auto alpha = static_cast<VkCompositeAlphaFlagBitsKHR>(caps.supportedCompositeAlpha & (~caps.supportedCompositeAlpha + 1));
 
@@ -147,22 +168,7 @@ struct Swapchain::Resources
         info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         info.preTransform = caps.currentTransform;
         info.compositeAlpha = alpha;
-        info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
-        if (!vsync && GetPhysicalDeviceSurfacePresentModesKHR(adapter, surface, &count, nullptr) == VK_SUCCESS && count)
-        {
-            std::vector<VkPresentModeKHR> modes(count);
-            if (GetPhysicalDeviceSurfacePresentModesKHR(adapter, surface, &count, modes.data()) == VK_SUCCESS)
-            {
-                // Prefer MAILBOX over IMMEDIATE when VSync is off: MAILBOX stays
-                // uncapped and non-blocking without triggering tearing Direct Flip /
-                // DSC / VRR mode-renegotiation black screens on startup and Alt-Tab.
-                for (auto mode : modes)
-                {
-                    if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) info.presentMode = mode;
-                    if (mode == VK_PRESENT_MODE_MAILBOX_KHR) { info.presentMode = mode; break; }
-                }
-            }
-        }
+        info.presentMode = selectedMode;
         presentMode = info.presentMode;
         info.clipped = VK_TRUE;
         info.oldSwapchain = chain;
