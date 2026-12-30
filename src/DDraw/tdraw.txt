@@ -158,6 +158,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2026.12.30.4
+- Large groups of ground units spread out over the ways there are instead of walking in single file, and jam less where
+  two of your own groups meet (thanks Code-Herder)
+
 *2026.12.30.3
 - Fixed battle smudges and explosion scars being baked onto the megamap terrain when opening the megamap late in a game
   (thanks TAG_Venom)
