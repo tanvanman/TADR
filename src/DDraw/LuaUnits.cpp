@@ -29,6 +29,7 @@
 #include "PacketChatRouter.h"
 #include "ChatHijackIds.h"
 #include "TenPlayerReplay.h"
+#include "CommanderInitialSyncLogic.h"
 #include "hook/hook.h"
 #include "StockCode.h"
 #include "UnitMessageGuard.h"
@@ -907,7 +908,8 @@ namespace
 	const char* const kLandIfCan = reinterpret_cast<const char*>(0x005012BCu);     // "VTOL_LANDIFCAN", as STOP pushes it for an aircraft (0x401C86)
 	const char* const kHelpBuild = reinterpret_cast<const char*>(0x005013F0u);     // "HelpBuild", as a guard's assist pushes it (0x406636)
 	const char* const kAirHelpBuild = reinterpret_cast<const char*>(0x00501A30u);  // "VTOL_HelpBuild", an aircraft's (0x4100C2)
-	const unsigned kMoveCommand = 2, kAttackCommand = 3, kGuardCommand = 7, kPatrolCommand = 9;
+	const unsigned kMoveCommand = ordertype::MOVE, kAttackCommand = ordertype::ATTACK, kGuardCommand = ordertype::DEFEND,
+	               kPatrolCommand = ordertype::PATROL;
 
 	// The action of that name; the one the game gives the unit for a command. 0: none.
 	int ActionNamed(const char* name)
@@ -1284,7 +1286,7 @@ namespace
 
 	bool HookMover();                   // below, with the other hooks: the mover's are in, or s_moves is false
 
-	const int CANATTACK = 0x10;         // in UnitTypeMask_1
+	const int CANATTACK = UNITINFOMASK_1::canattack;
 	bool Flies(const UnitDefStruct* def) { return (def->UnitTypeMask_0 & UNITINFOMASK_0::canfly) != 0; }
 
 	int UG Limit(void* u, int what, double value, char* why)
@@ -1768,7 +1770,7 @@ namespace
 			return 0;
 		}
 		const int cruise = (short)def->cruisealt;
-		const int bases[2] = { unit->pSortBucket ? unit->pSortBucket->unk_01 : -1, (*TAmainStruct_PtrPtr)->SeaLevel };
+		const int bases[2] = { unit->pSortBucket ? unit->pSortBucket->CruiseBase : -1, (*TAmainStruct_PtrPtr)->SeaLevel };
 		for (int i = 0; i < 2; i++)
 			if (bases[i] >= 0 && course->TargetHeight == (cruise + bases[i]) << 16)
 			{
@@ -2109,7 +2111,7 @@ namespace
 	typedef void (__stdcall *OfUnitFn)(UnitStruct* unit);
 	const DWORD VA_MOVER_MAKE = 0x0043DC00u, VA_COURSE_END = 0x0043DD10u, VA_SET_LAYER = 0x0043D210u, VA_SLOTS_MAKE = 0x0049E070u,
 	            VA_SIGHT_AWAY = 0x00482090u, VA_SIGHT_NEW = 0x00482AC0u;
-	const unsigned kCloakWanted = 0x800, kAvailable = 0x800000, kOnOff = 4;
+	const unsigned kCloakWanted = UnitCloakOn_State, kAvailable = 0x800000, kOnOff = UNITINFOMASK_1::onoffable;
 
 	double Eased(const Unit* u, double from, double to)
 	{
@@ -3235,9 +3237,10 @@ namespace
 	// changed in place, to that form of its script (script.forms), and is not to be made again.
 	BOOL __stdcall ChangedInPlace(const BYTE* create)
 	{
+		typedef CommanderInitialSyncLogic::CreateUnitPacket09 Packet;     // the engine's 0x09, as the create reads it
 		uint16_t type, id;
-		memcpy(&type, create + 1, 2);
-		memcpy(&id, create + 3, 2);
+		memcpy(&type, create + offsetof(Packet, unitDefId), sizeof type);
+		memcpy(&id, create + offsetof(Packet, unitIndex), sizeof id);
 		const UnitDefStruct* def = TypeAt(type);
 		UnitStruct* unit = def ? UnitAt(id) : NULL;
 		Unit* u = unit ? LuaOf(unit) : NULL;

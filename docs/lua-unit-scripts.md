@@ -1781,8 +1781,8 @@ What one instruction does counts too, by its size, so that no call can take long
 
 - each step `string.find`, `string.match`, `string.gmatch` or `string.gsub` takes in matching a pattern counts as one instruction, so a pattern that backtracks without end is stopped like a loop that never ends. An ordinary pattern on a short text takes a few dozen steps;
 - each comparison `table.sort` makes counts as six instructions, which leaves room for a table of about ten thousand in one call;
-- every 256 bytes of a text made, grown, compared or searched count as one: a text of 8 MB made once is about 31,000 instructions, and one made again and again ends the call within about a tenth of a second;
-- each value `table.insert` moves to make room, and each slot of a table that grows, counts as one, and each of its keys as four.
+- every 256 bytes of a text made, compared or searched count as one: a text of 8 MB made once is about 31,000 instructions, and one made again and again ends the call within about a tenth of a second;
+- each value `table.insert` moves to make room counts as one.
 
 The count is the same on every machine, so a call ends at the same instruction on each, and in a recording played back. The clock is not, so it ends nothing.
 

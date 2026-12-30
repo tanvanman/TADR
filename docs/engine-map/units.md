@@ -1877,7 +1877,7 @@ taken at a level load. What was found, from `objdump -d -M intel` of `pristine/T
   (`0x490716 cmp ebx,0xA00000; jle`), stores `(cruisealt + B) << 16` to the course's `+0x10`
   (`0x490727..0x49074F`, and `0x490754..0x49076B` for the other arm), with `cruisealt` the def's
   signed word `+0x21C` and B a byte — the sea level `main+0x1427F` when def `+0x241` bit 22 is set,
-  else byte `+1` of the unit's `+0x82` bucket [INFERRED: the cell's height byte]. No clamp
+  else byte `+1` of the unit's `+0x82` bucket [INFERRED: the cell's height byte] (`0x490763`; `tamem.h`'s `SortGridBucket::CruiseBase`). No clamp
   follows. (The attack manoeuvre's own target is clamped to `0x1FF0000`, 511 wu, at
   `0x44E4EE..0x44E4FA`.)
 - **Off the map the vertical step is skipped.** In the air step `0x43D290`, when the unit's

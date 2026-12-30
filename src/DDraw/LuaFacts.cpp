@@ -592,34 +592,27 @@ namespace
 	// one: so the file is looked for in the archives only.
 	OPENTAFILE* OpenInArchives(const char* path) { return fopen_HPI(const_cast<char*>(path), const_cast<char*>("")); }
 
-#pragma pack(push, 1)
-	enum { ARCHIVE_FOLDER = 1 };
-	struct ArchiveEntry { const char* name; const void* child; unsigned char flags; };      // child: a folder's ArchiveFolder
-	struct ArchiveFolder { int count; const ArchiveEntry* first; };
-	struct ArchiveDirectory { char head[0x10]; const ArchiveFolder* root; };
-	struct Archive { void* file; int field_4; const ArchiveDirectory* directory; };
-#pragma pack(pop)
-	static_assert(sizeof(ArchiveEntry) == 9 && offsetof(TAProgramStruct, HAPIFILE_array) == 0x618, "the engine's");
-	typedef const ArchiveFolder* (__stdcall *FindFolderFn)(const ArchiveFolder* root, const char* path);    // path: with its last backslash
+	enum { ARCHIVE_FOLDER = 1 };                                            // HPIDirectoryEntry::Flag
+	typedef const HPIDirectory* (__stdcall *FindFolderFn)(const HPIDirectory* root, const char* path);    // path: with its last backslash
 	const size_t kArchivedPath = 160;
 
 	// path: the folder's, `at` characters with its backslash.
-	void EachIn(const ArchiveFolder* folder, char (&path)[kArchivedPath], size_t at, int depth, int deep, void (*each)(const char* path, int depth))
+	void EachIn(const HPIDirectory* folder, char (&path)[kArchivedPath], size_t at, int depth, int deep, void (*each)(const char* path, int depth))
 	{
-		for (int i = 0; i < folder->count; i++)
+		for (int i = 0; i < folder->Count; i++)
 		{
-			const ArchiveEntry& entry = folder->first[i];
-			const size_t length = strlen(entry.name);
-			const bool inner = (entry.flags & ARCHIVE_FOLDER) != 0;
+			const HPIDirectoryEntry& entry = folder->First[i];
+			const size_t length = strlen(entry.Name);
+			const bool inner = (entry.Flag & ARCHIVE_FOLDER) != 0;
 			if (!length || at + length + (inner ? 2 : 1) > sizeof path)
 				continue;
-			memcpy(path + at, entry.name, length + 1);
+			memcpy(path + at, entry.Name, length + 1);
 			if (!inner)
 				each(path, depth);
-			else if (entry.child && depth < deep)
+			else if (entry.Child && depth < deep)
 			{
 				memcpy(path + at + length, "\\", 2);
-				EachIn(static_cast<const ArchiveFolder*>(entry.child), path, at + length + 1, depth + 1, deep, each);
+				EachIn(static_cast<const HPIDirectory*>(entry.Child), path, at + length + 1, depth + 1, deep, each);
 			}
 		}
 	}
@@ -650,16 +643,17 @@ void* LuaFacts::ReadArchived(const char* path, unsigned* size)
 void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const char* path, int depth))
 {
 	const TAProgramStruct* program = *TAProgramStruct_PtrPtr;
-	const Archive* const* archives = program ? reinterpret_cast<const Archive* const*>(program->HAPIFILE_array) : NULL;
+	const HPIArchive* const* archives = program ? program->HAPIFILE_array : NULL;
 	char path[kArchivedPath];
 	if (_snprintf_s(path, _TRUNCATE, "%s\\", folder) < 0)
 		return;
 	const size_t at = strlen(path);
 	for (int i = 0; archives && i < program->HAPIFILECount; i++)
 	{
-		const ArchiveFolder* root = archives[i] && archives[i]->directory ? archives[i]->directory->root : NULL;
+		const HPIDirectoryBlock* block = archives[i] ? reinterpret_cast<const HPIDirectoryBlock*>(archives[i]->Directory) : NULL;
+		const HPIDirectory* root = block ? block->Root : NULL;
 		path[at] = 0;
-		if (const ArchiveFolder* found = root ? reinterpret_cast<FindFolderFn>(0x4BC800)(root, path) : NULL)
+		if (const HPIDirectory* found = root ? reinterpret_cast<FindFolderFn>(0x4BC800)(root, path) : NULL)
 			EachIn(found, path, at, 0, deep, each);
 	}
 }

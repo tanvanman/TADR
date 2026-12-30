@@ -412,8 +412,9 @@ void LJ_FASTCALL lj_dispatch_work(lua_State *L, int32_t n)
   }
 }
 
-/* TADR: the same for work done where no hook may be called: in the VM, the
-** string table, a buffer's growth, a table's resize. lj_dispatch_work calls
+/* TADR: the same for work done where no hook may be called: in the VM or the
+** string table. Only sizes the call decides are charged, so that the count
+** is the same on every machine (see README.md). lj_dispatch_work calls
 ** the hook at once; this only counts the countdown down, and what it cannot
 ** hold becomes debt, with the countdown set to end at the next instruction.
 ** There lj_dispatch_ins hands the debt to lj_dispatch_work. So a call that

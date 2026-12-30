@@ -810,11 +810,12 @@ struct WreckageInfoStruct{
 };
 
 // Engine spatial-hash bucket (Ghidra: SortGridBucket): one per 128x128 world units of
-// SortGridBuckets_p, plus OffMapBucket_p. Only the list head at +0x06 is confirmed; the
-// first six bytes are unidentified (the IDA names for them matched no observed use).
+// SortGridBuckets_p, plus OffMapBucket_p. The list head at +0x06 is confirmed, and the byte at +0x01
+// by one reader; the rest of the first six bytes are unidentified (the IDA names for them matched no
+// observed use).
 struct SortGridBucket {
 	unsigned char unk_00;			// 0x00
-	unsigned char unk_01;			// 0x01
+	unsigned char CruiseBase;		// 0x01: what an aircraft's cruisealt counts from over land, far from its goal (0x490763) [INFERRED: the cell's height]
 	unsigned int  unk_02_dw;		// 0x02
 	UnitStruct*   pUnitListHead;	// 0x06: chained through UnitStruct::pNextUnitInSortBucket
 };									// 0x0A
@@ -1262,6 +1263,7 @@ enum UnitSelectState
 	UnitSelected_State       = 0x10,
 	UnitValid2_State         = 0x20,
 	UnitInSight_State        = 0x40,
+	UnitCloakOn_State        = 0x00000800, // bit 11: cloak on, as asked (Cloak_On 0x403091, Cloak_Off 0x4030C1)
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
 	UnitLayer_Mask           = 0x00000003, // bits 0 and 1: where the unit is
 	UnitLayer_Air            = 0x00000002, //   2: in the air (docs/engine-map/units.md, the +0x110 bits)
@@ -1652,6 +1654,26 @@ struct HPIArchive
 	int OpenFiles;                       // 0x0C: the files open in it (0x4BB3EE, 0x4BB5E3)
 	int KeepOpen;                        // 0x10: its stream stays open with no file open (0x4BDDD5, 0x4BB5F0)
 	char Path[0x104];                    // 0x14 (0x4BDDB9)
+};
+
+// An open archive's directory as the open leaves it in HPIArchive::Directory: the file's header and directory
+// read whole, every offset in it made a pointer (0x4BDF85..0x4BDFDB and 0x4BE010; docs/engine-map/process.md,
+// "The directory in memory"). HpiFile.h has the same layout as the file holds it, offsets for the pointers.
+struct HPIDirectoryEntry
+{
+	const char* Name;                    // 0x00
+	const void* Child;                   // 0x04: a folder's HPIDirectory, a file's HPIStoredFile
+	unsigned char Flag;                  // 0x08: bit 0 a folder
+};
+struct HPIDirectory
+{
+	int Count;                           // 0x00: taken afresh at each lookup (0x4BB4E0)
+	const HPIDirectoryEntry* First;      // 0x04
+};
+struct HPIDirectoryBlock
+{
+	char Header[0x10];                   // 0x00: "HAPI", the version, the directory's size, the key
+	const HPIDirectory* Root;            // 0x10: made a pointer at 0x4BDF85..0x4BDF8D
 };
 
 // An open file, in an archive or on the disk, 0x118 bytes (0x4BB2E9).
@@ -2172,8 +2194,8 @@ typedef struct _TAProgramStruct
 	int field_284;
 	char field_288[908];
 	int field_614;
-	int HAPIFILE_array;
-	int HAPIFILECount;
+	HPIArchive** HAPIFILE_array;         // 0x618: the open archives
+	int HAPIFILECount;                   // 0x61C
 	int dwTotalPhys;
 	int field_624;
 	char TAPath[256];
@@ -2316,6 +2338,8 @@ enum UNITINFOMASK_0
 };
 enum UNITINFOMASK_1
 {
+	 onoffable     = 0x4,     // the orders Activate and Deactivate test it (0x403020, 0x403050)
+	 canattack     = 0x10,    // the attack order's test (0x43F154; docs/engine-map/orders.md, the order resolver)
 	 canload       = 0x100,
 	 cancloak      = 0x2000,  // tested by Cloak_On 0x403070 and Cloak_Off 0x4030A0
 	 showplayername= 0x20000,
@@ -2446,6 +2470,7 @@ static_assert(offsetof(GUI6IDControl, picture)                == 0xC2,   "GUI6ID
 // Layout guards for the fields OffMapAircraft.cpp depends on: a shift here is a build error
 // rather than a silently wrong hook.
 static_assert(sizeof(SortGridBucket)                          == 0x0A,   "SortGridBucket stride");
+static_assert(offsetof(SortGridBucket, CruiseBase)            == 0x01,   "SortGridBucket.CruiseBase");
 static_assert(offsetof(SortGridBucket, pUnitListHead)         == 0x06,   "SortGridBucket list head");
 static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map tile stride");
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
@@ -2635,6 +2660,12 @@ static_assert(offsetof(HPIArchive, Directory)                 == 0x08,   "HPIArc
 static_assert(offsetof(HPIArchive, OpenFiles)                 == 0x0C,   "HPIArchive.OpenFiles");
 static_assert(offsetof(HPIArchive, KeepOpen)                  == 0x10,   "HPIArchive.KeepOpen");
 static_assert(offsetof(HPIArchive, Path)                      == 0x14,   "HPIArchive.Path");
+static_assert(sizeof(HPIDirectoryEntry)                       == 9,      "HPIDirectoryEntry size");
+static_assert(offsetof(HPIDirectoryEntry, Child)              == 0x04,   "HPIDirectoryEntry.Child");
+static_assert(offsetof(HPIDirectoryEntry, Flag)               == 0x08,   "HPIDirectoryEntry.Flag");
+static_assert(sizeof(HPIDirectory)                            == 8,      "HPIDirectory size");
+static_assert(offsetof(HPIDirectory, First)                   == 0x04,   "HPIDirectory.First");
+static_assert(offsetof(HPIDirectoryBlock, Root)               == 0x10,   "HPIDirectoryBlock.Root");
 static_assert(sizeof(OPENTAFILE)                              == 0x118,  "OPENTAFILE size");
 static_assert(offsetof(OPENTAFILE, Archive)                   == 0x04,   "OPENTAFILE.Archive");
 static_assert(offsetof(OPENTAFILE, Stored)                    == 0x08,   "OPENTAFILE.Stored");
@@ -2683,6 +2714,8 @@ static_assert(offsetof(GUI3_4IDControl, scrollbarDisabled)    == 0x157,  "GUI3_4
 static_assert(offsetof(GUI5IDControl, text)                   == 0xB6,   "GUI5IDControl.text");
 static_assert(offsetof(GUI5IDControl, link)                   == 0x136,  "GUI5IDControl.link");
 static_assert(offsetof(TAProgramStruct, TAClass_Hwnd)         == 0x40,   "TAProgramStruct.TAClass_Hwnd");
+static_assert(offsetof(TAProgramStruct, HAPIFILE_array)       == 0x618,  "TAProgramStruct.HAPIFILE_array");
+static_assert(offsetof(TAProgramStruct, HAPIFILECount)        == 0x61C,  "TAProgramStruct.HAPIFILECount");
 static_assert(offsetof(TAProgramStruct, Max_InputBuffer)      == 0xF2,   "TAProgramStruct.Max_InputBuffer");
 static_assert(offsetof(TAProgramStruct, Total_InputBuffer)    == 0x16E,  "TAProgramStruct.Total_InputBuffer");
 static_assert(offsetof(TAProgramStruct, ReadCount_InputBuffer) == 0x172, "TAProgramStruct.ReadCount_InputBuffer");
@@ -2746,6 +2779,7 @@ static_assert(offsetof(UnitMoverStruct, Velocity)                == 0x08,    "Un
 static_assert(offsetof(AirCourseStruct, TargetX)                 == 0x0C,    "AirCourseStruct.TargetX");
 static_assert(offsetof(AirCourseStruct, TargetHeight)            == 0x10,    "AirCourseStruct.TargetHeight");
 static_assert(offsetof(AirCourseStruct, TargetZ)                 == 0x14,    "AirCourseStruct.TargetZ");
+static_assert(sizeof(AirCourseStruct)                            == 0x18,    "AirCourseStruct: the first 0x18 bytes");
 static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
 static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
 static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");

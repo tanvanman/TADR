@@ -140,10 +140,9 @@ LJ_FUNC void LJ_FASTCALL lj_dispatch_work(lua_State *L, int32_t n);  /* TADR */
 LJ_FUNC void LJ_FASTCALL lj_dispatch_debt(global_State *g, size_t n);  /* TADR */
 /* TADR: what a step of work in C counts as, in instructions or per one, for
 ** lj_dispatch_work and lj_dispatch_debt: WORK_BYTES bytes of a text made,
-** grown, compared or searched, and a table's slot moved or rehashed. */
+** compared or searched, and a value table.insert moves. */
 #define WORK_BYTES	256
 #define WORK_SLOT	1
-#define WORK_NODE	4
 LJ_FUNCA void LJ_FASTCALL lj_dispatch_ins(lua_State *L, const BCIns *pc);
 LJ_FUNCA ASMFunction LJ_FASTCALL lj_dispatch_call(lua_State *L, const BCIns*pc);
 #if LJ_HASJIT

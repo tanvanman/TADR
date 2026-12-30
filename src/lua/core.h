@@ -35,7 +35,7 @@ void LC LcFpuLeave(const LcFpu *f);
    them. From then on every instruction is that error again, so no pcall of the script's own keeps it
    running. The count is the same on every machine, so a call ends at the same instruction on each,
    and in a recording played back. What one instruction does in C counts too, by its size: the texts
-   it makes, grows, compares or searches, the table slots it moves or rehashes, the pattern matcher's
+   it makes, compares or searches, the values table.insert moves, the pattern matcher's
    steps and table.sort's comparisons (the changes to the LuaJIT in ../3rdparty/luajit), so an
    instruction that works on megabytes is many instructions. The clock ends nothing, as it is not the
    same on every machine: a call that ran over LC_SLOW_MS by it, looked at every LC_SLICE
