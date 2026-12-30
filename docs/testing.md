@@ -43,7 +43,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `vote` | `VoteReject.*` | 1 game | 60 s | Who counts in a vote to reject a player, and when it carries |
 | `vote-self` | `VoteReject.*` | a game by hand |  | A timeout vote never rejects the local player (Windows, a two-player game you started) |
 | `lua-units` | `src/lua/*`, `src/units/host.*`, `src/3rdparty/luajit/*` | MSVC | 20 s | Lua unit scripts without the game: every function and every deliberate fault of a script |
-| `lua-units-game` | `src/lua/*`, `src/units/host.*`, `LuaUnits.*`, `LuaDrones.*`, `LuaFacts.*`, `CobInterpreter.*`, `UnitMessageGuard.cpp` | 1 game | 5 min | Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved games. With `-- --join INSTANCE` network games too |
+| `lua-units-game` | `src/lua/*`, `src/units/host.*`, `LuaUnits.*`, `LuaDrones.*`, `LuaExtensions.*`, `LuaFacts.*`, `LuaCommands.*`, `CobInterpreter.*`, `ExtraWeapons.*`, `UnitMessageGuard.cpp` | 1 game | 5 min | Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved games. With `-- --join INSTANCE` network games too |
 | `lua-widgets` | `src/lua/*`, `src/widgets/*.c`, `src/widgets/*.h`, `src/3rdparty/luajit/*` | MSVC | 20 s | HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
 | `tnt-file` | `TntFile.h`, `LeBytes.h` | g++ | 5 s | What the map file check passes, the engine can load |

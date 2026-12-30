@@ -952,7 +952,8 @@ struct ProjectileStruct {
 	char data2a_pre[6];         // 0x3C
 	int SpawnTick;              // 0x42
 	int DeathTick;              // 0x46
-	char data2a_post[8];        // 0x4A
+	char data2a_post[4];        // 0x4A
+	UnitStruct *TargetUnitPtr;  // 0x4E: the unit it was fired at, or 0
 	UnitStruct *AttackerUnitPtr;// 0x52  set by engine in WEAPONS_ProjectileDamage
 	char data2b_pre[8];         // 0x56
 	unsigned short GroundHeight;// 0x5E
@@ -1196,7 +1197,7 @@ struct UnitDefStruct {
 	/* 0x18E */ CobHeader* cobDataPtr;
 	/* 0x192 */ unsigned long lRawSpeed_maxvelocity;
 	/* 0x196 */ unsigned long data_15;
-	/* 0x19A */ unsigned long data_16;                 // brakerate: the ground step's -delta (0x43D02F, 0x43CD46)
+	/* 0x19A */ unsigned long brakerate;               // the ground step's -delta (0x43D02F, 0x43CD46)
 	/* 0x19E */ unsigned long cceleration;
 	/* 0x1A2 */ unsigned long bankscale;
 	/* 0x1A6 */ unsigned long pitchscale;
@@ -1278,6 +1279,12 @@ static_assert(offsetof(UnitDefStruct, data8)       == 0x1FC, "UnitDefStruct::dat
 static_assert(offsetof(UnitDefStruct, UnitName)    == 0x20,  "UnitDefStruct::UnitName moved");
 static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cobDataPtr moved");
 
+// UnitStruct::cIsCloaked, the engine's second word of flags.
+enum UnitState2
+{
+	UnitParalyzed_State2     = 0x10         // set by the Paralyze order 0x402D10
+};
+
 enum UnitSelectState
 {
 	UnitValid_State          = 0x4,
@@ -1289,6 +1296,7 @@ enum UnitSelectState
 	UnitLayer_Air            = 0x00000002, //   2: in the air (docs/engine-map/units.md, the +0x110 bits)
 	UnitDying_State          = 0x00004000, // bit 14: its death is pending (the damage receiver's write, 0x489EE2)
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitInside_State         = 0x00020000, // carried with no piece to be on (attach point 0xFF), and not drawn: set and cleared by the attach 0x48AAC0
 	UnitStanding_State       = 0x003C0000, // the move and fire states, bits 18 to 21: a plant gives them to what it builds (0x40294D..0x40298C)
 	UnitOnBuildPage_State    = 0x00400000, // its panel shows a build page, not the orders; only TA's menus read it
 	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
@@ -1341,7 +1349,7 @@ struct UnitMoverStruct {
   unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
 };                             // 0x2F
 
-// The course of a local aircraft's mover (UnitMoverStruct::MoveCourse; 0x28 bytes, vtable 0x4FD9B0,
+// The course of a local aircraft's mover (UnitMoverStruct::MoveCourse; the first 0x18 of its 0x28 bytes, vtable 0x4FD9B0,
 // made at 0x4907E0): where the air step 0x43D290 steers to. The course step 0x490690 writes the
 // point each tick the aircraft has a goal.
 struct AirCourseStruct {
@@ -2539,7 +2547,7 @@ static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynm
 static_assert(offsetof(MOUSEEVENT, fwKeys)                    == 0x08,   "MOUSEEVENT.fwKeys");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
-static_assert(offsetof(UnitStruct, EnergyMake) == 0xCC && offsetof(UnitStruct, EnergyUse) == 0xD0
+static_assert(offsetof(UnitStruct, EnergyMake) == 0xCC && offsetof(UnitStruct, EnergyUse) == 0xD0 && offsetof(UnitStruct, MetalRefund) == 0xD4
 	&& offsetof(UnitStruct, MetalMake) == 0xE4 && offsetof(UnitStruct, MetalUse) == 0xE8, "UnitStruct economy (data17_2 split)");
 static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitStruct.TargetObserverList_p");
 static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
@@ -2611,6 +2619,8 @@ static_assert(offsetof(PlayerStruct, AiConfig)                == 0x74,   "Player
 static_assert(offsetof(PlayerStruct, AllyFlagAry)             == 0x108,  "PlayerStruct.AllyFlagAry");
 static_assert(offsetof(ProjectileStruct, MuzzlePiece)         == 0x62,   "ProjectileStruct.MuzzlePiece");
 static_assert(offsetof(ProjectileStruct, Inactive)            == 0x69,   "ProjectileStruct.Inactive");
+static_assert(offsetof(ProjectileStruct, TargetUnitPtr)       == 0x4E,   "ProjectileStruct.TargetUnitPtr");
+static_assert(offsetof(UnitDefStruct, brakerate)              == 0x19A,  "UnitDefStruct.brakerate");
 static_assert(offsetof(ProjectileStruct, data0_1)             == 0x04,   "ProjectileStruct position (three 16.16 dwords)");
 static_assert(offsetof(TAdynmemStruct, EndOfUnitsArray_p)     == 0x1435B,"TAdynmemStruct.EndOfUnitsArray_p");
 static_assert(offsetof(TAdynmemStruct, Weapons)               == 0x2CF3, "TAdynmemStruct.Weapons");
@@ -2762,7 +2772,10 @@ static_assert(offsetof(UnitMoverStruct, MoveCourse)              == 0x00,    "Un
 static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "UnitMoverStruct.MovementClass");
 static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
 static_assert(offsetof(UnitMoverStruct, TurnStep)                == 0x24,    "UnitMoverStruct.TurnStep");
+static_assert(offsetof(UnitMoverStruct, Velocity)                == 0x08,    "UnitMoverStruct.Velocity");
+static_assert(offsetof(AirCourseStruct, TargetX)                 == 0x0C,    "AirCourseStruct.TargetX");
 static_assert(offsetof(AirCourseStruct, TargetHeight)            == 0x10,    "AirCourseStruct.TargetHeight");
+static_assert(offsetof(AirCourseStruct, TargetZ)                 == 0x14,    "AirCourseStruct.TargetZ");
 static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
 static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
 static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");

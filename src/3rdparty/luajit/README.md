@@ -4,7 +4,7 @@ Upstream: https://github.com/LuaJIT/LuaJIT, branch `v2.1`, commit
 `b82d612fe6d4d9901e63cb9fb9d7ddd201b03180`. MIT licence, see `COPYRIGHT`.
 
 Left out of the copy: what other processors need, the makefiles, `msvcbuild.bat`, the `luajit.exe`
-command line, the documentation. `src/luajit_relver.txt` holds the release number that upstream's
+command line and its Lua modules (`src/jit`), the documentation. `src/luajit_relver.txt` holds the release number that upstream's
 build takes from git.
 
 Two changes were made to the files that are here; `grep -rn 'TADR\|match_work' src` finds every line of them:

@@ -194,7 +194,7 @@ TESTS = [
          'src/units/test/host_test.py src/units/test/host_test.c src/units/test/units/*', LUA + ' src/3rdparty/luajit/*', script),
     Test('lua-units-game', '1 game', 330, 'Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved '
          'games. With `-- --join INSTANCE` network games too',
-         'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaFacts.* CobInterpreter.* UnitMessageGuard.cpp', unit_scripts),
+         'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaExtensions.* LuaFacts.* LuaCommands.* CobInterpreter.* ExtraWeapons.* UnitMessageGuard.cpp', unit_scripts),
     Test('lua-widgets', 'MSVC', 20, 'HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code',
          'src/widgets/test/host_test.py src/widgets/test/host_test.c src/widgets/test/README.md src/widgets/test/*/*',
          'src/lua/* src/widgets/*.c src/widgets/*.h src/3rdparty/luajit/*', script),

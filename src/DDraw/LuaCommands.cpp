@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "oddraw.h"
-#include "hook/hook.h"
+#include "StockCode.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -19,7 +19,7 @@ namespace
 		{ "hud", HudSettings::Command, InternalCommandRunLevel::CMD_LEVEL_NORMAL },
 		{ "units", LuaUnits::Command, InternalCommandRunLevel::CMD_LEVEL_NORMAL },
 		{ NULL, NULL, InternalCommandRunLevel::CMD_LEVEL_NULL } };
-	unsigned int AddCommands(PInlineX86StackBuffer)
+	int __stdcall AddCommands(PInlineX86StackBuffer)
 	{
 		InitInternalCommand(COMMANDS);
 		return 0;
@@ -38,7 +38,11 @@ void LuaCommands::Install()
 		IDDrawSurface::OutptFmtTxt("[LuaCommands] +hud and +units not added: the bytes at 0x4195DD differ");
 		return;
 	}
-	s_hook = std::make_unique<InlineSingleHook>(0x4195DD, 5, INLINE_5BYTESLAGGERJMP, AddCommands);
+	if (!StockCode::Observe(s_hook, 0x4195DD, 5, AddCommands))
+	{
+		s_hook.reset();
+		IDDrawSurface::OutptFmtTxt("[LuaCommands] +hud and +units not added: the write at 0x4195DD did not take");
+	}
 }
 
 #endif
