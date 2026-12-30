@@ -65,12 +65,11 @@ namespace
 		s_hostAt[id] = 0;
 	}
 
-	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(reinterpret_cast<const BYTE*>(unit) + 0x6A); }
+	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->XPos__); }
 	// The type's box about its place: the least x, y and z, then the greatest.
-	const int* BoxOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(reinterpret_cast<const BYTE*>(unit->UnitType) + 0x15E); }
-	const int* PlaceOf(const ProjectileStruct* shot) { return reinterpret_cast<const int*>(reinterpret_cast<const BYTE*>(shot) + 4); }
+	const int* BoxOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->UnitType->__X_Width); }
+	const int* PlaceOf(const ProjectileStruct* shot) { return reinterpret_cast<const int*>(&shot->data0_1); }
 	const int* SpeedOf(const ProjectileStruct* shot) { return &shot->XSpeed; }
-	UnitStruct* TargetOf(const ProjectileStruct* shot) { return *reinterpret_cast<UnitStruct* const*>(reinterpret_cast<const BYTE*>(shot) + 0x4E); }
 
 	// How far along its last step, 0 to 1, the shot entered the unit's box; below 0: it did not. The
 	// engine asks only where the shot is now, which is enough for a unit as wide as a map square or
@@ -103,7 +102,7 @@ namespace
 	// shooter with this weapon aims at.
 	UnitStruct* AimedAt(const ProjectileStruct* shot)
 	{
-		UnitStruct* target = TargetOf(shot);
+		UnitStruct* target = shot->TargetUnitPtr;
 		if (!target && shot->AttackerUnitPtr)
 			target = UnitAt(LuaUnits::AimsAt(shot->AttackerUnitPtr, shot->Weapon));
 		return target && target->TransporterUnit_p && Targetable(target) ? target : NULL;
@@ -175,9 +174,8 @@ namespace
 	// by the distance from the point to the unit's box. Below 0: none.
 	float PartOf(const WeaponStruct* weapon, const int* at, const UnitStruct* unit)
 	{
-		const BYTE* w = reinterpret_cast<const BYTE*>(weapon);
-		const int radius = *reinterpret_cast<const uint16_t*>(w + 0xD6) >> 1;
-		const float edge = *reinterpret_cast<const float*>(w + 0xD8);
+		const int radius = (uint16_t)weapon->AOE >> 1;
+		const float edge = weapon->EdgeEffectivnes;
 		const int *place = PlaceOf(unit), *box = BoxOf(unit);
 		double sum = 0;
 		for (int i = 0; i < 3; i++)

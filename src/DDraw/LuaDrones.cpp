@@ -46,8 +46,12 @@ namespace
 	//   0x41BD10  a repair's step (repairer, unit, work): 0 for a unit that is whole, or with no energy for it
 	//   0x489BB0  damage: kind 5 is a reclaim's, whose last hit pays the metal (0x486C9E)
 	const DWORD VA_HIT_CALL = 0x0048CE15u, VA_HIT_TEST = 0x0048C6A0u, VA_MEND_CALL = 0x00402518u, VA_REPAIR_STEP = 0x0041BD10u,
-		VA_FIND_PADS = 0x0040B530u, VA_PADS_CALLS[] = { 0x0041055Fu, 0x004109B9u, 0x00410F95u, 0x00412613u, 0x00412B91u, 0x00413ADCu, 0x004153E3u };
-	const int kPadsCalls = sizeof VA_PADS_CALLS / sizeof VA_PADS_CALLS[0];
+		VA_FIND_PADS = 0x0040B530u;
+	const struct PadsCall { DWORD at, orAt; } kPadsAt[] = {        // orAt: where Escalation has it, 13 bytes on; or 0
+		{ 0x0041055Fu, 0 }, { 0x004109B9u, 0 }, { 0x00410F95u, 0 }, { 0x00412613u, 0x00412620u }, { 0x00412B91u, 0x00412B9Eu },
+		{ 0x00413ADCu, 0x00413AE9u }, { 0x004153E3u, 0 },
+	};
+	const int kPadsCalls = _countof(kPadsAt);
 	typedef int (__stdcall *HitFn)(const UnitStruct* unit, const void* point);
 	typedef char* (__stdcall *ActionForFn)(int* out, unsigned command, UnitStruct* unit, UnitStruct* target, const int* point);
 	typedef void (__stdcall *OrderGiveFn)(int action, int shift, UnitStruct* unit, UnitStruct* target, const int* point, int p1, int p2);
@@ -145,7 +149,7 @@ namespace
 		return unit && !(unit->UnitSelected & UnitDying_State) && unit->UnitType ? unit : NULL;
 	}
 	bool Unfinished(const UnitStruct* unit) { return unit->Nanoframe != 0.0f; }
-	bool Paralysed(const UnitStruct* unit) { return (unit->cIsCloaked & 0x10) != 0; }
+	using LuaFacts::Paralysed;
 	bool Flies(const UnitStruct* unit) { return (unit->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::canfly) != 0; }
 	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->XPos__); }
 
@@ -623,19 +627,17 @@ void LuaDrones::Install()
 {
 	Clear();
 	s_line = 0;
-	if (StockCode::CallsTo(VA_HIT_CALL, VA_HIT_TEST))
-		StockCode::Redirect(s_hitHook, s_hitRel, VA_HIT_CALL, PointerHit);
-	else
+	if (!StockCode::CallsTo(VA_HIT_CALL, VA_HIT_TEST) || !StockCode::Redirect(s_hitHook, s_hitRel, VA_HIT_CALL, PointerHit))
 		IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: the pointer finds a player's own drones", VA_HIT_CALL);
-	if (StockCode::CallsTo(VA_MEND_CALL, VA_REPAIR_STEP))
-		StockCode::Redirect(s_mendHook, s_mendRel, VA_MEND_CALL, Mend);
-	else
+	if (!StockCode::CallsTo(VA_MEND_CALL, VA_REPAIR_STEP) || !StockCode::Redirect(s_mendHook, s_mendRel, VA_MEND_CALL, Mend))
 		IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: an aircraft base mends its drones wherever they sit", VA_MEND_CALL);
 	for (int i = 0; i < kPadsCalls; i++)
-		if (StockCode::CallsTo(VA_PADS_CALLS[i], VA_FIND_PADS))
-			StockCode::Redirect(s_padsHooks[i], s_padsRel[i], VA_PADS_CALLS[i], FindPads);
-		else
-			IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: a hurt drone may go to an air base by itself", VA_PADS_CALLS[i]);
+	{
+		const PadsCall& pads = kPadsAt[i];
+		const DWORD at = pads.orAt && StockCode::CallsTo(pads.orAt, VA_FIND_PADS) ? pads.orAt : pads.at;
+		if (!StockCode::CallsTo(at, VA_FIND_PADS) || !StockCode::Redirect(s_padsHooks[i], s_padsRel[i], at, FindPads))
+			IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: a hurt drone may go to an air base by itself", pads.at);
+	}
 }
 
 void LuaDrones::Uninstall()
@@ -902,7 +904,7 @@ void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 	{
 		UnitStruct* unit = Living(each.first);
 		const bool stay = UgHostDronesStay(host, each.second.type.c_str()) != 0;
-		if (!unit)
+		if (!unit || LuaUnits::BuiltBy(each.first) != mother)      // it died in this tick too, and its number may be another unit's
 			continue;
 		unit->UnitSelected |= UnitValid2_State;
 		// one hit may not do: 30000 less a fifth for a veteran (0x489BF3)
@@ -920,6 +922,8 @@ void LuaDrones::Passed(int from, int to, const UgUnit* heir)
 		return;
 	for (const auto& each : LetGo(from))
 	{
+		if (LuaUnits::BuiltBy(each.first) != (heir ? to : 0))      // PassBuilt has been: as in MotherGone
+			continue;
 		if (heir && UgHostDroneType(heir, each.second.type.c_str()))
 		{
 			Drone d = each.second;

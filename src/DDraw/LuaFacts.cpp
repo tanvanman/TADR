@@ -323,6 +323,8 @@ void LuaFacts::Place(const UnitStruct* unit, double xyz[3], double* heading, dou
 		*heading = (short)(unit->Turn.Y - 0x8000) * 360.0 / 65536.0;
 }
 
+bool LuaFacts::Paralysed(const UnitStruct* unit) { return (unit->cIsCloaked & UnitParalyzed_State2) != 0; }
+
 int LuaFacts::LayerOf(const UnitStruct* unit)
 {
 	if (!unit)

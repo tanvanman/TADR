@@ -613,12 +613,13 @@ namespace
 	typedef void (__stdcall *ClearTargetFn)(UnitStruct* unit, int index);
 	typedef int  (__stdcall *CanEngageFn)(UnitStruct* unit, UnitStruct* target, DWORD index);
 	typedef int  (__stdcall *ReachFn)(UnitStruct* unit, int* from, int* to, DWORD index);
-	const DWORD VA_SET_TARGET = 0x0048A060u, VA_SET_TARGET_END = 0x0048A090u, VA_SET_SPOT = 0x0048A0A0u, VA_CLEAR_TARGET = 0x0048A0F0u, VA_CAN_ENGAGE = 0x0049ABB0u,
+	const DWORD VA_SET_TARGET = 0x0048A060u, VA_SET_SPOT = 0x0048A0A0u, VA_CLEAR_TARGET = 0x0048A0F0u, VA_CAN_ENGAGE = 0x0049ABB0u,
 		VA_REACH = 0x0049AA80u, VA_FIRE_READY = 0x0049E419u, VA_NEXT_SLOT = 0x0049E541u;
 	const BYTE kFireReady[] = { 0xBA, 0x01, 0x00, 0x00, 0x00 };                             // mov edx,1: the slot may fire
 	const BYTE kSetTarget[] = { 0x8B, 0x44, 0x24, 0x0C, 0x8B, 0x54, 0x24, 0x08 };           // mov eax,[esp+0xC]; mov edx,[esp+8]
 	const int kQuietTicks = 15;         // a weapon whose script chose no target is not asked again for half a second
-	std::unique_ptr<InlineSingleHook> s_fireHook, s_targetHook;
+	std::unique_ptr<InlineSingleHook> s_fireHook;
+	std::unique_ptr<SingleHook> s_targetHook;
 	bool s_setting;                     // the target being set is the script's own
 
 	bool MoreWeapons()
@@ -738,7 +739,7 @@ namespace
 	// The engine's Paralyze order (0x402D10) takes the unit's weapons from the weapon scan and clears
 	// their targets, once, and holds the orders behind it; no other code of the engine looks at the bit
 	// it sets. So nothing here gives the unit a target, an order or a step of a build while it is set.
-	bool Paralysed(const UnitStruct* unit) { return (unit->cIsCloaked & 0x10) != 0; }
+	using LuaFacts::Paralysed;
 
 	bool Unfinished(const UnitStruct* unit) { return unit->Nanoframe != 0.0f; }
 
@@ -963,8 +964,8 @@ namespace
 	//             selected: the click would select nothing.
 	//   0x48AFB0, 0x48BA4C  the fit of a unit to its place, 0x48A870(unit), after it has moved: its
 	//             height and its tilt by the ground, the sea and its type. A unit that has just changed
-	//             to another of its forms comes to them over a while (Blend). Escalation and Total
-	//             Mayhem have the first at 0x48AFB4: their self-repair, just before it, is 4 bytes longer.
+	//             to another of its forms comes to them over a while (Blend). Escalation, TA
+	//             Zero and Total Mayhem have the first at 0x48AFB4: their self-repair, just before it, is 4 bytes longer.
 	//   0x48CD51  the order pass, drawn while Shift is held (0x48CC30): 0x439B30(unit, mask, ctx,
 	//             view, flag) draws a selected unit's orders and, with +showranges, its ranges.
 	//             The ranges of the unit's extensions are drawn after it.
@@ -1817,7 +1818,7 @@ namespace
 		if (s_steered.unit != unit || !unit || !unit->Mover || !unit->UnitType)
 			return 0;
 		s_steered.unit = NULL;
-		const int quick = (int)unit->UnitType->cceleration, brake = (int)unit->UnitType->data_16;
+		const int quick = (int)unit->UnitType->cceleration, brake = (int)unit->UnitType->brakerate;
 		int step = s_steered.speed - (int)unit->Mover->Speed;
 		if (step > quick)
 			step = quick;
@@ -2316,7 +2317,8 @@ namespace
 		unit->SizeFootZ = def->FootY;
 		unit->XGridPos = grid[0];
 		unit->YGridPos = grid[1];
-		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & 0x200) << 21) | ((def->UnitTypeMask_0 & 0x10000) << 15);
+		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & isairbase) << 21)
+			| ((def->UnitTypeMask_0 & 0x10000) << 15);     // bits 30 and 31, as the create has them from the type's bits 9 and 16
 		MakeSlots(u, unit, was);
 
 		reinterpret_cast<void* (__thiscall*)(void*, UnitStruct*)>(VA_MOVER_MAKE)(m, unit);
@@ -2654,7 +2656,7 @@ namespace
 
 	int FlagsFor(const void* unit, DWORD def)
 	{
-		const int flags = *reinterpret_cast<const int*>(def + 0x245);
+		const int flags = (int)reinterpret_cast<const UnitDefStruct*>(def)->UnitTypeMask_1;
 		return Unarmed(static_cast<const UnitStruct*>(unit)) ? flags & ~CANATTACK : flags;
 	}
 	const void* OnStack(PInlineX86StackBuffer regs, int at) { return *reinterpret_cast<void**>(regs->Esp + at); }
@@ -2718,7 +2720,7 @@ namespace
 		typedef void (__stdcall *MergeFn)(void* from, void* to, int x, int y, int height);
 		typedef void (__stdcall *BlackFn)(void* frame);
 		const UnitStruct* unit = model->ThisUnit;
-		const auto shown = [](const UnitStruct* c) { return !(c->UnitSelected & 0x20000) && !Unfinished(c) && c->Object3do; };      // the engine's own skip (0x459657)
+		const auto shown = [](const UnitStruct* c) { return !(c->UnitSelected & UnitInside_State) && !Unfinished(c) && c->Object3do; };      // the engine's own skip (0x459657)
 		bool any = false;
 		if (s_bays && LuaOf(unit))
 			for (const UnitStruct* c = NextCarried(unit, NULL); c && !any; c = NextCarried(unit, c))
@@ -3110,18 +3112,28 @@ namespace
 	}
 
 	// The engine's target setter (0x48A060, stdcall: the unit, the target, the slot's number), at
-	// its entry, where ExtraWeapons.cpp does not stand.
-	int __stdcall TargetRouter(PInlineX86StackBuffer regs)
+	// its entry, where ExtraWeapons.cpp does not stand. A jump and not an observer: a ChooseTarget
+	// may set the targets of other weapons, which comes back here before the first call is through,
+	// and an observer keeps one call's registers and no more (hook/InlineHook.cpp).
+	const DWORD VA_SET_TARGET_ON = VA_SET_TARGET + sizeof kSetTarget;
+	UnitStruct* __stdcall Wanted(UnitStruct* unit, UnitStruct* target, int index) { return LuaUnits::Target(unit, target, index); }
+	__declspec(naked) void TargetEntry()
 	{
-		UnitStruct** args = reinterpret_cast<UnitStruct**>(regs->Esp + 4);
-		UnitStruct* wanted = LuaUnits::Target(args[0], args[1], (int)reinterpret_cast<DWORD>(args[2]));
-		if (wanted)
+		__asm
 		{
-			args[1] = wanted;
-			return 0;
+			push dword ptr [esp + 0x0C]     // the slot's number; each push moves the next one here
+			push dword ptr [esp + 0x0C]     // the target
+			push dword ptr [esp + 0x0C]     // the unit
+			call Wanted
+			test eax, eax
+			jz   none
+			mov  [esp + 8], eax
+			mov  eax, [esp + 0x0C]          // the two loads the jump stands on
+			mov  edx, [esp + 8]
+			jmp  dword ptr [VA_SET_TARGET_ON]
+		none:
+			ret  0x0C                       // nothing is set
 		}
-		regs->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(VA_SET_TARGET_END);     // its `ret 0xC`: nothing is set
-		return X86STRACKBUFFERCHANGE;
 	}
 
 	UgGame GAME = { Log, Read, Release, IsUnitsOwn, GameTime, Random, HasPiece, Turn, Move, Spin, StopSpin, SetFlag, Angle, Offset, Turning,
@@ -3277,9 +3289,7 @@ namespace
 
 void LuaUnits::Install()
 {
-	if (StockCode::CallsTo(VA_TYPES_READ, VA_TYPES_READ_CALL))
-		StockCode::Redirect(s_typesHook, s_typesRel, VA_TYPES_READ, TypesRead);
-	else
+	if (!StockCode::CallsTo(VA_TYPES_READ, VA_TYPES_READ_CALL) || !StockCode::Redirect(s_typesHook, s_typesRel, VA_TYPES_READ, TypesRead))
 		IDDrawSurface::OutptFmtTxt("[Units] the engine's call at 0x%X is not the stock one: a type's Lua file is run as the first unit of it is made", VA_TYPES_READ);
 	UnitMessageGuard::CreateThrough(ChangeOrCreate);
 	PacketChatRouter::GetInstance()->RegisterHandler(ChatHijackId::LuaUnitMessage, Receive, /*fireInDemo=*/true, /*fireForWatchers=*/true);
@@ -3302,9 +3312,15 @@ void LuaUnits::Install()
 				i < kNeeded ? "nothing is built on a unit's pieces (self:Build, script.hardpoints)" : site.what);
 		all = all && (at[i] || i >= kNeeded);
 	}
-	for (int i = 0; i < kCallSiteCount; i++)
-		if (at[i] && (all || i >= kNeeded))
-			StockCode::Redirect(s_callHooks[i], s_callRel[i], at[i], kCallSites[i].ours);
+	for (int i = 0; i < kCallSiteCount; i++)        // the needed ones come first: if one does not take, none of them stays
+		if (at[i] && (all || i >= kNeeded) && !StockCode::Redirect(s_callHooks[i], s_callRel[i], at[i], kCallSites[i].ours))
+		{
+			IDDrawSurface::OutptFmtTxt("[Units] the write at 0x%X did not take", at[i]);
+			s_callHooks[i].reset();
+			for (int k = 0; k < kNeeded && i < kNeeded; k++)
+				s_callHooks[k].reset();
+			all = all && i >= kNeeded;
+		}
 	s_bays = all;
 	memset(s_builtBy, 0, sizeof s_builtBy);
 	memset(s_noBar, 0, sizeof s_noBar);
@@ -3330,8 +3346,12 @@ void LuaUnits::Install()
 	}
 	if (MoreWeapons())
 		return;
-	HookOne(s_targetHook, VA_SET_TARGET, kSetTarget, TargetRouter, "[Units] the engine's target setter at 0x%X is not the stock one: a script's "
-		"ChooseTarget is not asked, and weapon:SetTarget holds no target");
+	if (memcmp(reinterpret_cast<const void*>(VA_SET_TARGET), kSetTarget, sizeof kSetTarget) || !StockCode::Jump(s_targetHook, VA_SET_TARGET, sizeof kSetTarget, TargetEntry))
+	{
+		s_targetHook.reset();
+		IDDrawSurface::OutptFmtTxt("[Units] the engine's target setter at 0x%X is not the stock one: a script's ChooseTarget is not asked, and "
+			"weapon:SetTarget holds no target", VA_SET_TARGET);
+	}
 }
 
 void LuaUnits::Uninstall()
@@ -3558,7 +3578,7 @@ void LuaUnits::OwnPoints(UnitStruct* unit)
 }
 bool LuaUnits::PointsHold(const UgTask& t)
 {
-	bool on = t.what == UG_TASK_GOTO || t.what == UG_TASK_STRIKE ? t.count == 1 : t.count >= (t.what == UG_TASK_PATROL) && t.count <= UG_PATROL;
+	bool on = t.what == UG_TASK_GOTO || t.what == UG_TASK_STRIKE ? t.count == 1 : t.count >= (t.what == UG_TASK_PATROL ? 1 : 0) && t.count <= UG_PATROL;
 	for (int i = 0; on && i < t.count; i++)
 		on = OnMap(t.points[i]);
 	return on;

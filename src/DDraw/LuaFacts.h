@@ -35,6 +35,7 @@ namespace LuaFacts
 	UnitStruct* UnitAt(int id);                 // null for a slot that holds none
 	void Place(const UnitStruct* unit, double xyz[3], double* heading, double velocity[3]);     // heading, velocity: may be null
 	int LayerOf(const UnitStruct* unit);
+	bool Paralysed(const UnitStruct* unit);
 	int AboutOf(const UnitStruct* unit);        // the unit its order is about, 0 for none
 	// The first unit it carries, or the next one after `c`: a list from the carrier's +0x8A through each
 	// one's +0x8E. Null at its end, and where it leaves the units or the carrier.

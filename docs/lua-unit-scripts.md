@@ -207,7 +207,7 @@ Learn these and you can guess most names on this page.
 - **An extension cannot be let go**, and a unit that already lives cannot be made a drone. `self:Free` and `self:Adopt` are names kept for that.
 - **The game moves the unit.** A script limits its speed, steers it along the game's path and sends it somewhere ([Movement](#movement)). It does not put the unit at a place itself, and it steers no aircraft.
 - **A unit file moves one way.** Air or surface, wheels or keel: the engine takes it from the unit file. A unit that flies and sails has a unit file for each, its [forms](#forms).
-- **It runs on TADR's COB interpreter.** A build without it, or a game where the recorder's `IncScriptSlotsLimit` option is on, runs every unit's COB script.
+- **It runs on TADR's COB interpreter.** A build without it, or a game where the recorder's `IncScriptSlotsLimit` option is on, runs every unit's COB script. Players of one game need the same setting of it: the game does not compare it between them.
 
 ## The file
 
@@ -1203,9 +1203,10 @@ A drone stays within its dock's `range` of its mothership. At the edge it turns 
 
 | What happens to her | Drones on board | Drones that are out |
 |---|---|---|
-| She is destroyed | They die with her. | `"die"`: they are destroyed. `"stay"`: they live on, and the player can select them. |
-| She is captured or given away | They are no one's drones any more. | They stay with their player, as ordinary units. |
+| She is destroyed, captured or given away | They die with her. | `"die"`: they are destroyed. `"stay"`: they live on with the player they have, who can select them. |
 | Another unit [takes her place](#one-unit-in-anothers-place) | They are the new unit's drones when its script has a dock for them. | The same. |
+
+A unit that changes hands is a new unit to the game, and the old one is removed as if destroyed. The new one starts with no drones and builds its own.
 
 A [saved game](#saved-games) keeps every drone, its mothership and its order.
 
@@ -1557,6 +1558,8 @@ TA's machines do not compute the same game side by side. Each one decides for th
 - a unit's own `scripts\NAME.lua` counts for that unit: where it differs on one machine, that unit is left out for all;
 - every other `.lua` file the archives hold under `scripts\`, in any folder down to four deep, counts for every unit that has a Lua script: where one of them differs, all those units are left out, and the units with a `.cob` alone stay.
 
+A unit file that is only a [form](#forms) of another and has no `.lua` of its own is not left out with that one. No player can build it, if it is in no build menu.
+
 The game says nothing when it leaves a unit out. So do the players' builds: a player whose TADR has the switch off, or an older one, counts no Lua file, and every unit with a Lua script is left out of a game with that player.
 
 **`+units reload` is for single-player games.** A network game refuses it: one machine alone would start its units' scripts again. Script errors go to the log there, not to the chat.
@@ -1682,6 +1685,7 @@ end
 | **Left out, with its key** | functions, threads, and anything else |
 | **Not in it** | [the unit's fields](#a-units-fields), such as `self.health`: the game tells them anew |
 
+- **A save needs the build and the scripts it was made with.** With the switch off, or where a `.lua` file is gone, what the scripts kept is lost and a unit runs its `.cob`, if it has one. Loading one so has not been tried.
 - `self.weapons` is kept, with what the script put in each weapon's table. A target set with `weapon:SetTarget` is not: set it again in `Loaded`.
 - A table held in two places is one table after the load, and `self` inside itself is `self`.
 - A piece the model no longer has comes back as `nil`.
