@@ -22,9 +22,8 @@ namespace
 	// (a * b) >> 16 in 64 bits, its low dword: the engine's __allmul then __allshr.
 	__forceinline int32_t MulShr16(int32_t a, int32_t b) { return (int32_t)(uint32_t)(uint64_t)(((int64_t)a * b) >> 16); }
 
-	// The directions, the bytes of 0x4FD670 and 0x4FD678: 0 is -z (heading 0), d is heading d * 0x2000.
-	const int8_t kDX[8] = { 0, -1, -1, -1, 0, 1, 1, 1 };
-	const int8_t kDZ[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	using PathCrowd::kDX;
+	using PathCrowd::kDZ;
 	// The turn penalty by the turn k (the bytes of 0x4FCA10) and the step by the direction
 	// (0x40E66B..0x40E688), both written into the object at every search start.
 	const uint8_t kTurnPen[8] = { 0, 40, 60, 80, 100, 80, 60, 40 };
@@ -208,6 +207,8 @@ namespace
 		int32_t ox, oz;             // the footprint's centre, in blocks
 		uint32_t bit;
 		int32_t weight;             // the heuristic's, 16.16
+		PathCrowd::View crowd;
+		int32_t fx, fz;
 	};
 
 	Reader ReaderOf(const Query& q)
@@ -223,7 +224,12 @@ namespace
 		rd.ox = q.fx >> 2;
 		rd.oz = q.fz >> 2;
 		rd.bit = 1u << (q.seat & 31);
-		rd.weight = q.weight;
+		const bool ring = q.goal.kind == GOAL_RING;
+		rd.weight = PathCrowd::Weight(q.crowd, q.weight, q.sx, q.sz, ring ? (q.goal.x0 + q.goal.x1) / 2 : q.goal.gx,
+			ring ? (q.goal.z0 + q.goal.z1) / 2 : q.goal.gz, q.fx, q.fz);
+		rd.crowd = q.crowd;
+		rd.fx = q.fx;
+		rd.fz = q.fz;
 		return rd;
 	}
 
@@ -247,6 +253,14 @@ namespace
 				return p.code[pz * (uint32_t)p.w + px] & 3;
 		}
 		return MapCode(rd.map, (int32_t)rd.cw, x, z);
+	}
+
+	// What a step in direction d onto (x, z) costs beside its length and turn: the engine's 30 for a bad cell, and what the
+	// crowd's bookings add.
+	__forceinline int32_t Pen(const Reader& rd, int code, int32_t x, int32_t z, int32_t d)
+	{
+		const int32_t bad = code > 1 ? 0 : 30;
+		return rd.crowd.load ? bad + PathCrowd::Charge(rd.crowd, PathCrowd::Block(x, rd.fx), PathCrowd::Block(z, rd.fz), d) : bad;
 	}
 
 	__forceinline int32_t Weighed(const Reader& rd, const Goal& g, int32_t x, int32_t z)
@@ -496,11 +510,13 @@ namespace
 	// A NEW CELL is touched and read: blocked makes it dead unless the bug walk stood on it; else it
 	// opens, as a goal cell when its weighed heuristic is at most the walk's relaxation, b1 = d, and
 	// its node has g = turnpen[k] + step[d] + L.g + pen, plus 75 when k != 0 and L.straight < 5, pen 30
-	// for a bad cell, straight 1 after a turn and L.straight + 1 ahead (a word), f = g + h. With the
-	// lazy top standing the node overwrites it in place and sifts down; else it is pushed.
+	// for a bad cell and TADR's crowd costs in direction d (Pen), straight 1 after a turn and
+	// L.straight + 1 ahead (a word), f = g + h. With the lazy top standing the node overwrites it in
+	// place and sifts down; else it is pushed.
 	// AN OPEN CELL is relaxed when the new g, with the cell's own pen, is below its node's: b1 = d, f
-	// moved by the same amount, and the node sifted up. With the lazy top standing, a relaxed node that
-	// displaces it from the root frees it and fills its place from the heap's last.
+	// moved by the same amount, and the node sifted up. The pen stays that of the direction the cell was
+	// opened in. With the lazy top standing, a relaxed node that displaces it from the root frees it and
+	// fills its place from the heap's last.
 	// A CLOSED OR DEAD CELL is left.
 	// THE ENGINE'S, KEPT: the node word is 16 bits, so past 65 536 live nodes a cell keeps a wrapped
 	// index. THE BOUNDS: that index against the pool's live part, and the relaxed node's heap position
@@ -528,7 +544,7 @@ namespace
 			const int32_t h = Weighed(rd, g, nx, nz);
 			c->b0 |= h <= s->relax ? 5 : 1;
 			c->b1 = (uint8_t)d;
-			const int16_t pen = code > 1 ? 0 : 30;
+			const int16_t pen = (int16_t)Pen(rd, code, nx, nz, d);
 			const int32_t gg = Add(Add(Add(Add(kTurnPen[k], kStep[d]), L.g), pen), add);
 			int32_t n;
 			if (s->lazy)
@@ -597,24 +613,24 @@ namespace
 	const int kRing = 64;           // the corners the extraction keeps
 	struct Corner { int32_t x, z; };
 
-	// The bad cells entered from `a` to `b` along one of the eight directions; -1 for more than `most`, for a blocked
-	// cell on the way, or when `b` lies in none of them.
-	int32_t BadCells(const Reader& rd, Corner a, Corner b, int32_t most)
+	// The pens (Pen) of the cells entered from `a` to `b` along one of the eight directions; -1 for more than `most`, for a
+	// blocked cell on the way, or when `b` lies in none of them.
+	int32_t Pens(const Reader& rd, Corner a, Corner b, int32_t most)
 	{
 		const int32_t dx = b.x - a.x, dz = b.z - a.z, ax = Abs(dx), az = Abs(dz);
 		if (ax && az && ax != az)
 			return -1;
-		const int32_t sx = (dx > 0) - (dx < 0), sz = (dz > 0) - (dz < 0);
-		int32_t bad = 0;
-		for (int32_t left = ax > az ? ax : az; left > 0; left--)
+		const int32_t d = PathCrowd::Direction(dx, dz);
+		int32_t pens = 0;
+		for (int32_t left = PathCrowd::Steps(dx, dz); left > 0; left--)
 		{
-			a.x += sx;
-			a.z += sz;
+			a.x += kDX[d];
+			a.z += kDZ[d];
 			const int code = Code(rd, a.x, a.z);
-			if (code < 1 || (code == 1 && ++bad > most))
+			if (code < 1 || (pens += Pen(rd, code, a.x, a.z, d)) > most)
 				return -1;
 		}
-		return bad;
+		return pens;
 	}
 
 	// A walk at a corner: its direction, the steps since its last turn, and whether it is still at the start, the only
@@ -622,15 +638,14 @@ namespace
 	struct Way { int32_t d, run; bool start; };
 	const int32_t kNoTurn = 1 << 24;    // a turn the search does not make: dearer than any path, and kRing of them fit an int32
 
-	// What the search charges (Expand) for the line from `a` to `b` walked on from `w`, but for its bad cells; `w` is then
+	// What the search charges (Expand) for the line from `a` to `b` walked on from `w`, but for its pens; `w` is then
 	// the walk at `b`.
 	int32_t LineCharge(Way* w, Corner a, Corner b)
 	{
-		static const int8_t kDir[3][3] = { { 1, 0, 7 }, { 2, 0, 6 }, { 3, 4, 5 } };     // of kDX, kDZ, by the signs of z and x
-		const int32_t dx = b.x - a.x, dz = b.z - a.z, steps = Abs(dx) > Abs(dz) ? Abs(dx) : Abs(dz);
+		const int32_t dx = b.x - a.x, dz = b.z - a.z, steps = PathCrowd::Steps(dx, dz);
 		if (!steps)
 			return 0;
-		const int32_t d = kDir[(dz > 0) - (dz < 0) + 1][(dx > 0) - (dx < 0) + 1], k = (d - w->d) & 7;
+		const int32_t d = PathCrowd::Direction(dx, dz), k = (d - w->d) & 7;
 		int32_t charge = steps * kStep[d];
 		if (k)
 		{
@@ -644,7 +659,7 @@ namespace
 	}
 
 	// Whether one diagonal and one straight line, in either order, lead from `from` to `end` and on to `next` for less than
-	// `least`, the search's charge with 30 for a bad cell, over no more than `most` bad cells. `way` is the walk at `from`;
+	// `least` (the search's charge, pens and all), its pens being `most` at most. `way` is the walk at `from`;
 	// `by` is where the two lines of the cheaper order meet.
 	bool Direct(const Reader& rd, const Way& way, Corner from, Corner end, Corner next, int32_t least, int32_t most, Corner* by)
 	{
@@ -660,11 +675,11 @@ namespace
 			charge += LineCharge(&w, end, next);
 			if (charge >= least)
 				continue;           // whatever the ground
-			const int32_t first = BadCells(rd, from, meet[i], most);
-			const int32_t second = first < 0 ? -1 : BadCells(rd, meet[i], end, most - first);
-			if (second < 0 || charge + 30 * (first + second) >= least)
+			const int32_t first = Pens(rd, from, meet[i], most);
+			const int32_t second = first < 0 ? -1 : Pens(rd, meet[i], end, most - first);
+			if (second < 0 || charge + first + second >= least)
 				continue;
-			least = charge + 30 * (first + second);
+			least = charge + first + second;
 			*by = meet[i];
 			found = true;
 		}
@@ -685,27 +700,27 @@ namespace
 	}
 
 	// A path's corners, from the start on, made straight: a weight above the base leaves turns that go round nothing. From
-	// each corner, the longest stretch that Direct walks for less than the search charges for it as found -- its steps, bad
-	// cells and turns, those at its two ends too -- gives way to Direct's. No way between two cells is shorter than that, so
-	// a path is never longer, never crosses more bad ground and never costs more by the search's own charge. It ends with
+	// each corner, the longest stretch that Direct walks for less than the search charges for it as found -- its steps, pens
+	// and turns, those at its two ends too -- gives way to Direct's. No way between two cells is shorter than that, so
+	// a path is never longer, never pays more for its ground and never costs more by the search's own charge. It ends with
 	// the kWaypoints corners set path keeps. In place: a stretch of two lines or more becomes two at most. `d` is the
 	// start's direction, `n` 1 .. kRing; the new count.
 	int32_t Straighten(const Reader& rd, int32_t d, Corner* at, int32_t n)
 	{
-		int32_t bad[kRing];         // from the start to each corner
-		bad[0] = 0;
+		int32_t pens[kRing];        // from the start to each corner
+		pens[0] = 0;
 		for (int32_t i = 1; i < n; i++)
 		{
-			const int32_t b = BadCells(rd, at[i - 1], at[i], INT_MAX);
+			const int32_t b = Pens(rd, at[i - 1], at[i], INT_MAX);
 			if (b < 0)
 				return n;           // no path of the search's: left as it is
-			bad[i] = bad[i - 1] + b;
+			pens[i] = pens[i - 1] + b;
 		}
 		Way way = { d, 100, true };         // as the search starts
 		int32_t m = 1;
 		for (int32_t i = 0, to; i + 1 < n && m < kWaypoints; i = to)
 		{
-			int32_t charge[kRing];          // of the path as found, from here to each later corner, but for its bad cells
+			int32_t charge[kRing];          // of the path as found, from here to each later corner, but for its pens
 			Way w = way;
 			charge[i] = 0;
 			for (int32_t j = i + 1; j < n; j++)
@@ -714,8 +729,8 @@ namespace
 			Corner by = from;
 			for (to = n - 1; to > i + 1; to--)
 			{
-				const int32_t next = to + 1 < n ? to + 1 : to, most = bad[to] - bad[i];
-				if (Direct(rd, way, from, at[to], at[next], charge[next] + 30 * most, most, &by))
+				const int32_t next = to + 1 < n ? to + 1 : to, most = pens[to] - pens[i];
+				if (Direct(rd, way, from, at[to], at[next], charge[next] + most, most, &by))
 					break;
 			}
 			const Corner end = at[to];

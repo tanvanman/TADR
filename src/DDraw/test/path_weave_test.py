@@ -19,6 +19,9 @@ than MARGIN paths in 100 weave or fewer than MOST units arrive, the same game is
 control): ours may weave no more than MARGIN beyond it, FEWER less may arrive, and a unit may not wait LATER times as long
 for its next path.
 
+Each game of ours ends with a check of the maps of crowd costs (PathCrowd.h): units that walk, by an attack ordered twice,
+have their paths booked, and once every unit is stopped none may be left.
+
 All units of a group are sent to one point, which crowds them more than a player's click does (--formation).
 
 It needs a build with the debug pipe and tadr-cli (docs/testing.md), g++ or MSVC, and a game folder.
@@ -260,6 +263,8 @@ class Play:
             for g in plan:
                 g['slots'] = self.apply([place(i, self.unit, 0, x, z) for i, (x, z) in enumerate(g['units'])], units=len(g['units']))
             result = self.judged(*self.walk(plan))
+            if not engine:
+                self.check_bookings(plan)
             self.check_served(engine)
             return result
         except SystemExit:                  # tadrdrive's, which has said why
@@ -268,6 +273,27 @@ class Play:
             self.games.stop([self.name])
             if report := self.core.ta_report(self.games.errors(self.name)):
                 raise RuntimeError(self.core.crash_summary(self.inst, report))
+
+    def check_bookings(self, plan):
+        """The paths on the crowd's maps, as the units walk and once they stand."""
+        def booked(until, wrong):
+            limit = self.tick() + 600       # an army's searches take their time
+            while True:
+                said = self.pipe.ask('crowd_paths')
+                if not said.startswith('OK '):
+                    raise CannotRun(f'crowd_paths: {said}')
+                if until({k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', said)}):
+                    return
+                if self.tick() > limit:
+                    raise RuntimeError(f'{wrong}: {said}')
+                self.wait(self.tick() + 5)
+        units = [(g, s) for g in plan for s in g['slots']]
+        for _ in range(2):          # an attack's goal is wide: the second time set goal keeps the path, and its booking (0x44F310)
+            self.apply([f"order @{s}:{self.unit} attack pos {g['legs'][1][0]} {g['legs'][1][1]}" for g, s in units])
+            self.wait(self.tick() + 30)
+        booked(lambda now: now['routes'] > len(units) / 3 and now['booked'], 'few units have a path booked')
+        self.apply([f'order @{s}:{self.unit} stop' for _, s in units])
+        booked(lambda now: now['routes'] == now['booked'] == 0, 'paths are left on the maps of units that stand')
 
     def check_served(self, engine):
         """By the DLL's log, the scheduler asked for served the whole game."""

@@ -612,6 +612,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="CobVm.h" />
     <ClInclude Include="StockCode.h" />
     <ClInclude Include="Pathfinder.h" />
+    <ClInclude Include="PathCrowd.h" />
     <ClInclude Include="PathSearch.h" />
     <ClInclude Include="PathWeight.h" />
     <ClInclude Include="GridClaimTieBreak.h" />

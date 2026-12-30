@@ -11,6 +11,7 @@
 #include "unitrotate.h"
 #include "PipeDriving.h"
 #include "PipeJson.h"
+#include "Pathfinder.h"
 
 #include <windows.h>
 #include <string>
@@ -986,6 +987,17 @@ std::string DebugPipeServer::ExecuteCommand(const std::string& line)
             sub, btn, mf, (int)DataShare->TAProgress);
         return buf;
     }
+
+#if FAST_PATHFINDER_ENABLE
+    // crowd_paths
+    //   The ground units' paths that are booked, and what the crowd's maps hold.
+    if (cmd == "crowd_paths")
+    {
+        char text[256];
+        Pathfinder::Describe(text, sizeof text);
+        return std::string("OK ") + text;
+    }
+#endif
 
     // mash_s
     //   Fire VK_S via TA's KeyDownEvent N times spaced out over ~2s, then report
