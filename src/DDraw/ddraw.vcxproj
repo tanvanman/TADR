@@ -389,6 +389,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="TransportQueueCapacity.cpp" />
     <ClCompile Include="LoadedVtolStopFix.cpp" />
     <ClCompile Include="TransportUnloadOrientationFix.cpp" />
+    <ClCompile Include="FactoryExitDepth.cpp" />
     <ClCompile Include="FactoryPadFacing.cpp" />
     <ClCompile Include="MultiTransportOrders.cpp" />
     <ClCompile Include="FactoryControl.cpp" />
@@ -593,6 +594,8 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="TransportQueueCapacity.h" />
     <ClInclude Include="LoadedVtolStopFix.h" />
     <ClInclude Include="TransportUnloadOrientationFix.h" />
+    <ClInclude Include="FactoryExitDepth.h" />
+    <ClInclude Include="FactoryExitDepthCore.h" />
     <ClInclude Include="FactoryPadFacing.h" />
     <ClInclude Include="MultiTransportOrders.h" />
     <ClInclude Include="MultiTransportOrdersCore.h" />
@@ -846,6 +849,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="LimitCrack.h" />
     <ClInclude Include="mapParse.h" />
     <ClInclude Include="mappedmap.h" />
+    <ClInclude Include="MegamapFeatureFilter.h" />
     <ClInclude Include="maprect.h" />
     <ClInclude Include="MenuResolution.h" />
     <ClInclude Include="minimaphandler.h" />

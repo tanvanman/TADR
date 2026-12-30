@@ -786,6 +786,10 @@ repeat (`tagpu_nodraw.c`, THE REPOSE). With `edi = main+0x141FB`:
   (slot `row·cap + j`, `j < count[row]`) are walked before the row's features `0x46A610`
   (`0x469A1A..0x469AD3`). The column window `0x469786..0x4697B3` (`eyeX/16 − 10`, cut by the grid's
   width `[edi+0x38]`) bounds only the features. A row's units are the loop `0x4699A8..0x469A18`.
+  Both ways out of the loop meet at `0x469AF6`, which draws particle layer 5 (`push 5`, the call
+  `0x471F90` at `0x469AFD`). So a unit is drawn after every feature and unit of the rows above it, and
+  what stands in its own row decides by the row alone: TADR's `FactoryExitDepth` draws a unit that
+  leaves a plant with the plant for that reason, between `0x469975` and `0x469AFD` [DISASSEMBLED 2026-12-29].
 - **The unit tests.** Site A takes `+0x110 & 3 == 1` (`0x4699C3..0x4699D1`) and site B the rest
   (`0x469B6D..0x469B7B`, every row `0 … rows − 1`, the loop `0x469B54..0x469BC7`). Both need the
   draw's first argument `[esp+0x228]` (`0x4699D3`; site B's whole block behind `0x469B09`). Each calls `0x46A530(ctx, unit)` when

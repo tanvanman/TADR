@@ -103,7 +103,9 @@ private:
     // Working state for DrawTextField (set during Lock, used by helpers).
     LPVOID SurfaceMemory;
     int    lPitch;
+    int    SurfaceWidth;
+    int    SurfaceHeight;
 
-    void DrawTinyText(char* str, int posx, int posy, char color);
+    void DrawTinyText(const char* str, int posx, int posy, char color);
     void FillRect(int x, int y, int x2, int y2, char color);
 };

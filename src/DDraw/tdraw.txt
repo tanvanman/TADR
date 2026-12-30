@@ -103,6 +103,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     y      n      n
   built-in display backend and Vulkan hardware renderer       y     n     n      n     y      n      n
+  units exiting factories draw above build pads               y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -156,6 +157,18 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.30.3
+- Fixed battle smudges and explosion scars being baked onto the megamap terrain when opening the megamap late in a game
+  (thanks TAG_Venom)
+
+*2026.12.30.2
+- Fixed the F11 Chat Macro box accumulating garbage characters across game launches and hardened text rendering and macro
+  copying against oversized or corrupted saved text (thanks TAG_Venom)
+
+*2026.12.30
+- Units exiting factories now render above the build pad in all directions with proper shadows and tall-structure
+  occlusion, in both software and hardware rendering (thanks TAG_Venom)
 
 *2026.12.28.2
 - Archives, pictures, models, sounds, fonts, palettes and unit-limit lists are checked before the game uses them, so
