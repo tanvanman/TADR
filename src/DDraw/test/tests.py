@@ -95,6 +95,10 @@ def cobvm(test, a, work):
     return win32(work, '/std:c++17', '/EHa', '/O2', '/MT', '/utf-8', '/DTDRAW_CONFIG_OTA', str(HERE / 'cobvm_test.cpp'))
 
 
+def factory_exit_depth(test, a, work):
+    return win32(work, '/std:c++17', '/EHsc', '/O2', '/MT', '/DTDRAW_CONFIG_PROTA', str(HERE / test.files[0]))
+
+
 def stock_exe(a):
     exe = a.exe or next((f for f in (pathlib.Path(a.game).iterdir() if a.game else ()) if f.name.lower() == 'totala.exe'), None)
     if not exe:
@@ -238,6 +242,8 @@ TESTS = [
          script),
     Test('mex-abi', 'Windows', 0, 'The prepared click inside a native caller', 'mex_upgrade_prepared_abi_test.py',
          'TABugFix.cpp', windows),
+    Test('factory-exit-depth', 'MSVC', 5, 'Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore',
+         'factory_exit_depth_test.cpp', 'FactoryExitDepth*.*', factory_exit_depth),
 ]
 
 # In the test folder, and not a test: what the tests share, and checks of a DLL you built

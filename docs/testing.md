@@ -69,6 +69,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `mex-queue` | `MexUpgrade*.*` | g++ | 5 s | Clearing the old extractor, with the engine's queue rules |
 | `mex-row` | `MexUpgrade*.*`, `TABugFix.cpp`, `tahook.cpp` | g++ | 5 s | Rows of extractors: which slot asks for what |
 | `mex-abi` | `TABugFix.cpp` | Windows |  | The prepared click inside a native caller |
+| `factory-exit-depth` | `FactoryExitDepth*.*` | MSVC | 5 s | Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore |
 <!-- tests.py map: end -->
 
 A result is `passed`, `FAILED` or `not run`. A test that is not run says why, and says nothing about your change.

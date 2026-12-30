@@ -13,6 +13,9 @@
 #if TRANSPORT_ANIMATIONS_ENABLE
 #include "TransportAnimations.h"
 #endif
+#if FACTORY_EXIT_DEPTH_ENABLE
+#include "FactoryExitDepth.h"
+#endif
 #include "TeamColorNanolathe.h"
 #include "tamem.h"
 #include "tafunctions.h"
@@ -1289,6 +1292,24 @@ namespace ModelCapture
             }
         }
         std::vector<const BYTE*> children;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        auto computeMinPosedLocalY=[](const GpuModels::Instance& inst)->float
+        {
+            if(!inst.mesh || inst.mesh->vertices.empty())return 0.f;
+            UnitPose::Result posed;
+            if(!UnitPose::Compose(inst.mesh->skeleton,inst.current,nullptr,0,0,false,posed))return 0.f;
+            float minY=1e30f;
+            for(const auto& v:inst.mesh->vertices)
+            {
+                const size_t piece=static_cast<size_t>(v.piece+.5f);
+                if(piece>=posed.matrices.size() || !(posed.flags[piece]&1))continue;
+                const UnitPose::Vec3 p=UnitPose::Transform(posed.matrices[piece],v.position);
+                if(p.y<minY)minY=p.y;
+            }
+            return minY<1e29f?minY:0.f;
+        };
+        std::vector<HardwareFrameBridge::Unit::Attached> pendingExitShadows;
+#endif
         while(cargo)
         {
             refusal="cyclic or oversized factory cargo list";
@@ -1316,11 +1337,77 @@ namespace ModelCapture
                 float childRadius=(std::max)(static_cast<float>(child.hotX),child.hotY/1.118034f)+sqrtf(Dot(offset,offset));
                 radius=(std::max)(radius,childRadius);
                 if(radius>900)return false;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+                const UnitStruct* const childUnitPtr=reinterpret_cast<const UnitStruct*>(cargo);
+                const UnitStruct* const parentUnitPtr=reinterpret_cast<const UnitStruct*>(unit);
+                if(child.skinned && FactoryExitDepth::IsSubmergedExitChild(childUnitPtr))
+                {
+                    const float minY=computeMinPosedLocalY(*child.skinned);
+                    const float targetBaseY=static_cast<float>(sea-altitude)+2.f;
+                    const float lift=targetBaseY-(minY+offset.y);
+                    if(lift>0.f)
+                    {
+                        auto adjusted=std::make_shared<GpuModels::Instance>(*child.skinned);
+                        adjusted->depthBias=lift;
+                        child.skinned=adjusted;
+                    }
+                }
+                else if(child.skinned)
+                {
+                    int shadowDeltaY=0;
+                    if(FactoryExitDepth::ShouldCastHardwareExitShadow(childUnitPtr,parentUnitPtr,shadowDeltaY))
+                    {
+                        const float minY=computeMinPosedLocalY(*child.skinned);
+                        const float bodyLift=3.f-minY;
+                        if(bodyLift>0.f)
+                        {
+                            auto adjusted=std::make_shared<GpuModels::Instance>(*child.skinned);
+                            adjusted->depthBias=bodyLift;
+                            child.skinned=adjusted;
+                        }
+                        UnitPose::Vec3 shadowOffset={offset.x+5.f,offset.y,offset.z-static_cast<float>(shadowDeltaY)};
+                        const float shadowRadius=(std::max)(static_cast<float>(child.hotX),child.hotY/1.118034f)+sqrtf(Dot(shadowOffset,shadowOffset));
+                        if(shadowRadius<=900.f)
+                        {
+                            radius=(std::max)(radius,shadowRadius);
+                            HardwareFrameBridge::Unit shadowChild=child;
+                            shadowChild.identityToken=0;
+                            shadowChild.attached.clear();
+                            auto shadowPose=std::make_shared<GpuModels::Instance>(*child.skinned);
+                            shadowPose->shadow=3;
+                            shadowPose->lit=false;
+                            shadowPose->constructing=false;
+                            shadowPose->depthBias=2.5f;
+                            if(child.skinned->waterMode!=0 && child.skinned->waterCut>=0.f)
+                            {
+                                shadowPose->waterMode=1;
+                                shadowPose->waterCut=child.skinned->waterCut;
+                            }
+                            else
+                            {
+                                shadowPose->waterMode=0;
+                                shadowPose->waterCut=-1.f;
+                            }
+                            shadowPose->digCut=-1.f;
+                            shadowPose->water.clear();
+                            shadowChild.skinned=shadowPose;
+                            pendingExitShadows.push_back({std::make_shared<const HardwareFrameBridge::Unit>(std::move(shadowChild)),shadowOffset});
+                        }
+                    }
+                }
+#endif
                 result.hotX=static_cast<int>(ceilf(radius))+2;result.hotY=static_cast<int>(ceilf(radius*1.118034f))+2;result.width=result.hotX*2;result.height=result.hotY*2;
                 result.attached.push_back({std::make_shared<const HardwareFrameBridge::Unit>(std::move(child)),offset});
             }
             cargo=next;
         }
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+        for(auto& exitShadow:pendingExitShadows)
+        {
+            if(result.attached.size()>=32)break;
+            result.attached.push_back(std::move(exitShadow));
+        }
+#endif
         refusal="owned mesh or pose validation";if(!GpuModels::Valid(*instance))return false;
         prior.current.identity=sample.identity;prior.current.model=sample.model;prior.current.epoch=sample.epoch;
         prior.current.tick=sample.tick;prior.current.tickStart=sample.tickStart;prior.current.body=sample.body;

@@ -540,8 +540,10 @@ struct TAdynmemStruct{
 	//char data7[4];
 	int NumProjectiles;
 	ProjectileStruct *Projectiles;    //0x141F7
-	char data13a[3];                  //0x141f8
-	char data13b[9];                  //TNTMemStruct 0x141fb..0x1428f (size 0x94)
+	// TNTMemStruct (0x141fb..0x1428f, size 0x94): Pass-A/B unit draw-row bucket table
+	UnitStruct **DrawRowBuckets_p;    //0x141fb = 0x141fb + 0x00
+	UnitStruct ***DrawRowWritePtrs_p; //0x141ff = 0x141fb + 0x04
+	unsigned short *DrawRowCounts_p;  //0x14203 = 0x141fb + 0x08
 	void *Pathfinder_p;               //0x14207: the pathfinder object, stored by the per-game init's caller (0x44F6BE)
 	WreckageInfoStruct *WreckageInfo; //0x1420B = 0x141fb + 0x10
 	unsigned int Feature_Unit;
@@ -1138,15 +1140,22 @@ struct UnitDefStruct {
 	/* 0x152 */ int canbuildCount;
 	/* 0x156 */ short* CANBUILD_ptr;
 	/* 0x15A */ int buildLimit;
-	/* 0x15E */ unsigned short __X_Width;
-	/* 0x160 */ unsigned short X_Width;
-	/* 0x162 */ unsigned long data_7;
-	/* 0x166 */ unsigned short Y_Width;
-	/* 0x168 */ unsigned short __Y_Width;
-	/* 0x16A */ unsigned long data_8;
-	/* 0x16E */ unsigned short __Z_Width;
-	/* 0x170 */ unsigned short Z_Width;
-	/* 0x172 */ unsigned long data_9;
+	union {
+		struct {
+			/* 0x15E */ unsigned short __X_Width;
+			/* 0x160 */ unsigned short X_Width;
+			/* 0x162 */ unsigned long data_7;
+			/* 0x166 */ unsigned short Y_Width;
+			/* 0x168 */ unsigned short __Y_Width;
+			/* 0x16A */ unsigned long data_8;
+			/* 0x16E */ unsigned short __Z_Width;
+			/* 0x170 */ unsigned short Z_Width;
+			/* 0x172 */ unsigned long data_9;
+		};
+		// Axis-aligned model bounding box in 16.16 fixed point:
+		// [0..2] = min x/y/z (+0x15E/+0x162/+0x166), [3..5] = max x/y/z (+0x16A/+0x16E/+0x172).
+		int ModelBoundsFx[6];
+	};
 	/* 0x176 */ unsigned long data_10;
 	/* 0x17A */ unsigned long data_11;
 	/* 0x17E */ unsigned long data_12;
@@ -1445,7 +1454,8 @@ struct UnitStruct {
   //   0x200:      sonar/los
   //   0x10000000: alive (Ghidra; tdraw previously documented 0x1000000 — off-by-nibble)
   unsigned int UnitSelected;
-  char data11[4];
+  unsigned char ZBufferFlag;        // 0x114: bit 0 = allocate 2-plane height-key image (from FBI ZBuffer)
+  char data11[3];                   // 0x115..0x117
 }; //0x118
 
 // A unit's posed model: this header, then a PrimitiveStruct a piece (0x480C40 indexes them from +0x22).
@@ -2637,6 +2647,14 @@ static_assert(offsetof(TAdynmemStruct, OffMapBucket_p)        == 0x142B7, "off-m
 static_assert(offsetof(TAdynmemStruct, MinimapRect)           == 0x142CB, "MinimapRect (data20 split)");
 static_assert(offsetof(TAdynmemStruct, LOS_Sight_PlayerID)    == 0x2A43, "cViewPlayerID");
 static_assert(offsetof(TAdynmemStruct, Pathfinder_p)          == 0x14207, "the pathfinder object (data13b split)");
+static_assert(offsetof(TAdynmemStruct, DrawRowBuckets_p)      == 0x141FB, "TNTMemStruct.DrawRowBuckets_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowWritePtrs_p)    == 0x141FF, "TNTMemStruct.DrawRowWritePtrs_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowCounts_p)       == 0x14203, "TNTMemStruct.DrawRowCounts_p");
+static_assert(offsetof(TAdynmemStruct, DrawRowWidth)          == 0x1424B, "TNTMemStruct.DrawRowWidth");
+static_assert(offsetof(TAdynmemStruct, DrawRows)              == 0x1424F, "TNTMemStruct.DrawRows");
+static_assert(offsetof(UnitDefStruct, ModelBoundsFx)          == 0x15E,   "UNITINFO ModelBoundsFx");
+static_assert(offsetof(UnitStruct, ZBufferFlag)               == 0x114,   "UnitStruct.ZBufferFlag");
+static_assert(sizeof(UnitStruct)                              == 0x118,   "UnitStruct size changed");
 static_assert(offsetof(_GUI0IDControl, width)                 == 0x17,    "a gadget's width (0x444B47)");
 static_assert(offsetof(_GUI0IDControl, height)                == 0x19,    "a gadget's height (0x444B43)");
 static_assert(offsetof(TAdynmemStruct, LoadProgress)          == 0x38D70, "the loading bar (data_33_pre split)");
