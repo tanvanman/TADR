@@ -27,4 +27,7 @@ namespace TDrawVulkan
         struct Resources;
         std::unique_ptr<Resources> resources;
     };
+
+    // True when Vulkan selects an integrated GPU (no discrete Vulkan GPU present).
+    bool IsIntegratedOnlyGpu();
 }

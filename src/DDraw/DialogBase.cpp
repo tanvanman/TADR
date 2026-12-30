@@ -1,6 +1,10 @@
 #include <array>
 #include <algorithm>
 #include <climits>
+#include "config.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "HardwareFrameBridge.h"
+#endif
 #include "DialogBase.h"
 
 #include "font.h"
@@ -267,6 +271,9 @@ void DialogBase::BlitCursor(LPDIRECTDRAWSURFACE destSurf, int x, int y)
         RestoreCursor();
     if (lpCursor == NULL)
         return;
+#if HARDWARE_RENDERER_ENABLE
+    HardwareFrameBridge::NoteDialogCursor();
+#endif
 
     DDSURFACEDESC ddsc;
     DDRAW_INIT_STRUCT(ddsc);

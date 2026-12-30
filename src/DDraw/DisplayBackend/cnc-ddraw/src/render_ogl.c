@@ -61,6 +61,9 @@ static BOOL native_vulkan_render(void)
     }
     DWORD palette[256];
     BOOL finished = TRUE;
+    BOOL stock_presented = FALSE;
+    RECT last_stock_viewport = { 0, 0, 0, 0 };
+    int last_stock_filter = -1;
     DWORD timeout = g_config.minfps > 0 ? g_ddraw.minfps_tick_len : INFINITE;
     DWORD wait = timeout;
     fpsl_init();
@@ -77,36 +80,66 @@ static BOOL native_vulkan_render(void)
         if (viewport.right <= viewport.left || viewport.bottom <= viewport.top) continue;
         if (!g_config.vsync) fpsl_vulkan_frame_start();
         int result = TDrawNativeVulkanWorld(renderer, &viewport, width, height);
-        if (result == TDRAW_VK_STOCK)
+        if (result == TDRAW_VK_PRESENTED)
         {
-            const LONG stamp = TDrawNativeVulkanCommitStamp();
-            BOOL complete = FALSE;
-            EnterCriticalSection(&g_ddraw.cs);
-            IDirectDrawSurfaceImpl* surface = g_ddraw.primary;
-            if (!(stamp & 1) && surface && surface->bpp == 8 && surface->width == width && surface->height == height &&
-                surface->surface && surface->pitch >= width && surface->palette)
+            stock_presented = FALSE;
+        }
+        else if (result == TDRAW_VK_STOCK)
+        {
+            const int cur_filter = TDrawDisplayScaleFilter();
+            const BOOL need_stock = !stock_presented ||
+                memcmp(&viewport, &last_stock_viewport, sizeof(viewport)) != 0 ||
+                cur_filter != last_stock_filter ||
+                InterlockedExchange(&g_ddraw.render.clear_screen, 0) != 0 ||
+                InterlockedCompareExchange(&g_ddraw.render.surface_updated, 0, 0) != 0 ||
+                InterlockedCompareExchange(&g_ddraw.render.palette_updated, 0, 0) != 0;
+            if (need_stock)
             {
-                if (g_config.lock_surfaces) EnterCriticalSection(&surface->cs);
-                const BYTE* rows = surface->surface;
-                for (unsigned y = 0; y < height; ++y)
-                    memcpy(stock + (size_t)y * width, rows + (size_t)y * surface->pitch, width);
-                memcpy(palette, surface->palette->data_bgr, sizeof(palette));
-                if (g_config.lock_surfaces) LeaveCriticalSection(&surface->cs);
-                complete = TRUE;
+                const LONG stamp = TDrawNativeVulkanCommitStamp();
+                BOOL complete = FALSE;
+                EnterCriticalSection(&g_ddraw.cs);
+                IDirectDrawSurfaceImpl* surface = g_ddraw.primary;
+                if (!(stamp & 1) && surface && surface->bpp == 8 && surface->width == width && surface->height == height &&
+                    surface->surface && surface->pitch >= width && surface->palette)
+                {
+                    if (g_config.lock_surfaces) EnterCriticalSection(&surface->cs);
+                    InterlockedExchange(&g_ddraw.render.surface_updated, 0);
+                    InterlockedExchange(&g_ddraw.render.palette_updated, 0);
+                    const BYTE* rows = surface->surface;
+                    for (unsigned y = 0; y < height; ++y)
+                        memcpy(stock + (size_t)y * width, rows + (size_t)y * surface->pitch, width);
+                    memcpy(palette, surface->palette->data_bgr, sizeof(palette));
+                    if (g_config.lock_surfaces) LeaveCriticalSection(&surface->cs);
+                    complete = TRUE;
+                }
+                LeaveCriticalSection(&g_ddraw.cs);
+                if (complete)
+                {
+                    result = TDrawNativeVulkanStock(renderer, &viewport, stock, palette, width, height, stamp);
+                    if (result == TDRAW_VK_PRESENTED)
+                    {
+                        stock_presented = TRUE;
+                        last_stock_viewport = viewport;
+                        last_stock_filter = cur_filter;
+                    }
+                    else if (result == TDRAW_VK_RETRY)
+                    {
+                        InterlockedExchange(&g_ddraw.render.surface_updated, 1);
+                    }
+                }
+                else if (stamp & 1)
+                {
+                    result = TDRAW_VK_RETRY;
+                }
             }
-            LeaveCriticalSection(&g_ddraw.cs);
-            if (complete)
-                result = TDrawNativeVulkanStock(renderer, &viewport, stock, palette, width, height, stamp);
-            else if (stamp & 1)
-                result = TDRAW_VK_RETRY;
         }
         if (result == TDRAW_VK_PRESENTED) TDrawDisplayAfter(TRUE);
         // FIFO already enforces the output cadence. When VSync is off, pace
         // with the high-resolution waitable timer rather than DwmFlush()
         // (which fights borderless Vulkan IMMEDIATE / MPO on Windows 11) and
-        // never burn a frame period on TDRAW_VK_RETRY.
+        // never burn a frame period on TDRAW_VK_RETRY or idle stock wakeups.
         if (result == TDRAW_VK_RETRY) SwitchToThread();
-        else if (!g_config.vsync) fpsl_vulkan_frame_end();
+        else if (!g_config.vsync && result == TDRAW_VK_PRESENTED) fpsl_vulkan_frame_end();
         if (result == TDRAW_VK_FAILED) { finished = FALSE; break; }
         wait = result == TDRAW_VK_RETRY ? 1 : timeout;
     }

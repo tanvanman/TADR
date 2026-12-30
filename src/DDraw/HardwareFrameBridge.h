@@ -154,6 +154,11 @@ namespace HardwareFrameBridge
         float lineU0=0.f,lineU1=0.f;
     };
     bool NativeVulkanActive();
+    bool IsIntegratedOnlyGpu();
+    bool HandleEngineCursorBlit(int hotX,int hotY,unsigned width,unsigned height,const BYTE* data,BYTE key,bool compressed);
+    const volatile LONG* HardwareCursorSkipGate();
+    const volatile LONG* HardwareCursorObserveGate();
+    void NoteDialogCursor();
     bool OwnBattleSprite(BattleDraw& sprite);
     bool CanCaptureSimulation();
     bool CaptureBattlePass(const void* pixels,int pitch,const RECT& clip,

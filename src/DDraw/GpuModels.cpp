@@ -45,7 +45,7 @@ namespace
         void (APIENTRY *ActiveTexture)(GLenum);
         void (APIENTRY *DrawArraysInstanced)(GLenum,GLint,GLsizei,GLsizei);
     } a={};
-    HGLRC context=nullptr;GLuint program=0,paletteTexture=0,shadeTexture=0,waterTexture=0;float rasterSnapGrid=128;unsigned uploads=0,clockStamp=0;size_t geometryBytes=0;
+    HGLRC context=nullptr;GLuint program=0,paletteTexture=0,shadeTexture=0,waterTexture=0,animVao=0,animBuffer=0;float rasterSnapGrid=128;unsigned uploads=0,clockStamp=0;size_t geometryBytes=0;
     std::map<const char*,GLint> uniformLocations;
     struct UniformValue {BYTE bytes=0,kind=0;std::array<BYTE,16> data={};};
     std::array<UniformValue,2048> uniformValues={};
@@ -139,7 +139,11 @@ void main(){vec4 c;
   vec2 p=bounds.xy+st*(bounds.zw-1.0),base=floor(p),f=fract(p);
   if(crispTextures>.5)c=tap(floor(p+.5));else c=mix(mix(tap(base),tap(base+vec2(1,0)),f.x),mix(tap(base+vec2(0,1)),tap(base+vec2(1,1)),f.x),f.y);
  }else c=lookup(flatIndex);
- if(c.a<=0.0)discard;
+ // Retail unit rasterizers write color-key pixels to both color and depth,
+ // allowing color-key Z-mask polygons (e.g. popup-turret covers) to occlude
+ // retracted geometry behind them. Keep discard for build passes (1/2) and
+ // attached units (3) that share a carrier's tile/depth buffer.
+ if(buildPass!=0 && c.a<=0.0)discard;
  // A byte height wraps on tall models and quantizes overlapping moving doors.
  // Keep true continuous depth; byte height remains only for water/build bands.
  // Team colour is a material, not permission to move a surface in depth.
@@ -188,7 +192,7 @@ void main(){vec4 c;
         auto it=meshes.find(mesh.get());
         if(it==meshes.end())
         {
-            size_t bytes=mesh->vertices.size()*sizeof(GpuModels::Vertex)+mesh->atlas.size()+mesh->skeleton.joints.size()*sizeof(Cached::Bounds);
+            size_t bytes=(mesh->vertices.size()+mesh->animTemplates.size())*sizeof(GpuModels::Vertex)+mesh->atlas.size()+mesh->skeleton.joints.size()*sizeof(Cached::Bounds);
             while(!meshes.empty() && (meshes.size()>=1024 || geometryBytes+bytes>64*1024*1024))
             {
                 auto old=effectBatchingAllowed?meshes.find(geometryAge.back()):std::min_element(meshes.begin(),meshes.end(),[](const auto& x,const auto& y){return x.second.seen<y.second.seen;});
@@ -196,12 +200,17 @@ void main(){vec4 c;
             }
             Cached entry;entry.mesh=mesh;entry.seen=++clockStamp;entry.bytes=bytes;
             entry.bounds.resize(mesh->skeleton.joints.size());
-            for(const auto& vertex:mesh->vertices)
+            auto expand=[&](const std::vector<GpuModels::Vertex>& list)
             {
-                auto& box=entry.bounds[static_cast<unsigned>(vertex.piece)];const auto& p=vertex.position;
-                if(!box.valid){box.minimum=box.maximum=p;box.valid=true;}
-                else {box.minimum.x=(std::min)(box.minimum.x,p.x);box.minimum.y=(std::min)(box.minimum.y,p.y);box.minimum.z=(std::min)(box.minimum.z,p.z);box.maximum.x=(std::max)(box.maximum.x,p.x);box.maximum.y=(std::max)(box.maximum.y,p.y);box.maximum.z=(std::max)(box.maximum.z,p.z);}
-            }
+                for(const auto& vertex:list)
+                {
+                    auto& box=entry.bounds[static_cast<unsigned>(vertex.piece)];const auto& p=vertex.position;
+                    if(!box.valid){box.minimum=box.maximum=p;box.valid=true;}
+                    else {box.minimum.x=(std::min)(box.minimum.x,p.x);box.minimum.y=(std::min)(box.minimum.y,p.y);box.minimum.z=(std::min)(box.minimum.z,p.z);box.maximum.x=(std::max)(box.maximum.x,p.x);box.maximum.y=(std::max)(box.maximum.y,p.y);box.maximum.z=(std::max)(box.maximum.z,p.z);}
+                }
+            };
+            expand(mesh->vertices);
+            expand(mesh->animTemplates);
             it=meshes.emplace(mesh.get(),std::move(entry)).first;
             try{geometryAge.push_front(mesh.get());}catch(...){meshes.erase(it);throw;}
             it->second.age=geometryAge.begin();geometryBytes+=bytes;
@@ -209,7 +218,7 @@ void main(){vec4 c;
         auto& entry=it->second;entry.seen=++clockStamp;geometryAge.splice(geometryAge.begin(),geometryAge,entry.age);
         if(entry.vao || !upload)return &entry;
         a.GenVertexArrays(1,&entry.vao);a.BindVertexArray(entry.vao);a.GenBuffers(1,&entry.buffer);a.BindBuffer(0x8892,entry.buffer);
-        a.BufferData(0x8892,mesh->vertices.size()*sizeof(GpuModels::Vertex),mesh->vertices.data(),0x88E4);
+        a.BufferData(0x8892,mesh->vertices.size()*sizeof(GpuModels::Vertex),mesh->vertices.empty()?nullptr:mesh->vertices.data(),0x88E4);
         using V=GpuModels::Vertex;
         const unsigned offsets[]={offsetof(V,position),offsetof(V,normal),offsetof(V,u),offsetof(V,qx),offsetof(V,rx),offsetof(V,textured),offsetof(V,bary),offsetof(V,boundary)};
         const int sizes[]={3,3,4,4,4,1,3,3};
@@ -247,7 +256,7 @@ namespace GpuModels
     }
 #endif
     bool RecoverIndexed(const Instance& i,unsigned width,unsigned height,int hotX,int hotY,BYTE key,float bias,
-        const std::vector<BYTE>& shade,std::vector<BYTE>& pixels,std::vector<float>& depth,const RECT& clip,UnitPose::Vec3 origin,RecoveryGeometry* prepared,size_t* remaining)
+        const std::vector<BYTE>& shade,std::vector<BYTE>& pixels,std::vector<float>& depth,const RECT& clip,UnitPose::Vec3 origin,RecoveryGeometry* prepared,size_t* remaining,bool attached)
     {
         if(!Valid(i) || !width || !height || width>2048 || height>2048 || pixels.size()!=static_cast<size_t>(width)*height ||
             clip.left<0 || clip.top<0 || clip.right>static_cast<LONG>(width) || clip.bottom>static_cast<LONG>(height) || clip.left>=clip.right || clip.top>=clip.bottom ||
@@ -262,7 +271,7 @@ namespace GpuModels
         auto raster=[&](const RecoveryTriangle& triangle,const RECT& region)->bool
         {
             const auto& p=triangle.p;const auto& x=triangle.x;const auto& y=triangle.y;const auto& rows=triangle.rows;float determinant=triangle.determinant;
-            if(determinant<=1e-8f)return true;const Vertex* v=&i.mesh->vertices[triangle.source];
+            if(determinant<=1e-8f)return true;const Vertex* v=RecoverySourceVertices(i,triangle.source);
             auto cross=[&](unsigned a,unsigned b,float px,float py){return (x[b]-x[a])*(py-y[a])-(y[b]-y[a])*(px-x[a]);};
             int left=(std::max)(static_cast<int>(region.left),triangle.left),right=(std::min)(static_cast<int>(region.right),triangle.right);
             int top=(std::max)(static_cast<int>(region.top),triangle.top),bottom=(std::min)(static_cast<int>(region.bottom),triangle.bottom);
@@ -291,7 +300,15 @@ namespace GpuModels
                     if(tx>=i.mesh->atlasWidth || ty>=i.mesh->atlasHeight)return false;index=i.mesh->atlas[static_cast<size_t>(ty)*i.mesh->atlasWidth+tx];
                 }
                 float lightingRow=w[0]*rows[0]+w[1]*rows[1]+w[2]*rows[2];if(i.lit && lightingRow>=0){unsigned shadeRow=static_cast<unsigned>((std::min)(31.f,RecoveryFloor(lightingRow+.0001f)));index=shade[shadeRow*256+index];}
-                if(index==key)continue;
+                if(index==key)
+                {
+                    if(i.shadow==0 && !attached)
+                    {
+                        if(!i.constructing){pixels[static_cast<size_t>(row)*width+col]=key;depth[dz]=z;}
+                        else if(pass==0)depth[dz]=z;
+                    }
+                    continue;
+                }
                 if(i.shadow==2){pixels[static_cast<size_t>(row)*width+col]=0;depth[dz]=z;continue;}
                 if(i.constructing && pass==0){depth[dz]=z;continue;}
                 if(pass==1)
@@ -364,13 +381,14 @@ namespace GpuModels
         if(releaseCurrent && context && context==wglGetCurrentContext())
         {
             for(auto& item:meshes){auto& m=item.second;a.DeleteVertexArrays(1,&m.vao);a.DeleteBuffers(1,&m.buffer);glDeleteTextures(1,&m.atlas);}
+            if(animVao)a.DeleteVertexArrays(1,&animVao);if(animBuffer)a.DeleteBuffers(1,&animBuffer);
             GLuint textures[]={paletteTexture,shadeTexture,waterTexture};glDeleteTextures(3,textures);if(program)a.DeleteProgram(program);
         }
         ResetBatchContext(releaseCurrent && context && context==wglGetCurrentContext());
         meshes.clear();geometryAge.clear();geometryBytes=0;poseCache.clear();poseCacheBytes=0;
         uniformLocations.clear();uniformValues={};uploadedFlagCount=0;uploadedFlags={};
         uploadedShade.clear();uploadedWater.clear();uploadedPalette={};havePalette=false;
-        program=paletteTexture=shadeTexture=waterTexture=0;context=nullptr;a={};batch=false;localTiles=false;savedBatch={};
+        program=paletteTexture=shadeTexture=waterTexture=animVao=animBuffer=0;context=nullptr;a={};batch=false;localTiles=false;savedBatch={};
     }
     bool BeginBatch()
     {
@@ -462,25 +480,40 @@ namespace GpuModels
         put(i.constructing);put(i.nanoThreshold);put(i.wireIndex);put(i.nanoColors);put(i.waterCut);put(i.digCut);put(i.waterMode);
         size_t count=pose->matrices.size();put(count);append(pose->matrices.data(),count*sizeof(UnitPose::Matrix));
         count=pose->flags.size();put(count);append(pose->flags.data(),count);
-        count=i.waterMode==2?i.water.size():0;put(count);if(count)append(i.water.data(),count);return true;
+        count=i.waterMode==2?i.water.size():0;put(count);if(count)append(i.water.data(),count);
+        count=i.animVertices.size();put(count);if(count)append(i.animVertices.data(),count*sizeof(Vertex));return true;
     }
     bool Valid(const Instance& i)
     {
         if(!i.mesh || i.current.pieces.size()!=i.mesh->skeleton.joints.size())return false;
         const Mesh& m=*i.mesh;
+        if(i.animVertices.size()!=m.animTemplates.size())return false;
         if(InterlockedCompareExchange(&m.checked,0,0))return true;
         if(!UnitPose::Validate(m.skeleton))return false;
-        if(m.vertices.empty() || m.vertices.size()>262144 || m.vertices.size()%3 || !m.atlasWidth || !m.atlasHeight || m.atlasWidth>2048 || m.atlasHeight>8192 || m.atlas.size()!=static_cast<size_t>(m.atlasWidth)*m.atlasHeight)return false;
-        for(const Vertex& v:m.vertices)
+        const size_t totalVerts=m.vertices.size()+m.animTemplates.size();
+        if(!totalVerts || totalVerts>262144 || m.vertices.size()%3 || m.animTemplates.size()%3 || !m.atlasWidth || !m.atlasHeight || m.atlasWidth>2048 || m.atlasHeight>8192 || m.atlas.size()!=static_cast<size_t>(m.atlasWidth)*m.atlasHeight)return false;
+        auto checkVerts=[&](const std::vector<Vertex>& list)->bool
         {
-            const float* p=reinterpret_cast<const float*>(&v);for(unsigned n=0;n<sizeof(v)/sizeof(float);++n)if(!std::isfinite(p[n]))return false;
-            if(v.piece<0 || v.piece>=m.skeleton.joints.size() || v.piece!=floorf(v.piece))return false;
-            if(v.textured && (v.rx<0 || v.ry<0 || v.rw<1 || v.rh<1 || v.rx+v.rw>m.atlasWidth || v.ry+v.rh>m.atlasHeight))return false;
+            for(const Vertex& v:list)
+            {
+                const float* p=reinterpret_cast<const float*>(&v);for(unsigned n=0;n<sizeof(v)/sizeof(float);++n)if(!std::isfinite(p[n]))return false;
+                if(v.piece<0 || v.piece>=m.skeleton.joints.size() || v.piece!=floorf(v.piece))return false;
+                if(v.textured && (v.rx<0 || v.ry<0 || v.rw<1 || v.rh<1 || v.rx+v.rw>m.atlasWidth || v.ry+v.rh>m.atlasHeight))return false;
+            }
+            return true;
+        };
+        if(!checkVerts(m.vertices) || !checkVerts(m.animTemplates))return false;
+        for(const auto& af:m.animatedFaces)
+        {
+            if(af.frames.empty() || af.templateStart>m.animTemplates.size() || af.templateCount>m.animTemplates.size()-af.templateStart)return false;
+            for(const auto& r:af.frames)
+                if(!std::isfinite(r.rx) || !std::isfinite(r.ry) || !std::isfinite(r.rw) || !std::isfinite(r.rh) ||
+                    r.rx<0 || r.ry<0 || r.rw<1 || r.rh<1 || r.rx+r.rw>m.atlasWidth || r.ry+r.rh>m.atlasHeight)return false;
         }
         InterlockedExchange(&m.checked,1);return true;
     }
     bool Draw(const Instance& i,unsigned width,unsigned height,float hotX,float hotY,BYTE key,float bias,
-              const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin,float rasterScale,float rasterScaleY)
+              const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin,float rasterScale,float rasterScaleY,bool attached)
     {
         if(!Valid(i) || !width || !height || !palette || (i.lit && shade.size()!=8192) || (i.waterMode==2 && i.water.size()!=256))return false;
         UnitPose::Result temporary;const auto* result=Posed(i,temporary);if(!result)return false;const auto& posed=*result;
@@ -506,7 +539,7 @@ namespace GpuModels
         Set1f(location("outputKey"),key);Set1f(location("heightBias"),bias);Set2f(location("atlasSize"),static_cast<float>(i.mesh->atlasWidth),static_cast<float>(i.mesh->atlasHeight));
         Set1f(location("rasterSnap"),rasterSnapGrid);
         Set3f(location("origin"),origin.x,origin.y,origin.z);Set1f(location("nanoThreshold"),i.nanoThreshold);Set1f(location("wireIndex"),i.wireIndex);Set2f(location("wireScale"),rasterScale,rasterScaleY>0?rasterScaleY:rasterScale);
-        Set3f(location("nanoColors"),i.nanoColors[0],i.nanoColors[1],i.nanoColors[2]);Set1f(location("waterCut"),i.waterCut);Set1f(location("digCut"),i.digCut);Set1i(location("waterMode"),i.waterMode);Set1i(location("buildPass"),0);
+        Set3f(location("nanoColors"),i.nanoColors[0],i.nanoColors[1],i.nanoColors[2]);Set1f(location("waterCut"),i.waterCut);Set1f(location("digCut"),i.digCut);Set1i(location("waterMode"),i.waterMode);Set1i(location("buildPass"),attached?3:0);
         a.ActiveTexture(0x84C0);glBindTexture(GL_TEXTURE_2D,geometry->atlas);Set1i(location("atlas"),0);
         a.ActiveTexture(0x84C1);glBindTexture(GL_TEXTURE_2D,paletteTexture);
         if(!havePalette || memcmp(uploadedPalette.data(),palette,1024)){if(!havePalette)Parameters();glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,256,1,0,GL_RGBA,GL_UNSIGNED_BYTE,palette);memcpy(uploadedPalette.data(),palette,1024);havePalette=true;}Set1i(location("palette"),1);
@@ -521,14 +554,32 @@ namespace GpuModels
         GLboolean priorCull=batch?GL_FALSE:glIsEnabled(GL_CULL_FACE);GLint priorFront=0,priorCullFace=0;
         if(!batch){glGetIntegerv(GL_FRONT_FACE,&priorFront);glGetIntegerv(GL_CULL_FACE_MODE,&priorCullFace);}
         glEnable(GL_CULL_FACE);glFrontFace(GL_CCW);glCullFace(GL_BACK);
+        if(!i.animVertices.empty())
+        {
+            if(!animVao)
+            {
+                a.GenVertexArrays(1,&animVao);a.BindVertexArray(animVao);a.GenBuffers(1,&animBuffer);a.BindBuffer(0x8892,animBuffer);
+                using V=GpuModels::Vertex;
+                const unsigned offsets[]={offsetof(V,position),offsetof(V,normal),offsetof(V,u),offsetof(V,qx),offsetof(V,rx),offsetof(V,textured),offsetof(V,bary),offsetof(V,boundary)};
+                const int sizes[]={3,3,4,4,4,1,3,3};
+                for(unsigned k=0;k<8;++k){a.EnableVertexAttribArray(k);a.VertexAttribPointer(k,sizes[k],GL_FLOAT,GL_FALSE,sizeof(V),reinterpret_cast<const void*>(offsets[k]));}
+            }
+            else {a.BindVertexArray(animVao);a.BindBuffer(0x8892,animBuffer);}
+            a.BufferData(0x8892,i.animVertices.size()*sizeof(GpuModels::Vertex),i.animVertices.data(),0x88E0);
+        }
+        auto drawMesh=[&]()
+        {
+            if(!i.mesh->vertices.empty()){a.BindVertexArray(geometry->vao);glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));}
+            if(!i.animVertices.empty()){a.BindVertexArray(animVao);glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.animVertices.size()));}
+        };
         if(i.constructing)
         {
             GLboolean priorColor[4],priorDepth;GLint priorFunction;GLboolean priorTest=glIsEnabled(GL_DEPTH_TEST);
             glGetBooleanv(GL_COLOR_WRITEMASK,priorColor);glGetBooleanv(GL_DEPTH_WRITEMASK,&priorDepth);glGetIntegerv(GL_DEPTH_FUNC,&priorFunction);
             glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
-            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));
+            drawMesh();
             glColorMask(priorColor[0],priorColor[1],priorColor[2],priorColor[3]);glDepthMask(GL_FALSE);
-            for(int pass=1;pass<=2;++pass){Set1i(location("buildPass"),pass);glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));}
+            for(int pass=1;pass<=2;++pass){Set1i(location("buildPass"),pass);drawMesh();}
             glDepthMask(priorDepth);glDepthFunc(priorFunction);if(!priorTest)glDisable(GL_DEPTH_TEST);
         }
         else if(i.shadow==3)
@@ -536,10 +587,10 @@ namespace GpuModels
             GLboolean priorBlend=glIsEnabled(GL_BLEND);GLint priorSrc=0,priorDst=0,priorFunc=0;
             glGetIntegerv(GL_BLEND_SRC,&priorSrc);glGetIntegerv(GL_BLEND_DST,&priorDst);glGetIntegerv(GL_DEPTH_FUNC,&priorFunc);
             glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glDepthFunc(GL_LESS);
-            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));
+            drawMesh();
             glDepthFunc(priorFunc);glBlendFunc(priorSrc,priorDst);if(!priorBlend)glDisable(GL_BLEND);
         }
-        else glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(i.mesh->vertices.size()));bool good=glGetError()==GL_NO_ERROR;
+        else drawMesh();bool good=glGetError()==GL_NO_ERROR;
         if(!batch)
         {
             glFrontFace(priorFront);glCullFace(priorCullFace);if(!priorCull)glDisable(GL_CULL_FACE);
@@ -618,13 +669,15 @@ namespace GpuModels
             {instance.lit,unsigned(instance.shadow),unsigned(instance.waterMode),key},
             {instance.mesh->atlasWidth,instance.mesh->atlasHeight,0,0}
         };
-        const unsigned counts[]={width*scale,height*scaleY,unsigned(instance.mesh->vertices.size()),unsigned(pose.matrices.size()),
+        const unsigned staticVerts=unsigned(instance.mesh->vertices.size()),animVerts=unsigned(instance.animVertices.size());
+        const unsigned counts[]={width*scale,height*scaleY,staticVerts+animVerts,unsigned(pose.matrices.size()),
             unsigned(shade.size()),unsigned(instance.water.size()),unsigned(instance.mesh->atlas.size()),instance.constructing};
         std::array<float,UnitPose::MaxPieces> flags={};
         for(size_t piece=0;piece<pose.flags.size();++piece)
             flags[piece]=(PieceShaded(pose.flags[piece])?1.f:0.f)+((pose.flags[piece]&2)?2.f:0.f);
         return fwrite(counts,sizeof(unsigned),8,file)==8 && fwrite(&params,sizeof(params),1,file)==1 &&
-            fwrite(instance.mesh->vertices.data(),sizeof(Vertex),counts[2],file)==counts[2] &&
+            (!staticVerts || fwrite(instance.mesh->vertices.data(),sizeof(Vertex),staticVerts,file)==staticVerts) &&
+            (!animVerts || fwrite(instance.animVertices.data(),sizeof(Vertex),animVerts,file)==animVerts) &&
             fwrite(pose.matrices.data(),sizeof(UnitPose::Matrix),counts[3],file)==counts[3] &&
             fwrite(flags.data(),sizeof(float),counts[3],file)==counts[3] &&
             fwrite(palette,sizeof(DWORD),256,file)==256 &&

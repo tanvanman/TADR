@@ -36,21 +36,31 @@ namespace GpuModels
     }
     struct Mesh
     {
+        struct AnimatedFace
+        {
+            struct FrameRect { float rx=0,ry=0,rw=0,rh=0; };
+            uint16_t pieceIndex=0,faceIndex=0;
+            uint32_t templateStart=0,templateCount=0;
+            std::vector<FrameRect> frames;
+        };
         UnitPose::Skeleton skeleton;
         std::vector<Vertex> vertices;
+        std::vector<Vertex> animTemplates;
+        std::vector<AnimatedFace> animatedFaces;
         std::vector<float> pieceRadius;
         unsigned atlasWidth=0,atlasHeight=0;
         std::vector<BYTE> atlas;
         uint64_t cacheSerial=NextMeshSerial();
         mutable volatile LONG checked=0; // immutable once published; copies revalidate
         Mesh()=default;
-        Mesh(const Mesh& other):skeleton(other.skeleton),vertices(other.vertices),pieceRadius(other.pieceRadius),atlasWidth(other.atlasWidth),atlasHeight(other.atlasHeight),atlas(other.atlas),cacheSerial(NextMeshSerial()){}
+        Mesh(const Mesh& other):skeleton(other.skeleton),vertices(other.vertices),animTemplates(other.animTemplates),animatedFaces(other.animatedFaces),pieceRadius(other.pieceRadius),atlasWidth(other.atlasWidth),atlasHeight(other.atlasHeight),atlas(other.atlas),cacheSerial(NextMeshSerial()){}
         Mesh& operator=(const Mesh& other)
-        {if(this!=&other){skeleton=other.skeleton;vertices=other.vertices;pieceRadius=other.pieceRadius;atlasWidth=other.atlasWidth;atlasHeight=other.atlasHeight;atlas=other.atlas;cacheSerial=NextMeshSerial();InterlockedExchange(&checked,0);}return *this;}
+        {if(this!=&other){skeleton=other.skeleton;vertices=other.vertices;animTemplates=other.animTemplates;animatedFaces=other.animatedFaces;pieceRadius=other.pieceRadius;atlasWidth=other.atlasWidth;atlasHeight=other.atlasHeight;atlas=other.atlas;cacheSerial=NextMeshSerial();InterlockedExchange(&checked,0);}return *this;}
     };
     struct Instance
     {
         std::shared_ptr<const Mesh> mesh;
+        std::vector<Vertex> animVertices;
         UnitPose::Sample current;
         std::shared_ptr<const UnitPose::Sample> previous;
         std::shared_ptr<const VisualMotion::Track> motion;
@@ -106,7 +116,7 @@ namespace GpuModels
     // Existing context/FBO, already cleared by the caller. No context switch or
     // CPU pixel return. The caller's framebuffer contains true-colour model pixels.
     bool Draw(const Instance& instance,unsigned width,unsigned height,float hotX,float hotY,
-              BYTE key,float heightBias,const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin={},float rasterScale=4,float rasterScaleY=0);
+              BYTE key,float heightBias,const DWORD* palette,const std::vector<BYTE>& shade,UnitPose::Vec3 origin={},float rasterScale=4,float rasterScaleY=0,bool attached=false);
     struct RecoveryGeometry;
     std::shared_ptr<RecoveryGeometry> CreateRecoveryGeometry(uintptr_t identity=0,size_t* remaining=nullptr);
     struct RecoveryCacheProfile {uint64_t hits=0,builds=0,replacements=0;size_t entries=0,bytes=0;};
@@ -121,7 +131,7 @@ namespace GpuModels
     // Rare fallback uses owned geometry/materials only. Shared depth preserves
     // attached groups without re-entering TA or modifying its sprite arena.
     bool RecoverIndexed(const Instance& instance,unsigned width,unsigned height,int hotX,int hotY,BYTE key,float heightBias,
-        const std::vector<BYTE>& shade,std::vector<BYTE>& pixels,std::vector<float>& depth,const RECT& clip,UnitPose::Vec3 origin={},RecoveryGeometry* prepared=nullptr,size_t* remaining=nullptr);
+        const std::vector<BYTE>& shade,std::vector<BYTE>& pixels,std::vector<float>& depth,const RECT& clip,UnitPose::Vec3 origin={},RecoveryGeometry* prepared=nullptr,size_t* remaining=nullptr,bool attached=false);
     struct InstanceDraw
     {
         const Instance* instance=nullptr;unsigned width=0,height=0;int hotX=0,hotY=0;

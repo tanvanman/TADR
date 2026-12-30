@@ -273,7 +273,7 @@ namespace NativeSolidRectDispatch
     //  3. Clip-offscreen sprites -> instant jmp bypass (~8 ns)
     //  4. Onscreen sprites <= 64 rows & <= 2 DWORDs wide with zero ownership -> jmp bypass (~15 ns)
     // Everything else falls straight through to slowObserve (NativeGafDispatch).
-    inline BYTE* CreateGafFastGate(State* state, const void* bypass, const void* slowObserve, bool isLightGaf)
+    inline BYTE* CreateGafFastGate(State* state, const void* bypass, const void* slowObserve, bool isLightGaf, DWORD cursorCaller = 0)
     {
         if (!state || !bypass || !slowObserve) return nullptr;
         BYTE* code = static_cast<BYTE*>(VirtualAlloc(nullptr, 1024, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -317,6 +317,14 @@ namespace NativeSolidRectDispatch
         b(0x3D); w(0x5E0u); // cmp eax, 0x5E0
         unsigned bodyCallerSlow = 0;
         b(0x0F); b(0x86); bodyCallerSlow = n; w(0); // jbe slow1
+        unsigned cursorCallerSlow = 0;
+        if (cursorCaller)
+        {
+            // Main-thread engine cursor blit (0x4C687D -> ret 0x4C6882) must always
+            // reach the observer regardless of unit overlap or frame retention.
+            b(0x81); b(0x7C); b(0x24); b(8); w(cursorCaller); // cmp dword ptr [esp+8], cursorCaller
+            b(0x0F); b(0x84); cursorCallerSlow = n; w(0); // je slow1
+        }
 
         b(0x51); b(0x52); // push ecx; push edx -> +0=edx, +4=ecx, +8=eax, +12=eflags, +16=ret, +20=target, +24=gaf, +28=x, +32=y
         b(0x8B); b(0x4C); b(0x24); b(20); // ecx = target
@@ -518,9 +526,11 @@ namespace NativeSolidRectDispatch
         patch(slow3, slow3N);
         b(0x5A); b(0x59); b(0x58); b(0x9D); jmp(slowObserve);
 
-        // slow1 (neither active OR body caller):
+        // slow1 (neither active OR body caller OR cursor caller):
         *reinterpret_cast<DWORD*>(code + neitherSlow) = n - neitherSlow - 4;
         *reinterpret_cast<DWORD*>(code + bodyCallerSlow) = n - bodyCallerSlow - 4;
+        if (cursorCaller)
+            *reinterpret_cast<DWORD*>(code + cursorCallerSlow) = n - cursorCallerSlow - 4;
         b(0x58); b(0x9D); jmp(slowObserve);
 
         patch(slow0, slow0N);

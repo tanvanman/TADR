@@ -40,6 +40,12 @@ void __cdecl TDrawDisplayBackendFallback(DWORD reason);
 int __cdecl TDrawDisplayScaleFilter(void);
 void __cdecl TDrawDisplayUpdatePalette(const DWORD* bgr256);
 BOOL __cdecl TDrawDisplayCopyPalette(DWORD* out256);
+BOOL __cdecl TDrawDisplaySetHardwareCursor(unsigned long long serial,const BYTE* pixels,unsigned width,unsigned height,BYTE key,int hotX,int hotY);
+void __cdecl TDrawDisplayClearHardwareCursor(void);
+void __cdecl TDrawDisplayRequestHardwareCursorClear(LONG expectedGen);
+LONG __cdecl TDrawDisplayHardwareCursorGen(void);
+HCURSOR __cdecl TDrawDisplayGetHardwareCursor(void);
+const volatile LONG* __cdecl TDrawDisplayHardwareCursorFlag(void);
 #ifdef __cplusplus
 }
 #endif
