@@ -19,7 +19,8 @@ tadr-cli build --config prota      # one config; --config all builds the seven
   ```
   `%3B` is a `;` that MSBuild keeps inside the value instead of splitting the property there.
 - **Linux:** `scripts/build-linux.sh` builds with msvc-wine's `cl` and `link`
-  (https://github.com/mstorsjo/msvc-wine), compiling the `.cpp` files `ddraw.vcxproj` lists, so a
+  (https://github.com/mstorsjo/msvc-wine), compiling the `.cpp` files `ddraw.vcxproj` lists, and
+  the display backend's that `DisplayBackend/CncCore.vcxproj` lists, so a
   new source file must be added to `ddraw.vcxproj` (and `ddraw.vcxproj.filters`) to be built.
   `MSVC_BIN` names msvc-wine's x86 `bin` folder and `MSVC_WINEPREFIX` its prefix; `JOBS` the
   compiles at once. It also builds the relay, `src/DDraw/Release/tadrpipe/tadrpipe.exe`, which
