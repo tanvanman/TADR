@@ -906,12 +906,17 @@ struct FeatureDefStruct {
 
 struct ProjectileStruct {
 	WeaponStruct *Weapon;       // 0x00
-	short int data0_1;
-	short int XPos;
-	short int data0_2;
-	short int ZPos;
-	short int data0_3;
-	short int YPos;
+	union {
+		Position_Dword Pos;     // 0x04: where it is, three 16.16 dwords
+		struct {
+			short int data0_1;  // their low words
+			short int XPos;     // and high words, whole map pixels
+			short int data0_2;
+			short int ZPos;
+			short int data0_3;
+			short int YPos;
+		};
+	};
 	int XPosStart;
 	int ZPosStart;
 	int YPosStart;
@@ -1124,7 +1129,7 @@ struct SavedGameReader {
 // recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
-	char data0[4];
+	void* const* Vtable;			// 0x00: its class's functions, which COB's runner calls (CobVm.h's VT_*)
 	int Rate;						// 0x04: what 0x4B6330 returns at the constructor (0x4B0641); script speeds are divided by it (0x4B0EDE)
 	CobHeader* File;				// 0x08: the unit's loaded script, stored by the attach (0x4B072A)
 	char data0C[4];
@@ -1132,6 +1137,7 @@ struct CobScriptObject {
 	int* Animation;					// 0x14: 19 words a piece, from the heap at 0x4B074E (stored at 0x4B0756)
 	int Animating;					// 0x18: set by a move or turn (0x4B0F1A, 0x4B1074), cleared by the piece stepper (0x4B1C21)
 };
+static_assert(offsetof(CobScriptObject, Vtable) == 0x00, "CobScriptObject::Vtable moved");
 static_assert(offsetof(CobScriptObject, Rate) == 0x04, "CobScriptObject::Rate moved");
 static_assert(offsetof(CobScriptObject, File) == 0x08, "CobScriptObject::File moved");
 static_assert(offsetof(CobScriptObject, StaticVariables) == 0x10, "CobScriptObject::StaticVariables moved");
@@ -1293,7 +1299,7 @@ enum UnitSelectState
 	UnitCloakOn_State        = 0x00000800, // bit 11: cloak on, as asked (Cloak_On 0x403091, Cloak_Off 0x4030C1)
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
 	UnitLayer_Mask           = 0x00000003, // bits 0 and 1: where the unit is
-	UnitLayer_Ground         = 0x00000001, //   1: on the ground; 0x43D210 stops the unit for it (docs/engine-map/recorder.md)
+	UnitLayer_Ground         = 0x00000001, //   1: on the ground, the mover's from its constructor (the placement 0x43D6D0 copies it here, 0x43DA3B)
 	UnitLayer_Air            = 0x00000002, //   2: in the air (docs/engine-map/units.md, the +0x110 bits)
 	UnitDying_State          = 0x00004000, // bit 14: its death is pending (the damage receiver's write, 0x489EE2)
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
@@ -1445,7 +1451,10 @@ struct UnitStruct {
   UnitStruct *pNextUnitInSortBucket;
   UnitDefStruct *UnitType; //0x92
   PlayerStruct  * Owner_PlayerPtr0; //?
-  LPVOID UnkPTR2;
+  union {
+    LPVOID UnkPTR2;
+    CobScriptObject* Script;   // 0x9A: what it is (CobScriptObject's comment)
+  };
   Object3doStruct *Object3do;
   void *TargetObserverList_p;           // 0xA2: head of TargetObserverNode list watching this unit
   short int UnitID;             // 0xA6: index into the UnitDef array, i.e. the unit TYPE
@@ -1685,7 +1694,10 @@ struct HPIArchive
 {
 	TAStdioFile* Stream;                 // 0x00 (0x4BDDBC); null while it is shut (0x4BB3A7, 0x4BB607)
 	DWORD Position;                      // 0x04: where in it the stream is, -1 unknown (0x4BDDC7, 0x4BB487)
-	unsigned char* Directory;            // 0x08: the header and the directory, read whole (0x4BDF06)
+	union {
+		unsigned char* Directory;        // 0x08: the header and the directory, read whole (0x4BDF06)
+		const struct HPIDirectoryBlock* DirectoryBlock;    // the same, as the open leaves it
+	};
 	int OpenFiles;                       // 0x0C: the files open in it (0x4BB3EE, 0x4BB5E3)
 	int KeepOpen;                        // 0x10: its stream stays open with no file open (0x4BDDD5, 0x4BB5F0)
 	char Path[0x104];                    // 0x14 (0x4BDDB9)
@@ -1698,8 +1710,10 @@ struct HPIDirectoryEntry
 {
 	const char* Name;                    // 0x00
 	const void* Child;                   // 0x04: a folder's HPIDirectory, a file's HPIStoredFile
-	unsigned char Flag;                  // 0x08: bit 0 a folder
+	unsigned char Flag;                  // 0x08: HPIEntry_Folder
 };
+enum HPIEntryFlags { HPIEntry_Folder = 1 };     // the folder search tests it (0x4BC87B)
+
 struct HPIDirectory
 {
 	int Count;                           // 0x00: taken afresh at each lookup (0x4BB4E0)
@@ -2591,6 +2605,7 @@ static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOr
 static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
 static_assert(offsetof(TAdynmemStruct, MouseMessage)          == 0x2C86, "TAdynmemStruct.MouseMessage");
 static_assert(offsetof(TAdynmemStruct, MouseKeys) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, fwKeys)
+	&& offsetof(TAdynmemStruct, MousePressTime) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, PressTime_sec)
 	&& offsetof(TAdynmemStruct, MouseMessage) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, Msg)
 	&& offsetof(TAdynmemStruct, MouseDblClick) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, DblClick)
 	&& sizeof(MOUSEEVENT) == 0x18, "the mouse record at 0x2C76 is a MOUSEEVENT");
@@ -2722,6 +2737,12 @@ static_assert(offsetof(HPIDirectoryEntry, Child)              == 0x04,   "HPIDir
 static_assert(offsetof(HPIDirectoryEntry, Flag)               == 0x08,   "HPIDirectoryEntry.Flag");
 static_assert(sizeof(HPIDirectory)                            == 8,      "HPIDirectory size");
 static_assert(sizeof(UnitCategoryEntry)                       == 8,      "UnitCategoryEntry size (0x488C67)");
+static_assert(offsetof(UnitCategoryEntry, Name)               == 0x00,   "UnitCategoryEntry.Name (0x488C7E)");
+static_assert(offsetof(HPIDirectoryEntry, Name)               == 0x00,   "HPIDirectoryEntry.Name");
+static_assert(offsetof(HPIDirectory, Count)                   == 0x00,   "HPIDirectory.Count");
+static_assert(offsetof(HPIArchive, DirectoryBlock)            == 0x08,   "HPIArchive.DirectoryBlock");
+static_assert(offsetof(ProjectileStruct, Pos)                 == 0x04,   "ProjectileStruct.Pos");
+static_assert(offsetof(UnitStruct, Script)                    == 0x9A,   "UnitStruct.Script");
 static_assert(offsetof(UnitCategoryEntry, Mask)               == 0x04,   "UnitCategoryEntry.Mask (0x488CB5)");
 static_assert(offsetof(EngineVector<UnitCategoryEntry>, first) == 0x04,  "the category map's begin (0x51E6B4)");
 static_assert(offsetof(EngineVector<UnitCategoryEntry>, end)  == 0x08,   "the category map's end (0x51E6B8)");
@@ -2839,6 +2860,8 @@ static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "Un
 static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
 static_assert(offsetof(UnitMoverStruct, TurnStep)                == 0x24,    "UnitMoverStruct.TurnStep");
 static_assert(offsetof(UnitMoverStruct, Velocity)                == 0x08,    "UnitMoverStruct.Velocity");
+static_assert(offsetof(AirCourseStruct, Goal)                    == 0x04,    "AirCourseStruct.Goal");
+static_assert(offsetof(AirCourseStruct, Unit)                    == 0x08,    "AirCourseStruct.Unit");
 static_assert(offsetof(AirCourseStruct, TargetX)                 == 0x0C,    "AirCourseStruct.TargetX");
 static_assert(offsetof(AirCourseStruct, TargetHeight)            == 0x10,    "AirCourseStruct.TargetHeight");
 static_assert(offsetof(AirCourseStruct, TargetZ)                 == 0x14,    "AirCourseStruct.TargetZ");

@@ -68,7 +68,7 @@ namespace
 	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->XPos__); }
 	// The type's box about its place: the least x, y and z, then the greatest.
 	const int* BoxOf(const UnitStruct* unit) { return unit->UnitType->ModelBoundsFx; }
-	const int* PlaceOf(const ProjectileStruct* shot) { return reinterpret_cast<const int*>(&shot->data0_1); }
+	const int* PlaceOf(const ProjectileStruct* shot) { return reinterpret_cast<const int*>(&shot->Pos); }    // three 16.16 dwords, as a unit's
 	const int* SpeedOf(const ProjectileStruct* shot) { return &shot->XSpeed; }
 
 	// How far along its last step, 0 to 1, the shot entered the unit's box; below 0: it did not. The

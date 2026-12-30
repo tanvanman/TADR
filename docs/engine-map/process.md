@@ -869,7 +869,8 @@ appended. `0x435430`, the map builder, does the same (`0x4354E3`).
   bytes; TADR's `PathGuard` passes over a name that does not fit. `LuaFacts.cpp` (`EachArchived`) reads the directories in memory instead, and starts at the
   folder `0x4BC800(directory, "scripts\\")` finds: stdcall, `ret 8`, the path with its last backslash; one
   part of it at a time, the names without regard to case and from the last entry to the first
-  (`0x4BC849..0x4BC86E`), and only an entry with bit 0, a folder. `[DISASSEMBLED 2026-12-26]`
+  (`0x4BC849..0x4BC86E`), and only an entry with bit 0, a folder (`test byte [eax+8],1` at `0x4BC87B`;
+  tamem.h's `HPIEntry_Folder`). `[DISASSEMBLED 2026-12-26]`
 - **Bit 1 is the shadow mark**, written only by `0x4BE320`, which `InitTAHPIAry 0x41D4C0` calls
   last (`0x41D688`): it clears the bit everywhere, then `0x4BE400("", -1, 1)` walks every source
   (the loose files as source −1) and, for each **file** of source *k*, looks the same path up in

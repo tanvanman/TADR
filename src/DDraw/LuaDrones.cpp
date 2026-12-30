@@ -456,7 +456,7 @@ namespace
 
 	void Docked(Drone& d, int id, UnitStruct* mother, UgUnit* host, UnitStruct* unit, std::vector<Event>& events)
 	{
-		const int most = (int)unit->UnitType->MaxHealth;
+		const unsigned most = unit->UnitType->MaxHealth;     // compared unsigned, as the engine does (0x4024B6)
 		if ((mother->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::isairbase) && !Ordered(d, unit))
 		{	// what else gives it an order there would have it take off
 			Settle(mother, unit);
@@ -487,7 +487,7 @@ namespace
 		}
 		if (!Mends(host, unit->CarrierPiece, unit))
 			return;
-		if (unit->Health < most)
+		if ((unsigned)unit->Health < most)
 		{
 			d.hurt = true;
 			if (!Paralysed(mother) && RepairStep(mother, unit, (float)(mother->UnitType->nWorkerTime / 30)))
@@ -783,7 +783,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	case UG_TASK_REPAIR:
 		if (!HasPad(host, unit))
 			return Why(why, "the unit has no repair pad for drones");
-		if (unit->Health >= (int)unit->UnitType->MaxHealth)
+		if ((unsigned)unit->Health >= unit->UnitType->MaxHealth)
 			return Why(why, "the drone is not damaged");
 		break;
 	case UG_TASK_RECLAIM:

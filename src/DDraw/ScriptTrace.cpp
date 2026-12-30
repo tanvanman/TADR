@@ -97,7 +97,7 @@ void ScriptTrace::Pose(const unsigned char* cob)
 	const PrimitiveStruct* p = reinterpret_cast<const PrimitiveStruct*>(reinterpret_cast<const unsigned char*>(model) + sizeof(Object3doStruct));
 	for (int i = 0; i < pieces; ++i, ++p)
 	{
-		const int32_t now[kPieceWords] = { p->XPos, p->ZPos, p->YPos, p->XTurn, p->ZTurn, p->YTurn, p->Flags & 7 };
+		const int32_t now[kPieceWords] = { p->XPos, p->ZPos, p->YPos, p->XTurn, p->ZTurn, p->YTurn, p->Flags & (PrimitiveShown | PrimitiveCached | PrimitiveShaded) };
 		int32_t* old = &was[(size_t)i * kPieceWords];
 		if (!first && !memcmp(old, now, sizeof now))
 			continue;

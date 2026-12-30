@@ -340,6 +340,13 @@ bool LuaFacts::OnMap(const double xz[2])
 	return xz[0] >= 0 && xz[1] >= 0 && xz[0] < ta->FeatureMapSizeX * 16.0 && xz[1] < ta->FeatureMapSizeY * 16.0;
 }
 
+void LuaFacts::PointOf(const Position_Dword& at, int out[3])
+{
+	out[0] = (int)((unsigned)at.X << 16 | at.x_);
+	out[1] = (int)((unsigned)at.Z << 16 | at.z_);
+	out[2] = (int)((unsigned)at.Y << 16 | at.y_);
+}
+
 void LuaFacts::PointOf(const double xz[2], int out[3])
 {
 	out[0] = (int)(xz[0] * 65536.0);
@@ -392,9 +399,9 @@ int LuaFacts::OrderOf(const UnitStruct* unit, LcOrder* out)
 
 int LuaFacts::CobGet(const UnitStruct* unit, int id, int* value)
 {
-	if (!unit || !unit->UnkPTR2)
+	if (!unit || !unit->Script)
 		return 0;
-	*value = CobInterpreter::Get(unit->UnkPTR2, id, 0, 0, 0, 0);
+	*value = CobInterpreter::Get(unit->Script, id, 0, 0, 0, 0);
 	return 1;
 }
 
@@ -591,7 +598,6 @@ namespace
 	// one: so the file is looked for in the archives only.
 	OPENTAFILE* OpenInArchives(const char* path) { return fopen_HPI(const_cast<char*>(path), const_cast<char*>("")); }
 
-	enum { ARCHIVE_FOLDER = 1 };                                            // HPIDirectoryEntry::Flag
 	typedef const HPIDirectory* (__stdcall *FindFolderFn)(const HPIDirectory* root, const char* path);    // path: with its last backslash
 	const size_t kArchivedPath = 160;
 
@@ -602,7 +608,7 @@ namespace
 		{
 			const HPIDirectoryEntry& entry = folder->First[i];
 			const size_t length = strlen(entry.Name);
-			const bool inner = (entry.Flag & ARCHIVE_FOLDER) != 0;
+			const bool inner = (entry.Flag & HPIEntry_Folder) != 0;
 			if (!length || at + length + (inner ? 2 : 1) > sizeof path)
 				continue;
 			memcpy(path + at, entry.Name, length + 1);
@@ -650,7 +656,7 @@ void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const cha
 	const size_t at = strlen(path);
 	for (int i = 0; archives && i < program->HAPIFILECount; i++)
 	{
-		const HPIDirectoryBlock* block = archives[i] ? reinterpret_cast<const HPIDirectoryBlock*>(archives[i]->Directory) : NULL;
+		const HPIDirectoryBlock* block = archives[i] ? archives[i]->DirectoryBlock : NULL;
 		const HPIDirectory* root = block ? block->Root : NULL;
 		path[at] = 0;
 		if (const HPIDirectory* found = root ? reinterpret_cast<FindFolderFn>(0x4BC800)(root, path) : NULL)

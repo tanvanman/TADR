@@ -402,7 +402,7 @@ namespace
 		{
 			if (id >= 9 && id <= 11)
 				a = UnitId(a);
-			return reinterpret_cast<GetFn>(Slot(m_cob, VT_GET))(m_cob, id, a, b, c, d);
+			return reinterpret_cast<GetFn>(static_cast<const CobScriptObject*>(m_cob)->Vtable[VT_GET / sizeof(void*)])(m_cob, id, a, b, c, d);
 		}
 		int32_t Rand(int32_t n) override { return reinterpret_cast<RandFn>(VA_RAND)(n); }
 		int32_t Cargo(int32_t id) override { return reinterpret_cast<Read1Fn>(Slot(m_cob, 0x48))(m_cob, id); }

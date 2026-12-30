@@ -54,8 +54,8 @@ typedef struct LcGuard
 	const char *stack;                          /* the processor's stack where the outermost call began */
 	int over;                                   /* LC_OVER_...: the call is being ended, or the last one was */
 	int counted, slices;                        /* its instructions are; LC_SLICEs of them left */
-	int inner;                                  /* LC_SLICEs left to the calls made inside the outermost one,
-	                                               together; -1 before the first */
+	int inner, innerArmed;                      /* LC_SLICEs left to the calls made inside the outermost one,
+	                                               together, once the first has started */
 	int innerLines;                             /* lines they have written, together */
 	unsigned long began;                        /* the outermost call, by the system's milliseconds */
 	int slow;                                   /* it has run over LC_SLOW_MS by them */
@@ -74,7 +74,8 @@ void LC LcLeave(LcGuard *g);
 /* Before each call into Lua: the count starts anew, `instructions` of it, or none counted for 0. The
    clock does not: it runs from the outermost call, whose `slow` it marks. Disarm when the outermost
    has returned.
-   A call made from inside another (the game's SET starts Activate from inside the script's call) may
+   A call made from inside another (the game runs the new unit's Create at once inside self:Build and
+   self:Become, 0x485DDD; its SET queues Activate, which still enters the host there) may
    run on one machine only, so it must not change the outer call's count: LcHold before it takes what
    the outer one has left, to the instruction, and LcResume after it gives that back. The calls made
    inside the outermost one share one count of `instructions` among them, so a loop that makes them

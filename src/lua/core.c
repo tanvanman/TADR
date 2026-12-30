@@ -89,7 +89,8 @@ void LC LcEnter(LcGuard *g, const void *stack)
 		g->lines = 0;
 		g->over = 0;
 		g->slow = 0;
-		g->inner = -1;
+		g->inner = 0;
+		g->innerArmed = 0;
 		g->innerLines = 0;
 		g->began = GetTickCount();
 	}
@@ -109,7 +110,11 @@ static void Hook(lua_State *L, lua_Debug *ar)
 	if (!g->over)
 	{
 		if ((size_t)((uintptr_t)g->stack - (uintptr_t)&here) > LC_MAX_C_STACK) g->over = LC_OVER_DEPTH;
-		else if (g->counted && --g->slices <= 0) g->over = LC_OVER_COUNT;
+		else if (g->counted && --g->slices <= 0)
+		{
+			g->slices = 0;                      /* spent, and no lower: what is left is shared (LcHold) */
+			g->over = LC_OVER_COUNT;
+		}
 		else
 		{   /* the clock only marks the call: it is not the same on every machine (core.h) */
 			if (!g->slow && GetTickCount() - g->began > LC_SLOW_MS) g->slow = 1;
@@ -126,7 +131,12 @@ void LC LcArm(lua_State *L, int instructions)
 	LcGuard *const g = LcGuardOf(L);
 	g->over = 0;
 	g->counted = instructions > 0;
-	if (g->calls <= 1 || g->slices < 0) g->slices = instructions / LC_SLICE;
+	if (g->calls <= 1) g->slices = instructions / LC_SLICE;
+	else if (!g->innerArmed)
+	{   /* the first call made inside the outermost: the count they share starts */
+		g->innerArmed = 1;
+		g->slices = instructions / LC_SLICE;
+	}
 	else if (g->counted && g->slices <= 0) g->over = LC_OVER_COUNT;    /* inside another: the shared count is spent */
 	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);
 }

@@ -389,10 +389,10 @@ namespace
 		for (; id <= last; id++)
 		{
 			const UnitStruct* other = UnitAt(id);
-			if (!other || !other->UnkPTR2 || LuaOf(other) || Unfinished(other) || (f && !which.Passes(other)))
+			if (!other || !other->Script || LuaOf(other) || Unfinished(other) || (f && !which.Passes(other)))
 				continue;
-			if (IndexOf(other->UnkPTR2, function) >= 0)
-				StartNamed(other->UnkPTR2, function, NULL, 0, count < 4 ? count : 4, a[0], a[1], a[2], a[3]);
+			if (IndexOf(other->Script, function) >= 0)
+				StartNamed(other->Script, function, NULL, 0, count < 4 ? count : 4, a[0], a[1], a[2], a[3]);
 		}
 	}
 
@@ -1017,7 +1017,7 @@ namespace
 	BYTE s_callRel[_countof(kCallSites)][4];
 	bool s_bays;                        // the finish leaves a built unit on its piece: units are built on pieces
 
-	Unit* LuaOf(const UnitStruct* unit) { return unit && unit->UnkPTR2 ? CobInterpreter::LuaOf(unit->UnkPTR2) : NULL; }
+	Unit* LuaOf(const UnitStruct* unit) { return unit && unit->Script ? CobInterpreter::LuaOf(unit->Script) : NULL; }
 	const UnitDefStruct* TypeAt(int type)
 	{
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
@@ -1475,7 +1475,8 @@ namespace
 		int n = 0;
 		for (UnitOrdersStruct** link = &unit->UnitOrders; u->patrols && *link && n < 256; n++)
 		{
-			const int* at = reinterpret_cast<const int*>(&(*link)->Pos);
+			int at[3];
+			PointOf((*link)->Pos, at);
 			bool own = false;
 			if (strstr(OrderName((*link)->COBHandler_index), "Patrol"))
 				for (int i = 0; i < u->patrols && !own; i++)
@@ -1536,7 +1537,7 @@ namespace
 			if (code == kLandingOrder && a->UnitOrders->AttackTargat == unit)
 				coming++;
 			if (code != kStandbyOrder || a->TransporterUnit_p || Unfinished(a) || LuaDrones::MotherOf(id) || (type->UnitTypeMask_0 & isairbase)
-				|| a->Health >= (int)((type->MaxHealth >> 2) * 3))
+				|| (unsigned)a->Health >= (type->MaxHealth >> 2) * 3)     // unsigned, as the engine's (0x41051E..0x410533)
 				continue;
 			int there[3];
 			PlaceOf(a, there);
@@ -2187,7 +2188,7 @@ namespace
 						k.moves = i;
 			k.went = node == went;
 			k.patrols = strstr(OrderName(k.action), "Patrol") ? node->Order_State & kOwnPoints : 0;
-			memcpy(k.at, &node->Pos, sizeof k.at);
+			PointOf(node->Pos, k.at);
 			k.param[0] = (int)node->BuildUnitID;
 			k.param[1] = node->BuildCount;
 			k.param[2] = node->OrderParam3;
@@ -2334,7 +2335,7 @@ namespace
 
 		reinterpret_cast<void* (__thiscall*)(void*, UnitStruct*)>(VA_MOVER_MAKE)(m, unit);
 		m->ClaimStamp = moved.ClaimStamp;
-		memcpy(m->data2A, moved.data2A, sizeof m->data2A);
+		memcpy(m->data2A, moved.data2A, sizeof m->data2A);    // not known, and kept: the make (0x43DC00) writes none of them
 		u->blendAt = (*TAmainStruct_PtrPtr)->GameTime;
 		u->blendTicks = ticks;
 		u->blendHeight = PlaceIn(unit)[1];
@@ -3094,7 +3095,7 @@ namespace
 		const bool targetable = LuaUnits::Extension(unit) == LuaUnits::EXTENSION_TARGETABLE;
 		if (targetable && unit->cOwnerID != (*TAmainStruct_PtrPtr)->LocalHumanPlayer_PlayerID)
 			return found;
-		const bool work = Unfinished(unit) || (targetable && unit->Health < (int)unit->UnitType->MaxHealth);
+		const bool work = Unfinished(unit) || (targetable && (unsigned)unit->Health < unit->UnitType->MaxHealth);    // unsigned, as 0x4024B6
 		return work && MayOrder() && BuilderSelected(carrier) ? found : (unsigned short)carrier->UnitInGameIndex;
 	}
 
@@ -3989,7 +3990,7 @@ const void* LuaUnits::KeepShared(const UnitStruct* unit, size_t* size)
 		const UnitStruct* each = &ta->BeginUnitsArray_p[id];
 		if (each == unit)
 			break;
-		if (each->cOwnerID == unit->cOwnerID && (each->UnitSelected & UnitAlive_State) && each->UnkPTR2)
+		if (each->cOwnerID == unit->cOwnerID && (each->UnitSelected & UnitAlive_State) && each->Script)
 			return NULL;
 	}
 	return UgHostKeepShared(unit->cOwnerID, size);

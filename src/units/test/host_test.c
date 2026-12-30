@@ -175,6 +175,7 @@ static int UG Get(void *unit, int id, int a, int b, int c, int d)
 /* The engine's SET starts Activate or Deactivate when the switch changes (0x48B090), from inside the script's own call. */
 static int s_noActivate;                    /* as on another machine than the owner's: SET starts nothing */
 static int s_nowActivate, s_inSet;          /* the first SET runs it at once, as a Create inside self:Build would run */
+static int s_nowDeep;                       /* and every SET inside that one too */
 static void UG Set(void *unit, int id, int value)
 {
 	Fake *f = (Fake *)unit;
@@ -184,7 +185,7 @@ static void UG Set(void *unit, int id, int value)
 		f->values[1] = value;
 		if (!s_noActivate)
 		{
-			const int now = s_nowActivate && !s_inSet;
+			const int now = s_nowActivate && (!s_inSet || s_nowDeep);
 			s_inSet++;
 			UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, now);
 			s_inSet--;
@@ -1276,6 +1277,24 @@ static void Stall(void)
 	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xE7, 0);
 	Ticks(2);
 	Check(Answered(0xE7) == 1 && Logged("stall sorted") && Logged("stall alive"), "stall: and its units answer again");
+}
+
+static void Nest(void)
+{
+	const int kind = Kind("nest", 5);
+	Fake *a = Make(kind, 5, 48);
+	DWORD began;
+	Call(a, "Create", 0, 0, 0, 1);
+	Forget();
+	s_nowActivate = s_nowDeep = 1;
+	began = GetTickCount();
+	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xEC, 0);
+	Ticks(1);
+	began = GetTickCount() - began;
+	s_nowActivate = s_nowDeep = 0;
+	Check(Answered(0xEC) == 1 && Logged("nest done 1\n") && began < 3000,
+		"nest: calls three deep share one count: once spent, the later ones end at once (%u ms)", (unsigned)began);
+	Check(UgHostKindRuns(kind), "nest: the script runs on");
 }
 
 static void Meddler(void)
@@ -2409,6 +2428,7 @@ int main(int argc, char **argv)
 	Faulty();
 	Hostile();
 	Stall();
+	Nest();
 	Doomed();
 	Saved();
 	Reader();
@@ -2429,7 +2449,7 @@ int main(int argc, char **argv)
 	Check(news > 0 && news <= 8, "the player is told of errors, a few at a time (%d)", news);
 	UgHostTime(&t);
 	printf("     %d kinds, %d units, %d threads, %u KB, %.4f ms a tick\n", t.kinds, t.units, t.threads, (unsigned)(t.memory >> 10), t.msPerTick);
-	Check(t.kinds == 26 && t.units == 36, "the count of kinds and units (%d, %d)", t.kinds, t.units);
+	Check(t.kinds == 27 && t.units == 37, "the count of kinds and units (%d, %d)", t.kinds, t.units);
 	Check(_controlfp(0, 0) == cw, "the processor's rounding is as the game left it");
 	UgHostStop();
 	UgHostTime(&t);

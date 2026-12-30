@@ -280,15 +280,17 @@ static int Protected(lua_CFunction body, void *with, Kind *k)
 	const LcFpu *const outer = s_fpu;
 	LcFpu fpu;
 	LcHeld held;
+	const int easing = s_easing;                /* a call made inside an ease function is not one */
 	int bad, slow;
 	LcFpuEnter(&fpu);
 	s_fpu = &fpu;
 	if (s_guard.calls) LcHold(L, &held);        /* made from inside a call: the outer one's count is kept */
 	LcEnter(&s_guard, &fpu);
+	s_easing = 0;
 	bad = lua_cpcall(L, body, with);
 	LcLeave(&s_guard);
 	slow = !s_guard.calls && s_guard.slow;
-	if (!s_guard.calls) s_easing = 0;           /* a call that failed for memory may have left it set */
+	s_easing = easing;                          /* as it was, whatever the call left: one that failed for memory may have left it set */
 	if (s_guard.calls) LcResume(L, &held);      /* the call this one was made from goes on, at its own count */
 	else LcDisarm(L);
 	if (bad)
