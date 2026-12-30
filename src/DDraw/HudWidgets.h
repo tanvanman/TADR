@@ -2,6 +2,7 @@
 #include "oddraw.h"
 
 typedef struct _OFFSCREEN OFFSCREEN;
+struct WgSurface;
 
 // HUD widgets written in Lua. The host that loads and runs them is src/widgets, which knows nothing
 // of the game; this gives it the game: what a widget may see, the files, the keys and the mouse.
@@ -30,6 +31,9 @@ namespace HudWidgets
 	bool Available();                               // LUA_ENABLE, and not switched off for this game
 	void Frame(OFFSCREEN* surface, bool floating);  // runs and draws them
 	void DrawAgain(BYTE* bits, int pitch);          // the same pictures, on the same frame
+	// WgSurface::touch for a surface the game's picture is on. The hardware renderer draws the units after
+	// that picture: it leaves out what it is told of here.
+	int __cdecl Touch(const WgSurface* s, int x, int y, int w, int h, int how);
 	void GameEnded();
 	bool Running();
 	int Parts();                                    // 1 << FloatingHud::Part, taken over right now

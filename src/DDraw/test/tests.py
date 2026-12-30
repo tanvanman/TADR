@@ -149,7 +149,7 @@ def in_game(test, a, work):
     return [*script(test, a, work), '--cli', a.cli, *(['--game', a.game] if a.game else [])]
 
 
-def unit_scripts(test, a, work):
+def game_folder(test, a, work):
     return [*script(test, a, work), *(['--game', a.game] if a.game else [])]
 
 
@@ -198,10 +198,14 @@ TESTS = [
          'src/units/test/host_test.py src/units/test/host_test.c src/units/test/units/*', LUA + ' src/3rdparty/luajit/*', script),
     Test('lua-units-game', '1 game', 330, 'Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved '
          'games. With `-- --join INSTANCE` network games too',
-         'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaExtensions.* LuaFacts.* LuaCommands.* CobInterpreter.* ExtraWeapons.* UnitMessageGuard.cpp', unit_scripts),
+         'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaExtensions.* LuaFacts.* LuaCommands.* CobInterpreter.* ExtraWeapons.* UnitMessageGuard.cpp', game_folder),
     Test('lua-widgets', 'MSVC', 20, 'HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code',
          'src/widgets/test/host_test.py src/widgets/test/host_test.c src/widgets/test/README.md src/widgets/test/*/*',
          'src/lua/* src/widgets/*.c src/widgets/*.h src/3rdparty/luajit/*', script),
+    Test('lua-widgets-game', '1 game', 240, 'The HUD over the hardware renderer, in the game: widgets lie over the units, and with the Minimalistic '
+         'Left Sidebar the units are where the map is. ProTA or, with `-- --mod tazero`, TA Zero',
+         'src/widgets/test/ingame/renderer_test.py src/widgets/test/ingame/*',
+         'src/widgets/draw.* FloatingHud.* HudWidgets.* HudSettings.* HardwareFrameBridge.* iddrawsurface.*', game_folder),
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',

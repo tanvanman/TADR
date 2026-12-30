@@ -16,4 +16,8 @@ also makes LuaJIT's library; on Windows, a prompt with the x86 compiler and `src
 | `scale` | the same at other sizes of the HUD |
 | `art` | TA's own pictures and fonts, whole and damaged; the files are made by the test |
 
-It also compares `docs/lua-widgets.md` with the functions `host.c` offers.
+It also compares `docs/lua-widgets.md` with the functions `host.c` offers, and what `draw.c` reports to a renderer
+(`WgSurface.touch`) with the pixels it changed: every one of them, before it is changed, and few others.
+
+`ingame/renderer_test.py` plays four games with the hardware renderer, by Vulkan and by OpenGL, and looks at the screen:
+`python3 src/DDraw/test/tests.py run lua-widgets-game --game <a ProTA game folder>`.

@@ -210,6 +210,13 @@ def undocumented():
     return [f"{REFERENCE.name}: {b}" for b in bad]
 
 
+def untold(ran, name):
+    """What was drawn without word of it before (WgSurface.touch), and whether holes were told as drawn on."""
+    told = re.search(r"touched (\d+) changed (\d+) untold (\d+) late (\d+)", ran)
+    touched, changed, never, late = map(int, told.groups()) if told else (0, 0, 1, 1)
+    return [f"{name}: {told and told.group()}"] if never or late or not changed or touched > changed * 1.25 else []
+
+
 def main():
     with tempfile.TemporaryDirectory() as work:
         run, env = build(work)
@@ -233,13 +240,13 @@ def main():
                 bad.append(f"the panels did not run:\n{ran}")
             if "widget widgets/again.lua state 2 " not in ran:
                 bad.append(f"drawing while the options are read:\n{ran}")
-            bad += wrong_pixels(Path(work) / "out.ppm", scale)
+            bad += wrong_pixels(Path(work) / "out.ppm", scale) + untold(ran, f"panels at {scale}")
 
         art = Path(work) / "art"
         shutil.copytree(HERE / "art", art)
         make_art(art)
         ran = subprocess.run([*run, str(art), "10", "out.ppm"], cwd=work, env=env, capture_output=True, text=True, timeout=120).stdout
-        bad += wrong_art(Path(work) / "out.ppm")
+        bad += wrong_art(Path(work) / "out.ppm") + untold(ran, "art")
         gone = subprocess.run([*run, str(art), "6", "out.ppm"], cwd=work, env=env, capture_output=True, text=True, timeout=120).stdout
         bad += [f"{b} (without the game's copy)" for b in wrong_art(Path(work) / "out.ppm", GONE)]
         if "lent.lua state 2 " not in gone:
@@ -249,6 +256,7 @@ def main():
             if wanted not in ran:
                 bad.append(f"art: no {wanted!r} in\n{ran}")
 
+    bad += untold(done.stdout, "widgets")
     # two boxes that touch still do, and every other size is checked by the widget itself
     for wanted in ("widget widgets/scale.lua state 2 ", "down 300,201: taken", "area 0 17,17 49x30 ", "area 0 66,17 50x30 "):
         if wanted not in scaled:

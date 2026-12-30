@@ -21,7 +21,11 @@ typedef struct WgSurface
 	int pitch;
 	int left, top, right, bottom;               /* nothing is drawn outside this, in surface pixels */
 	int ox, oy;                                 /* where drawing's (0, 0) is on the surface */
+	/* NULL, or told of every place in surface pixels right before it is drawn on. WG_LOOK only asks: 0 =
+	   the place is of no interest to it. The others may leave out holes, or not, as is cheaper. */
+	int (WG *touch)(const struct WgSurface *s, int x, int y, int w, int h, int how);
 } WgSurface;
+enum { WG_LOOK, WG_COVER, WG_MIX };             /* touch: nothing of what was there is left, or may show through */
 
 void WG WgSetPalette(const unsigned char *rgbx);   /* 256 x {r, g, b, unused}; cheap when unchanged */
 unsigned char WG WgNearest(int r, int g, int b);

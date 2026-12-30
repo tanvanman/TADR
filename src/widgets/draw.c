@@ -77,6 +77,8 @@ static const unsigned char *TintMap(WgColor c)
 
 /* ---------------------------------------------------------------------------------- shapes */
 
+enum { LARGEST = 4096 };                        /* side of anything drawn from a picture */
+
 /* From drawing's coordinates to the surface, cut to its clip. 0 = nothing left. */
 static int Clip(const WgSurface *s, int *x, int *y, int *w, int *h, int *cutX, int *cutY)
 {
@@ -94,10 +96,46 @@ static int Clip(const WgSurface *s, int *x, int *y, int *w, int *h, int *cutX, i
 	return 1;
 }
 
+/* Whether what is drawn here has to be told run by run. Wider than a row of runs, it is told whole. */
+static int Watched(const WgSurface *s, int x, int y, int w, int h)
+{
+	if (!s->touch || !s->touch(s, x, y, w, h, WG_LOOK)) return 0;
+	if (w <= LARGEST) return 1;
+	s->touch(s, x, y, w, h, WG_MIX);
+	return 0;
+}
+
+/* Of one row the runs of 1s in there[], w of them. */
+static void TouchRow(const WgSurface *s, const unsigned char *there, int x, int y, int w, int how)
+{
+	int i = 0, from;
+	while (i < w)
+	{
+		while (i < w && !there[i]) i++;
+		from = i;
+		while (i < w && there[i]) i++;
+		if (i > from) s->touch(s, x + from, y, i - from, 1, how);
+	}
+}
+
+/* Before a picture of cover values is drawn: each at alpha / 255, and nothing below 8 (DrawMask, Blit). */
+static void TouchMask(const WgSurface *s, const unsigned char *cover, int pitch, int x, int y, int w, int h, int alpha)
+{
+	static unsigned char there[LARGEST];
+	int i;
+	if (!Watched(s, x, y, w, h)) return;
+	for (; h--; y++, cover += pitch)
+	{
+		for (i = 0; i < w; i++) there[i] = cover[i] * alpha / 255 >= 8;
+		TouchRow(s, there, x, y, w, WG_MIX);
+	}
+}
+
 void WG WgBox(const WgSurface *s, int x, int y, int w, int h, WgColor c)
 {
 	unsigned char *row;
 	if (!(c >> 24) || !Clip(s, &x, &y, &w, &h, NULL, NULL)) return;
+	if (s->touch) s->touch(s, x, y, w, h, c >> 24 == 255 ? WG_COVER : WG_MIX);
 	row = s->bits + y * s->pitch + x;
 	if (c >> 24 == 255)
 	{
@@ -165,6 +203,7 @@ static void DrawMask(const WgSurface *s, const unsigned char *mask, int mw, int 
 	if (!Clip(s, &x, &y, &w, &h, &cx, &cy)) return;
 	row = s->bits + y * s->pitch + x;
 	mask += cy * mw + cx;
+	TouchMask(s, mask, mw, x, y, w, h, a);
 	for (; h--; row += s->pitch, mask += mw)
 		for (i = 0; i < w; i++)
 		{
@@ -215,7 +254,6 @@ static int Source(const Span *s, int i)
 	return max(s->lo, min(i, s->lo + s->len - 1));
 }
 
-enum { LARGEST = 4096 };                        /* side of anything drawn from a picture */
 static Span s_columns[LARGEST], s_rows[LARGEST];
 
 /* ---------------------------------------------------------------------------------- text */
@@ -750,6 +788,8 @@ static void Blit(const WgSurface *s, const unsigned char *src, const unsigned ch
 {
 	unsigned char *row = s->bits + y * s->pitch + x;
 	int i;
+	if (solid && s->touch) s->touch(s, x, y, w, h, alpha > 247 ? WG_COVER : WG_MIX);
+	else TouchMask(s, a, pitch, x, y, w, h, alpha);
 	if (solid && alpha >= 255)
 	{
 		for (; h--; row += s->pitch, src += pitch) memcpy(row, src, w);
@@ -777,19 +817,26 @@ static int DrawInPlace(const WgSurface *s, const WgImage *m, const int *part, in
 	const int all[4] = { 0, 0, m->w, m->h };
 	const int dw = w, dh = h;
 	const unsigned char *from;
-	int clear, cx, cy, i, j;
+	int clear, cx, cy, i, j, watched;
 	if (!part) part = all;
 	if (w < 1 || h < 1) return 1;
 	if ((HowTo(w, part[2], how) != WG_NEAREST || HowTo(h, part[3], how) != WG_NEAREST) && (how || (size_t)w * h <= 1u << 20)) return 0;
 	if (!(from = WgGafRaw(m->gaf, &m->frame, &clear))) return 0;
 	if (part[0] < 0 || part[1] < 0 || part[2] < 1 || part[3] < 1 || part[0] > m->w - part[2] || part[1] > m->h - part[3]) return 1;
 	if (!Clip(s, &x, &y, &w, &h, &cx, &cy)) return 1;
+	watched = Watched(s, x, y, w, h);
 	for (j = 0; j < h; j++)
 	{
 		const unsigned char *row = from + (size_t)(part[1] + (int)((2 * (cy + j) + 1) * (__int64)part[3] / (2 * dh))) * m->w + part[0];
 		unsigned char *to = s->bits + (y + j) * s->pitch + x;
 		const __int64 step = (((__int64)part[2] << 32) + dw - 1) / dw;  /* rounded up, so that it picks what MakeSpans does */
 		__int64 at = cx * step + step / 2;
+		if (watched)
+		{
+			static unsigned char there[LARGEST];
+			for (i = 0; i < w; i++) there[i] = row[(at + i * step) >> 32] != clear;
+			TouchRow(s, there, x, y + j, w, alpha >= 248 ? WG_COVER : WG_MIX);
+		}
 		for (i = 0; i < w; i++, at += step)
 		{
 			const int c = row[at >> 32];
@@ -923,6 +970,7 @@ void WG WgDrawPixels(const WgSurface *s, const unsigned char *pixels, int pitch,
 	const int dw = w, dh = h;
 	int cx, cy, i, j;
 	if (sw < 1 || sh < 1 || !Clip(s, &x, &y, &w, &h, &cx, &cy)) return;
+	if (s->touch) s->touch(s, x, y, w, h, WG_COVER);
 	for (j = 0; j < h; j++)
 	{
 		const unsigned char *from = pixels + (2 * (cy + j) + 1) * sh / (2 * dh) * pitch;

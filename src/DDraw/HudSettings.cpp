@@ -309,6 +309,7 @@ void HudSettings::Draw(BYTE* bits, int pitch, int width, int height)
 	s_to.right = s_at.right;
 	s_to.bottom = s_at.bottom;
 	s_to.ox = s_to.oy = 0;
+	s_to.touch = HudWidgets::Touch;
 	s_buttonCount = 0;
 
 	Box(left, top, WIDTH, h, 0xFF1C2026);

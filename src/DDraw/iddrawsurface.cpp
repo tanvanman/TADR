@@ -102,6 +102,33 @@ static void CaptureModelFrame(LPDIRECTDRAWSURFACE surface)
 }
 #endif
 
+#if LUA_ENABLE
+// The end of a frame with the Minimalistic Left Sidebar. The picture is composed on the display's own back buffer;
+// there is nothing to copy back, as the frame TA draws on is never flipped away.
+void IDDrawSurface::ShowFloatingHud(bool flip)
+{
+	{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
+	PROFILE_SCOPE("Unlock.lpFrontFlip");
+#if HARDWARE_RENDERER_ENABLE
+	HardwareFrameBridge::NativeFrameCommit commit;
+	CaptureModelFrame(FloatingHud::RealBack());
+	if (ModelRenderer::ConsumeScreenshotFrame())
+	{
+		SaveScreenShotNow(false);
+		ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+	}
+	ModelSurfaceTimer modelTimer(2);
+#endif
+	HRESULT shown = flip ? lpFront->Flip(NULL, DDFLIP_DONOTWAIT) : lpFront->Blt(NULL, FloatingHud::RealBack(), NULL, DDBLT_WAIT, NULL);
+	if (flip && shown != DD_OK)
+		shown = lpFront->Flip(NULL, DDFLIP_WAIT);
+#if HARDWARE_RENDERER_ENABLE
+	if (shown == DD_OK)
+		ModelRenderer::FramePresented();
+#endif
+}
+#endif
+
 IDDrawSurface::IDDrawSurface(LPDIRECTDRAW lpDD, LPDDSURFACEDESC lpTAddsc, LPDIRECTDRAWSURFACE FAR *arg2, IUnknown FAR *arg3,  HRESULT * rtn_p, 
 	bool iWindowed, int iScreenWidth, int iScreenHeight)
 {
@@ -748,8 +775,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 #if LUA_ENABLE
 			if (FloatingHud::Active())
 			{
-				{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
-				lpFront->Blt(NULL, FloatingHud::RealBack(), NULL, DDBLT_WAIT, NULL);
+				ShowFloatingHud(false);
 				lpBackLockOn = false;
 				PROFILE_FRAME();
 				PROFILE_DUMP_IF_DUE();
@@ -878,17 +904,17 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				NowSupportUnicode->Blt ( overlaySurface);
 			}
 
-#if LUA_ENABLE
-			{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
-#endif
 			{
 				PROFILE_SCOPE("Unlock.lpFront_Blt_lpBack");
 #if LUA_ENABLE
 				if (FloatingHud::Active())
-					lpFront->Blt(NULL, FloatingHud::RealBack(), NULL, DDBLT_WAIT, NULL);
+					ShowFloatingHud(false);
 				else
 #endif
 				{
+#if LUA_ENABLE
+				{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
+#endif
 #if HARDWARE_RENDERER_ENABLE
 				HardwareFrameBridge::NativeFrameCommit commit;
 				CaptureModelFrame(lpBack);
@@ -1048,17 +1074,15 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 		}
 
 #if LUA_ENABLE
-		{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
 		if (FloatingHud::Active())
-		{	// nothing to copy back: the frame TA draws on is never flipped away
-			PROFILE_SCOPE("Unlock.lpFrontFlip");
-			if (lpFront->Flip(NULL, DDFLIP_DONOTWAIT) != DD_OK)
-				lpFront->Flip(NULL, DDFLIP_WAIT);
+		{
+			ShowFloatingHud(true);
 			lpBackLockOn= false;
 			PROFILE_FRAME();
 			PROFILE_DUMP_IF_DUE();
 			return result;
 		}
+		{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
 #endif
 
 		{
@@ -1329,7 +1353,8 @@ void IDDrawSurface::SaveScreenShotNow(bool waitUnlock)
 #if LUA_ENABLE
 	if (FloatingHud::Active())
 	{
-		FloatingHud::Present(lpBack);
+		if (waitUnlock)                 // else at the end of a frame, where it has just been composed
+			FloatingHud::Present(lpBack);
 		picture = FloatingHud::RealBack();
 		width = FloatingHud::DisplayWidth();
 		height = FloatingHud::DisplayHeight();

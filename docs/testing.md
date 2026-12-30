@@ -45,6 +45,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `lua-units` | `src/lua/*`, `src/units/host.*`, `src/3rdparty/luajit/*` | MSVC | 20 s | Lua unit scripts without the game: every function and every deliberate fault of a script |
 | `lua-units-game` | `src/lua/*`, `src/units/host.*`, `LuaUnits.*`, `LuaDrones.*`, `LuaExtensions.*`, `LuaFacts.*`, `LuaCommands.*`, `CobInterpreter.*`, `ExtraWeapons.*`, `UnitMessageGuard.cpp` | 1 game | 5 min | Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved games. With `-- --join INSTANCE` network games too |
 | `lua-widgets` | `src/lua/*`, `src/widgets/*.c`, `src/widgets/*.h`, `src/3rdparty/luajit/*` | MSVC | 20 s | HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code |
+| `lua-widgets-game` | `src/widgets/draw.*`, `FloatingHud.*`, `HudWidgets.*`, `HudSettings.*`, `HardwareFrameBridge.*`, `iddrawsurface.*` | 1 game | 4 min | The HUD over the hardware renderer, in the game: widgets lie over the units, and with the Minimalistic Left Sidebar the units are where the map is. ProTA or, with `-- --mod tazero`, TA Zero |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
 | `tnt-file` | `TntFile.h`, `LeBytes.h` | g++ | 5 s | What the map file check passes, the engine can load |
 | `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
@@ -104,6 +105,7 @@ They test the DLL you built last, not your sources, and tell you when a source i
 | `vote`, `net-play`, `path-weave` | `tadr-cli build --config ota` | the same |
 | `extra-weapons` | builds its own, with the feature on | the same, not tried |
 | `lua-units-game` | builds its own, with the feature on | the same, not tried |
+| `lua-widgets-game` | builds its own, with the feature on | the same, not tried; `-- --dll FILE` runs one built elsewhere |
 | `net-fuzz` | `.agents/skills/tadr-drive/scripts/build-linux.sh . ota -DTADR_DEBUG_PIPE -DTADR_NET_FUZZ` | the `msbuild` line in [building.md](../.agents/skills/tadr-drive/references/building.md), with `%3BTADR_NET_FUZZ` added to `TDRAW_CONFIG` and `-tadr_net_fuzz` to both folders |
 
 ## Testing a change to the network code
@@ -138,7 +140,9 @@ machine in a live vote, and capturing a unit in a network game.
   `-- --join INSTANCE` for the games of two machines, and `-- --three` for a build with three weapons a unit.
 - **HUD widgets in Lua** (`lua-widgets`): [its README](../src/widgets/test/README.md) says what its folders of widgets
   check: `src/widgets/test/widgets`, `src/widgets/test/panel` (pictures in `src/widgets/test/panel/images`),
-  `src/widgets/test/scale` and `src/widgets/test/art`.
+  `src/widgets/test/scale` and `src/widgets/test/art`. **In the game** (`lua-widgets-game`), in
+  `src/widgets/test/ingame`: it reads the screen itself, so `--game` has to be ProTA's folder, or TA Zero's with
+  `-- --mod tazero`; the other mods have no hardware renderer. `renderer_test.py --help` says what each check is.
 - **More than three weapons a unit** (`extra-weapons`): [its README](../src/DDraw/test/extra_weapons/README.md) says what
   each of its twelve games checks and how to play its scenarios by hand.
 - **Drawn move formations**: [DRAWN_MOVE_TESTING.md](../src/DDraw/test/DRAWN_MOVE_TESTING.md), with a checklist to

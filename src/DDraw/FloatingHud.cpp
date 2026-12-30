@@ -20,6 +20,7 @@
 #include "GUIExpand.h"
 #include "ChatPosition.h"
 #include "HudSettings.h"
+#include "HardwareFrameBridge.h"
 #include "HudWidgets.h"
 #include "HudIni.h"
 #include "../widgets/draw.h"
@@ -729,11 +730,7 @@ void FloatingHud::Install()
 {
 	InitializeCriticalSection(&s_lock);
 	s_ownsPointer = RedirectPointer() && HookDrawing();
-#if HARDWARE_RENDERER_ENABLE
-	s_installed = false;            // that renderer draws the whole screen itself: TA's larger frame would come out black
-#else
 	s_installed = s_ownsPointer && InstallFrame();
-#endif
 	char text[16];
 	s_modMinimal = s_installed && MyConfig->GetIniBool(INI_KEY, FALSE) != FALSE;
 	s_minimal = s_installed && (HudIni::Read("Layout", INI_KEY, text, sizeof text) ? text[0] != '0' : s_modMinimal);
@@ -890,19 +887,33 @@ void FloatingHud::Present(LPDIRECTDRAWSURFACE back)
 		Pixels from(back), to(s_realBack);
 		if (from.bits && to.bits)
 		{
+#if HARDWARE_RENDERER_ENABLE
+			// its units go where the map goes; the copied parts are pictures, all of them
+			for (int i = 0; i < s_areaCount; i++)
+				if (s_areas[i].kind == AREA_PIECE || s_areas[i].kind == AREA_SCREEN)
+					HardwareFrameBridge::ObserveDisplayWrite(&s_areas[i].src);
+			HardwareFrameBridge::ObserveDisplayCrop(from.bits, to.bits, s_w, s_h, to.pitch, LEFT, TOP);
+#endif
 			CopyRows(to.bits, to.pitch, from.bits + TOP * from.pitch + LEFT, from.pitch, s_w, s_h);
 			for (int i = s_areaCount - 1; i >= 0; i--)
 			{
 				const Area& a = s_areas[i];
-				if (a.kind == AREA_PIECE || a.kind == AREA_SCREEN)
-					CopyRows(to.bits + a.at.top * to.pitch + a.at.left, to.pitch, from.bits + a.src.top * from.pitch + a.src.left,
-						from.pitch, a.at.right - a.at.left, a.at.bottom - a.at.top);
+				if (a.kind != AREA_PIECE && a.kind != AREA_SCREEN)
+					continue;
+#if HARDWARE_RENDERER_ENABLE
+				HardwareFrameBridge::ObserveDisplayOverwrite(a.at);
+#endif
+				CopyRows(to.bits + a.at.top * to.pitch + a.at.left, to.pitch, from.bits + a.src.top * from.pitch + a.src.left,
+					from.pitch, a.at.right - a.at.left, a.at.bottom - a.at.top);
 			}
 			HudSettings::Draw(to.bits, to.pitch, s_w, s_h);
 			DrawPointer(to.bits, to.pitch, late);
 		}
 		else
 		{   // without the parts, but with the map
+#if HARDWARE_RENDERER_ENABLE
+			HardwareFrameBridge::FinalSurfaceUnavailable(DDERR_SURFACELOST);
+#endif
 			RECT src = { LEFT, TOP, LEFT + s_w, TOP + s_h }, dst = { 0, 0, s_w, s_h };
 			s_realBack->Blt(&dst, back, &src, DDBLT_WAIT, NULL);
 		}

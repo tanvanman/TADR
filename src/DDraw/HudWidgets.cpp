@@ -19,6 +19,7 @@
 #include "HudBuildMenu.h"
 #include "HudIni.h"
 #include "HudSettings.h"
+#include "HardwareFrameBridge.h"
 #include "GUIExpand.h"
 #include "fullscreenminimap.h"
 #include "LuaFacts.h"
@@ -671,7 +672,7 @@ namespace
 
 	WgSurface Surface(BYTE* bits, int pitch)
 	{
-		const WgSurface s = { bits, pitch, s_map.left, s_map.top, s_map.right, s_map.bottom, s_map.left, s_map.top };
+		const WgSurface s = { bits, pitch, s_map.left, s_map.top, s_map.right, s_map.bottom, s_map.left, s_map.top, HudWidgets::Touch };
 		return s;
 	}
 }
@@ -740,6 +741,22 @@ void HudWidgets::Frame(OFFSCREEN* surface, bool floating)
 			allowed |= 1 << p;
 	const WgSurface s = Surface((BYTE*)surface->lpSurface, surface->lPitch);
 	WgHostFrame(&s, w, h, Scale(w, h), Seconds(), allowed);
+}
+
+int __cdecl HudWidgets::Touch(const WgSurface* s, int x, int y, int w, int h, int how)
+{
+#if HARDWARE_RENDERER_ENABLE
+	const RECT at = { x, y, x + w, y + h };
+	if (!HardwareFrameBridge::MayOverlap(s->bits, s->pitch, at.left, at.top, at.right, at.bottom))
+		return 0;
+	if (how == WG_COVER)
+		HardwareFrameBridge::ObserveWrite(s->bits, s->pitch, at);
+	else if (how == WG_MIX)     // the units under it are drawn in the picture first
+		HardwareFrameBridge::ObserveConservativeWrite(s->bits, s->pitch, at);
+	return 1;
+#else
+	return 0;
+#endif
 }
 
 void HudWidgets::DrawAgain(BYTE* bits, int pitch)

@@ -372,13 +372,30 @@ static int WG Send(int id, const WgUnitValue *v)
 }
 static void WG KeepOrders(int on) { s_kept = on; }
 
+/* What the drawing says it is about to write on (WgSurface::touch), against what it then changes. */
+static unsigned char s_told[W * H];
+static int s_late;
+static unsigned char Ground(int x, int y) { return (unsigned char)((x / 32 + y / 32) % 2 ? 1 * 36 + 2 * 6 + 1 : 1 * 36 + 1 * 6 + 0); }
+static int WG Touch(const WgSurface *s, int left, int top, int w, int h, int how)
+{
+	int x, y;
+	if (how == WG_LOOK) return 1;
+	for (y = top; y < top + h; y++)
+		for (x = left; x < left + w; x++)
+		{
+			if (!s_told[y * W + x] && s->bits[y * W + x] != Ground(x, y)) s_late++;
+			s_told[y * W + x] = 1;
+		}
+	return 1;
+}
+
 int main(int argc, char **argv)
 {
 	static const WgGame game = { LogLine, Read, Release, LoadedGaf, List, Load, Save, GameTime, Paused, WaterLevel, { UnitInfo, InfoCount, InfoAt, TypeBuilds, WeaponInfo },
 		Players, Unit, Units, Passes, PlaceOf, Layer, HostOf, RoleOf, UnitArea, Order, Get, WeaponName, WeaponTarget, WeaponReload, Queue, Menu, Send, Shared, UnitUnderMouse, FeatureUnderMouse,
 		UnitSprite, UnitPicture, Buttons, ButtonPixels, PressButton, HoveredButton, MinimapPixels, MegamapPixels, CameraBox, MousePosition, OriginalArea,
 		BuildMenu, PressMenu, HasOrders, KeepOrders };
-	const WgSurface s = { s_screen, W, 0, 0, W, H, 0, 0 };
+	const WgSurface s = { s_screen, W, 0, 0, W, H, 0, 0, Touch };
 	const int frames = atoi(argv[2]);
 	int i, x, y, parts = WG_ALLPARTS;
 	double scale = 1;
@@ -407,7 +424,8 @@ int main(int argc, char **argv)
 		s_frame = i;
 		for (y = 0; y < H; y++)
 			for (x = 0; x < W; x++)
-				s_screen[y * W + x] = (unsigned char)((x / 32 + y / 32) % 2 ? 1 * 36 + 2 * 6 + 1 : 1 * 36 + 1 * 6 + 0);
+				s_screen[y * W + x] = Ground(x, y);
+		memset(s_told, 0, sizeof s_told);
 		WgHostFrame(&s, W, H, scale, 10 + s_time, parts);
 		if (i != frames / 2) continue;
 		for (x = 3; x < argc; x++)
@@ -423,6 +441,17 @@ int main(int argc, char **argv)
 		}
 	}
 	__asm fnstcw cw
+	{
+		int told = 0, untold = 0, changed = 0;
+		for (i = 0; i < W * H; i++)
+		{
+			const int differs = s_screen[i] != Ground(i % W, i / W);
+			told += s_told[i];
+			changed += differs;
+			untold += differs && !s_told[i];
+		}
+		printf("touched %d changed %d untold %d late %d\n", told, changed, untold, s_late);
+	}
 	printf("fpu %04x\nparts %d\npresses %d\norders kept %d\n", cw, WgHostParts(), s_presses, s_kept);
 	x = WgHostAreas(areas, 256);
 	for (i = 0; i < x; i++) printf("area %d %d,%d %dx%d %d %s\n", areas[i].kind, areas[i].x, areas[i].y, areas[i].w, areas[i].h, areas[i].button, areas[i].name);

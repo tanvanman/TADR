@@ -211,8 +211,10 @@ HRESULT __stdcall IDDraw::SetDisplayMode(DWORD arg1, DWORD arg2,DWORD arg3)
 	// TA may ask for its enlarged frame; the display keeps the player's mode.
 	const bool floating = FloatingHud::EnterMode(&arg1, &arg2);
 	const HRESULT result = lpDD->SetDisplayMode(arg1, arg2, arg3);
+#if !HARDWARE_RENDERER_ENABLE              // that renderer's display backend has just sized its window itself
 	if (floating)
 		SetWindowPos((*TAProgramStruct_PtrPtr)->TAClass_Hwnd, NULL, 0, 0, arg1, arg2, SWP_NOZORDER);
+#endif
 	return result;
 #else
 	return lpDD->SetDisplayMode(arg1, arg2, arg3);

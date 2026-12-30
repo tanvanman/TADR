@@ -83,6 +83,8 @@ namespace HardwareFrameBridge
     void FrameLocked(const void* pixels,unsigned width,unsigned height,int pitch);
     void ObserveFrameCopy(const void* destination,unsigned destinationWidth,unsigned destinationHeight,int destinationPitch,
                           const void* source,unsigned sourceWidth,unsigned sourceHeight,int sourcePitch,int x,int y);
+    // After the copy: the player sees width x height of that display from (left,top) on, now on another surface.
+    void ObserveDisplayCrop(const void* display,const void* pixels,unsigned width,unsigned height,int pitch,int left,int top);
     void BeginSubject(const void* identity);
     void EndSubject();
     void BeginDirectPiece(const void* identity,const void* pixels,int pitch);
