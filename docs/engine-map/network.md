@@ -947,6 +947,8 @@ victim's orders (`0x4897B0`, event `0x10`) and does everything else only for a l
 (`0x406FC3`, `0x407013`). So every peer applies every hit to its own copy and the owner alone decides
 the death. The round robin carries hit points (`0x48B235`, written at `0x48B4B2`), so a bystander's
 copy is rewritten within N ticks.
+It never asks who sent the hit: a quitting player's teardown kills the cargo of the others this way
+([units.md](units.md#what-a-death-sends-and-who-removes-a-player)).
 
 **The create, `0x09`, 23 bytes.** Built by `0x456050(unit)` `ret 4`, whose only caller is the create
 at `0x486115`: `[0]` `0x09`, `[1]` `u16` type (`+0xA6`), `[3]` `u16` index (`+0xA8`), `[5]` twelve

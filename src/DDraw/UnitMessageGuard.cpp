@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "ExtraWeapons.h"
+#include "LeaverCargoFix.h"
 #include "StockCode.h"
 #include "UnitMessage.h"
 #include "UnitStateGuard.h"
@@ -157,10 +158,24 @@ namespace
 		return FALSE;
 	}
 
+	// A harmless message, but a wrong one. It asks about units, so only once the indexes are known good.
+	bool IsStrayCargoMessage(const BYTE* msg)
+	{
+		static bool logged = false;
+		if (!LeaverCargoFix::Ignores(msg))
+			return false;
+		if (!logged)
+		{
+			logged = true;
+			IDDrawSurface::OutptFmtTxt("[LeaverCargoFix] ignored another player's message 0x%02X about cargo of ours (logged once)", msg[0]);
+		}
+		return true;
+	}
+
 	BOOL __stdcall MessageIsSafe(const BYTE* msg)
 	{
 		const Game game = { *TAmainStruct_PtrPtr };
-		return Verdict(UnitMessage::CheckMessage(msg, game), msg);
+		return Verdict(UnitMessage::CheckMessage(msg, game), msg) && !IsStrayCargoMessage(msg);
 	}
 
 	BOOL __stdcall CreateIsSafe(const BYTE* record)

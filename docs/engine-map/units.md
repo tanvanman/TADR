@@ -1933,6 +1933,25 @@ the map's edge an aircraft can fly was not derived [not established].
   cargo loop for another player's transport therefore sends that player a 30 000 hit on each
   passenger. `0x489CE0` clamps a remote copy's HP word at 0 (`0x489EF1`) where a local one goes
   pending.
+- **A player who quits sends both for everybody's cargo** [DISASSEMBLED 2026-12-31, and run on the exe's own code
+  by `leaver_cargo_exe_test.cpp`]. The teardown `0x485980` destroys the leaver's copies of the others' units too
+  ([memory.md](memory.md)), and it runs while messages still go out. It frees the units in array order. A carrier
+  that comes before its cargo sends the owner a 30 000 hit of kind 6 and a detach; a cargo that comes first sends only
+  its own detach. The owner believes both: the hit is an ordinary one to `0x489CE0`, so the unit being built in a
+  lab dies, and the detach takes a frame out of a lab that still stands. Neither receiver compares the
+  sender with the owner. TADR's `LeaverCargoFix.cpp` (`LEAVER_CARGO_FIX_ENABLE`) keeps the leaver quiet about units when
+  neither they nor their carrier are its own, and lets an owner drop both messages when the carrier is its
+  own as well. MEASURED in 69 recorded Escalation games: 881 units died of kind 6 within 3 s of such a hit from
+  another machine, 851 of them in a carrier of their own player; all 619 unfinished ones were.
+- **In another player's transport, an owner can't tell a true kind 6 from a false one.** Every peer that runs a
+  dead transport's destructor sends the hit and the detach, so a third peer's can come before the `0x0C` of the
+  transport's owner [INFERRED: messages of different senders have no order between them]. The detach can't be
+  dropped: the transport unloads with the same message (`0x41179F`). An owner that took it and dropped the hit would keep
+  a unit whose transport was shot down, as the `0x0C`'s own cargo loop then finds no passenger.
+- **A remote copy at 0 HP goes on as a unit.** Four places in the exe compare the HP word with 0: the health bar
+  (`0x46A43B`), the death sender (`0x486552`), the receiver of hits (`0x489EBC`) and the unit tick (`0x48AE77`).
+  None chooses a target [a scan for compares within a few instructions of a read of `+0x108`; a longer way round
+  would have been missed]. The owner's round robin puts HP (`0x48B4B2`) and carrier (`0x48B58B`) right again.
 - **The removal from TIMEOUT.GUI.** A peer that stops answering raises `TIMEOUT.GUI` on the others
   ("<name> will be rejected in N seconds"); its `REJECT` (the name at `0x506570`, compared at
   `0x453A14`) calls `0x453010(dpid, 6)` (`0x453A2B`), which holds four of the removal `0x452CC0`'s

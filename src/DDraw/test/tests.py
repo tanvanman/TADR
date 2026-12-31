@@ -106,18 +106,22 @@ def stock_exe(a):
     return pathlib.Path(exe).resolve()
 
 
-def against_exe(test, a, work, *modules):
+def against_exe(test, a, work, *modules, config='OTA'):
     exe = stock_exe(a)
     ddraw = HERE.parent
     sources = [HERE / test.files[0], *(ddraw / m for m in modules),
                *(ddraw / 'hook' / n for n in ('etc.cpp', 'Hook.cpp', 'InlineHook.cpp'))]
-    return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_OTA', *map(str, sources),
+    return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', f'/DTDRAW_CONFIG_{config}', *map(str, sources),
                    '/link', '/BASE:0x10000000', '/STACK:0x10000000,0x10000', '/FIXED', '/DYNAMICBASE:NO',
                    'user32.lib', 'advapi32.lib'), str(exe)]
 
 
 def transport_exe(test, a, work):
     return against_exe(test, a, work, 'NetTransportGuard.cpp', 'FunctionPatch.cpp')
+
+
+def leaver_cargo(test, a, work):
+    return against_exe(test, a, work, 'LeaverCargoFix.cpp', 'UnitMessageGuard.cpp', config='ESCALATION')    # one that has the switch on
 
 
 def tdf_parse(test, a, work):
@@ -167,6 +171,9 @@ TESTS = [
          'player_info_exe_test.cpp exe_image.h', 'PlayerInfo*.* StockCode.h', player_info_exe),
     Test('unit-message', 'g++', 5, 'Which messages about units are refused, and that no honest one is',
          'unit_message_test.cpp', 'UnitMessage*.*', cpp),
+    Test('leaver-cargo', 'MSVC, TotalA.exe', 15, "A player quits, on the exe's own teardown, sender and dispatcher: units in the others' labs and "
+         'transports live, with the fix on either side, and die with their carrier as before. With `-- stock` it must fail',
+         'leaver_cargo_exe_test.cpp exe_image.h', 'LeaverCargoFix.* UnitMessage*.* StockCode.h', leaver_cargo),
     Test('unit-state', 'g++', 15, 'The unit state stream (0x2C)',
          'unit_state_message_test.cpp', 'UnitState*.*', cpp),
     Test('peer-message', 'g++', 5, "tdraw's own messages: whiteboard, votes, .take, file checks",
