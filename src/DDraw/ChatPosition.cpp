@@ -6,6 +6,7 @@
 
 #include "TAConfig.h"
 #include "iddrawsurface.h"
+#include "FloatingHud.h"
 
 #include <cstring>
 #include <cstdlib>
@@ -40,6 +41,9 @@ namespace
 	bool  g_patched     = false;
 	bool  g_growUp      = false;   // set by ChatPosition::SetGrowUp() -- see the bottomcenter branch
 	Anchor g_anchor     = AnchorNone;
+	// No ChatAnchor is set: the list stays where TA puts it, and only moves out from under the parts
+	// of a floating HUD (FloatingHud.h).
+	bool  g_onlyForFloatingHud = false;
 	int   g_offsetX     = 0;
 	int   g_offsetY     = 0;
 	bool  g_offsetXPct  = false;   // g_offsetX is a % of screen width, not pixels
@@ -209,12 +213,12 @@ namespace
 		switch (g_anchor)
 		{
 		case AnchorTopLeft:
-			x = VANILLA_X;
-			y = VANILLA_Y;
+			y = VANILLA_Y + FloatingHud::TextInsetTop();
+			x = VANILLA_X + FloatingHud::TextInsetLeft(y, y + 10 * 14);
 			break;
 		case AnchorTopCenter:
 			x = HUD_LEFT + (w - HUD_LEFT) / 2;
-			y = VANILLA_Y;
+			y = VANILLA_Y + FloatingHud::TextInsetTop();
 			break;
 		case AnchorBottomCenter:
 		{
@@ -224,6 +228,7 @@ namespace
 				y = h - HUD_BOTTOM - lh;                      // list climbs from one line above the bar
 			else
 				y = h - HUD_BOTTOM - lh * g_bottomLines;      // reserve g_bottomLines above the bar, list descends
+			y -= FloatingHud::TextInsetBottom();              // a floating bar lies on the map, above the hidden one
 			maxY = y;
 			break;
 		}
@@ -290,11 +295,17 @@ void ChatPosition::Install()
 
 	if (g_anchor == AnchorNone)
 	{
-		// No configuration, or an unrecognised anchor: stay completely inert.
-		// The engine keeps its own constants and this module never writes.
+		// No configuration, or an unrecognised anchor: the engine keeps its own constants, outside
+		// the floating HUD.
 		IDDrawSurface::OutptTxt("[ChatPosition] no ChatAnchor set - engine chat position unchanged");
-		g_installed = true;
-		return;
+		if (!FloatingHud::CanFloat())
+		{
+			g_installed = true;
+			return;
+		}
+		g_anchor = AnchorTopLeft;
+		g_offsetX = g_offsetY = 0;
+		g_onlyForFloatingHud = true;
 	}
 
 	// Capture the restore image before anything is written. If any read
@@ -361,6 +372,12 @@ void ChatPosition::EnsureApplied()
 {
 	if (!g_installed || g_anchor == AnchorNone)
 		return;
+	if (g_onlyForFloatingHud && !FloatingHud::Active())
+	{
+		if (g_patched)
+			Shutdown();                  // back to the engine's own
+		return;
+	}
 
 	int x = 0, y = 0;
 	if (!Resolve(x, y))

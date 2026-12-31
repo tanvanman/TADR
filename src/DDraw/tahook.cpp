@@ -447,8 +447,7 @@ bool CTAHook::Message(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 #endif
 			// Click-snap must not issue an order from a black camera margin.
 			const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-			if (Msg == WM_LBUTTONDOWN && SmallMapCameraEnabled()
-				&& SmallMapViewport::Small(ta->MapSizeX, ta->MapSizeY, ta->GameScreenWidth, ta->GameScreenHeight))
+			if (Msg == WM_LBUTTONDOWN && CameraSeesPastMap(ta))
 			{
 				const RECT& r = ta->GameSreen_Rect;
 				const int x = static_cast<short>(LOWORD(lParam)), y = static_cast<short>(HIWORD(lParam));

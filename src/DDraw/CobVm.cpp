@@ -30,7 +30,7 @@ namespace
 	const uint32_t OP_POPS2 = 0x10009000u, OP_NOP_PIECE = 0x1000A000u, OP_MOVE_NOW = 0x1000B000u, OP_TURN_NOW = 0x1000C000u;
 	const uint32_t OP_SHADE = 0x1000D000u, OP_DONT_SHADE = 0x1000E000u, OP_EMIT_SFX = 0x1000F000u;
 	const uint32_t OP_WAIT_TURN = 0x10011000u, OP_WAIT_MOVE = 0x10012000u, OP_SLEEP = 0x10013000u;
-	const uint32_t OP_PUSH = 0x10021000u, OP_LOCAL = 0x10022000u, OP_POP = 0x10023000u, OP_POP_STACK = 0x10024000u;
+	const uint32_t OP_POP_STACK = 0x10024000u;     // PUSH, LOCAL, POP and RETURN are in CobVm.h
 	const uint32_t OP_ADD = 0x10031000u, OP_SUB = 0x10032000u, OP_MUL = 0x10033000u, OP_DIV = 0x10034000u;
 	const uint32_t OP_AND = 0x10035000u, OP_OR = 0x10036000u, OP_XOR = 0x10037000u, OP_NOT = 0x10038000u;
 	const uint32_t OP_RAND = 0x10041000u, OP_GET_UNIT = 0x10042000u, OP_GET = 0x10043000u;
@@ -39,7 +39,7 @@ namespace
 	const uint32_t OP_EQ = 0x10055000u, OP_NE = 0x10056000u, OP_LAND = 0x10057000u, OP_LOR = 0x10058000u;
 	const uint32_t OP_LXOR = 0x10059000u, OP_LNOT = 0x1005A000u;
 	const uint32_t OP_START = 0x10061000u, OP_CALL = 0x10062000u, OP_FRAME = 0x10063000u, OP_JUMP = 0x10064000u;
-	const uint32_t OP_RETURN = 0x10065000u, OP_JUMP_ZERO = 0x10066000u, OP_SIGNAL = 0x10067000u, OP_MASK = 0x10068000u;
+	const uint32_t OP_JUMP_ZERO = 0x10066000u, OP_SIGNAL = 0x10067000u, OP_MASK = 0x10068000u;
 	const uint32_t OP_EXPLODE = 0x10071000u, OP_SET = 0x10082000u, OP_ATTACH = 0x10083000u, OP_DROP = 0x10084000u;
 
 	// The animation block's fields, three axes each after the flag (0x4B0EC3..0x4B10B3).
@@ -47,7 +47,7 @@ namespace
 	const int F_SPIN_TARGET = 13, F_SPIN_ACCEL = 16;
 
 	// PrimitiveStruct::Flags
-	const unsigned VISIBLE = 1u, CACHED = 2u, SHADED = 4u;
+	const unsigned VISIBLE = PrimitiveShown, CACHED = PrimitiveCached, SHADED = PrimitiveShaded;
 
 	const unsigned char UNSET = 0xFFu;
 
@@ -1199,15 +1199,15 @@ namespace
 	// its three axes advanced, and the piece re-flagged while any still travels. A piece past the model
 	// has no pose to step (Posed()), where the engine steps one past the model's allocation: what was
 	// set moving on it arrives at once, so a wait on it wakes and the thread goes on.
-	void StepAnim(unsigned char* object, const Program& p, int32_t dt)
+	void StepAnim(unsigned char* object, uint32_t scriptPieces, int32_t dt)
 	{
 		if (dt == 0 || !Word(object + kAnimating)) return;
 		SetWord(object + kAnimating, 0);
 		int32_t* const anim = *reinterpret_cast<int32_t**>(object + kAnim);
 		Object3doStruct* const model = *reinterpret_cast<Object3doStruct**>(object + kModel);
 		const uint32_t posed = model ? (uint32_t)model->NumParts : 0;
-		const uint32_t pieces = posed < p.pieces ? posed : p.pieces;
-		for (uint32_t piece = pieces; piece < p.pieces; ++piece)
+		const uint32_t pieces = posed < scriptPieces ? posed : scriptPieces;
+		for (uint32_t piece = pieces; piece < scriptPieces; ++piece)
 		{
 			int32_t* a = anim + piece * kAnimWords;
 			if (!a[F_FLAG]) continue;
@@ -1269,6 +1269,8 @@ namespace
 			if (a[F_FLAG]) SetWord(object + kAnimating, 1);
 		}
 	}
+
+	__forceinline void StepAnim(unsigned char* object, const Program& p, int32_t dt) { StepAnim(object, p.pieces, dt); }
 
 	// Every record in turn (0x4B0D73..0x4B0D82). One a record starts in a slot after its own runs in the same
 	// pass, so where to stop is read again at each.
@@ -1662,6 +1664,157 @@ const char* Uncovered(const Vm& vm)
 	if (busy != Word(vm.object + kCount)) return records_not_covered;
 	return nullptr;
 }
+
+// ---- the pieces, for another script host -----------------------------------------------------------
+
+#if LUA_ENABLE
+namespace Pieces
+{
+namespace
+{
+	// The piece's words of the animation block, null for a piece the block was not made for.
+	__forceinline int32_t* Anim(unsigned char* object, uint32_t pieces, int piece)
+	{
+		int32_t* const anim = *reinterpret_cast<int32_t**>(object + kAnim);
+		return anim && (uint32_t)piece < pieces ? anim + piece * kAnimWords : nullptr;
+	}
+	__forceinline Object3doStruct* Model(unsigned char* object) { return *reinterpret_cast<Object3doStruct**>(object + kModel); }
+	__forceinline int32_t Rate(const unsigned char* object) { return (int32_t)Word(object + kRate); }
+}
+
+bool Has(unsigned char* object, uint32_t pieces, int piece)
+{
+	return (uint32_t)piece < pieces && Posed(Model(object), piece);
+}
+
+// OP_MOVE, and OP_MOVE_NOW with no speed
+void Move(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t target, int32_t speed, bool now)
+{
+	int32_t* a = Anim(object, pieces, piece);
+	if (!a || (unsigned)axis >= 3) return;
+	Object3doStruct* model = Model(object);
+	a[F_MOVE_TARGET + axis] = target;
+	if (now)
+	{
+		a[F_MOVE_SPEED + axis] = 0;
+		SetPos(model, piece, axis, target);
+		return;
+	}
+	speed = Div(speed, Rate(object));
+	if (target < Pos(model, piece, axis)) speed = Sub(0, speed);
+	a[F_MOVE_SPEED + axis] = speed;
+	a[F_FLAG] = 1;
+	SetWord(object + kAnimating, 1);
+}
+
+// OP_TURN, the short way round, and OP_TURN_NOW with no speed
+void Turn(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t target, int32_t speed, bool now)
+{
+	int32_t* a = Anim(object, pieces, piece);
+	if (!a || (unsigned)axis >= 3) return;
+	Object3doStruct* model = Model(object);
+	target &= 0xFFFF;
+	a[F_TURN_TARGET + axis] = target;
+	a[F_SPIN_ACCEL + axis] = 0;
+	if (now)
+	{
+		a[F_TURN_SPEED + axis] = 0;
+		SetAngle(model, piece, axis, target);
+		return;
+	}
+	speed = Div(speed, Rate(object));
+	const int32_t delta = target - CobVm::Angle(model, piece, axis);
+	if (delta == 0) speed = 0;
+	else if (((delta < 0 ? -delta : delta) > 0x8000) != (delta < 0)) speed = Sub(0, speed);
+	a[F_TURN_SPEED + axis] = speed;
+	a[F_FLAG] = 1;
+	SetWord(object + kAnimating, 1);
+}
+
+// OP_SPIN
+void Spin(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t speed, int32_t accel)
+{
+	int32_t* a = Anim(object, pieces, piece);
+	if (!a || (unsigned)axis >= 3) return;
+	a[F_TURN_TARGET + axis] = -1;
+	a[F_SPIN_TARGET + axis] = Div(speed, Rate(object));
+	a[F_SPIN_ACCEL + axis] = Div(accel, Rate(object));
+	if (a[F_SPIN_ACCEL + axis] == 0) a[F_TURN_SPEED + axis] = a[F_SPIN_TARGET + axis];
+	a[F_FLAG] = 1;
+	SetWord(object + kAnimating, 1);
+}
+
+// OP_STOP_SPIN
+void StopSpin(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t decel)
+{
+	int32_t* a = Anim(object, pieces, piece);
+	if (!a || (unsigned)axis >= 3) return;
+	a[F_SPIN_TARGET + axis] = 0;
+	const int32_t accel = Sub(0, Div(decel, Rate(object)));
+	a[F_SPIN_ACCEL + axis] = accel;
+	if (accel == 0) a[F_TURN_SPEED + axis] = 0;
+}
+
+// OP_SHOW and OP_HIDE (SHOWN), OP_CACHE and OP_DONT_CACHE, OP_SHADE and OP_DONT_SHADE
+void SetFlag(unsigned char* object, uint32_t pieces, int piece, unsigned flag, bool on)
+{
+	if ((uint32_t)piece >= pieces) return;
+	if (flag == SHOWN) SetVisible(Model(object), piece, on ? 1u : 0u);
+	else CobVm::SetFlag(Model(object), piece, flag, on);
+}
+
+int32_t Offset(unsigned char* object, uint32_t pieces, int piece, int axis)
+{
+	return (uint32_t)piece < pieces && (unsigned)axis < 3 ? Pos(Model(object), piece, axis) : 0;
+}
+
+int32_t Angle(unsigned char* object, uint32_t pieces, int piece, int axis)
+{
+	return (uint32_t)piece < pieces && (unsigned)axis < 3 ? CobVm::Angle(Model(object), piece, axis) : 0;
+}
+
+// What OP_WAIT_MOVE and OP_WAIT_TURN wait on: the axis's speed
+bool Moving(unsigned char* object, uint32_t pieces, int piece, int axis)
+{
+	const int32_t* a = Anim(object, pieces, piece);
+	return a && (unsigned)axis < 3 && a[F_MOVE_SPEED + axis] != 0;
+}
+
+bool Turning(unsigned char* object, uint32_t pieces, int piece, int axis)
+{
+	const int32_t* a = Anim(object, pieces, piece);
+	return a && (unsigned)axis < 3 && a[F_TURN_SPEED + axis] != 0;
+}
+
+void Step(unsigned char* object, uint32_t pieces, int32_t dt)
+{
+	if (*reinterpret_cast<int32_t**>(object + kAnim)) StepAnim(object, pieces, dt);
+}
+
+// Every piece as the model's build leaves it (0x45AED4..0x45AF31): at its place, unturned, shown when
+// it has three vertices or more, cached and shaded; and nothing moving.
+void Rest(unsigned char* object, uint32_t pieces)
+{
+	if (int32_t* anim = *reinterpret_cast<int32_t**>(object + kAnim))
+		memset(anim, 0, (size_t)pieces * kAnimWords * sizeof(int32_t));
+	SetWord(object + kAnimating, 0);
+	Object3doStruct* model = Model(object);
+	const uint32_t posed = model ? (uint32_t)model->NumParts : 0;
+	for (uint32_t piece = 0; piece < posed && piece < pieces; ++piece)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			SetPos(model, (int)piece, axis, 0);
+			SetAngle(model, (int)piece, axis, 0);
+		}
+		const Model3DONode* node = Prim(model, (int)piece)->PrimitiveInfo;
+		SetVisible(model, (int)piece, node && node->VertexCount >= 3 ? 1u : 0u);
+		CobVm::SetFlag(model, (int)piece, CACHED, true);
+		CobVm::SetFlag(model, (int)piece, SHADED, true);
+	}
+}
+}
+#endif
 }
 
 #endif

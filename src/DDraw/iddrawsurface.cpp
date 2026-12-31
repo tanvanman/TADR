@@ -62,6 +62,9 @@ using namespace std;
 #include "LimitCrack.h"
 #include "TAConfig.h"
 #include "Profiler.h"
+#if LUA_ENABLE
+#include "FloatingHud.h"
+#endif
 
 //---------------------------------------------------------------------------
 //#pragma package(smart_init)
@@ -96,6 +99,33 @@ static void CaptureModelFrame(LPDIRECTDRAWSURFACE surface)
     if(result!=DD_OK){HardwareFrameBridge::FinalSurfaceUnavailable(result);return;}
     HardwareFrameBridge::CaptureFinalFrame(desc.lpSurface,desc.dwWidth,desc.dwHeight,desc.lPitch);
     surface->Unlock(nullptr);
+}
+#endif
+
+#if LUA_ENABLE
+// The end of a frame with the Minimalistic Left Sidebar. The picture is composed on the display's own back buffer;
+// there is nothing to copy back, as the frame TA draws on is never flipped away.
+void IDDrawSurface::ShowFloatingHud(bool flip)
+{
+	{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
+	PROFILE_SCOPE("Unlock.lpFrontFlip");
+#if HARDWARE_RENDERER_ENABLE
+	HardwareFrameBridge::NativeFrameCommit commit;
+	CaptureModelFrame(FloatingHud::RealBack());
+	if (ModelRenderer::ConsumeScreenshotFrame())
+	{
+		SaveScreenShotNow(false);
+		ModelRenderer::GameFrame(DataShare->TAProgress == TAInGame);
+	}
+	ModelSurfaceTimer modelTimer(2);
+#endif
+	HRESULT shown = flip ? lpFront->Flip(NULL, DDFLIP_DONOTWAIT) : lpFront->Blt(NULL, FloatingHud::RealBack(), NULL, DDBLT_WAIT, NULL);
+	if (flip && shown != DD_OK)
+		shown = lpFront->Flip(NULL, DDFLIP_WAIT);
+#if HARDWARE_RENDERER_ENABLE
+	if (shown == DD_OK)
+		ModelRenderer::FramePresented();
+#endif
 }
 #endif
 
@@ -289,6 +319,9 @@ ULONG __stdcall IDDrawSurface::Release()
 		lpDDClipper->Release();
 		lpDDClipper = NULL;
 	}
+#if LUA_ENABLE
+	FloatingHud::ReleaseRealBack();
+#endif
 	ULONG result; 
 	if (lpFront)
 	{
@@ -407,6 +440,14 @@ HRESULT __stdcall IDDrawSurface::GetAttachedSurface(LPDDSCAPS arg1, LPDIRECTDRAW
 
 #ifdef SYNCHRONISE_THREADS
     std::lock_guard<std::recursive_mutex> lock(WinProcMutex);
+#endif
+#if LUA_ENABLE
+	if (FloatingHud::Active() && result == DD_OK)
+	{	// TA and the overlays draw on the enlarged frame; the real back buffer is composed from it
+		LPDIRECTDRAWSURFACE frame = FloatingHud::MakeFrame((LPDIRECTDRAW)LocalShare->TADirectDraw, *arg2);
+		if (frame)
+			*arg2 = frame;              // else MakeFrame has stopped the game
+	}
 #endif
     lpBack = *arg2;
 	LocalShare->TADirectDrawBackSurface = *arg2;
@@ -731,6 +772,16 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				return result;
 			}
 
+#if LUA_ENABLE
+			if (FloatingHud::Active())
+			{
+				ShowFloatingHud(false);
+				lpBackLockOn = false;
+				PROFILE_FRAME();
+				PROFILE_DUMP_IF_DUE();
+				return result;
+			}
+#endif
 			{
 				PROFILE_SCOPE("Unlock.lpFrontFlip");
 #if HARDWARE_RENDERER_ENABLE
@@ -855,6 +906,15 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 
 			{
 				PROFILE_SCOPE("Unlock.lpFront_Blt_lpBack");
+#if LUA_ENABLE
+				if (FloatingHud::Active())
+					ShowFloatingHud(false);
+				else
+#endif
+				{
+#if LUA_ENABLE
+				{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
+#endif
 #if HARDWARE_RENDERER_ENABLE
 				HardwareFrameBridge::NativeFrameCommit commit;
 				CaptureModelFrame(lpBack);
@@ -876,6 +936,7 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 					OutptTxt("lpBack to lpFront Blit failed");
 				}
 #endif
+				}
 			}
 		}
 		lpBackLockOn= false;
@@ -1011,6 +1072,18 @@ HRESULT __stdcall IDDrawSurface::Unlock(LPVOID arg1)
 				NowSupportUnicode->Blt ( overlaySurface);
 			}
 		}
+
+#if LUA_ENABLE
+		if (FloatingHud::Active())
+		{
+			ShowFloatingHud(true);
+			lpBackLockOn= false;
+			PROFILE_FRAME();
+			PROFILE_DUMP_IF_DUE();
+			return result;
+		}
+		{ PROFILE_SCOPE("Unlock.FloatingHud_Present"); FloatingHud::Present(lpBack); }
+#endif
 
 		{
 			PROFILE_SCOPE("Unlock.lpFrontFlip");
@@ -1274,17 +1347,31 @@ void IDDrawSurface::SaveScreenShotNow(bool waitUnlock)
 	}
 	PCX PCXScreen;
 
+	// With the floating HUD lpBack is TA's larger frame; the picture is what the player sees.
+	LPDIRECTDRAWSURFACE picture = lpBack;
+	int width = LocalShare->ScreenWidth, height = LocalShare->ScreenHeight;
+#if LUA_ENABLE
+	if (FloatingHud::Active())
+	{
+		if (waitUnlock)                 // else at the end of a frame, where it has just been composed
+			FloatingHud::Present(lpBack);
+		picture = FloatingHud::RealBack();
+		width = FloatingHud::DisplayWidth();
+		height = FloatingHud::DisplayHeight();
+	}
+#endif
+
 	DDSURFACEDESC ddsd;
 	DDRAW_INIT_STRUCT(ddsd);
-	if(lpBack->Lock(NULL, &ddsd, DDLOCK_WAIT | DDLOCK_SURFACEMEMORYPTR, NULL)==DD_OK)
+	if(picture->Lock(NULL, &ddsd, DDLOCK_WAIT | DDLOCK_SURFACEMEMORYPTR, NULL)==DD_OK)
 	{
-		char *Buff = new char[LocalShare->ScreenWidth*LocalShare->ScreenHeight];
-		for(int j=0; j<LocalShare->ScreenHeight; j++)
+		char *Buff = new char[width*height];
+		for(int j=0; j<height; j++)
 		{
-			memcpy(Buff+j*LocalShare->ScreenWidth, ((char*)ddsd.lpSurface)+j*ddsd.lPitch, LocalShare->ScreenWidth);
+			memcpy(Buff+j*width, ((char*)ddsd.lpSurface)+j*ddsd.lPitch, width);
 		}
 
-		PCXScreen.NewBuffer(LocalShare->ScreenWidth, LocalShare->ScreenHeight);
+		PCXScreen.NewBuffer(width, height);
 		PCXScreen.SetBuffer((UCHAR*)Buff);
 		PCXScreen.CopyPalette ( TAPalette);
 		if(PCXScreen.Save(ScreenShotName) == false)
@@ -1293,7 +1380,7 @@ void IDDrawSurface::SaveScreenShotNow(bool waitUnlock)
 		
 		//PCXScreen.SetBuffer ( NULL);
 		//delete Buff;
-		lpBack->Unlock(NULL);
+		picture->Unlock(NULL);
 	}
 	
 
@@ -1426,6 +1513,10 @@ LRESULT CALLBACK _WinProc(HWND WinProcWnd, UINT Msg, WPARAM wParam, LPARAM lPara
 		}
 #endif
 		UpdateTAProcess ( );
+#if LUA_ENABLE
+		if (FloatingHud::Message(WinProcWnd, Msg, wParam, &lParam))
+			return 0;
+#endif
 #if DRAWN_MOVE_FORMATIONS_ENABLE
         // An active formation drag gets input before any overlay can consume it.
         if (DrawnMove::OwnsInput() && DrawnMove::Message(WinProcWnd, Msg, wParam, lParam, false))

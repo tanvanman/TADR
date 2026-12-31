@@ -305,6 +305,15 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
       <Command>powershell -ExecutionPolicy Bypass -File "random_code_seg_keys.ps1"</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
+  <!-- Lua widgets (..\widgets) and unit scripts (..\units): LuaJIT is built once, by the first build that needs it. -->
+  <ItemDefinitionGroup>
+    <Link>
+      <AdditionalDependencies>..\3rdparty\luajit\out\lua51.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="BuildLuaJIT" BeforeTargets="PreBuildEvent" DependsOnTargets="SetBuildDefaultEnvironmentVariables">
+    <Exec Command="call ..\3rdparty\luajit\build.bat" />
+  </Target>
   <ItemGroup>
     <ClCompile Include="UnitPose.cpp" />
     <ClCompile Include="GpuModels.cpp" />
@@ -391,6 +400,53 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="UnitDefExtensions.cpp" />
     <ClCompile Include="PacketChatRouter.cpp" />
     <ClCompile Include="HudNotifications.cpp" />
+    <ClCompile Include="FloatingHud.cpp" />
+    <ClCompile Include="HudBuildMenu.cpp" />
+    <ClCompile Include="HudIni.cpp" />
+    <ClCompile Include="HudSettings.cpp" />
+    <ClCompile Include="HudWidgets.cpp" />
+    <ClCompile Include="LuaCommands.cpp" />
+    <ClCompile Include="LuaUnits.cpp" />
+    <ClCompile Include="LuaDrones.cpp" />
+    <ClCompile Include="LuaExtensions.cpp" />
+    <ClCompile Include="LuaFacts.cpp" />
+    <ClCompile Include="ScriptTrace.cpp" />
+    <ClCompile Include="..\units\host.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)units_%(Filename).obj</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\lua\core.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)lua_%(Filename).obj</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\lua\facts.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)lua_%(Filename).obj</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\widgets\draw.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)widgets_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\widgets\gaf.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)widgets_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\widgets\host.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)widgets_%(Filename).obj</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\luajit\src;..\3rdparty\luajit\out;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\widgets\menu.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)widgets_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\widgets\png.c">
+      <CallingConvention>Cdecl</CallingConvention>
+      <ObjectFileName>$(IntDir)widgets_%(Filename).obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="ChatBackdrop.cpp" />
     <ClCompile Include="ChatPosition.cpp" />
     <ClCompile Include="ChatLayout.cpp" />
@@ -845,6 +901,23 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="UnicodeSupport.h" />
     <ClInclude Include="UnitDrawer.h" />
     <ClInclude Include="UnitLimit.h" />
+    <ClInclude Include="FloatingHud.h" />
+    <ClInclude Include="HudBuildMenu.h" />
+    <ClInclude Include="HudIni.h" />
+    <ClInclude Include="HudSettings.h" />
+    <ClInclude Include="HudWidgets.h" />
+    <ClInclude Include="LuaCommands.h" />
+    <ClInclude Include="LuaUnits.h" />
+    <ClInclude Include="LuaDrones.h" />
+    <ClInclude Include="LuaExtensions.h" />
+    <ClInclude Include="LuaFacts.h" />
+    <ClInclude Include="ScriptTrace.h" />
+    <ClInclude Include="..\units\host.h" />
+    <ClInclude Include="..\lua\core.h" />
+    <ClInclude Include="..\lua\facts.h" />
+    <ClInclude Include="..\widgets\draw.h" />
+    <ClInclude Include="..\widgets\host.h" />
+    <ClInclude Include="..\widgets\menu.h" />
     <ClInclude Include="UnitTypeLimit.h" />
     <ClInclude Include="OffMapAircraft.h" />
     <ClInclude Include="AlliedProjectileCollision.h" />

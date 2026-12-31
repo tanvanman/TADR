@@ -883,6 +883,10 @@ level teardown, so a reader also has to be outside that window. That is the rend
 Read for TADR section C ([[Impure GitHub] data keys](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/tadr-port/data-keys.md)), whose unit-key reader hooks the
 FBI loader.
 
+- **A type's script is read before the FBI of the types after it.** The per-type loop below goes by name, so
+  what runs at a type's script load finds nothing yet of the types that sort later `[MEASURED 2026-12-26:
+  build time, health and speed read 0 there]`. The first call past the loop is `0x42D926` (`call 0x4D8710`,
+  cdecl, one argument); TADR's `LuaUnits.cpp` (`TypesRead`) runs the types' Lua files there.
 - **`0x42D2E0` runs on the LOADER thread.** Its one caller is `0x4918CA`, inside
   `LoadGameData_Main 0x4917D0`, which the loader body `0x497180` calls. Its per-type loop
   (`esi = 1` while `esi < UNITINFOCount`, `0x42D6B6` / `0x42D915`) does three things per type, in

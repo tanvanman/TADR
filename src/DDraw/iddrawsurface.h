@@ -160,6 +160,7 @@ private:
 	void DeInterlace();
 	void CreateFileName(char *Buff, size_t BuffSize, int Num);
 	void SaveScreenShotNow(bool waitUnlock);
+	void ShowFloatingHud(bool flip);
 
 	void AddtionInit (void);
 	void AddtionRelease (void);

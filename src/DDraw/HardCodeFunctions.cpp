@@ -1,3 +1,4 @@
+#include "config.h"
 #include "oddraw.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
@@ -6,6 +7,7 @@
 #include "TenPlayerReplay.h"
 #include "stdio.h"
 #include "CameraBounds.h"
+#include "FloatingHud.h"
 
 #ifdef min
 #undef min
@@ -289,14 +291,16 @@ bool MatchInTypeAry (WORD ID, DWORD SelectedUnitTypeIDAry_Dw[])
 int GetMaxScrollX()
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-	const int maximum = CameraBounds::Maximum(ta->MapSizeX, static_cast<int>(ta->GameScreenWidth));
+	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
+	const int maximum = CameraBounds::Maximum(ta->MapSizeX, static_cast<int>(ta->GameScreenWidth), margins.left, margins.right);
 	return SmallMapCameraEnabled() || maximum > 0 ? maximum : 0;
 }
 
 int GetMaxScrollY()
 {
 	const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-	const int maximum = CameraBounds::Maximum(ta->MapSizeY, static_cast<int>(ta->GameScreenHeight));
+	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
+	const int maximum = CameraBounds::Maximum(ta->MapSizeY, static_cast<int>(ta->GameScreenHeight), margins.top, margins.bottom);
 	return SmallMapCameraEnabled() || maximum > 0 ? maximum : 0;
 }
 
@@ -309,10 +313,11 @@ void ScrollToCenter(int x, int y)
 	x -= (((*TAProgramStruct_PtrPtr)->ScreenWidth)-128)/2;
 	y -= (((*TAProgramStruct_PtrPtr)->ScreenHeight)-64)/2;
 
-	if(x<0)
-		x = 0;
-	if(y<0)
-		y = 0;
+	const CameraBounds::Margins margins = FloatingHud::CameraMargins();
+	if(x<-margins.left)
+		x = -margins.left;
+	if(y<-margins.top)
+		y = -margins.top;
 	if(x>GetMaxScrollX())
 		x = GetMaxScrollX();
 	if(y>GetMaxScrollY())
@@ -786,6 +791,7 @@ TAdynmemStruct * * TAmainStruct_PtrPtr= (TAdynmemStruct * *)0x0511DE8;
 TAProgramStruct * * TAProgramStruct_PtrPtr= (TAProgramStruct * *)0x051FBD0;
 EngineVector<void*> * * TAFeatureFiles_PtrPtr= (EngineVector<void*> * *)0x0511FB4;
 char * * TAMapNames_PtrPtr= (char * *)0x05122D4;
+EngineVector<UnitCategoryEntry> * TAUnitCategories_Ptr= (EngineVector<UnitCategoryEntry> *)0x051E6B0;
 
 DWORD Sfx_mallocBufSizeAddr= 0x00471C87;
 

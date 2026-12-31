@@ -35,7 +35,8 @@ WINE_PREFIX = os.environ.get('MSVC_WINEPREFIX', str(pathlib.Path.home() / '.loca
 
 
 class Test:
-    """`files` are the test's own, under src/DDraw/test (a * matches), the one that is started first; `watch` the sources it is for, under src/DDraw."""
+    """`files` are the test's own, under src/DDraw/test (a * matches), the one that is started first; `watch` the sources it is for, under src/DDraw.
+    One that begins with src/ is under the repository's root."""
     def __init__(self, name, needs, seconds, what, files, watch, command):
         self.name, self.needs, self.seconds, self.what = name, needs, seconds, what
         self.files, self.watch, self.command = files.split(), watch.split(), command
@@ -43,6 +44,10 @@ class Test:
     @property
     def offline(self):
         return 'game' not in self.needs
+
+
+def from_root(path, folder):
+    return path if path.startswith('src/') else folder + path
 
 
 # ---------------------------------------------------------------- how a test is started
@@ -63,7 +68,7 @@ def hpi_file(test, a, work):
 
 
 def script(test, a, work):
-    return [sys.executable, str(HERE / test.files[0])]
+    return [sys.executable, str(ROOT / from_root(test.files[0], 'src/DDraw/test/'))]
 
 
 def windows(test, a, work):
@@ -144,6 +149,10 @@ def in_game(test, a, work):
     return [*script(test, a, work), '--cli', a.cli, *(['--game', a.game] if a.game else [])]
 
 
+def game_folder(test, a, work):
+    return [*script(test, a, work), *(['--game', a.game] if a.game else [])]
+
+
 def by_hand(test, a, work):
     raise CannotRun('started by hand: see docs/testing.md')
 
@@ -155,6 +164,7 @@ NET = 'net_fuzz.py net_fuzz.json NetFuzz.cpp NetFuzz.h'
 GUARDS = 'StockCode.h Net*.cpp Net*.h PlayerInfo*.* UnitMessage*.* UnitState*.* PeerMessageChecks.h'
 PREQUEUE = 'FactoryPrequeue.*'
 MEX = 'MexUpgrade*.* TABugFix.cpp tahook.cpp'
+LUA = 'src/lua/* src/units/host.*'
 
 TESTS = [
     Test('net-frame', 'g++', 5, 'Unpacking a network frame: what the engine unpacks, and never out of its buffers',
@@ -184,6 +194,18 @@ TESTS = [
          'vote_quorum_test.py', 'VoteReject.*', in_game),
     Test('vote-self', 'a game by hand', 0, 'A timeout vote never rejects the local player (Windows, a two-player game you started)',
          'vote_self_test.py', 'VoteReject.*', by_hand),
+    Test('lua-units', 'MSVC', 20, 'Lua unit scripts without the game: every function and every deliberate fault of a script',
+         'src/units/test/host_test.py src/units/test/host_test.c src/units/test/units/*', LUA + ' src/3rdparty/luajit/*', script),
+    Test('lua-units-game', '1 game', 330, 'Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved '
+         'games. With `-- --join INSTANCE` network games too',
+         'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaExtensions.* LuaFacts.* LuaCommands.* CobInterpreter.* ExtraWeapons.* UnitMessageGuard.cpp', game_folder),
+    Test('lua-widgets', 'MSVC', 20, 'HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code',
+         'src/widgets/test/host_test.py src/widgets/test/host_test.c src/widgets/test/README.md src/widgets/test/*/*',
+         'src/lua/* src/widgets/*.c src/widgets/*.h src/3rdparty/luajit/*', script),
+    Test('lua-widgets-game', '1 game', 240, 'The HUD over the hardware renderer, in the game: widgets lie over the units, and with the Minimalistic '
+         'Left Sidebar the units are where the map is, and there is one pointer. ProTA or, with `-- --mod tazero` or `escalation`, another',
+         'src/widgets/test/ingame/renderer_test.py src/widgets/test/ingame/*',
+         'src/widgets/draw.* FloatingHud.* HudWidgets.* HudSettings.* HardwareFrameBridge.* iddrawsurface.*', game_folder),
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),
     Test('tnt-file', 'g++', 5, 'What the map file check passes, the engine can load',
@@ -314,7 +336,7 @@ def for_files(files):
     """The tests for these files, each with the files that call for it."""
     found = {}
     for test in TESTS:
-        globs = ['src/DDraw/' + w for w in test.watch] + ['src/DDraw/test/' + f for f in test.files]
+        globs = [from_root(w, 'src/DDraw/') for w in test.watch] + [from_root(f, 'src/DDraw/test/') for f in test.files]
         if hit := [f for f in files if any(fnmatch.fnmatchcase(f, g) for g in globs)]:
             found[test.name] = hit
     return found
@@ -340,18 +362,20 @@ def with_table(text):
 
 def check():
     problems = []
-    listed = {f for t in TESTS for f in t.files} | OTHER
+    listed = {f for t in TESTS for f in t.files if not f.startswith('src/')} | OTHER
     there = {f.relative_to(HERE).as_posix() for f in HERE.rglob('*') if f.is_file() and f.parent.name != '__pycache__'}
     problems += [f'src/DDraw/test/{f} is not listed in tests.py' for f in sorted(there)
                  if not any(fnmatch.fnmatchcase(f, g) for g in listed)]
     problems += [f'tests.py lists {f}, which is not in src/DDraw/test' for f in sorted(listed) if not fnmatch.filter(there, f)]
     sources = [str(f.relative_to(HERE.parent)).replace(os.sep, '/') for f in HERE.parent.rglob('*') if f.is_file()]
-    problems += [f'{t.name}: no file of src/DDraw matches {w}' for t in TESTS for w in t.watch if not fnmatch.filter(sources, w)]
+    problems += [f'{t.name}: no file of src/DDraw matches {w}' for t in TESTS for w in t.watch if not w.startswith('src/') and not fnmatch.filter(sources, w)]
+    problems += [f'{t.name}: there is no {f}' for t in TESTS for f in t.files + t.watch if f.startswith('src/') and not any(ROOT.glob(f))]
     # a test elsewhere in the repository belongs on the map too, by the path of its folder
     text = DOC.read_text(encoding='utf-8')
     for folder in sorted({str(pathlib.PurePosixPath(f).parent) for f in git('ls-files', '--cached', '--others', '--exclude-standard')
                           if re.search(r'(^|/)tests?/', f) and not f.startswith('src/DDraw/test/')}):
-        if folder not in text:
+        if not any(str(p) in text for p in (pathlib.PurePosixPath(folder), *pathlib.PurePosixPath(folder).parents)
+                   if re.search(r'(^|/)tests?(/|$)', str(p))):
             problems.append(f'docs/testing.md does not mention {folder}')
     if with_table(text) != text:
         problems.append('the table in docs/testing.md is not what tests.py lists: run tests.py map')

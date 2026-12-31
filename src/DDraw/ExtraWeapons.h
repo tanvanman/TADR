@@ -79,6 +79,7 @@
 
 struct UnitStruct;
 struct UnitWeaponSlot;
+struct WeaponStruct;
 
 namespace ExtraWeapons
 {
@@ -91,12 +92,20 @@ namespace ExtraWeapons
 	// Safe when nothing was installed.
 	void Shutdown();
 
+	// Whether its patches are in place: it then stands at the engine's target setter 0x48A060.
+	bool Installed();
+
 	// How many weapon slots `unit` has: 3 for a stock type.
 	int Count(const UnitStruct* unit);
 
 	// Slot `index` of `unit`, or null past the unit's count. Slots 0 to 2 are the unit record's
 	// own.
 	UnitWeaponSlot* Slot(UnitStruct* unit, int index);
+
+	// The weapon the unit's type gives slot `index`, the engine's first weapon type for none: what
+	// the slot holds once the engine has filled it, known before (the engine starts a unit's
+	// Create script while it makes the unit).
+	const WeaponStruct* TypeWeaponOf(const UnitStruct* unit, int index);
 
 	// For TargetCandidates.cpp, which stands at the weapon scan's two calls. ScanCursor() before
 	// a scan, then AfterScan() with its answer once the engine's scan (0x4089A0) has returned:

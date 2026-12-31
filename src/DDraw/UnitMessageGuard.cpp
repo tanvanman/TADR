@@ -196,7 +196,8 @@ namespace
 
 	const DWORD g_dispatchResume    = 0x00454864u;    // cmp eax,2Ah
 	const DWORD g_dispatchDone      = 0x00455F50u;    // every case's exit: the next message
-	const DWORD g_create            = 0x004861D0u;
+	const DWORD kCreate             = 0x004861D0u;
+	DWORD g_create                  = kCreate;        // CreateThrough
 	const DWORD g_listDone          = 0x0048BAC8u;    // 0x48B920's exit
 	const DWORD g_statusDone        = 0x0048B435u;    // 0x48B3F0's exit
 	const DWORD g_shotResume        = 0x0049D277u;    // xor edx,edx
@@ -382,7 +383,7 @@ namespace
 
 	bool Place(CreateCall& create)
 	{
-		if (!StockCode::CallsTo(create.site, g_create) || !Holds(create.exit, create.exitStock, sizeof(kListDoneStock)))
+		if (!StockCode::CallsTo(create.site, kCreate) || !Holds(create.exit, create.exitStock, sizeof(kListDoneStock)))
 			return false;
 		if (StockCode::Redirect(create.hook, create.rel, create.site, reinterpret_cast<const void*>(create.stub)))
 			return true;
@@ -416,6 +417,8 @@ namespace UnitMessageGuard
 		}
 		IDDrawSurface::OutptFmtTxt("[UnitMessageGuard] installed: %u of 6 sites", placed);
 	}
+
+	void CreateThrough(void (*create)()) { g_create = create ? reinterpret_cast<DWORD>(create) : kCreate; }
 
 	void Shutdown()
 	{

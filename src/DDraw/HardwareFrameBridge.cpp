@@ -4024,6 +4024,35 @@ namespace HardwareFrameBridge
         g_tracking.display=pixels;g_tracking.displayWidth=width;g_tracking.displayHeight=height;g_tracking.displayPitch=pitch;
         if(g_lockLogs++<3)Log("LOCK frame=%u pixels=%p size=%ux%u pitch=%d compositionRetained=1",g_tracking.placement.frame,pixels,width,height,pitch);
     }
+    // Every layer by (tx,ty) and cut to mapped, both on the display the placement has the size of, and the grid anew.
+    void MoveLayers(int tx,int ty,const RECT& mapped)
+    {
+        const Placement& p=g_tracking.placement;
+        auto translate=[&](Layer& layer)
+        {
+            OffsetRect(&layer.rect,tx,ty);
+            if(layer.lineColor>=0){layer.lineX0+=tx;layer.lineX1+=tx;layer.lineY0+=ty;layer.lineY1+=ty;}
+            if(layer.gpuPolyColor>=0 || layer.gpuTexturedQuad)
+            {
+                const int verts=layer.gpuTexturedQuad?4:3;
+                for(int k=0;k<verts;++k){layer.gpuQuadXY[k*2]+=static_cast<float>(tx);layer.gpuQuadXY[k*2+1]+=static_cast<float>(ty);}
+            }
+            RECT visible={},bounds={0,0,static_cast<LONG>(p.width),static_cast<LONG>(p.height)};
+            if(!IntersectRect(&visible,&layer.rect,&mapped) || !IntersectRect(&visible,&visible,&bounds))visible={layer.rect.left,layer.rect.top,layer.rect.left,layer.rect.top};
+            OffsetRect(&visible,-layer.rect.left,-layer.rect.top);layer.mask.Clip(visible,layer.unit->width);
+        };
+        if(g_currentCandidate || !InterlockedCompareExchange(&g_allUnits,0,0))translate(g_candidate);
+        for(auto& layer:g_layers)translate(layer);
+        g_candidate.width=p.width;g_candidate.height=p.height;
+        g_gridColumns=(p.width+LayerCellSize()-1)/LayerCellSize();g_gridRows=(p.height+LayerCellSize()-1)/LayerCellSize();
+        g_layerGrid.resize(g_gridColumns*g_gridRows);for(auto& bucket:g_layerGrid)bucket.clear();
+        for(unsigned index=0;index<g_layers.size();++index)
+        {
+            const RECT& r=g_layers[index].rect;
+            for(LONG gy=(std::max)(0L,r.top/LayerCellSize());gy<=(std::min)(static_cast<LONG>(g_gridRows-1),(r.bottom-1)/LayerCellSize());++gy)
+                for(LONG gx=(std::max)(0L,r.left/LayerCellSize());gx<=(std::min)(static_cast<LONG>(g_gridColumns-1),(r.right-1)/LayerCellSize());++gx)g_layerGrid[gy*g_gridColumns+gx].push_back(index);
+        }
+    }
     // CopyScreenContext at the guarded final-present call copies source (x,y)
     // to destination. Both descriptors must correspond to this composition and
     // this successful display lock; a similar size/pitch is never sufficient.
@@ -4081,34 +4110,28 @@ namespace HardwareFrameBridge
                 else
                 {
                     RECT mapped=copied;OffsetRect(&mapped,tx,ty);
-                    auto translate=[&](Layer& layer)
-                    {
-                        OffsetRect(&layer.rect,tx,ty);
-                        if(layer.lineColor>=0){layer.lineX0+=tx;layer.lineX1+=tx;layer.lineY0+=ty;layer.lineY1+=ty;}
-                        if(layer.gpuPolyColor>=0 || layer.gpuTexturedQuad)
-                        {
-                            const int verts=layer.gpuTexturedQuad?4:3;
-                            for(int k=0;k<verts;++k){layer.gpuQuadXY[k*2]+=static_cast<float>(tx);layer.gpuQuadXY[k*2+1]+=static_cast<float>(ty);}
-                        }
-                        RECT visible={},bounds={0,0,static_cast<LONG>(p.width),static_cast<LONG>(p.height)};
-                        if(!IntersectRect(&visible,&layer.rect,&mapped) || !IntersectRect(&visible,&visible,&bounds))visible={layer.rect.left,layer.rect.top,layer.rect.left,layer.rect.top};
-                        OffsetRect(&visible,-layer.rect.left,-layer.rect.top);layer.mask.Clip(visible,layer.unit->width);
-                    };
-                    if(g_currentCandidate || !InterlockedCompareExchange(&g_allUnits,0,0))translate(g_candidate);
-                    for(auto& layer:g_layers)translate(layer);
-                    g_candidate.width=p.width;g_candidate.height=p.height;
-                    g_gridColumns=(p.width+LayerCellSize()-1)/LayerCellSize();g_gridRows=(p.height+LayerCellSize()-1)/LayerCellSize();
-                    g_layerGrid.resize(g_gridColumns*g_gridRows);for(auto& bucket:g_layerGrid)bucket.clear();
-                    for(unsigned index=0;index<g_layers.size();++index)
-                    {
-                        const RECT& r=g_layers[index].rect;
-                        for(LONG gy=(std::max)(0L,r.top/LayerCellSize());gy<=(std::min)(static_cast<LONG>(g_gridRows-1),(r.bottom-1)/LayerCellSize());++gy)
-                            for(LONG gx=(std::max)(0L,r.left/LayerCellSize());gx<=(std::min)(static_cast<LONG>(g_gridColumns-1),(r.right-1)/LayerCellSize());++gx)g_layerGrid[gy*g_gridColumns+gx].push_back(index);
-                    }
+                    MoveLayers(tx,ty,mapped);
                 }
             }
         }
         if(g_copyLogs++<3)Log("COPY matched frame=%u source=%p destination=%p offset=(%d,%d) selected=%u",p.frame,source,destination,x,y,p.valid);
+    }
+    // The tracked display's picture has been cut out of it at (left,top) and put on another surface, which is what
+    // the player sees: the layers go with it, and what is drawn from here on is drawn there.
+    void ObserveDisplayCrop(const void* display,const void* pixels,unsigned width,unsigned height,int pitch,int left,int top)
+    {
+        FlushStockNano();g_stockNano.pixels=nullptr;g_stockNano.count=0;
+        if(!TrackingActive())return;
+        if(!g_tracking.copied || !g_tracking.copyFinished || display!=g_tracking.display || !pixels || !width || !height || left<0 || top<0 || pitch<static_cast<int>(width) || pitch>16384 ||
+            left+width>g_tracking.displayWidth || top+height>g_tracking.displayHeight)
+        {RejectCandidate("display-crop");return;}
+        g_tracking.display=pixels;g_tracking.displayWidth=width;g_tracking.displayHeight=height;g_tracking.displayPitch=pitch;
+        g_tracking.copyX-=left;g_tracking.copyY-=top;
+        Placement& p=g_tracking.placement;p.width=width;p.height=height;
+        const RECT all={0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
+        OffsetRect(&p.rect,-left,-top);p.valid=IntersectRect(&p.rect,&p.rect,&all) && p.valid;
+        if(g_candidateReady)MoveLayers(-left,-top,all);
+        SyncFastRectGate();
     }
     void BeginSubject(const void* identity)
     {
@@ -5236,7 +5259,7 @@ namespace HardwareFrameBridge
         {
             const TAProgramStruct* program=*TAProgramStruct_PtrPtr;
             if(!program)return false;
-            return program->field_1CE==0 || program->field_1D2==0 || program->Cursor==nullptr;
+            return program->PointerByFlip==0 || program->PointerShown==0 || program->Cursor==nullptr;
         }
         __except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }

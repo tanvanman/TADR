@@ -524,7 +524,9 @@ A chat line starting `+` (`0x493E04`) goes to `CallInternalCommandHandler 0x417B
 level)` with **level 1, or 7 when SoftwareDebugMode bit `0x2` is set** (`main+0x37F2F`,
 `0x493E14..0x493E20`; `tacli switches <i> cheats=on`), **OR 2 when `IsCheating 0x5091CC` is
 non-zero** (`0x493E25..0x493E2F`). The dispatcher `0x4B7900` runs a matched entry's handler only
-when `runLevel & level` is non-zero (`0x4B79CD..0x4B79D9`), and otherwise a fallback handler at
+when `runLevel & level` is non-zero (`0x4B79CD..0x4B79D9`), handing it the line cut into its words,
+tamem.h's `CommandWords` (`push edi; call [esi]` at `0x4B79D4..0x4B79D9`, after `cmp [edi+0xD0],1`
+at `0x4B7910`: `argv + 52` is the words' `Count`, not a 53rd text) [DISASSEMBLED 2026-12-30], and otherwise a fallback handler at
 `0x51FC90` with its level at `0x51FC94` (set by `0x4B78E0`, registered at `0x4195DD` as
 `0x417890`, level 4). The tables are registered at `0x4195C4..0x4195D8` (`0x501D38`, `0x501F48`,
 `0x501FD0`, through `InitInternalCommand 0x4B7760`). Every entry of the `0x501FD0` table read

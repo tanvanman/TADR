@@ -14,6 +14,7 @@
 
 #include "CobInterpreter.h"
 #include "CobVm.h"
+#include "LuaUnits.h"
 #include "TargetCandidates.h"
 #include "TdfParse.h"
 #include "TerrainFireGate.h"
@@ -483,6 +484,12 @@ namespace
 
 	void __stdcall SetTarget(UnitStruct* unit, UnitStruct* target, int index)                  // 0x48A060
 	{
+#if LUA_ENABLE
+		// The unit's Lua script may hold the weapon on a target of its own, or choose one, or none.
+		target = LuaUnits::Target(unit, target, index);
+		if (!target)
+			return;
+#endif
 		if (index < 3)
 		{
 			EngineSetTarget(unit, target, index);
@@ -804,6 +811,10 @@ namespace
 			}
 			if (!ready)
 				continue;
+#if LUA_ENABLE
+			if (!LuaUnits::MayFire(unit, s, i))        // the unit's Lua script holds the shot
+				continue;
+#endif
 			const DWORD outOfReach = unit->BuildWorkFlags & 0x10u;
 			if (!fire(unit, s, TargetUnit(unit, i), point))
 			{
@@ -1759,10 +1770,19 @@ namespace ExtraWeapons
 			AfterScanOf(scanner, static_cast<UnitStruct*>(cursorBefore), commandFireToo, scanKind == 2);
 	}
 
+	bool Installed() { return g_installed; }
+
 	int Count(const UnitStruct* unit)
 	{
 		// A record with no type is an empty one.
 		return g_installed && unit && unit->UnitID != 0 && DefOf(unit) ? CountOf(unit) : 3;
+	}
+
+	const WeaponStruct* TypeWeaponOf(const UnitStruct* unit, int index)
+	{
+		if (!unit || index < 0 || index >= Count(unit))
+			return NullWeapon();
+		return TypeWeapon(DefOf(unit), index);
 	}
 
 	UnitWeaponSlot* Slot(UnitStruct* unit, int index)

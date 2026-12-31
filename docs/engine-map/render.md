@@ -570,6 +570,10 @@ the depth tie (`gpu-status.md` §2.98).
   the bake's height, `floor(vy) + 0x32` ([[Impure GitHub] build-state](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/build-state.md) §5), so a nanoframe's
   composite holds the highest surface at each pixel, and its recolour `0x458D30` sees that one
   surface alone. [DISASSEMBLED 2026-12-11]
+  So a surface more than 50 below the unit's own height has no place in the byte. A Lua unit's model with
+  flames reaching about 60 below showed bits of them through the hull above; the same model with
+  everything kept within 50 showed none in 28 pictures of it turning. [MEASURED 2026-12-27; that the
+  byte wraps is INFERRED from the two]
 
 So the texture is linear along each edge and along each screen row. That is the quad's bilinear
 map in two cases: when two opposite sides lie along rows, and for a parallelogram whichever way
@@ -1747,6 +1751,23 @@ else                                     continue
 The two id comparisons are made **without** first checking the id is non-zero, so a unit
 whose `UnitInGameIndex` is 0 matches a tracked/hovered id of 0. Reproduced as-is.
 
+**What a player sees of it** [MEASURED 2026-12-23, Total Mayhem, TADR's screenshots]. With
+`+showranges` on (`main+0x391BF` read back 1), a selected ARMCOM standing still shows no circle
+until Shift is held, then all of them with their labels: the pass is the Shift-gated driver's and
+nothing else draws them. A selected aircraft that hovers or moves shows its route dots and no
+circle, Shift or not: no order it has carries the walker's bit `0x10` (`VTOL_Move` is `0x02` and
+`VTOL_Standby` 0 in the table under *What each order type draws*), so `0x4390A0` is not reached
+for it. And a unit that cannot be selected is never walked.
+
+**TADR's call at `0x48CD51`** (`LuaUnits.cpp`, `OrderPass`; the call is checked to be the stock
+`E8` to `0x439B30` and left alone otherwise). After the walker it draws, for a walked unit with
+mask bit `0x10` that runs a Lua script with hardpoints, the weapon ranges of the unit's finished
+extensions when `ShowRanges` is set: `DrawRangeCircle 0x438EA0` around the extension's own
+`+0x6A`, radius the slot weapon's `+0xDC` read as a word, in the two colours the engine's weapon
+circles take turns with (`main+0xDCF` on an odd `GameTime`, else `main+0xDD7`, `0x439423..0x43943E`),
+labelled with the extension's name. A radius under 2 is not drawn (*A range circle of radius 1*).
+Drawing only. Seen in game: the arc of a 1250 range and its label at the circle's lowest point.
+
 ### `0x439B30` — the walker, its dispatch table, and where `pos` is restored
 
 `ret 0x14`, args `(unit, mask, ctx, view, flag)`. `sub esp,0xC` then four pushes: the three
@@ -2229,6 +2250,12 @@ whatever colour `SetTextColors` last set, **not** the circle's.
 0x469CF9      DrawTextCustomFont(ctx, {'0' + (u8)unit[0xAC], 0}, sx, sy + 0x0E, -1)
 ```
 
+**TADR's call at `0x469CB9`** (`LuaUnits.cpp`, `HealthBarOf`; the call is checked to be the stock
+`E8` to `0x46A430` and left alone otherwise). It makes the stock call unless the unit runs a Lua
+script that said `self:SetHealthBar(false)`. The pushes before it, which `ReloadBars` hooks at
+`0x469CB1` for six bytes (`lea eax,[esp+0x34]; push edx; push ebp`), and the group digit after it
+are untouched, so a hidden bar hides neither a reload bar nor the digit. Drawing only.
+
 **`p` is `main+0x2A43`, and it is NOT the byte the order driver uses**
 [BINARY-VERIFIED 2026-09-05]. `DrawGameScreen` loads it into a local at
 `0x46967D` (`mov al,[edx+0x2a43]`) and stores it at `0x469689`; both the bar
@@ -2597,6 +2624,13 @@ chain and merges each member's composite *into the parent's scratch*, per pixel:
 | `0x4596D8` | `call 0x4B90A0` |
 | `0x4596DD` | `mov esi,[esi+0x8E]` — next in chain; `jne 0x459657` loops |
 | `0x4596EB..0x459771` | after the walk, on the merged scratch and by the **parent's** def: the waterline when the sea byte `main+0x1427F` is above the parent's altitude, its threshold `(sea − alt) + base` with the parent's base (`0x45971C..0x459722`: `0x32`, `0x7D` for a digger), erased by `0x4BA1B0` for an enemy without the sonar bit (`+0x110` bit 9, the owner `+0xFF` against `main+0x2A43`) and tinted by `0x4B96E0` otherwise; then the digger clip `0x4BA1B0(scratch, 0x7D)` (`0x45976E`) for a digger parent. So the cargo is clipped with its parent and casts no shadow of its own (the parent's was blitted at `0x4595E9`, before the walk) [DISASSEMBLED 2026-12-10] |
+
+**TADR puts the cargo in the shadow for a unit with a Lua script** `[DISASSEMBLED + MEASURED 2026-12-23]`:
+the call `0x45958C` of `0x45A470` goes to `LuaUnits.cpp` (`Shadow`), which does the body's own steps
+ahead of time on the same scratch: `0x4589C0(composite, model)` grows it to hold the cargo, `0x4586A0`
+and `0x4B90A0` paint each finished member in, `0x4B96A0(scratch)` makes it black. Seen in Total
+Mayhem: the barrels of a turret that reach past its carrier's bow are in the carrier's shadow, and
+were not before. The body's walk then starts over from the composite, so it is unchanged.
 
 **`0x4B90A0(srcFrame, dstFrame, sx, sy, dbias)`, `ret 0x14`** — a depth-tested 8bpp paint of one
 `GAFFrame` into another ([[Impure GitHub] composite-buffer](https://github.com/Code-Herder/ta-impure-patch/blob/bee842fd55a2ce817d31edcd1935a064b4bd99e2/research/notes/composite-buffer.md) has the header layout). The

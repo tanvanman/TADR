@@ -30,6 +30,12 @@ The COB object, the loaded script, the runner and its opcodes, piece animation, 
   - [COB guarded-runtime integration [DISASSEMBLED + MEASURED 2026-09-28]](#cob-guarded-runtime-integration-disassembled--measured-2026-09-28)
   - [COB child allocation caller keys](#cob-child-allocation-caller-keys)
   - [COB explosion additions and their child smoke](#cob-explosion-additions-and-their-child-smoke)
+  - [Two units with one script are asked the same things — `0x49D580`, `0x481490`, and what breaks it](#two-units-with-one-script-are-asked-the-same-things--0x49d580-0x481490-and-what-breaks-it)
+  - [What a Lua port of the stock scripts showed — `0x4B0B86`, `0x4B191D`, `0x4B0DEF`, `0x4069A3`, `0x47DA51`](#what-a-lua-port-of-the-stock-scripts-showed--0x4b0b86-0x4b191d-0x4b0def-0x4069a3-0x47da51)
+  - [A unit type with no `.cob`, and what a saved game holds of a script — `0x4B2470`, `0x4B4A80`, `0x4B2072`](#a-unit-type-with-no-cob-and-what-a-saved-game-holds-of-a-script--0x4b2470-0x4b4a80-0x4b2072)
+  - [Lua unit scripts between machines — `0x42A816`, the `0x10` start, chat message `0x05`](#lua-unit-scripts-between-machines--0x42a816-the-0x10-start-chat-message-0x05)
+  - [Building on a unit's pieces: the factory order's parts, called apart — `0x41BA60`, `0x41B9A1`, `0x41AC3C`, `0x499278`, `0x47DFC0`](#building-on-a-units-pieces-the-factory-orders-parts-called-apart--0x41ba60-0x41b9a1-0x41ac3c-0x499278-0x47dfc0)
+  - [A finished unit kept on a piece: why it holds its fire, and what makes it fight — `0x402FC0`, `0x4898B0`, `0x489800`, `0x48ADDA`](#a-finished-unit-kept-on-a-piece-why-it-holds-its-fire-and-what-makes-it-fight--0x402fc0-0x4898b0-0x489800-0x48adda)
 
 </details>
 <!-- /contents -->
@@ -294,7 +300,7 @@ no COB entry:
 | `0x4B0BC0` | 14 (`0x4027FB`, `0x4113B1`, `0x41189C`, `0x411A35`, `0x411AA6`, `0x411BF5`, `0x411CF1`, `0x43E227`, `0x43E291`, `0x43E32C`, `0x43E370`, `0x43E3E4`, `0x43E427`, `0x4865C3`) | queries |
 | `0x4B0D60` | 1 (`0x48ADEB`) | DoScriptsNow |
 | `0x4B1EC0` | `0x48773D` | the saved game's save |
-| `0x4B2040` | `0x487600` | the saved game's load; it comes after the restore's create (`0x48718E`) has started `Create`, so the saved statics and threads replace what that set [DISASSEMBLED 2026-12-21] |
+| `0x4B2040` | `0x487600` | the saved game's load; it comes after the restore's create (`0x48718E`) has started `Create`, so the saved statics and threads replace what that set [DISASSEMBLED 2026-12-21]. The pieces too: a turn a Lua `Create` made before its first sleep was gone after a load, the piece back where the save had it [MEASURED 2026-12-22, `abtest.py`'s `saved` step] |
 | `0x4B2450` | `0x42D294`, `0x42D8EF` | the script file's load, in the unit-def loader |
 | `0x4B2540` | `0x42D275`, `0x42DC3C` | the script file's release, in the unit-def loader |
 
@@ -439,6 +445,46 @@ selected with a left click and a right click on an ARMASP at Interface Type 1 la
 through VTOL_Landing, which queries the pad once at `0x411A35` (state 1) and once at `0x411BF5`
 (state 3), the Atlas ending at the pad's position; a first answer with a free piece and a piece
 still free in state 5 leave `0x411AA6` and `0x411CF1` unreached there.
+
+**Which aircraft go to a pad by themselves** [DISASSEMBLED 2026-12-22; MEASURED the same day, TADR's
+`checks/callin.lua` and a Total Mayhem game]. The pad search `0x40B530(seat, point, reach, out)`
+walks the seat's vector of own pads (`0x5119C0[seat]+0x25`) and takes those whose def has
+`+0x241` bits `0x40` and `0x200` (`builder`, `isairbase`; `0x40B572..0x40B583`), whose unit has
+`+0x10E` bit 0 (`0x40B589`) and which lie within the reach. It has seven callers, all orders of
+an aircraft, each behind the same test of health under 3/4 of the def's (`movsx [unit+0x108]`
+against `([def+0x1FA] >> 2) * 3`, at `0x410518..0x410533` and alike) and each with the reach
+`0xF00`: `VTOL_SeekAttack 0x4103E0` (`0x41055F`), `VTOL_SeekGuard 0x410850` (`0x4109B9`),
+`VTOL_Patrol 0x410E70` (`0x410F95`), `AirStrike 0x411F50` (`0x412613`), `AirToGround 0x412710`
+(`0x412B91`), `AirToGroundHover 0x413470` (`0x413ADC`) and `VTOL_RepairPatrol 0x4152F0`
+(`0x4153E3`). Escalation's exe adds a test of the def's `cantbetransported` after each health test (`0x41052B` and
+the like; [keys](keys.md)): an aircraft with it seeks no pad. In Escalation's exe three of the calls are 13 bytes on, at `0x412620`, `0x412B9E` and
+`0x413AE9` (those of `AirStrike`, `AirToGround` and `AirToGroundHover`); the other mods' exes have them
+all where the stock one does [DISASSEMBLED 2026-12-29]. The patrol picks one of the pads found at random (`0x410FDF`), makes a
+`VTOL_LANDING` order on it (`0x43A0C0`, `0x410FE7..0x41100F`) and puts it first in the unit's
+orders (`0x43ACB0`, `0x41101A`): the patrol goes on when the landing ends. `VTOL_Standby
+0x40F7D0` and a plain move do not call the search, so an aircraft with nothing to do is never
+sent, however damaged. Its only test is at `0x40F823`, `cmp [unit+0x8A], 0`
+(`FirstTransportedUnit_p`): an aircraft in the air that carries a unit drifts at its cruise
+height to a point 8 to 40 pixels off every 30 to 45 ticks (`0x40F82F..0x40F8F6`), and one that
+carries none is given `VTOL_LANDIFCAN` (`0x40F8F9`); no unit-file key feeds that test.
+Measured: an ARMFIG at 25 % on a patrol landed on a flying air base's pad, was repaired and took
+off again by itself; one sent by the default command stayed on the pad; with the left-click
+interface (Interface Type 0) the pointer over an own air base selects it, and no click lands an
+aircraft there. TADR's `LuaUnits.cpp` gives an idle one the same order, over a move back to where
+it was, for a pad whose Lua script has `CallIn`.
+All seven callers pass the aircraft's own place, `unit+0x6A`, as the point, and an empty list:
+TADR's `LuaDrones.cpp` sends the calls through a function that leaves the list empty for a drone.
+`[MEASURED 2026-12-27]`: an ARMBRAWL at under half its health, on a patrol 200 pixels round an ARMASP
+of its player, landed on it; with the calls redirected it stayed on its patrol.
+
+**Total Mayhem's build menu pages and pictures** [MEASURED 2026-12-22, 2026-12-23]. In a running
+Total Mayhem game the folder names differ from the stock ones: `guiM` for `guis` (the string at
+`0x502820`) and `unitpicM` for `unitpics` (at `0x505FE4`, read in memory through TADR's log). A
+unit's pages are read from `guiM\<unit><page>.gui`, their pictures still from
+`anims\<unit><page>.gaf`, and a unit's own picture from `unitpicM\<unit>.PCX`: a loose
+`unitpics\<unit>.PCX` is not found. The `TotalA.exe` file of that game still has `guis` and
+`unitpics` at those two places, so the names are changed after the exe is loaded; by what was not
+looked for.
 
 **Teleport, order type 11** [DISASSEMBLED]. The mapper's table `0x4401EC` sends type 11 to
 `0x43F813`, which names `TELEPORT` (`push 0x505324`, `0x43F817`) through `0x438760` with no test of
@@ -1075,7 +1121,7 @@ runs either way (and returns at once on `dt == 0`).
 | `TargetCleared` | `0x489898`, `0x489948`, `0x48A149`, `0x48A2E0` | `0x4B0A70` | 0 | 1 |
 | `EndTransport` | `0x40F433`, `0x411DA1` | `0x4B0940` | **1** | – |
 | `EndTransport` | `0x41148D`, `0x411794`, `0x411E2B` | `0x4B0940` | 0 | – |
-| `TransportPickup`, `TransportDrop`, `BeginTransport` | `0x406834`, `0x4069BF`, `0x4113EF` | `0x4B0A70` | **1** | 1 |
+| `TransportPickup`, `TransportDrop`, `BeginTransport` | `0x406834`, `0x4069BF`, `0x4113EF` | `0x4B0A70` | **1** | 11; `TransportDrop`'s uncounted second word is where to set the unit down (*What a Lua port of the stock scripts showed*) |
 | `Query*`/`AimFrom*` (tables), `QueryNanoPiece`, `SweetSpot`, `QueryBuildInfo`, `QueryTransport`, `QueryLandingPad`, `Killed` (`Send_UnitDeath`) | `0x43E227`, `0x43E291`, `0x43E32C`, `0x43E370`, `0x43E3E4`, `0x43E427`, `0x4027FB`, `0x4113B1`, `0x41189C`+4, `0x4865C3` | `0x4B0BC0` | query | 4 in, 4 out |
 
 `0x509678` = `{FirePrimary, FireSecondary, FireTertiary, NULL, AimPrimary, AimSecondary,
@@ -1772,6 +1818,12 @@ allocation size, avoiding a second-open size mismatch. Checksum call/return
 destructor frees the blob through `0x4D85A0` at `0x4B26D5`; metadata is unlinked
 before this call. Reload's unit-before-script destruction is documented above.
 
+**Its path must be under 0x100 bytes.** [DIS, 2026-12-29] Once the file is open it copies the whole path
+into 0x100 bytes of its stack (`0x4BBEE1..0x4BBF02`: `strlen`, `rep movs` to `[esp+0x10]` after
+`sub esp,0x100` and four pushes), with the return address right behind them. The names from TA's own
+tables pass `0x4290F0`, which `PathGuard.cpp` keeps under that; a widget's path from its script is
+refused by `HudWidgets.cpp`'s `GamePath`.
+
 **Termination, not malformed fallthrough.** Stock `0x4B1B60` clears the current
 record, decrements the count and stops this invocation, without a completion
 callback. Five shipped death scripts branch to exactly code length, where the
@@ -1953,3 +2005,375 @@ count band rejects three. The owner-approved comparator allowance bounds only
 this child key by its already-accepted parent difference, with matching direction
 and at most one child per parent on each side; both count pairs are reported.
 This policy does not identify the individual missing parent calls.
+
+### Two units with one script are asked the same things — `0x49D580`, `0x481490`, and what breaks it
+
+`[MEASURED 2026-12-22, TADR's src/units/test/ingame/abtest.py, OTA, skirmish at speed +10]` The
+test places two unit types that differ only in their script file and records, per game tick, every
+script the engine starts on each with its arguments, every answer a script gives through the weapon
+slot's `0x481490`, and every pose change. **Placed alike, the two are asked the same things at the
+same ticks**: 843 trace lines over 600 ticks for a turret tank that attacks, the same in three runs.
+None of what follows was disassembled for this entry; where the map already explains a cause, the
+link says so.
+
+"Placed alike" turned out to mean all of these:
+
+- **Flat, dry, bare ground on the same 32-pixel grid.** On uneven ground the two get different
+  pitches in `AimPrimary`. Two walking units on a 16-pixel grid, near other units, differed; which
+  of the two caused it was not separated.
+- **Targets that stand still and face the same way.** A building placed without a facing gets its
+  own; a target whose model opens (the solar collector) is aimed at a little differently.
+- **No damaged shooter.** The turret fire handler `0x49D580` spreads a damaged unit's shots with a
+  draw from the shared generator ([keys: `accuracy`](keys.md)), and every draw after it differs.
+- **Stores that cover both shots.** A weapon with `energypershot` does not fire in the tick the
+  other unit's shot took the energy (the Doomsday Machine's main gun, 800 a shot).
+- **Fire held, and no computer player planning.** At will, a unit with nothing left to shoot picks
+  another target, and the two pick differently.
+
+Four more things the same runs showed:
+
+- **An aim script that answers 0 is not started again while the target stands still**, for at
+  least 600 ticks, for a unit ordered to attack with fire held. An answer of 1 after a wait fires
+  the weapon at the tick after the answer.
+- **A Doomsday Machine holding fire, ordered to attack, fires none of its three weapons**; at will
+  it fires all three.
+- **A script's unit of length is 2.5 map pixels**: a `MOVE` of `[6]` (6 × 163840) raises what the
+  piece transform `0x43E060` gives for the piece by 15.
+- **The game type is known when the level's scripts are read.** `GameingState +0` read 2
+  (skirmish) at each of the 388 script loads of a skirmish's level load (`0x42D8EF`, on the loader
+  thread), before any unit exists. TADR's Lua unit scripts read a type's Lua file there only where
+  that value is 1 or 2, and that gate behaved as the value's setter `0x434AB0(type)` suggests
+  (`push 2` at `0x4273ED` and `0x430B8B`, `push 1` at `0x42753B` and `0x427563`, `push 3` at
+  `0x427125`, the saved game's own `Gametype` at `0x49268F`): a network game hosted through
+  DirectPlay read no file, the same folder's skirmish read it, and a skirmish saved and then
+  loaded from the main menu of a freshly started game read it too. A campaign's value at that
+  point is `[INFERRED]` from the same order of events.
+
+### What a Lua port of the stock scripts showed — `0x4B0B86`, `0x4B191D`, `0x4B0DEF`, `0x4069A3`, `0x47DA51`
+
+`[MEASURED 2026-12-22, TADR's src/units/test/ingame/abtest.py with its decompile.py, OTA, skirmish
+at speed +10]` Each stock unit's own `.cob` was read back into statements and written as a Lua
+script; a unit on the `.cob` and a twin on the Lua file were placed alike and their traces
+compared. Forty stock units of every class match line for line once the Lua host does what
+follows, each of which was first a difference in a trace and then read in the exe.
+
+- **A start with `runNow` gives every ready record a turn in the tick it is made, not only the
+  new one** (`0x4B0B86`, `0x4B09C8`, `0x4B0A3D`: the eight records at `dt` 0). So, in the same
+  tick as an engine start: a caller whose called script has ended goes on; a sleep that has run
+  out goes on; a wait on a piece that has arrived goes on. The hover transport's
+  `TransportPickup` reached its `set BUSY` in the turn `setSFXoccupy`'s start made, one tick
+  before a port that waited for the next tick.
+- **`call-script` costs one turn, and which one depends on the slots** (`0x4B191D`, the return's
+  wake `0x4B19D0`). The called script takes the lowest free record. With its slot after the
+  caller's it runs in the turn of the call, and the caller, already passed in the turn it ends in,
+  goes on in the unit's next turn. With its slot before the caller's it first runs in the next
+  turn, and the caller goes on in the very turn it ends in. A signal that ends the called script
+  wakes the caller the same way.
+- **A sleep of less than one tick is a wait for the unit's next turn, whichever that is**
+  (`0x4B1363`: `ms × 30 / 1000` truncated, so under 34 ms it is 0; `0x4B0DEF` wakes a record
+  whose count is `<= 0` in any turn, a `dt` 0 one included). The construction kbot's walk has four
+  `sleep 30`: with a start of the engine's in the same tick, its next step came a tick earlier
+  than in a port whose shortest sleep was one tick.
+- **`TransportDrop`'s second word is the place the unit is to be set down, though the engine says
+  one word** `[DISASSEMBLED 2026-12-22]`: `0x40698C..0x4069A3` builds
+  `(order.x & 0xFFFF0000) + (order.z >> 16)` from the unload order's 16.16 position (`[esi+0x22]`,
+  `[esi+0x2A]`), the packing `UNIT_XZ` uses, and pushes it as `a1` with `argc` 1 (`0x4069B4`).
+  `0x4B0B00` writes all four words whatever `argc` says (above), so a script that declares
+  `TransportDrop(unitid, position)` reads it: the stock hover transport and transport ship do, to
+  swing the boom there. `TransportPickup` passes 0 in that word (`0x40681C..0x406822`).
+- **`set YARD_OPEN` on a unit whose type has no yard map is a crash** `[MEASURED 2026-12-22: an
+  access violation reading address 0 at `0x47DA51`, from a Lua `self:Set(18, …)` on a tank;
+  DISASSEMBLED the same day]`. SET's case 3 calls `0x47DAC0(unit, value)` on every call, which
+  calls the refusal `0x47D970` first (`0x47DACC`); that loads `[def+0x14E]`, the type's yard map,
+  and reads a byte a footprint cell from it with no test of the pointer
+  (`0x47DA41..0x47DA51`). A `.cob` can do the same, in TADR too. A Lua script
+  cannot: its SET is not passed on for such a type (`LuaUnits.cpp`, `Set`).
+- **Two units never share a heading, so a script that reads its own does not repeat**: the stock
+  hover transport turns its boom by `get XZ_ATAN`, which subtracts `unit+0x66` (the table above),
+  and two of them on the same `.cob`, placed alike and given the same order in one pause, ended
+  the boom's turn at 13251 and 13310. Everything such a script does besides the pieces' angles
+  was the same, some ticks apart.
+- **A `.cob` Cavedog's compiler wrote is structured code throughout**: all 278 scripts of OTA with
+  The Core Contingency read back as `if`, `if`/`else` and `while` with no jump left over, a
+  local declared in mid-function being one more `0x10022000` there. 543 of the 574 of Escalation
+  10.2.0 do; the rest hold what another compiler wrote (a jump out of its block, a local declared
+  inside a loop, a value left on the stack).
+- **The by-name helpers hand a missing name on as script -1** `[DISASSEMBLED 2026-12-21]`:
+  `0x4B0A70` and `0x4B0BC0` look the name up with a case-sensitive compare and call the by-index
+  entry with what they find, -1 for a name the file has not (`0x4B0AC3`, `0x4B0C13`), which that
+  entry refuses. A hook that wants a name a `.cob` lacks (a Lua function with no COB script
+  behind it) has to wrap the helper, where the name still exists.
+- **An aircraft's and a transport's starts come at ticks of the engine's own choosing**: two
+  fighters ordered alike were told `StopMoving` three ticks apart, and an air transport's
+  `EndTransport` came one round of its script's smoke loop apart. What each script does from one
+  start to the next was the same.
+
+### A unit type with no `.cob`, and what a saved game holds of a script — `0x4B2470`, `0x4B4A80`, `0x4B2072`
+
+`[DISASSEMBLED 2026-12-22]`, for TADR's Lua unit scripts, which make a script for a type that has
+a Lua file and no `.cob`, and keep a Lua unit's table in the saved game.
+
+- **The script load `0x4B2450` asks for the file's length in a call of its own**, `0x4BBC40(path)`
+  (`stdcall`, `ret 4`) at `0x4B2470`, after the read `0x4BBE50` at `0x4B245C` has returned the
+  bytes. The read's buffer is the engine's `0x4D83B0(name, bytes)` (the call at `0x4BBF37`), which
+  `0x4D85A0` frees: bytes handed to the loader in the read's place have to come from the same
+  allocator, and the length call has to be answered for them too.
+- **A model file names its pieces without the script**: a `.3do`'s object records hold the name's
+  offset at `+0x1C`, the next sibling's at `+0x2C` and the first child's at `+0x30`, from the
+  file's start, the root at offset 0. Walked depth first they are the piece names a made script
+  needs `[MEASURED: the made script's pieces move the model's parts by name, checks/alone.lua]`.
+- **The saved game's accounts and sections are described above** (*A saved game in memory*). Besides:
+  `0x4B4A80` compares the names by `0x4F8A70`, `0x4B4CF0(buf, n)` grows the open section's data with
+  `0x4D8580`, `0x4B4BF0` is its size, and `0x4B4C10(pos)` and `0x4B4C50` seek.
+- **Nothing can ride at the end of a unit's `Script%i`**: the load takes it only at the one size its
+  `.cob` gives, `0x528 + statics × 4 + pieces × 108` (`0x4B2072..0x4B207F`). `i` counts the units
+  saved so far, written by `0x4B1EC0` for each unit alive. TADR's Lua table is a section of its own,
+  `LuaSelf%04x` by the unit's number. The restore `0x487080(id, file)` makes each unit at its saved
+  number, and finds the sections of its orders by it: `u%04xm%04x` (`0x487553`).
+- **A pad's script cannot set its landed aircraft down** `[MEASURED]`: DROP on it is refused by the
+  standing test `0x47DB70` (no free ground under a unit that sits on the pad), and the aircraft
+  stays until it is ordered away. A landing by a click needs the `Interface Type` at 1
+  (`main+0x37EFA`), where the right button gives the order under the pointer.
+
+### Lua unit scripts between machines — `0x42A816`, the `0x10` start, chat message `0x05`
+
+`[DISASSEMBLED + MEASURED 2026-12-22]`, for TADR's Lua unit scripts in a network game. The
+measurements are from two machines on the same build, 43 unit types in an archive on each
+(`src/units/test/ingame/network.py`).
+
+- **The unit check has one store to hook.** `0x42A610` ends by reading the type's value and its
+  weapons' value, `mov ecx,[ebx+0x146]` (`0x42A808`), `mov esi,[ebx+0x142]` (`0x42A80E`),
+  `xor esi,ecx` (`0x42A814`), and stores the result with `mov [ebx+0x142],esi` at **`0x42A816`**
+  (`89 B3 42 01 00 00`), `ebx` the type, inside the stretch where the def array is open
+  (`0x42A63A..0x42A829`). TADR's hook is on that store and xors a value of the type's Lua files
+  into `esi`. The function returns at once for a type whose `+0x142` is not 0 (its first test), so
+  the hook runs once a type, and a type's final value must never be 0: the engine would make it
+  again at the next ask and xor the weapons' value in a second time. `[MEASURED]`: every one of
+  the archive's types had the same value on both machines; a type whose `.lua` was one byte longer
+  on one machine was in neither machine's game, with no message; a file that the Lua scripts
+  include, one byte longer on one machine, took all 23 types with a Lua script out of both games
+  and left the 18 with a `.cob` alone.
+- **What reads `+0x142` besides the room's sync**: TADR's own digest of the unit data
+  (`ChallengeResponse.cpp`, `ComputeUnitDataHash`, an MD5 over `+0x13E + +0x142` of every type),
+  which the recorder's game report carries. So with Lua unit scripts on, that digest also tells two
+  sets of Lua files apart, and a build with the switch off gives another digest for the same
+  archives when one of them holds a unit's `.lua`.
+- **A copy's scripts are started as the owner's messages come.** On the machine that does not own
+  a unit, the `0x10` receiver (`0x4554EE..0x455556`) starts what the owner's AutoAim, order
+  controller and transport sent, at the tick the message is taken. `[MEASURED]`: two units of one
+  type, made in the same tick and asked the same on their owner's machine, got those starts some
+  ticks apart from each other on the other machine, while every script the engine starts with no
+  message (`Create`, `Activate`, `StartMoving`, `setSFXoccupy`, the hits) came in the same order on
+  both. Compared from each unit's own first tick, with the engine's asks compared by what they
+  ask and not when, a copy leaves the same lines as its unit: 6,745 to 6,864 lines for 18 units.
+- **The `0x10` message names a script by its index in the owner's script**, so a type with no
+  `.cob` needs the same index on both machines for the six names the engine sends (`StartBuilding`,
+  `StopBuilding`, `BeginTransport`, `AimPrimary`, `AimSecondary`, `AimTertiary`). TADR answers
+  Name2Index (`0x4B07C0`) for those names with indexes past the script's own, the same on every
+  machine, and takes them back at the receiver. `[MEASURED]`: an armed unit with a Lua file and
+  no `.cob` was asked `Aim` on both machines.
+- **A script on a copy reaches the engine's writers as COB does** (*COB on a puppet*, above): a
+  SET there changes this machine alone. TADR's Lua host refuses the two ids whose writer sends a
+  message for an owner (1, 20) on a copy, lets the four that no message carries (5, 6, 18, 19) be
+  set locally as every copy's COB script sets them, and refuses attach and drop there, which
+  `0x48AAC0` would send with no test of the owner.
+- **Messages between scripts ride the chat message.** TADR's Lua host sends a script's message
+  as chat `0x05` packets of 65 bytes with TADR's id `0x44` after the empty text
+  (`ChatHijackIds.h`, `PacketChatRouter`), up to four for one message of 200 bytes, and takes one
+  only from the DirectPlay id of the player that owns the sending unit. `[MEASURED]`: 86 lines of
+  messages and shared values heard were the same on both machines, a 198-byte message in four
+  packets among them.
+- **The category map is read, not asked.** A filter on a category looks the name up in
+  `[0x51E6B4, 0x51E6B8)` itself, since `0x488C50` inserts a name it does not find (*The
+  unit-category map*, [units.md](units.md)). A type is in a category when bit `UnitTypeID` of the
+  entry's mask is set.
+- **The recorder TADR ships writes a sealed recording.** With `autorec` (a dword) and `defdir` (a
+  text) under `HKCU\Software\TA Patch\TA Demo\Options`, the host's recorder wrote the game as a
+  `.tad` whose first bytes are `TAFDEMO` and a version byte, not the plain `TA Demo` header.
+  `[MEASURED]`: TA Forever's `replayer.exe` of 2026-09-18 refuses it ("invalid tad header"), so
+  a recording made by a test game cannot be played back with that replayer.
+- **Two units made in one tick can get an idle weapon's target a tick apart.** The weapon scan
+  `0x4089A0` ([orders.md](orders.md), *What one call scans*) visits so many unit slots a step from
+  a cursor that is never set back, so a step's end can fall between two units in neighbouring
+  slots. `[MEASURED]`: two Doomsday Machines of one script in slots 96 and 97, firing at will and
+  ordered to attack, were asked `AimPrimary` at the same tick in every run, and `AimSecondary`
+  and `AimTertiary` first at ticks +33 and +33 in the runs where the scenario was made at tick
+  234, and at +51 and +52 (or +49, +55 and a tick more) in four runs of five where it was made at
+  tick 245; after it the two weapons' lines were the same, a tick later for the one unit. So an
+  A/B comparison of units that fire at will cannot ask for the same tick, only for the same lines
+  per weapon within a tick or two (`src/units/test/ingame/trace.py`, `scanned`).
+
+### Building on a unit's pieces: the factory order's parts, called apart — `0x41BA60`, `0x41B9A1`, `0x41AC3C`, `0x499278`, `0x47DFC0`
+
+What `src/DDraw/LuaUnits.cpp`'s bays (a Lua unit that builds several units at once on its pieces,
+`docs/lua-unit-scripts.md`) showed of the engine, `[DISASSEMBLED + MEASURED 2026-12-22]` in OTA
+3.1 unless a line says otherwise. The factory order itself is BuildingBuild `0x402640`
+(*The scripts a unit's work starts*, above); the bays call its parts for each of a unit's builds
+and never give the order.
+
+- **The build step `0x41BA60(builder, frame, float amount)`** (`ret 0xC`) is all a build needs
+  each tick: it charges the builder's player, raises the frame's `+0x104` by `amount / BuildTime`
+  (def `+0x1EA`), sends the other machines the progress and calls the finish `0x41B8D0` at the
+  end. It returns 0 at once for a frame whose `+0x104` is 0.0, finished (`0x41BA6D..0x41BA89`).
+  An amount ≥ 0 first sets the frame's event bit, `+0xBB |= 0x80` (`0x41BA9D`), and an amount of
+  exactly 0 then returns 0 (`0x41BAA4..0x41BAB5`): **a zero step only says "someone is building
+  this"**. `[MEASURED]`: one builder calling it for four frames in one tick raises all four at
+  the full rate, each done in `ceil(BuildTime / (WorkerTime / 30))` ticks, and its player is
+  charged four times the metal a second of one build (116.4 against 29.1 for four and one
+  ARMPT at `WorkerTime` 600). The step does not look at the builder's order, nor at whether the
+  builder is a structure or moves.
+- **A frame nobody steps decays, attached or not.** The frame's own order GetBuilt `0x402DA0`
+  runs while the frame is carried on its builder's piece, and without the event bit it waits 11
+  ticks (`0x439E80(11)`, `0x402F63`) and unbuilds through `0x41BCD0(frame, 11)` (`0x402F6B`).
+  `[MEASURED]`: a frame on a piece left without a step for 30 ticks lost 33 units of build time;
+  with a zero step each tick it kept its `+0x104` exactly over 3 seconds. So a paused build is a
+  zero step a tick, not no step.
+- **The finish's detach, `0x41B9A1`**: the finish `0x41B8D0` detaches a finished unit that is
+  not a structure from whatever carries it, `0x48AAC0(built, 0, -1, 1)`, when its `+0x86` is set
+  (`0x41B990..0x41B9A1`). The bays point this one call at their own function, which leaves the
+  unit on its piece when its builder's Lua script asks to keep it and calls `0x48AAC0` as stock
+  otherwise. `[MEASURED]`: a unit kept so is finished in every other way (its `+0x104` 0.0, its
+  script's `Create` over, it can be given orders once set down), and it is carried like a
+  transport's passenger until `0x48AAC0(unit, 0, -1, 1)` is called for it.
+- **The build menu's queue calls**: the click's `0x419B00(name, unit, ±1 or ±5)` at `0x41AC3C`
+  and the two label counts `0x439D80(unit, type)` at `0x419A14` and `0x419A39` are the only
+  places the player's menu touches a unit's queue ([orders.md](orders.md), *Calling the order
+  roots from the AI's tick*, has the click's Shift). `[MEASURED]`: with the three pointed at a
+  queue of TADR's own, the buttons show `+1`, `+2`, … for it and the engine's own queue stays
+  empty; `0x41C150(unit)` redraws the labels. The AI queues through `0x4087C4`, which the bays
+  leave alone (the recorder's `AiNukes` rewrites that call).
+- **The queue's click sound and the frame's order are named by texts.** `0x419B00` plays
+  `addbuild` (`0x5026B8`) for a count above 0 and `subbuild` (`0x5026AC`) otherwise, through
+  `0x47F1A0(name, 0)`, only when the unit's owner byte `+0xFF` is the watched player
+  `main+0x2A43` (`0x419B10..0x419B33`). The factory gives its new frame the order named
+  `getbuilt` (`0x5012EC`, pushed at `0x40299B`; a mobile builder's frame at `0x403DBB`), found by
+  name with `0x438760`. The bays do both the same way for a unit they queue and a frame they make.
+- **The factory's pad test**, `0x402827..0x402899`: `0x47DB70(the built type's def, 0, cell,
+  builder +0x110 & 3)` on the cell under the pad piece (`0x43E060`), with a retry
+  `0x439E80(15)`. `[MEASURED]`: for a unit that will be carried on the piece the test of the
+  ground is not needed; a second unit begun while the first still stands in the yard is begun
+  inside it, so the bays wait while another unit's number is stamped on the cells under the
+  piece, which is what the pad test waits for too.
+- **A carried unit stamps the map's cells where its piece holds it.** `[MEASURED]`: with four
+  boats on a transport ship's arm pieces, `FeatureStruct.occupyingUnitNumber` of the cells under
+  each boat names that boat, first come first served where two overlap, and the cells move with
+  the ship; the ship still sails over them. So "is the ground free" for a unit about to be set
+  down must not count its own number, nor can two carried units held close both be set down
+  under their pieces.
+- **The script's DROP tests a stale cell.** The unit-class drop `0x4813B0` asks
+  `0x47DB70(def, the unit's own number +0xA8, +0x76, 1)` (`0x4813FD..0x481412`): `+0x76` is the
+  carried unit's own grid cell, which is not kept with its piece. `[MEASURED]`: for a unit built
+  on a piece and never on the ground it refused everywhere. A unit put down with the
+  set-position `0x48A9F0(unit, x, height, z, 1)` after `0x48AAC0(unit, 0, -1, 1)` stands there
+  on both machines of a network game.
+- **`0x47DB70` with `how` 1 goes by the unit file's depths**, def `+0x1BE`/`+0x1C0`
+  (`maxwaterdepth`, `minwaterdepth`) and the slopes `+0x228`/`+0x229`: `[MEASURED]` it refuses a
+  hovercraft (ARMSH) on deep water, where the unit moves freely. The movement class's rectangle
+  test **`0x47DFC0(class = def +0x1B6, x, z, w, h)`** (`ret 0x14`, [map.md](map.md)) answers by
+  the class: 3 for ARMPT and ARMSH on deep water, 0 for ARMFLASH there. The bays' "can this
+  unit stand here" is that test and no other unit's number on the cells.
+- **The pointer finds a carried unit, which cannot be selected.** `GetUnitAtMouse 0x48CD80`,
+  called at `0x499278` with its result stored to `main+0x2CBA` (`0x499283`), gives the carried
+  unit where it is drawn over its carrier. `[MEASURED]`: a click on a plant with a finished
+  unit held at its middle selected nothing, and a click 28 pixels aside brought the plant's
+  build menu. The bays point that call at a function that gives the carrier for a unit that
+  stands on the piece it was built on.
+- **`BuildDistance` is def `+0x212`** (`builddistance` in `tamem.h`). The word before it,
+  `+0x210` (`nBuildDistance`), is something else: for a unit file with `BuildDistance=160` it
+  held a number over 600. `INFERRED`: what `+0x210` is.
+- **A unit's own economy figures are brought up to date once a second.** `[MEASURED]`: the
+  per-unit metal use and make that `TA.Unit(id).metalUse` and `.metalMake` read changed at
+  game ticks ≡ 5 (mod 30) in one game and held between; a cancelled build's refund (the
+  builder's `+0xD4`, `MetalRefund` in `tamem.h`) showed as the unit's metal made in the next
+  such second, 90 for a 100-metal boat cancelled at 0.909 still to build, and reached the
+  player's store then.
+- **Between machines** `[MEASURED 2026-12-22, two machines]`: the frame made with the engine's
+  unit maker and attached with `0x48AAC0`, its progress, its finish, the building bit
+  (`StartBuilding`, `StopBuilding` on the copy) and the detach and placing all reach the other
+  machine through the engine's own messages; the unit set down stood within 24 pixels of the
+  same place on both, carried on neither.
+
+### A finished unit kept on a piece: why it holds its fire, and what makes it fight — `0x402FC0`, `0x4898B0`, `0x489800`, `0x48ADDA`
+
+What `src/DDraw/LuaUnits.cpp`'s hardpoints (extensions built on a Lua unit's pieces and kept
+there, `docs/lua-unit-scripts.md`) showed of the engine, `[DISASSEMBLED + MEASURED 2026-12-22]`
+in OTA 3.1. A hardpoint is a bay (the section above) whose finished unit is never detached.
+
+- **A carried unit does not fight, and the only thing in its way is its order.** `[MEASURED]`: a
+  finished ARMFLASH and ARMSTUMP kept on a plant's pieces, told to fire at will, fired at none of
+  three enemy buildings 122 to 187 pixels away in 14 s. The unit tick calls AutoAim `0x49E1A0`
+  for a carried unit as for any other (`0x48ADDA`, behind the owner-type test `0x48ADD1..
+  0x48ADD7` alone), and neither AutoAim, the weapon scan `0x4089A0` nor the fire path reads the
+  carrier `+0x86`. The attach `0x48AAC0` purges the unit's orders and puts a BeCarried order
+  first (`0x4384A0`), and BeCarried `0x402FC0` state 0 calls `0x4898B0(unit, 3)` (`0x403002`).
+  `[MEASURED]`: the carried ARMSTUMP's slot 0 had flags `0x02` and no target, and its order
+  list's head node the type byte `0x0B`. **A carrier whose type is an air base is the exception**:
+  with bit `0x200` of its def's `+0x241` the attach skips that call (`0x48AD0D..0x48AD1C`), so what
+  it carries keeps its orders and its weapons `[DISASSEMBLED 2026-12-26]`.
+- **`0x4898B0(unit, slot)` takes a slot off the automatic target scan; `0x489800(unit, slot)`
+  gives it back.** Both are `thiscall` with one stack argument, and `slot` 3 means slots 0, 1
+  and 2 (each calls itself for 0 and 1, then falls through with 2: `0x48980C..0x48981C`,
+  `0x4898BC..`). For a slot whose flag byte (slot `+0x1B`) has bit `0x02`: `0x4898B0` acts only
+  when bit `0x10` is set and clears it (`0x4898EC..0x4898F6`); `0x489800` acts only when it is
+  clear and sets it (`0x48983C..0x489846`). Either then, if the slot has a target (word `+0`
+  not 0, or word `+2` not `0x8000`), clears it and starts the script's `TargetCleared` with the
+  slot's number (`0x489867..0x489898`). So `0x489800` on a slot that already has bit `0x10` does
+  nothing, and can be called every tick.
+- **A carried unit whose slots are given back fights as if it stood free.** `[MEASURED]`: with
+  `0x489800(unit, 3)` called each tick on the owner's machine and nothing else, a carried
+  ARMSTUMP on a Lua script and a carried ARMFLASH on its `.cob` picked the enemy buildings,
+  were asked `AimPrimary`, fired from where their pieces held them and brought the buildings'
+  health down; the engine's own target setter moved the tank's aim to a second building.
+- **A carried unit takes map squares like any other, first come first served.** The stamp
+  `0x47CC30` reads the carrier `+0x86` for its list by region alone (`0x47CCDF`) and then writes the
+  unit's number in every free square of its footprint. `[MEASURED 2026-12-26]`: an ARMSTUMP on the
+  piece `turret1` of an ARMTHOVR held the two squares by which it stands out past the hull's four by
+  four. The collision test `0x49B090` goes by the squares, so **shots at a carried unit hurt it where
+  it stands out and its carrier everywhere else**: a CORLLT ordered to shoot that tank took 420 off
+  it and nothing off the hull. The way past the squares is `0x47CD31`, `esi` the unit, with
+  `0x47D069` as the function's return; `LuaExtensions.cpp` sends an extension there.
+- **An attack order on a carried unit is taken, and its shots fly to where its piece holds it.**
+  `[MEASURED 2026-12-26]` with a laser, a cannon, a tracking missile and a paralyser, on a carrier
+  on the ground, at sea, a building and one in the air (no cannon at that one).
+- **A paralyser's hit starts no `HitByWeapon`.** `[MEASURED 2026-12-26]`: none came to a carried
+  tank or its carrier from ARM_PARALYZER, which paralysed both; every other weapon's hit started it.
+- **An aircraft can be attached to a carrier that moves.** `[MEASURED 2026-12-26]`: `0x48AAC0` for
+  an ARMBRAWL within 14 pixels of a piece of an ARMTHOVR at 27 pixels a second, and of a CORVALK in
+  the air at up to 38, held it on the piece from the next look on, and it flew off when let go.
+- **An aircraft attached to an `isairbase` carrier keeps its orders.** The attach gives BeCarried
+  (`0x4384A0`, at `0x48AD1F`) only when the carrier's def lacks `+0x241` bit `0x200` (`0x48AD13..0x48AD1C`), so there the aircraft
+  goes on with its orders, and one with none left takes off. `[MEASURED 2026-12-27]`: an ARMBRAWL
+  built on an ARMTHOVR with `isairbase=1` left it within a second. `LuaDrones.cpp` calls `0x4384A0` itself.
+- **The reclaim step works on a carried unit.** `[MEASURED 2026-12-27]`: `0x438650(carrier, cargo, 15)`
+  every 16 ticks, dealt as damage of kind 5 through `0x489BB0`, took a 60-metal ARMBRAWL off its
+  piece in 1.1 s at `workertime` 600, and its metal came back.
+- **Its fire state is its own `+0x110` bits, like any unit's.** `[MEASURED]`: with the carrier's
+  move and fire state bits (`0x003C0000`, `UnitStanding_State` in `tamem.h`) copied to it each
+  tick, a turret on a carrier told to hold its fire fired no shot in 8 s with three enemy
+  buildings in reach; on a carrier at will, the same turret fired within 3 s.
+- **A carried unit follows its piece in place and in heading.** `[MEASURED]`: the unit's
+  position stayed within 3 pixels of its piece while the piece was moved 16 script units, and
+  its heading read 0 before and 90 degrees after the piece was turned 90 about y. The carrier
+  moved 395 pixels with the unit at its own map position at both ends.
+- **On an air pad a carried unit can be selected, and its "selectable" bit alone takes that away.**
+  `[DISASSEMBLED + MEASURED 2026-12-23]`: the selection box asks for `+0x110` bit 5 and for no
+  carrier, or one with bit 30, the unit file's `isairbase` (`0x48C4AD..0x48C4EF`). A box over a
+  carrier with `IsAirBase=1` took the turret kept on its piece too (state byte `0x71`: bits 4, 5
+  and 6). With bit 5 cleared each tick on the owner's machine the box took the carrier alone, and
+  with the bit set again the next box took the unit on the pad.
+- **A shot ordered at a carried unit hurts its carrier.** `[MEASURED]`: a tank of the same
+  player and then an enemy tank were given `attack unit` on a turret carried by a hover
+  transport. The orders were taken; the transport went from 1150 to 950 and then to 600 health
+  and the turret stayed at 992. A laser tower that shot a transport dead never hurt one of the
+  three turrets on it. With the area pass's uncarried test
+  ([units.md](units.md), *What the tests measured*) a carried unit takes damage from neither.
+- **The factory's cancel damage removes a finished carried unit without a trace.**
+  `[MEASURED]`: `0x489BB0(carrier, unit, 30000, 9, 0)` (the call BuildingBuild makes on its
+  frame, `0x402701`) on a finished 992-health tank on a piece: the unit was gone within 15
+  ticks, its script's `Killed` was never started, no wreck lay where the carrier had stood
+  (looked at after the carrier moved off), and the carrier's health did not change.
+- **A dying carrier's script still has what it carries.** `[MEASURED]`: in the carrier's
+  `Killed` the unit on its piece was still carried by it; that unit's own `Killed` ran after.
+- **Between machines** `[MEASURED 2026-12-22, two machines]`: a unit finished on a piece and
+  kept there is carried on the other machine's copy too, and its removal by the damage above
+  takes it from both.

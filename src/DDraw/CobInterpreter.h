@@ -1,5 +1,7 @@
 #pragma once
 
+#include "config.h"
+
 // The units' COB scripts on our interpreter (CobVm.h), on the engine's own COB objects. The same
 // results as the engine's interpreter, call for call, but where the engine's interpreter reads or
 // writes memory its thread does not own, calls through a word a script wrote, or ends the game
@@ -31,8 +33,8 @@
 //     CobInterpreter.cpp).
 //   * THE TAIL: each object carries, after the engine's 0x544 bytes, a Tail of its own: its script, the
 //     entries in progress on it, whether it is to be covered again, its turn schedule, the extension of
-//     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, and its records past the
-//     eighth. The size is the push at 0x485D73, its operand at 0x485D74. The constructor's call
+//     a deep program (CobVm.h, THE DEEP STACK), allocated at its first entry, its records past the
+//     eighth, and with LUA_ENABLE the unit's Lua script (LuaUnits.h). The size is the push at 0x485D73, its operand at 0x485D74. The constructor's call
 //     0x485D88 writes the tail and zeroes the rest, the destructor body's call 0x485E33 lets go of
 //     the script and frees the extension.
 //     An object is covered at its first entry, and again at the first outermost entry after other
@@ -108,8 +110,16 @@
 // engine's own, so a script then runs on the engine's interpreter without this one's instruction
 // checks, its deep stack or its divide; the file's validation at its read (Loadable()) still applies.
 
+#if LUA_ENABLE
+namespace LuaUnits { struct Unit; }
+#endif
+
+struct UnitStruct;
+
 namespace CobInterpreter
 {
+	// The unit a COB object is the script of; null for one that is going, or has no model yet.
+	UnitStruct* UnitOf(const void* cob);
 	// Checks every site and, only when all hold the stock code, installs. Idempotent.
 	void Install();
 
@@ -121,4 +131,27 @@ namespace CobInterpreter
 
 	// How many threads it has, and how many of them are busy.
 	unsigned Threads(const void* cob, unsigned* busy);
+
+#if LUA_ENABLE
+	// For LuaUnits.cpp. A game file through the engine's reader, as the scripts' load reads the .cob
+	// (0x4BBE50, with the size), and its free (0x4D85A0).
+	void* ReadFile(const char* path, unsigned* size);
+	void FreeFile(void* blob);
+	// The simulation's own draw, 0..n-1, as RAND takes it (0x4B6C30).
+	int Random(int n);
+	// What a unit's program reaches of the engine, reached the same way and under the same bound on
+	// a unit's number (CobInterpreter.cpp, THE UNIT BOUND): GET, and the effect at a vtable slot of
+	// the COB object (CobVm.h, VT_SET, VT_ATTACH, VT_DROP).
+	int Get(void* cob, int id, int a, int b, int c, int d);
+	void Effect(void* cob, unsigned slot, int a, int b, int c);
+	// The Lua unit on the COB object of a unit, null for a unit that runs its COB program or has no script.
+	LuaUnits::Unit* LuaOf(void* cob);
+	// +units reload: every unit type's Lua file read again, or NAME's alone, and a file added since
+	// the level's load read for the first time; how many now run, and how many failed. The units of a
+	// type whose Lua script begins to run here pass to it at their next tick.
+	void ReloadLua(const char* name, int* loaded, int* failed);
+	// The type `form` runs the Lua kind of the type `main`, whose script names it as a form of its unit
+	// (LuaUnits.h). A type without a .cob is given a copy of the other's. Null; or why it cannot.
+	const char* ShareLua(unsigned main, unsigned form, int kind);
+#endif
 }

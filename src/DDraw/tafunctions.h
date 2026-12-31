@@ -352,6 +352,8 @@ extern TAdynmemStruct * * TAmainStruct_PtrPtr;
 extern EngineVector<void*> * * TAFeatureFiles_PtrPtr;
 // The names of the maps 0x434BF0 listed last, one after the other.
 extern char * * TAMapNames_PtrPtr;
+// The unit categories, sorted by name; 0x488C50 looks one up and adds it when it is not there.
+extern EngineVector<UnitCategoryEntry> * TAUnitCategories_Ptr;
 
 extern LPBYTE AddrAboutCircleSelect;
 extern LPBYTE AddrUNITINFOInited;

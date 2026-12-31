@@ -19,6 +19,7 @@
 #include "IncreaseCompositeSize.h"
 #include "CameraBounds.h"
 #include "SmallMapViewport.h"
+#include "FloatingHud.h"
 #if HARDWARE_RENDERER_ENABLE
 #include "HardwareFrameBridge.h"
 #endif
@@ -56,23 +57,32 @@ namespace
     const BYTE SmallMapPhaseExpected[] = {0x8B,0x0D,0xE8,0x1D,0x51,0x00};
     bool SmallMapHooksInstalled = false;
 
+    // The same treatment serves a map smaller than the view and a camera scrolled past an edge, which
+    // it can be under the floating HUD alone.
     bool HasSmallMap(const TAdynmemStruct* ta)
     {
-        return ta && SmallMapViewport::Small(ta->MapSizeX, ta->MapSizeY,
-            static_cast<int>(ta->GameScreenWidth), static_cast<int>(ta->GameScreenHeight));
+        if (!ta) return false;
+        const int width = static_cast<int>(ta->GameScreenWidth), height = static_cast<int>(ta->GameScreenHeight);
+        if (SmallMapViewport::Small(ta->MapSizeX, ta->MapSizeY, width, height)) return true;
+#if LUA_ENABLE
+        return ta->MapSizeX > 0 && ta->MapSizeY > 0 && (ta->EyeBallMapXPos < 0 || ta->EyeBallMapYPos < 0
+            || ta->EyeBallMapXPos + width > ta->MapSizeX || ta->EyeBallMapYPos + height > ta->MapSizeY);
+#else
+        return false;
+#endif
     }
 
     void __stdcall ClampCurrentCamera()
     {
         TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         CameraBounds::ClampPair(ta->EyeBallMapXPos, ta->EyeBallMapYPos, ta->MapSizeX, ta->MapSizeY,
-            ta->GameScreenWidth, ta->GameScreenHeight);
+            ta->GameScreenWidth, ta->GameScreenHeight, FloatingHud::CameraMargins());
     }
     void __stdcall ClampDesiredCamera()
     {
         TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
         CameraBounds::ClampPair(ta->MapXScrollingTo, ta->MapYScrollingTo, ta->MapSizeX, ta->MapSizeY,
-            ta->GameScreenWidth, ta->GameScreenHeight);
+            ta->GameScreenWidth, ta->GameScreenHeight, FloatingHud::CameraMargins());
     }
 
     // Reset/save/mode transitions can leave a zero destination on a centred
@@ -226,6 +236,31 @@ namespace
         reinterpret_cast<void (__thiscall*)(void*, int*)>(0x00498F70u)(context, message);
     }
 
+#if LUA_ENABLE
+    // The map debug overlay 0x418310 (the Contour command, and the debug views of main+0x14280) limits
+    // only the last cells it reads: past the map's top or left edge it read before the feature grid.
+    // In place of `lea ecx,[ecx+eax+1]; dec edx` at 0x4183B4, with the view's first column in EAX and
+    // first row in EDI: the last column as before, then the first cells no lower than 0. Each cell's
+    // place on the screen is worked out from its number, so the lines stay where they belong.
+    __declspec(naked) void StartOverlayOnMap()
+    {
+        __asm
+        {
+            lea  ecx, [ecx+eax+1]
+            dec  edx
+            test eax, eax
+            jns  row
+            xor  eax, eax
+        row:
+            test edi, edi
+            jns  done
+            xor  edi, edi
+        done:
+            ret
+        }
+    }
+#endif
+
 #if MEX_UPGRADE_ENABLE
 
 
@@ -282,6 +317,9 @@ namespace
         // minimap CALL at 0041C426 is bypassed and must remain untouched.
         {0x0041C442u, {0xE8,0x29,0xA7,0x04,0x00}, reinterpret_cast<void*>(&UpdateSmallMapMinimap)},
         {0x00468DB0u, {0xE8,0xEB,0xB1,0x01,0x00}, reinterpret_cast<void*>(&DrawSmallMapTerrain)},
+#if LUA_ENABLE
+        {0x004183B4u, {0x8D,0x4C,0x01,0x01,0x4A}, reinterpret_cast<void*>(&StartOverlayOnMap)},
+#endif
         {0x004848FAu, {0xE8,0xC1,0xFA,0xFF,0xFF}, reinterpret_cast<void*>(&BuildSmallMapFogCache)},
         {0x00469F9Fu, {0xE8,0x1C,0xEA,0xFF,0xFF}, reinterpret_cast<void*>(&DrawStripWithSmallMapMargins)},
         {0x00469DF6u, {0xE8,0x25,0xC9,0x04,0x00}, reinterpret_cast<void*>(&SmallMapBuildPreviewContains)},
@@ -2795,6 +2833,11 @@ static int __stdcall ReserveLoopingSoundSlotProc(PInlineX86StackBuffer X86Strack
 bool SmallMapCameraEnabled()
 {
     return SmallMapHooksInstalled;
+}
+
+bool CameraSeesPastMap(const TAdynmemStruct* ta)
+{
+    return SmallMapHooksInstalled && HasSmallMap(ta);
 }
 
 TABugFixing::TABugFixing ()

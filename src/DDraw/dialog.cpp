@@ -18,6 +18,7 @@
 #include "pcxread.h"
 #include "tahook.h"
 #include "DrawnMove.h"
+#include "FloatingHud.h"
 #include "tafunctions.h"
 #include "Widgets/Button.h"
 #include "Widgets/IntegerField.h"
@@ -402,7 +403,8 @@ void Dialog::ShowDialog()
 		w->m_focused = false;
 	}
 
-    posX = ((*TAProgramStruct_PtrPtr)->ScreenWidth - DialogWidth) / 2;
+    const RECT visible = FloatingHud::VisibleFrame();
+    posX = (visible.left + visible.right - DialogWidth) / 2;
     posY = ((*TAProgramStruct_PtrPtr)->ScreenHeight - DialogHeight) / 2;
 	CorrectPos(); //make sure dialog is inside screen
 #if HARDWARE_RENDERER_ENABLE
@@ -908,10 +910,7 @@ void Dialog::WritePos()
 
 void Dialog::CorrectPos()
 {
-    RECT bounds;
-    bounds.left = bounds.top = 0;
-    bounds.right = (*TAProgramStruct_PtrPtr)->ScreenWidth;
-    bounds.bottom = (*TAProgramStruct_PtrPtr)->ScreenHeight;
+    const RECT bounds = FloatingHud::VisibleFrame();
 
     if(posX < bounds.left)
 		posX = bounds.left;

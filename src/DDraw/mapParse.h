@@ -78,6 +78,8 @@ struct MegamapPaletteSubset
 
 // Build a palette subset from a 256-entry inclusion mask (non-zero => included).
 void MegamapBuildPaletteSubsetFromMask(MegamapPaletteSubset* out, const BYTE* pal, const BYTE used[256]);
+// The same for the colours an 8-bit picture uses.
+void BuildMegamapPaletteSubsetFromImage(MegamapPaletteSubset* out, const BYTE* pal, const BYTE* bits, int width, int height, int pitch);
 
 // Filter an already-built MegamapPaletteSubset by a 256-entry mask without
 // recomputing OKLab conversions.
