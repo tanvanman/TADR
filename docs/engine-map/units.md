@@ -1945,10 +1945,12 @@ the map's edge an aircraft can fly was not derived [not established].
   another machine, 851 of them in a carrier of their own player; all 619 unfinished ones were.
   How many die is a race: the messages leave in one packet, the receiver reads one per tick
   ([network.md](network.md), the splitter's due ticks), and those still queued when the leaver's disconnect is noticed
-  are never read. MEASURED 2026-12-31 in live two-machine Escalation games on one PC without the fix: the notice came
-  about 95 ms after the packet, and only the first one or two units in slot order died, in three quits of three; with
-  the disconnect held back 1.5 s every message was read, 12 of 13 carried units died and the 13th, whose slot was
-  below its transport's, came loose.
+  are never read. MEASURED 2026-12-31 in live Escalation games on one PC: with normal disconnects the first one or two
+  units in slot order of a player without the fix died in three quits of six (the notice came about 95 ms after the
+  packet in the one that was logged), and in the other three nothing was read. With the disconnect held back 1.5 s every
+  message was read: 12 of 13 carried units died and the 13th, whose slot was below its transport's, came loose. In a
+  game with both kinds of player, such a quit cost the one without the fix 10 dead and 2 loose units and the one with it
+  none of 13; other machines showed those 13 at 0 HP and detached until their round-robin records came, 33 s at 1000 units.
 - **In another player's transport, an owner can't tell a true kind 6 from a false one.** Every peer that runs a
   dead transport's destructor sends the hit and the detach, so a third peer's can come before the `0x0C` of the
   transport's owner [INFERRED: messages of different senders have no order between them]. The detach can't be
