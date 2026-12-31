@@ -1943,6 +1943,12 @@ the map's edge an aircraft can fly was not derived [not established].
   neither they nor their carrier are its own, and lets an owner drop both messages when the carrier is its
   own as well. MEASURED in 69 recorded Escalation games: 881 units died of kind 6 within 3 s of such a hit from
   another machine, 851 of them in a carrier of their own player; all 619 unfinished ones were.
+  How many die is a race: the messages leave in one packet, the receiver reads one per tick
+  ([network.md](network.md), the splitter's due ticks), and those still queued when the leaver's disconnect is noticed
+  are never read. MEASURED 2026-12-31 in live two-machine Escalation games on one PC without the fix: the notice came
+  about 95 ms after the packet, and only the first one or two units in slot order died, in three quits of three; with
+  the disconnect held back 1.5 s every message was read, 12 of 13 carried units died and the 13th, whose slot was
+  below its transport's, came loose.
 - **In another player's transport, an owner can't tell a true kind 6 from a false one.** Every peer that runs a
   dead transport's destructor sends the hit and the detach, so a third peer's can come before the `0x0C` of the
   transport's owner [INFERRED: messages of different senders have no order between them]. The detach can't be

@@ -614,6 +614,15 @@ exits (`0x463949`; `0x463B91`). The table `0x512AD8` (a `u16` per code, stride 4
 filled at `0x451FD0..0x452311`) read live 2026-09-25: 0 for codes 4 and `0x2B` — which would hang the
 counting loop the same way — and at most 186 (code `0x20`) for the rest of `[2, 0x2B]`.
 
+**A packet's messages are not all read at once.** With its last argument nonzero (`0x463963`) the splitter gives
+each message a due tick: the first the current one, and one tick more for each next message (`0x463A79..0x463A8B`),
+or all of them spread over 30 ticks when there are more than that (`0x46396F..0x4639A6`: the window is the
+current tick less the queue's first dword, 30 at most). `0x462F30` leaves a message queued while it is 1 to 30 ticks
+from due (`0x462F79..0x462F88`). A packet that finds messages still queued makes those due at once
+(`0x4637C0..0x46385D`) (DISASSEMBLED). MEASURED 2026-12-31: a 24-message packet was read one message at a time,
+31 ms apart, so the window was not the few ticks since the sender's previous packet; the first dword
+stays 0 [INFERRED]. What is still queued when the sender's disconnect is noticed is never read (same games).
+
 **A wire `0x09` comes from its unit's own player.** The transport sender is the dispatcher's `edi`,
 which `CreateFromNetwork` pushes last (`0x4861EC`), so it is `[esp+0]` at `0x4861F7`. MEASURED
 2026-09-25 on four peers of a tier-2 game (three humans and an AI seat on the host): all 18 011 wire
