@@ -383,7 +383,8 @@ footprint centre in px, `((2x + fx) << 3, (2z + fz) << 3)` as words, handed to s
 (`0x40E14E`).
 
 **The ground class object** (0x65 bytes, vtable `0x4FD458`: `+0x00` the deleting destructor
-`0x44F040`, `+0x04` set goal `0x44F2A0`, `+0x08` the step `0x44F1A0`, `+0x0C` the waypoints
+`0x44F040`, `+0x04` (`0x4FD45C`) set goal `0x44F2A0`, `+0x08` (`0x4FD460`) the step `0x44F1A0`, the
+same dwords in the seven exes of TADR's fixtures [BINARY-VERIFIED 2026-12-30], `+0x0C` the waypoints
 `0x44F150`, `+0x10` `0x44F000`, `+0x14` has path `0x44F290` (bit 0), `+0x18` wants search
 `0x44F260`; constructor `0x44F010`). Its fields: `+0x04` the goal, `+0x08` the unit, `+0x0C` 20
 waypoints as word pairs, `+0x5C` their count, `+0x60` the last search's GameTime, `+0x64` the flags
