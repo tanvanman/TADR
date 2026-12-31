@@ -344,8 +344,8 @@
 // Lua in the game, one switch for all that runs it. 1 alone changes nothing, neither what units do nor the screen.
 // Unit scripts (docs/lua-unit-scripts.md, LuaUnits.h): a unit type with scripts\NAME.lua runs that file in
 // place of its NAME.cob. It decides what units do, so every player needs the same build, the same switch and the
-// same files. It runs on COB_INTERPRETER_ENABLE's interpreter: where that is 0, or the recorder's
-// IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
+// same files. It runs on COB_INTERPRETER_ENABLE's interpreter and needs it at 1 (the build stops otherwise);
+// where the recorder's IncScriptSlotsLimit has the engine's own run the scripts, every unit runs its COB script.
 // The HUD (docs/lua-widgets.md): widgets written in Lua (HudWidgets.h), the Minimalistic Left Sidebar
 // (FloatingHud.h) and, in single-player games, a panel to change and debug them (Ctrl+F3). The widgets are files
 // from the mod's archives, or the player's own in single-player games, and the sidebar is off until the mod's
@@ -353,7 +353,7 @@
 #define LUA_ENABLE 0
 
 // Embedded display backend and native Vulkan 3D hardware renderer (Ctrl+F2 Display tab); see config.h.
-#define HARDWARE_RENDERER_ENABLE 0
+#define HARDWARE_RENDERER_ENABLE 1
 
 // Display-only Pass-A factory-exit depth fix (software + hardware renderer); see FactoryExitDepth.h.
 #define FACTORY_EXIT_DEPTH_ENABLE 0

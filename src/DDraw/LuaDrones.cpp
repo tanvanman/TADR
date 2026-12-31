@@ -70,7 +70,8 @@ namespace
 	const ReclaimStepFn ReclaimStep = reinterpret_cast<ReclaimStepFn>(0x00438650u);
 	const RepairStepFn RepairStep = reinterpret_cast<RepairStepFn>(VA_REPAIR_STEP);
 	const DamageFn Damage = reinterpret_cast<DamageFn>(0x00489BB0u);
-	enum { COMMAND_MOVE = 2, COMMAND_ATTACK = 3, COMMAND_GUARD = 7, COMMAND_PATROL = 9 };       // 0x43F0E0's
+	enum { COMMAND_MOVE = ordertype::MOVE, COMMAND_ATTACK = ordertype::ATTACK, COMMAND_GUARD = ordertype::DEFEND,
+	       COMMAND_PATROL = ordertype::PATROL };       // 0x43F0E0's
 
 	const int kReclaimEvery = 16, kReclaimTicks = 15;      // a reclaim's hits: one in 16 ticks, of 15 ticks' work (0x404961, 0x40483D)
 	const int kLook = 5;            // ticks between two looks at where a drone is
@@ -455,7 +456,7 @@ namespace
 
 	void Docked(Drone& d, int id, UnitStruct* mother, UgUnit* host, UnitStruct* unit, std::vector<Event>& events)
 	{
-		const int most = unit->UnitType->nMaxHP;
+		const unsigned most = unit->UnitType->MaxHealth;     // compared unsigned, as the engine does (0x4024B6)
 		if ((mother->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::isairbase) && !Ordered(d, unit))
 		{	// what else gives it an order there would have it take off
 			Settle(mother, unit);
@@ -486,7 +487,7 @@ namespace
 		}
 		if (!Mends(host, unit->CarrierPiece, unit))
 			return;
-		if (unit->Health < most)
+		if ((unsigned)unit->Health < most)
 		{
 			d.hurt = true;
 			if (!Paralysed(mother) && RepairStep(mother, unit, (float)(mother->UnitType->nWorkerTime / 30)))
@@ -782,7 +783,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	case UG_TASK_REPAIR:
 		if (!HasPad(host, unit))
 			return Why(why, "the unit has no repair pad for drones");
-		if (unit->Health >= unit->UnitType->nMaxHP)
+		if ((unsigned)unit->Health >= unit->UnitType->MaxHealth)
 			return Why(why, "the drone is not damaged");
 		break;
 	case UG_TASK_RECLAIM:

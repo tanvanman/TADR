@@ -3,6 +3,8 @@
 // What Lua is told of the game's players, units and unit types (../lua/facts.h): read from the
 // engine in one place, under one set of rules, for every Lua host in the DLL. A host says who is
 // looking; these say what that player is shown, as TA's own screens would.
+#include "config.h"
+
 #if LUA_ENABLE
 
 #include "../lua/facts.h"
@@ -13,6 +15,7 @@ struct UnitDefStruct;
 struct UnitWeaponSlot;
 struct WeaponStruct;
 typedef struct _COBHandle COBHandle;
+typedef struct _Position_Dword Position_Dword;
 
 namespace LuaFacts
 {
@@ -47,6 +50,7 @@ namespace LuaFacts
 	int CobGet(const UnitStruct* unit, int id, int* value);     // COB's GET; 0: it has no script
 	bool OnMap(const double xz[2]);             // a point in map pixels
 	void PointOf(const double xz[2], int out[3]);       // the engine's: 65536 a map pixel, on the ground or the water
+	void PointOf(const Position_Dword& at, int out[3]);  // its three 16.16 words, x, height and z
 	double Apart(const UnitStruct* a, const UnitStruct* b);     // on the map, in map pixels, squared
 	// Its weapons. i from 0: the one its type gives slot i, the slot, and what is in it; null for none.
 	const WeaponStruct* TypeWeapon(const UnitStruct* unit, int i);

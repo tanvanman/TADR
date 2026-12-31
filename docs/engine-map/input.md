@@ -447,6 +447,12 @@ the mouse thread's poll at `0x4C2610` answer that place while it stores the reco
 stores at `0x4C2624` are then `nop`s). So the pointer is drawn where the mouse is while the record,
 which the game acts on, can be a point elsewhere: that of the button a widget has moved.
 
+With TADR's Vulkan renderer Windows draws the pointer, and of TA's four blits (the table below) the two that
+run beside the mouse thread are skipped, told apart by where `0x4B7F90` returns to [DISASSEMBLED 2026-12-30]:
+`0x4C2737`, after the thread's, and `0x4C6882`, after the flip's, whose sprite becomes the Windows cursor
+(`NativeDrawGate.h`, `ModelRenderer.cpp`). What draws the pointer from anywhere else is not skipped, and asks
+`HardwareFrameBridge::HardwareCursorSkipGate()` first, as `FloatingHud.cpp` does: there are two pointers otherwise.
+
 **`+0x1B6/+0x1BA` MEANS THE SAME THING ON EVERY PATH: the drawn origin, i.e. the mouse record
 MINUS the sprite's hotspot.** *[CORRECTED 2026-09-14. A revision of 2026-09-13 claimed the
 opposite — that `0x4C25E0` stored the poll's raw answer where the flip's draw subtracted the

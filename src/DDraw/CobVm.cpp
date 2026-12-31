@@ -30,7 +30,7 @@ namespace
 	const uint32_t OP_POPS2 = 0x10009000u, OP_NOP_PIECE = 0x1000A000u, OP_MOVE_NOW = 0x1000B000u, OP_TURN_NOW = 0x1000C000u;
 	const uint32_t OP_SHADE = 0x1000D000u, OP_DONT_SHADE = 0x1000E000u, OP_EMIT_SFX = 0x1000F000u;
 	const uint32_t OP_WAIT_TURN = 0x10011000u, OP_WAIT_MOVE = 0x10012000u, OP_SLEEP = 0x10013000u;
-	const uint32_t OP_PUSH = 0x10021000u, OP_LOCAL = 0x10022000u, OP_POP = 0x10023000u, OP_POP_STACK = 0x10024000u;
+	const uint32_t OP_POP_STACK = 0x10024000u;     // PUSH, LOCAL, POP and RETURN are in CobVm.h
 	const uint32_t OP_ADD = 0x10031000u, OP_SUB = 0x10032000u, OP_MUL = 0x10033000u, OP_DIV = 0x10034000u;
 	const uint32_t OP_AND = 0x10035000u, OP_OR = 0x10036000u, OP_XOR = 0x10037000u, OP_NOT = 0x10038000u;
 	const uint32_t OP_RAND = 0x10041000u, OP_GET_UNIT = 0x10042000u, OP_GET = 0x10043000u;
@@ -39,7 +39,7 @@ namespace
 	const uint32_t OP_EQ = 0x10055000u, OP_NE = 0x10056000u, OP_LAND = 0x10057000u, OP_LOR = 0x10058000u;
 	const uint32_t OP_LXOR = 0x10059000u, OP_LNOT = 0x1005A000u;
 	const uint32_t OP_START = 0x10061000u, OP_CALL = 0x10062000u, OP_FRAME = 0x10063000u, OP_JUMP = 0x10064000u;
-	const uint32_t OP_RETURN = 0x10065000u, OP_JUMP_ZERO = 0x10066000u, OP_SIGNAL = 0x10067000u, OP_MASK = 0x10068000u;
+	const uint32_t OP_JUMP_ZERO = 0x10066000u, OP_SIGNAL = 0x10067000u, OP_MASK = 0x10068000u;
 	const uint32_t OP_EXPLODE = 0x10071000u, OP_SET = 0x10082000u, OP_ATTACH = 0x10083000u, OP_DROP = 0x10084000u;
 
 	// The animation block's fields, three axes each after the flag (0x4B0EC3..0x4B10B3).
@@ -47,7 +47,7 @@ namespace
 	const int F_SPIN_TARGET = 13, F_SPIN_ACCEL = 16;
 
 	// PrimitiveStruct::Flags
-	const unsigned VISIBLE = 1u, CACHED = 2u, SHADED = 4u;
+	const unsigned VISIBLE = PrimitiveShown, CACHED = PrimitiveCached, SHADED = PrimitiveShaded;
 
 	const unsigned char UNSET = 0xFFu;
 

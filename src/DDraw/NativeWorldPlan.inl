@@ -168,11 +168,14 @@ struct NativeWorldPlan
             }
         }
         view.vertices=instance.mesh->vertices.data();view.vertexCount=unsigned(instance.mesh->vertices.size());
+        view.animVertices=instance.animVertices.empty()?nullptr:instance.animVertices.data();
+        view.animVertexCount=unsigned(instance.animVertices.size());
         view.bones=storage->pose.matrices.data();view.boneCount=unsigned(storage->pose.matrices.size());
         view.shadeFlags=storage->flags.data();
         view.palette=reinterpret_cast<const uint32_t*>(part.palette);
         view.shadeTable=part.Shade().data();view.waterTable=instance.water.data();view.atlas=instance.mesh->atlas.data();
         view.constructing=instance.constructing;
+        view.attached=depth>0;
         view.depthBias=instance.depthBias;
         view.meshSerial=instance.mesh->cacheSerial;
         models.push_back({view,{}});

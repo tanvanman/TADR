@@ -11,6 +11,8 @@ namespace TDrawVulkan
         ModelTileParams params;
         const GpuModels::Vertex* vertices;
         unsigned vertexCount;
+        const GpuModels::Vertex* animVertices = nullptr;
+        unsigned animVertexCount = 0;
         const UnitPose::Matrix* bones;
         const float* shadeFlags;
         unsigned boneCount;
@@ -19,6 +21,7 @@ namespace TDrawVulkan
         const uint8_t* waterTable;
         const uint8_t* atlas;
         bool constructing;
+        bool attached = false;
         float depthBias = 0.0f;
         uint64_t meshSerial = 0;
     };

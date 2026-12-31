@@ -61,9 +61,11 @@ static double UG GameTime(void) { return s_tick / 30.0; }
 static int UG Random(int n) { static unsigned seed = 7; seed = seed * 1103515245u + 12345u; return n > 0 ? (int)((seed >> 8) % (unsigned)n) : 0; }
 
 static int UG HasPiece(void *unit, int piece) { return piece >= 0 && piece < ((Fake *)unit)->count; }
+static int s_slowTurn;                   /* a turn takes the game over a second: the clock's only test */
 static void UG Turn(void *unit, int piece, int axis, int angle, int speed, int now)
 {
 	Fake *f = (Fake *)unit;
+	if (s_slowTurn) Sleep(1100);
 	f->spin[piece][axis] = 0;
 	if (now || !speed) { f->angle[piece][axis] = angle; f->turning[piece][axis] = 0; return; }
 	f->target[piece][axis] = angle;
@@ -171,6 +173,9 @@ static int UG Get(void *unit, int id, int a, int b, int c, int d)
 }
 
 /* The engine's SET starts Activate or Deactivate when the switch changes (0x48B090), from inside the script's own call. */
+static int s_noActivate;                    /* as on another machine than the owner's: SET starts nothing */
+static int s_nowActivate, s_inSet;          /* the first SET runs it at once, as a Create inside self:Build would run */
+static int s_nowDeep;                       /* and every SET inside that one too */
 static void UG Set(void *unit, int id, int value)
 {
 	Fake *f = (Fake *)unit;
@@ -178,7 +183,13 @@ static void UG Set(void *unit, int id, int value)
 	if (id == 1 && f->values[1] != value)
 	{
 		f->values[1] = value;
-		UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, 0);
+		if (!s_noActivate)
+		{
+			const int now = s_nowActivate && (!s_inSet || s_nowDeep);
+			s_inSet++;
+			UgHostCall(f->script, value ? "Activate" : "Deactivate", 0, NULL, 0, now);
+			s_inSet--;
+		}
 		return;
 	}
 	f->values[id] = value;
@@ -624,7 +635,26 @@ static int Times(const char *text)
 	for (; (at = strstr(at, text)) != NULL; at += strlen(text)) n++;
 	return n;
 }
+/* The first logged line that has `text`, from there to its end; empty with none. */
+static void LoggedLine(const char *text, char *out, size_t size)
+{
+	const char *at = strstr(s_log, text);
+	size_t n = 0;
+	if (at) while (at[n] && at[n] != '\n' && n + 1 < size) n++;
+	if (at) memcpy(out, at, n);
+	out[n] = 0;
+}
 static void Forget(void) { s_log[0] = 0; s_answerCount = 0; s_sentCount = 0; }
+
+/* How many times errors whose text has `text` were made, all of them. */
+static int Errors(const char *kind, const char *text)
+{
+	UgError e;
+	int i, n = 0;
+	for (i = 0; UgHostErrors(i, &e); i++)
+		if (!strcmp(e.kind, kind) && strstr(e.text, text)) n += e.count;
+	return n;
+}
 
 /* The newest error whose text has `text`; its count, or 0. */
 static int Error(const char *kind, const char *text)
@@ -1147,12 +1177,18 @@ static void Hostile(void)
 	}
 }
 
-/* A script whose instructions are few and slow: the count does not see it, the clock does. */
+/* A script whose instructions are few and slow: what they do in C counts, so the count ends each such
+   call, at the same instruction on every machine. The clock ends nothing: it only says so. */
 static void Stall(void)
 {
+	static const struct { int heading; const char *what; } SLOW[] = {
+		{ 130, "a text reversed" }, { 135, "a text repeated" }, { 140, "a text joined to another" },
+		{ 145, "texts joined by table.concat" }, { 150, "two texts compared" }, { 155, "a plain find" },
+		{ 160, "a table.insert at the front of a long table" }, { 165, "long tables made" } };
 	const int kind = Kind("stall", 5);
-	Fake *a = Make(kind, 5, 47), *b;
+	Fake *a = Make(kind, 5, 47);
 	DWORD began;
+	int i;
 	Call(a, "Create", 0, 0, 0, 1);
 
 	Forget();
@@ -1164,28 +1200,101 @@ static void Stall(void)
 	Check(Answered(0xE2) == 0 && Error("stall", "not enough memory") == 1, "stall: one text over 8 MB is refused");
 	Call(a, "AimPrimary", 50 * DEGREE, 0, 0xE3, 0);
 	Ticks(1);
-	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:13: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
+	Check(Answered(0xE3) == 0 && Error("stall", "stall.lua:43: ran too long") == 1, "stall: a sort of twenty thousand is counted, and is over the count");
 	Check(UgHostKindRuns(kind), "stall: the script runs on after those");
 
+	for (i = 0; i < (int)(sizeof SLOW / sizeof SLOW[0]); i++)
+	{
+		const int errors = Errors("stall", "ran too long");
+		Forget();
+		began = GetTickCount();
+		Call(a, "AimPrimary", SLOW[i].heading * DEGREE, 0, 0xF0 + i, 0);
+		Ticks(1);
+		began = GetTickCount() - began;
+		Check(Answered(0xF0 + i) == 0 && Errors("stall", "ran too long") == errors + 1 && began < 400,
+			"stall: %s for ever is ended by the count (%u ms)", SLOW[i].what, (unsigned)began);
+	}
+	Check(UgHostKindRuns(kind) && !Logged("held the game"), "stall: the script runs on after them all, and the clock said nothing");
+
+	{   /* SET enters the host from inside the call, on the owner's machine alone: the call ends at the same instruction
+	       without it. It queues Activate; or runs it at once, Lua inside the call, which then enters the host again from
+	       there, once in a loop that never ends. The queue fills, so the errors pass the 100 the host lists: the answer tells. */
+		static const char *HOW[] = { "where SET starts Activate each time", "where SET starts nothing",
+		                             "where SET runs Activate at once", "where Activate loops inside it for ever" };
+		static const int HEADING[] = { 170, 170, 170, 172 };
+		char owner[64] = "", other[64] = "", now[64] = "", deep[64] = "";
+		char *const flipped[] = { owner, other, now, deep };
+		DWORD took[4];
+		for (i = 0; i < 4; i++)
+		{
+			s_noActivate = i == 1;
+			s_nowActivate = i >= 2;
+			Forget();
+			began = GetTickCount();
+			Call(a, "AimPrimary", HEADING[i] * DEGREE - DEGREE / 2, 0, 0xD0 + i, 0);
+			Ticks(1);
+			took[i] = GetTickCount() - began;
+			Check(Answered(0xD0 + i) == 0 && took[i] < 3000,
+				"stall: a switch thrown for ever is ended by the count, %s (%u ms)", HOW[i], (unsigned)took[i]);
+			s_nowActivate = 0;
+			Forget();
+			Call(a, "AimPrimary", 10 * DEGREE, 0, 0xD8 + i, 0);
+			Ticks(1);
+			LoggedLine("stall flips", flipped[i], sizeof owner);
+		}
+		s_noActivate = 0;
+		Check(owner[0] && !strcmp(owner, other) && !strcmp(now, other) && !strcmp(deep, other),
+			"stall: and at the same turn of the loop every way (%s, %s, %s, %s)", owner, other, now, deep);
+		for (i = 0; i < 3; i++)
+		{   /* print's 200 lines are the call's own: the calls inside it write from lines of their own */
+			s_noActivate = i == 1;
+			s_nowActivate = i == 2;
+			Forget();
+			Call(a, "AimPrimary", 167 * DEGREE, 0, 0xE8 + i, 0);
+			Ticks(1);
+			s_nowActivate = 0;
+			Check(Logged("stall line 200") && !Logged("stall line 201") && (i < 2 || Logged("stall activated")),
+				"stall: a call writes 200 lines, %s", HOW[i]);
+		}
+		s_noActivate = 0;
+	}
+
 	Forget();
-	began = GetTickCount();
-	Call(a, "AimPrimary", 130 * DEGREE, 0, 0xE4, 0);
+	s_slowTurn = 1;
+	Call(a, "AimPrimary", 175 * DEGREE, 0, 0xE5, 0);
 	Ticks(1);
-	began = GetTickCount() - began;
-	Check(Answered(0xE4) == 0 && Error("stall", "ran too long") >= 1 && began >= 900 && began < 3000, "stall: megabytes reversed for ever are ended by the clock (%u ms)", (unsigned)began);
-	Check(!UgHostKindRuns(kind) && Error("stall", "held the game for over a second") == 1, "stall: and the script is switched off");
+	s_slowTurn = 0;
+	Check(Answered(0xE5) == 1 && Logged("[Units] stall: one call held the game for over a second; it was not ended for that"),
+		"stall: a call the clock finds slow runs to its end, and is said");
 	Forget();
-	began = GetTickCount();
-	Call(a, "AimPrimary", 130 * DEGREE, 0, 0xE5, 0);
-	Ticks(3);
-	Check(Answered(0xE5) == -1 && !Logged("stall") && GetTickCount() - began < 500, "stall: its units are asked nothing more, and their threads wait");
-	b = Make(kind, 5, 48);
-	Check(!b->script, "stall: no new unit gets it");
+	s_slowTurn = 1;
+	Call(a, "AimPrimary", 175 * DEGREE, 0, 0xE6, 0);
+	Ticks(1);
+	s_slowTurn = 0;
+	Check(Answered(0xE6) == 1 && !Logged("held the game"), "stall: and is said once");
 	Check(UgHostReloadKind(kind) == 1 && UgHostKindRuns(kind), "stall: loaded again, it runs");
 	Forget();
-	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xE6, 0);
+	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xE7, 0);
 	Ticks(2);
-	Check(Answered(0xE6) == 1 && Logged("stall sorted") && Logged("stall alive"), "stall: and its units answer again");
+	Check(Answered(0xE7) == 1 && Logged("stall sorted") && Logged("stall alive"), "stall: and its units answer again");
+}
+
+static void Nest(void)
+{
+	const int kind = Kind("nest", 5);
+	Fake *a = Make(kind, 5, 48);
+	DWORD began;
+	Call(a, "Create", 0, 0, 0, 1);
+	Forget();
+	s_nowActivate = s_nowDeep = 1;
+	began = GetTickCount();
+	Call(a, "AimPrimary", 10 * DEGREE, 0, 0xEC, 0);
+	Ticks(1);
+	began = GetTickCount() - began;
+	s_nowActivate = s_nowDeep = 0;
+	Check(Answered(0xEC) == 1 && Logged("nest done 1\n") && began < 3000,
+		"nest: calls three deep share one count: once spent, the later ones end at once (%u ms)", (unsigned)began);
+	Check(UgHostKindRuns(kind), "nest: the script runs on");
 }
 
 static void Meddler(void)
@@ -2319,6 +2428,7 @@ int main(int argc, char **argv)
 	Faulty();
 	Hostile();
 	Stall();
+	Nest();
 	Doomed();
 	Saved();
 	Reader();
@@ -2339,7 +2449,7 @@ int main(int argc, char **argv)
 	Check(news > 0 && news <= 8, "the player is told of errors, a few at a time (%d)", news);
 	UgHostTime(&t);
 	printf("     %d kinds, %d units, %d threads, %u KB, %.4f ms a tick\n", t.kinds, t.units, t.threads, (unsigned)(t.memory >> 10), t.msPerTick);
-	Check(t.kinds == 26 && t.units == 36, "the count of kinds and units (%d, %d)", t.kinds, t.units);
+	Check(t.kinds == 27 && t.units == 37, "the count of kinds and units (%d, %d)", t.kinds, t.units);
 	Check(_controlfp(0, 0) == cw, "the processor's rounding is as the game left it");
 	UgHostStop();
 	UgHostTime(&t);

@@ -871,6 +871,15 @@ void Dialog::ReadSettings()
 
 	RegCreateKeyEx(HKEY_CURRENT_USER, SubKey.c_str(), NULL, TADRCONFIGREGNAME, REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, NULL, &hKey, &dwDisposition);
 
+#if HARDWARE_RENDERER_ENABLE
+	if (m_display && m_display->gpuModelsButton &&
+		RegQueryValueExA(hKey, "GpuUnitModels", NULL, NULL, NULL, NULL) != ERROR_SUCCESS &&
+		HardwareFrameBridge::IsIntegratedOnlyGpu())
+	{
+		m_display->gpuModelsButton->SetState(0);
+	}
+#endif
+
 	for (auto w : m_widgets)
 	{
 		if (!w->m_disabled)

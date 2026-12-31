@@ -69,7 +69,9 @@ bool WriteSceneArchive(const char* path,const WorldFrame& frame,const ArchiveMet
         {
             out.Value(mesh->skeleton.base);out.Value(static_cast<unsigned>(mesh->skeleton.joints.size()));
             for(const auto& joint:mesh->skeleton.joints){out.Value(joint.parent);out.Value(joint.offset);}
-            out.Value(static_cast<unsigned>(mesh->vertices.size()));out.Data(mesh->vertices.data(),mesh->vertices.size()*sizeof(GpuModels::Vertex));
+            out.Value(static_cast<unsigned>(mesh->vertices.size()+mesh->animTemplates.size()));
+            if(!mesh->vertices.empty())out.Data(mesh->vertices.data(),mesh->vertices.size()*sizeof(GpuModels::Vertex));
+            if(!mesh->animTemplates.empty())out.Data(mesh->animTemplates.data(),mesh->animTemplates.size()*sizeof(GpuModels::Vertex));
             out.Value(static_cast<unsigned>(mesh->pieceRadius.size()));out.Data(mesh->pieceRadius.data(),mesh->pieceRadius.size()*sizeof(float));
             out.Value(mesh->atlasWidth);out.Value(mesh->atlasHeight);out.Blob(mesh->atlas);
         }
@@ -274,6 +276,8 @@ bool CompactSceneAtlases(WorldFrame& frame,size_t& before,size_t& after)
                 {
                     auto compact=std::make_shared<GpuModels::Mesh>(*m);unsigned used=1;
                     for(const auto& vertex:m->vertices)if(vertex.textured>.5f)used=(std::max)(used,static_cast<unsigned>(ceilf(vertex.rx+vertex.rw)));
+                    for(const auto& vertex:m->animTemplates)if(vertex.textured>.5f)used=(std::max)(used,static_cast<unsigned>(ceilf(vertex.rx+vertex.rw)));
+                    for(const auto& af:m->animatedFaces)for(const auto& r:af.frames)used=(std::max)(used,static_cast<unsigned>(ceilf(r.rx+r.rw)));
                     unsigned width=1;while(width<used)width*=2;width=(std::min)(width,m->atlasWidth);before+=m->atlas.size();
                     compact->atlasWidth=width;compact->atlas.assign(static_cast<size_t>(width)*m->atlasHeight,0);
                     for(unsigned y=0;y<m->atlasHeight;++y)memcpy(compact->atlas.data()+static_cast<size_t>(y)*width,m->atlas.data()+static_cast<size_t>(y)*m->atlasWidth,width);

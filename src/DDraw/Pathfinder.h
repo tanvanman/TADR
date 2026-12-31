@@ -1,8 +1,8 @@
 #pragma once
 
 // The ground units' pathfinder: our scheduler in the engine's place, its searches on helper threads
-// beside the game, each search the engine's own (PathSearch.h). Faster, and quicker to answer an
-// order -- but NOT the engine's timing: see WHAT CHANGES.
+// beside the game, each search the engine's own (PathSearch.h) but for its CROWD COSTS. Faster, and
+// quicker to answer an order -- but NOT the engine's timing: see WHAT CHANGES.
 //
 // THE ENGINE'S. Once a tick the players phase calls the scheduler 0x40EB70 (from 0x464F92). It shares
 // a budget of examinations and A* pops among the players (TADR's AISearchMapEntries, 66 650 by
@@ -33,8 +33,9 @@
 //      after the tick's writes, and its own rectangle through a patch where the engine's would read
 //      it apart from the map: the engine's rule 0x47E1F0 over the engine's cells with the searcher
 //      left out, or, for a searcher the engine's watermark does not recompute (it has just stood
-//      still), the map's entries as the sweep left them. So it reads no engine memory and writes
-//      nothing shared. Up to three helper threads search while the game thread goes on.
+//      still), the map's entries as the sweep left them. So it reads no engine memory, and writes
+//      nothing shared but the crowd's counts (PathCrowd.h). Up to three helper threads search while the
+//      game thread goes on.
 //   4. THE JOIN, at the step's call 0x4955E5, waits for nothing: the searches ended by then give their
 //      results through the engine's own set path and flag call, in the order chosen, and the claiming stays
 //      open. The helpers search on until the next tick's scheduler. It closes the claiming, applies what
@@ -44,7 +45,14 @@
 //   The weight goes by the tick's load: the engine's base, or 1.25 times it (PathWeight.h). A path found is
 //   then made straight where nothing is in the way (PathSearch.cpp, Straighten).
 //
-// WHAT CHANGES, and what does not. Each search is exactly the engine's on that tick's maps (the check
+// CROWD COSTS. The engine's searches know nothing of each other, so a group takes one way in single file. Here each path
+// found books the ground it will use, on a map of its player's own (PathCrowd.h); a search pays extra for booked ground,
+// most of all where paths come against it, and its weight is raised by what it is likely to pay. A helper books the path it
+// has found at once, so the next search that begins pays for it. A unit gives its bookings back as it passes, and all that
+// is left when it dies, has no path any more, is sent elsewhere or is searched for again. Nothing else changes: no unit is
+// moved, held or pushed by it.
+//
+// WHAT CHANGES, and what does not. Without crowd costs each search is exactly the engine's on that tick's maps (the check
 // build compares them search by search), before its path is made straight. What differs otherwise is
 // WHEN a unit is searched and at which weight: no budget, so, when last measured, more searches a tick and a
 // shorter wait for one (about 30 searches a tick against 23, and a wait of about 20 ticks against 48, under an
@@ -72,7 +80,8 @@
 // thread in play, the loader once during a load -- inside the scheduler, the join or a set goal.
 // Helpers read engine memory only in the tick's first handing-out (the queries and the copies), while
 // that thread waits inside the scheduler; in the second, the searches, they read their own job and
-// pages. Helpers are woken only in play (LoadFlags, main+0x38D75, is 0). Pathfinder.cpp, THE TASKS HANDED OUT.
+// pages, and the crowd's counts. Helpers are woken only in play (LoadFlags, main+0x38D75, is 0).
+// Pathfinder.cpp, THE TASKS HANDED OUT.
 //
 // A NEW GAME is the pathfinder's own: the game's setup makes the pathfinder object (0x44F6A0, from
 // 0x4919CD) and calls its init 0x40E9E0 once, from 0x44F6B3; that call is ours too. Ours serves a
@@ -83,10 +92,10 @@
 // is the engine's scheduler's from the tick that finds it on, and the log says so.
 //
 // SAFE ACROSS BUILDS. Every engine function this follows or calls -- the search, its goals, the
-// scheduler, the watermark, the remark, the cell rules, set goal and set path -- is fingerprinted
-// whole against the stock exe, and each call redirected is checked for its stock target; they are
-// identical in the five distinct game exes of the reference setup, retail 3.1 among them. On any
-// mismatch nothing is installed and the engine's scheduler runs.
+// scheduler, the watermark, the remark, the cell rules, set goal, set path and, for crowd costs, the
+// course's step -- is fingerprinted whole against the stock exe, and each call redirected is checked
+// for its stock target; they are identical in the five distinct game exes of the reference setup,
+// retail 3.1 among them. On any mismatch nothing is installed and the engine's scheduler runs.
 //
 // CHECK BUILD. TDRAW_PATHFIND_VERIFY=1 alternates blocks of kBlock ticks: the engine's scheduler, then
 // ours. In the engine's blocks our search runs beside each of the engine's (observers at the watermark
@@ -94,8 +103,8 @@
 // with what the engine wrote: the exit, the path, the goal cell, the pool's use, the bug walk's answer
 // and the order's flags; a fresh patch is compared with the entries the engine has just recomputed. In our
 // blocks each search made beside the game is made again on the game thread on the engine's own maps
-// and the two results compared. Both kinds of block are timed on the game thread with the checks' own
-// time taken out, and report searches a tick and the units' waits. tdrawlog.txt gets the totals
+// and the two results compared; that build has no crowd costs. Both kinds of block are timed on the
+// game thread with the checks' own time taken out, and report searches a tick and the units' waits. tdrawlog.txt gets the totals
 // periodically and on Shutdown(). Developer measurements only; release builds leave it 0.
 //
 // Other code at these addresses: none in tdraw. TADR writes the budget at 0x40EAD6, inside the init
@@ -110,4 +119,9 @@ namespace Pathfinder
 	// Restores the engine's bytes. Nothing is waited for: the module is pinned while it has helper
 	// threads, so this runs only as the process ends.
 	void Shutdown();
+
+#ifdef TADR_DEBUG_PIPE
+	// What the crowd's maps hold, in one line.
+	void Describe(char* text, size_t size);
+#endif
 }

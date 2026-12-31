@@ -20,6 +20,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
   - [15. A stone read as a unit's shot](#15-a-stone-read-as-a-units-shot)
   - [16. The pathfinder's weight, one count for every seat](#16-the-pathfinders-weight-one-count-for-every-seat)
   - [17. A unit's `.OVR` file is not guarded](#17-a-units-ovr-file-is-not-guarded)
+  - [18. A Main Menu click kept without an answer](#18-a-main-menu-click-kept-without-an-answer)
 - [In the recorder's source](#in-the-recorders-source)
   - [7. `FIRE_WEAPON` on a turret weapon](#7-fire_weapon-on-a-turret-weapon)
   - [8. The sine and cosine lookups](#8-the-sine-and-cosine-lookups)
@@ -31,7 +32,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 </details>
 <!-- /contents -->
 
-**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game.** 14 was fixed since, by `UnitGuard.cpp`, and is no longer listed.
+**How these were found** [DISASSEMBLED + SOURCE 2026-12-18, TADR `559f525`]. The addresses only TADR names were read in the disassembly. All of TADR's hooks, function declarations and quoted bytes were compared with the exe by script: 501 hooks (22 more have addresses the script couldn't work out), 452 declarations, 262 byte checks and 159 byte strings quoted in comments. The failures were then read by hand. **None of the bugs below was reproduced in a running game, except 18.** 14 was fixed since, by `UnitGuard.cpp`, and is no longer listed.
 
 **When you fix one, or find a new one, change it here** in the same commit.
 
@@ -55,6 +56,7 @@ Places where TADR's source describes the engine differently from what `TotalA.ex
 | [12](#12-harmless) | several | wrong names, unused declarations | No |
 | [16](#16-the-pathfinders-weight-one-count-for-every-seat) | `Pathfinder.cpp` | one search weight from every served seat's ready units; the exe keeps one per player | **Yes, for players**, in a skirmish or on a host with computer players: a human's group is searched at its computer players' weight |
 | [17](#17-a-units-ovr-file-is-not-guarded) | `ArchiveGuard.h` | leaves a unit's `.OVR` to the engine's own unpacking, as it does saved games | **Yes, with a damaged or malicious mod:** reads and writes past heap blocks at the menus' pre-scan [not run] |
+| [18](#18-a-main-menu-click-kept-without-an-answer) | `TenPlayerReplay.cpp` | keeps a click on the results screen for later without answering it, so the engine closes the screen | **Yes, for players now:** after a replay, Main Menu clicked while the connection is still closing can crash the game at `0x41EC5B` |
 
 \* **The shipped recorder DLLs don't contain this code.** `compile.yml` packages `prebuilt/recorder`, none of whose seven DLLs held these addresses [MEASURED 2026-12-18, recorder 2026.11.4], and `src/Recorder416/dist`, whose DLLs hold the same addresses as those [MEASURED 2026-12-25]. For 10, which has no address, they read the watcher flag at the right offset, `+0x9B`. The bugs would appear if the recorder were built from `src/Recorder`.
 
@@ -136,6 +138,8 @@ When that unit is alive and its first weapon has an ID of 256 or more, the hook 
 
 `Pathfinder.cpp`, the tick (`THE WEIGHT, by the tick's load`), counts the units ready in the tick over the blocks of every served player, types 1 to 3 (local human, local computer, remote human), and gives every search of the tick one weight from that count; only this machine's own units ever ask, a remote unit's ground proxy answering no (`0x44EFF0`). The exe keeps ten weights, one per player, each from that player's own slots examined (`0x40EBBF..0x40EC06`), and credits every player the same share of the budget (`0x40EC22..0x40EC85`) ([units.md](units.md), *The pathfinder*) [SOURCE + DISASSEMBLED 2026-12-22]. TADR grades by the tick's load, one weight for all; the exe by how far its budget got round each player's own slots in 150 calls.
 
+**Crowd costs** (`PathCrowd.h`) are TADR's alone: the exe's search charges nothing for the ways of other units, only 30 for a bad cell (`0x40DD18`) beside the steps and turns, so a group takes one way in single file [DISASSEMBLED 2026-12-28]. With them a cell costs more by the paths of the same player that are booked over it, 2 for a middling one the searcher's way or across it and 24 for one against it, 12 of each at most, against 16 for a straight step, to a searcher of middling speed (a faster one pays up to 2.5 times that, a slower one down to half, with the same most charge, 24 and 288); and each search raises the tick's weight by the share of a straight step that the paths booked on its straight line add on average, each counted at 2 whichever way it goes, for a middling path and searcher, to 2.5 times the base at most. The weights of 1 and 1.25 times below are those before this, and every figure below is without crowd costs. A path then depends on which searches the helper threads have ended before it, so the same orders need not give the same paths twice. No desync: a machine searches only for its own players' units [SOURCE + DISASSEMBLED 2026-12-28].
+
 The limits are TADR's own (`PathWeight.h`): the base weight up to 64 units ready, 1.25 times above, and turns of a path that go round nothing taken out. In v2026.12.27.3: the base weight up to 200, 4 times above, every path left as found. Up to v2026.12.27.2 every mod but Escalation had the exe's three levels instead: the base weight up to 4 units ready, 3 times up to 64, 6 times above. At 3 times, units of a group of 5 or more on open ground swing left and right on the way and arrive later, where the exe's scheduler walks them straight [MEASURED 2026-12-22 and 2026-12-25, in game]. With the 200 and 4 times [MEASURED 2026-12-25: no unit of groups of 5 to 100 on open ground zigzags. On one stretch of rough ground, fewer of a 48-unit group have arrived after 94 s than under the exe's scheduler, 35 to 37 against 44, cause unknown].
 
 **Verdict: in a skirmish, or on a host with computer players, a human's small group can still be searched at a higher weight, from its computer players' load.** How often that happens in a real game is not measured.
@@ -149,6 +153,16 @@ So it is not open ground alone. `path-shape` walks 43 kinds of ground and goal: 
 `ArchiveGuard.h` names what the guards leave to the engine's own unpacking (`0x4B384F`, `0x4B432A`): saved games and the banks of units. The HAPIBANK reader `0x4B3770` opens `units\<name>.OVR` for each unit file the menus' pre-scan reads (`0x42ABFA` in `0x42A8D0`), and that file can come from any mod's archive. A packed one goes through `0x4D1970` with nothing checked against the file: the sum reads as many bytes as the piece's header says, and method 1 writes as many as its data says into a block that the header's size alone gave (*HAPIBANK files* in [process](process.md#where-the-engine-looks-for-archives-verified-2026-09-09)). TADR's source has no other guard on it.
 
 **Verdict: a damaged or malicious `.OVR` in a mod's archive can read and write past the engine's heap blocks when the menus start** [DISASSEMBLED 2026-12-21; INFERRED from the code, not run]. A saved game can do the same. Fix: check a bank's pieces as `HpiFile::Unpack` checks an archive's.
+
+### 18. A Main Menu click kept without an answer
+
+`ReplayQueueMainMenuProc` (hook at `0x41EE3C`, in the results screen's `OnCommand` `0x41EC50`) keeps the click while the replay's connection is still closing, and returns from the handler. `ReplayContinueMainMenuProc` (hooks at `0x41FFC3` and `0x420581`) calls `0x41EC50` again when it has closed.
+
+**The exe:** a handler answers a click by setting `gi+0x60` to -1 (`0x4AB0A0`). The hook leaves the click in it, so the pump calls the handler once more with -1, which frees the results' data (`0x41EC6B..0x41ED53`), and takes the screen off the stack (`0x4AA79A..0x4AA7E2`). With no screen below it `gi+0x18` is then 0, and the later call reads through it at `0x41EC5B` [DISASSEMBLED 2026-12-30].
+
+**Can it cause a bug?** Yes. In a replay watched to its end on `c277ca7`, Main Menu clicked 3 seconds after the results came up crashed the game there, reading address 4; in two more, no main menu came within a minute of the click [MEASURED 2026-12-30]. A click made once the connection has closed takes the engine's own path.
+
+Fix, not tried: answer the click as it is kept (`gi+0x60` = -1), so the screen stays until the second call.
 
 ## In the recorder's source
 

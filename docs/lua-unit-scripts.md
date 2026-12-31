@@ -927,8 +927,9 @@ A hardpoint that holds `"aircraft"` is a pad. The game puts an aircraft down on 
 - An aircraft with under 3/4 of its health goes to a pad of its player by itself while it patrols or attacks, or fights for a unit it guards, and takes up its order again when it is repaired.
 - The player sends one with the default command on the unit, which the right-click interface gives. That one stays on the pad until it is ordered away.
 - An aircraft with nothing to do stays where it is, however damaged, and however near the pad.
+- In Escalation, an aircraft whose unit file has `cantbetransported` goes to no pad at all, and the player cannot send it to one.
 
-A script with `CanCallIn` adds the third case. Once a second the game asks it about each such aircraft of its player within 3,840 map pixels, the reach of the game's own search, that has under 3/4 of its health: the nearest first, 16 at most, and only while a pad is free for one more.
+A script with `CanCallIn` adds the third case. Once a second the game asks it about each such aircraft of its player within 3,840 map pixels, the reach of the game's own search, that has under 3/4 of its health and may use a pad: the nearest first, 16 at most, and only while a pad is free for one more.
 
 ```lua
 function script:CanCallIn(aircraft)
@@ -1548,7 +1549,7 @@ TA's machines do not compute the same game side by side. Each one decides for th
 
 - `self.mine` tells a script which side it is on.
 - The last row is the engine's: no message of the game carries those four, so every copy's script sets them for itself, as every copy's COB script does.
-- A copy's clock is its own. The two machines' copies of a unit do the same things in the same order, a few ticks apart, and `Game.Random` draws other numbers on each. What must be the same everywhere goes through `self:Send(self, ...)`.
+- A copy's clock is its own. The two machines' copies of a unit do the same things in the same order, a few ticks apart, as long as the script does not take its order from `pairs` ([What Lua has](#what-lua-has)), and `Game.Random` draws other numbers on each. What must be the same everywhere goes through `self:Send(self, ...)`.
 - A unit with no `.cob` works as any other: the copy on another machine is started by the name the owner's machine sends.
 
 **Archives only.** In a network game a unit's Lua file, and every file it includes, is read from the mod's archives and never from a loose file. A loose `scripts\NAME.lua` beside an archived one is not read; one with no archived twin leaves the unit on its COB script.
@@ -1711,8 +1712,8 @@ A script's mistake does not stop the game, and a script cannot hold it for long.
 |---|---|
 | The file does not compile, or fails while loading | Logged. The units run their COB script, or stand still when there is no `.cob`. |
 | An error in a callback or a thread | Logged with its line. That thread ends; the unit's other threads go on. |
-| A call that runs 1,000,000 Lua instructions without waiting | Ended as an error: "ran too long without waiting and was stopped". |
-| A call that stays inside that count and still takes over a second, with instructions that each work on megabytes | Ended with the same error, and the script is switched off: its units stand as they are and are asked nothing more, and new ones run their COB script. `+units reload` switches it on again. |
+| A call that runs 1,000,000 Lua instructions without waiting | Ended as an error: "ran too long without waiting and was stopped". A callback the game runs from inside it, such as the new unit's `Create` inside `self:Build` or `self:Become`, runs on the owner's machine only, so it does not change that count, nor the 200 lines of `print`; the callbacks run inside one call have 1,000,000 instructions and 200 lines among them. So on the owner's machine a call that builds many units leaves the later units' `Create` less, or none, while on the other machines each copy's `Create` runs with a whole count of its own: keep `Create` short. |
+| A call that takes over a second by the clock | Not ended: the clock is not the same on every machine. The log says so, once for each script. |
 | One text or one table over 8 MB (a text of 8 million bytes, a table of 524,288 values in a row or 262,144 keys) | An error: "not enough memory". |
 | The same error again | Counted, not logged again. `+units errors` shows each with its count. |
 | 100 errors of one script in a game | Logged once more as broken. After that only the errors already seen are counted; new ones are not logged. |
@@ -1739,7 +1740,7 @@ Every line goes to TADR's log as `[Units] NAME: text`, and the newest are shown 
 | Targets `ChooseTarget` is given | 64, the nearest |
 | Units on one unit that `UnitArrived` and `UnitLeft` tell of | 64 |
 | Aircraft `CanCallIn` is asked about in one second | 16, the nearest |
-| Lua memory of all unit scripts together | 128 MB. Past it: "not enough memory" |
+| Lua memory of all unit scripts together | 128 MB. Past it: "not enough memory". The memory counts what Lua has not yet let go, and some calls run on the owner's machine only, so near it one machine can refuse before another. A table's size near 8 MB depends on when Lua last grew it, which differs the same way |
 | A unit's table in a saved game | 256 KB, tables 48 deep. One over that is left out |
 | A message | a name of 31 bytes, 8 values, texts of 32 bytes, 200 bytes in all |
 | Units a list reaches | 32 |
@@ -1777,9 +1778,18 @@ Three things differ from plain Lua:
 - `xpcall` calls its handler after the error is caught, not at the place it was raised. With no `debug` library a script cannot tell the difference.
 - `coroutine.resume` refuses a unit's own threads. Coroutines a script makes for itself work as usual, but cannot sleep.
 
-Matching a pattern counts too: each step `string.find`, `string.match`, `string.gmatch` or `string.gsub` takes counts as one instruction, so a pattern that backtracks without end is stopped like a loop that never ends. An ordinary pattern on a short text takes a few dozen steps. So does sorting: each comparison `table.sort` makes counts as six instructions, which leaves room for a table of about ten thousand in one call.
+What one instruction does counts too, by its size, so that no call can take long inside its count:
 
-The count is the same on every machine, and the second is not. The second is only reached by a script that makes instructions slow on purpose, or by accident with texts of megabytes.
+- each step `string.find`, `string.match`, `string.gmatch` or `string.gsub` takes in matching a pattern counts as one instruction, so a pattern that backtracks without end is stopped like a loop that never ends. An ordinary pattern on a short text takes a few dozen steps;
+- each comparison `table.sort` makes counts as six instructions, which leaves room for a table of about ten thousand in one call;
+- every 256 bytes of a text made, compared or searched count as one: a text of 8 MB made once is about 31,000 instructions, and one made again and again ends the call within about a tenth of a second;
+- each value `table.insert` moves to make room counts as one.
+
+The count is the same on every machine, so a call ends at the same instruction on each, and in a recording played back. The clock is not, so it ends nothing.
+
+**`pairs` and `next` go through a table's keys in an order that can differ from one machine to another**: Lua orders a table's keys by a number it works out from each, from a seed this LuaJIT draws anew in each game for a text, and from where it lies in memory for a table or a function. A script whose copies must do the same things in the same order, a network game's copies of a unit, starts threads, turns pieces or sends from an `ipairs` loop, or from a list of the keys it sorts first, and not from `pairs`.
+
+**A table with `__mode` in its metatable, a weak table, loses its entries when Lua lets their values go**, which happens at different times on different machines. Such a table is fine as a cache; a script whose copies must agree does not read from it what to do. The same goes for `#` on a table with holes in it, and so for `table.insert` into one: where `#` finds an end depends on how Lua laid the table out. On a list without holes both are the same everywhere.
 
 All unit scripts share one Lua state, but each file has its own globals: a global set in one file is not seen in another.
 
@@ -1787,7 +1797,7 @@ All unit scripts share one Lua state, but each file has its own globals: a globa
 
 - The host is plain C in [`src/units/host.c`](../src/units/host.c), with its interface to the game in `host.h`. `src/DDraw/LuaUnits.cpp` binds it to the engine, and `CobInterpreter.cpp` hands a unit to it when its type has a Lua file. `CobInterpreter.cpp` also makes the script of a type that has no `.cob`, and keeps a unit in a saved game (its table in an item `LuaSelfNNNN`, what it builds, how it moves and its drones in `LuaBaysNNNN`, `LuaMoveNNNN` and `LuaDronNNNN`, and one `LuaSharNNNN` a player with what its units share, beside the player's first unit).
 - **A type's file is found where the engine loads the type's script, and run once every type is read** (`0x42D926`): the engine reads the types one after the other by name, so `Game.UnitInfo` would know nothing of the later ones before.
-- The guards on what a script may do (memory, the count of instructions, the second, depth, lines written, the libraries it gets) are not the host's own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [widgets](lua-widgets.md) run on too, so that a guard added for one is there for the other. It is in the build when `LUA_ENABLE` is 1.
+- The guards on what a script may do (memory, the count of instructions, depth, lines written, the libraries it gets) are not the host's own: they are in [`src/lua/core.c`](../src/lua/core.c), which the [widgets](lua-widgets.md) run on too, so that a guard added for one is there for the other. It is in the build when `LUA_ENABLE` is 1.
 - What a script is told of players, units and unit types is shared the same way: the tables are made in [`src/lua/facts.c`](../src/lua/facts.c) and filled from the game in `src/DDraw/LuaFacts.cpp`, under one set of names and one set of rules about what a player may see.
 - The host is tested without the game by `python3 src/units/test/host_test.py`.
 - **`src/units/test/ingame/abtest.py` tests it in a running game**: it makes pairs of unit types from stock units, one on a `.cob` and one on the same script in Lua, and compares what the engine saw of each, tick by tick. The scripts are small ones it writes both ways, and the stock units' own, read back from their `.cob` and written in Lua. It also runs Lua check files, the reload steps, a saved game and a network game. Run it after every change to the host. Its [README](../src/units/test/ingame/README.md) says how.

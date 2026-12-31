@@ -507,6 +507,8 @@ static int str_find_aux(lua_State *L, int find)
     st = s->len;
 #endif
   }
+  /* TADR: the text searched and the pattern read count (lj_dispatch_work) */
+  lj_dispatch_work(L, (int32_t)(((s->len - st) + p->len) / WORK_BYTES));
   if (find && ((L->base+3 < L->top && tvistruecond(L->base+3)) ||
 	       !lj_str_haspattern(p))) {  /* Search for fixed string. */
     const char *q = lj_str_find(strdata(s)+st, strdata(p), s->len-st, p->len);

@@ -587,6 +587,12 @@ owner+0x0E NULL (`0x43A193`). It runs no order handler. The high-level helper
 `0x43ADC0` calls it at `0x43ADEF`; callers can insert the result inline,
 so observing only list-insertion functions misses new AI orders.
 
+**`+0x2E..+0x35` are one block of four words** [DISASSEMBLED 2026-12-30]: the leash origin X and Z
+and the two words after them (tamem.h's `RemeberX`, `RemeberY`). The constructor zeroes all four as
+two dwords (`0x43A108`, `0x43A10F`); `0x43A970` copies them with the rest of an order to its stack
+(`0x43AA4B`, `0x43AA5F`), and `0x43A420` writes them as two dwords from its own (`0x43A61E..0x43A654`).
+TADR's Lua units keep all four across a change of type (`LuaUnits.cpp`, `ChangedInPlace`'s orders).
+
 #### What an order's position is made from: the callers of the two order makers [DISASSEMBLED 2026-11-13..14]
 
 `0x43A0C0` takes the position as its third argument (`[esp+0x28]` after its prologue), copies 12 bytes from

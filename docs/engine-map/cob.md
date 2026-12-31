@@ -456,7 +456,8 @@ against `([def+0x1FA] >> 2) * 3`, at `0x410518..0x410533` and alike) and each wi
 `0xF00`: `VTOL_SeekAttack 0x4103E0` (`0x41055F`), `VTOL_SeekGuard 0x410850` (`0x4109B9`),
 `VTOL_Patrol 0x410E70` (`0x410F95`), `AirStrike 0x411F50` (`0x412613`), `AirToGround 0x412710`
 (`0x412B91`), `AirToGroundHover 0x413470` (`0x413ADC`) and `VTOL_RepairPatrol 0x4152F0`
-(`0x4153E3`). In Escalation's exe three of the calls are 13 bytes on, at `0x412620`, `0x412B9E` and
+(`0x4153E3`). Escalation's exe adds a test of the def's `cantbetransported` after each health test (`0x41052B` and
+the like; [keys](keys.md)): an aircraft with it seeks no pad. In Escalation's exe three of the calls are 13 bytes on, at `0x412620`, `0x412B9E` and
 `0x413AE9` (those of `AirStrike`, `AirToGround` and `AirToGroundHover`); the other mods' exes have them
 all where the stock one does [DISASSEMBLED 2026-12-29]. The patrol picks one of the pads found at random (`0x410FDF`), makes a
 `VTOL_LANDING` order on it (`0x43A0C0`, `0x410FE7..0x41100F`) and puts it first in the unit's

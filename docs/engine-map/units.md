@@ -419,7 +419,10 @@ at most 25, `0x44F205`), the waypoints shift down by one, and a count that falls
 0 (`0x44F231`); then bit 1 as above. **Set goal `0x44F2A0`, with a goal** [DISASSEMBLED
 2026-11-20], after it abandons the course's search and flags the old goal's order `0x80`: bit 0 is
 cleared and bit 1 set (`0x44F2D2..0x44F2EA`); a path of 3 waypoints or more whose last one is in the
-new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`); else,
+new goal (the goal's `+0x14`) is kept, bit 0 set and bit 1 cleared (`0x44F2ED..0x44F319`), and where
+the 10-tick rule then zeroes its `last`, no search is asked for: `last` 0 with bit 1 clear (MEASURED
+2026-12-28 under TADR's scheduler, 60 units ordered twice to one place: an attack's goal kept 43 of their
+paths, a move's none); else,
 when the goal's `+0x20` gives a point: a path of 3 or more is kept, bit 0 set, when its end is less than
 half as far from that point as the unit is (`0x44F347..0x44F3D4`: two `_hypot` `0x4FB440` calls, the
 end's doubled at `0x44F3CE`, which wraps for an end 16 384 px away or more: kept too)
@@ -804,7 +807,7 @@ index `+0xA6` holds.
   MEASURED 2026-11-10 (`scenarios/sensor-preview.json`): a skirmish commander and a finished ARMRAD
   read 1, an ARMRAD 0 after its on/off button, an idle ARMAP 0 and `0x09` while it produces.
 - **`+0x10F`** bits 0–3 (COB `0x480B7A`, `0x480B9E`, `0x480BD9`; YARD_OPEN `0x47DAF1`); **`+0x114`**
-  bit 0 = def `+0x241` bit 7, the `zbuffer` key, at create (`0x485AE1`), read by the composite
+  bit 0 = def `+0x241` bit 7, the `zbuffer` key, at create (`0x485ACB..0x485AE1`, the rest of the dword kept; TADR's change of a Lua unit's form copies it the same way) [DISASSEMBLED 2026-12-30], read by the composite
   builder `0x4586A0` (`0x4586D6`) and by the draw `0x458810` (`0x4588DD`: set, with no composite
   yet, it forces the build), and the builder then gives the unit a depth plane and so sends its blit
   down path B ([render](render.md), *The unit blit's shadow branches*) [DISASSEMBLED 2026-12-10].
@@ -1029,7 +1032,7 @@ them runs below UNITINFOCount `main+0x1438F`, the count the engine's own loops o
 | def `+0x19E`, i32 | `acceleration` | stored at `0x42C180` (`0x503E20`); the air step `0x43D2FB`; the ground step `0x43D0AC` |
 | def `+0x1A2`, i32 | `bankscale` | stored at `0x42C1AE` (`0x503E14`); the bank `0x43D1AF` |
 | def `+0x1A6`, i32 | `pitchscale` | stored at `0x42C1C5` (`0x503E08`); the bank's twin `0x43D1DB` |
-| def `+0x1FA`, u32 | the hit points at most | the build step loads it as a dword (`0x41BB26`) and widens it with a zero high dword to a qword `fild` (`0x41BB2C`, `0x41BB46`), so unsigned; its cap compares unsigned (`0x41BC79..0x41BC81`); the unit tick divides by it unsigned (`div` at `0x48AE8D`) |
+| def `+0x1FA`, u32 | the hit points at most | the build step loads it as a dword (`0x41BB26`) and widens it with a zero high dword to a qword `fild` (`0x41BB2C`, `0x41BB46`), so unsigned; its cap compares unsigned (`0x41BC79..0x41BC81`); the unit tick divides by it unsigned (`div` at `0x48AE8D`). Of the exe's 43 reads, one is a word: the create gives a new unit its low word as health (`mov ax,[edx+0x1FA]`, `0x485B17`); the rest read the dword (`0x4024B6`, `0x4043B0`, ...) [DISASSEMBLED 2026-12-30]. tamem.h: `MaxHealth`, over `nMaxHP` and `data8` |
 | `0x505200`, 11 signed bytes | the ground step's slope table, `25 55 70 85 100 100 75 50 25 20 15` in the pristine exe | its only reference in `.text` is `movsx eax, byte [eax+0x505205]` at `0x43CC61`, the index clamped to −5..5 first; RT_TYPES copies the eleven bytes from the running image, so a patched executable's table is the one a recording carries |
 | `main+0x142A3`, u32 | the sort buckets' columns | LoadMap sets it to `((main+0x14223 << 16) + 0x7FFFFF) >> 23` and the rows `main+0x142A7` the same from `main+0x14227` (`0x482C6C..0x482CA6`), the buckets' count rounded up to a multiple of 8 (`0x482CAE..0x482CBA`): the map's size in 128-unit cells, rounded up. Moon Quartet's 610-cell width gives 77, MEASURED by reproduction. The sum is a signed 32-bit one (`0x482C84..0x482C9D`), so an axis above 32,640 pixels (2,040 cells) comes out negative [DISASSEMBLED 2026-12-21] |
 
@@ -1421,6 +1424,27 @@ reclamation. Inspect `0x43DC00..0x43DD18` in the pristine executable. `[vt+0x1C]
 | `0x4FD980` | air base (`0x490940` first) | never | nothing | `0x44EFD0` |
 | `0x4FD9B0` | local air mover | `0x4908B0` | `0x4908C0` | `0x44EFD0` |
 | `0x4FD9E0` | remote air proxy | never | nothing | `0x490A10` |
+
+**A unit keeps the class it was made with** [DISASSEMBLED 2026-12-29]. Only the create reads the
+owner's `+0x73`; no stock path makes a mover again when it changes. So a seat that turns from local
+(1) to remote (3) in a running game leaves its units on the local class, whose reader `0x44EFD0`
+takes nothing of a `0x2C` message, and the receiver reads the rest of the list from the wrong bit:
+it makes units of random types and gives aircraft random goals. TADR's 10-player replay turns the
+viewer's seat like this, after its Commander is made. With the exe's own reader run in an emulator (a test tool that is not in
+this repository) on the recording of a game that crashed at `0x44E66A`, all 1,111 lists that name that Commander were misread; with its mover made
+again (`0x43DD10`, `0x4B4F20`, `0x485E50`) all 1,111 were read [MEASURED 2026-12-29]. Watched in the game, the
+recording crashes at `0x44E66A` at tick 7,933 to 8,324 of it (3 of 3), the emulator's first fatal goal being at 7,933, and
+plays to its end with the mover made again [MEASURED 2026-12-29]. `0x485E50` does what both
+creates do (`0x4860C4..0x4860ED`, `0x4862D8..0x486301`), the heading `+0x66` included. After that both
+call only one thing that writes to the mover, the footprint stamp `0x47CC30` (`0x48610F`, `0x48630C`): the time, into
+`+0x26` (`0x47CC54`). A mover made again has 0 there until the unit changes cell (`0x43DA41`). TADR: `MakeSlotRemote` in `TenPlayerReplay.cpp`, under
+`COMMANDER_INITIAL_SYNC_ENABLE`. With that switch 0 the recorded `0x09` messages that come after the
+turn go through `0x4861D0`, which makes the Commander again as a remote unit (81 re-creates in the
+same recording, none with the switch 1), so in that recording its mover is right without this [MEASURED 2026-12-29].
+Three more recordings, from the TA Forever server, watched to tick 30,000 as the 10th player's faction without this: 16, 19 and 1
+units nobody built, and the second crashed at `0x44E66A` in one of its two games. In the third the Commander's upgrade made
+its mover again as a remote one at tick 12,024, which
+ended the misreading there. With this, none in any of the three [MEASURED 2026-12-30].
 
 The step `[vt+0x08]` is what the movement pass `0x43DD20` (thiscall on the move object, the unit
 as its argument, `ret 4`) calls first, at `0x43DD28`, before `0x43D290` (def `+0x241` bit 11) or
@@ -1853,7 +1877,7 @@ taken at a level load. What was found, from `objdump -d -M intel` of `pristine/T
   (`0x490716 cmp ebx,0xA00000; jle`), stores `(cruisealt + B) << 16` to the course's `+0x10`
   (`0x490727..0x49074F`, and `0x490754..0x49076B` for the other arm), with `cruisealt` the def's
   signed word `+0x21C` and B a byte — the sea level `main+0x1427F` when def `+0x241` bit 22 is set,
-  else byte `+1` of the unit's `+0x82` bucket [INFERRED: the cell's height byte]. No clamp
+  else byte `+1` of the unit's `+0x82` bucket [INFERRED: the cell's height byte] (`0x490763`; `tamem.h`'s `SortGridBucket::CruiseBase`). No clamp
   follows. (The attack manoeuvre's own target is clamped to `0x1FF0000`, 511 wu, at
   `0x44E4EE..0x44E4FA`.)
 - **Off the map the vertical step is skipped.** In the air step `0x43D290`, when the unit's
@@ -2056,7 +2080,9 @@ engine still draws for it** (DISASSEMBLED 2026-12-11): its health bar, whose loo
 last call, `0x48C9B0` (`0x48AD25`), and the unit's own tick (`0x48AE13..0x48AE59`) clear bit 4 of
 `+0x110` for one that fails the four tests every way of selecting asks — `+0x110` bit 5, `+0x104`
 0.0, `+0xFB` 0, and carried by nothing or by an **air pad**, `+0x110` bit 30 of the carrier, which
-the spawn copies from its def's `isairbase` (`0x485AE7..0x485B03`). The purge of the cargo's
+the spawn copies from its def's `isairbase` (`0x485AE7..0x485B03`); bit 31 it copies from the def's
+`+0x241` bit 16, whose meaning is not known (`and eax,0xFFFF0000; shl eax,0xF`, `0x485AAD..0x485AC5`)
+[DISASSEMBLED 2026-12-30]. The purge of the cargo's
 orders spares an air pad's too (`0x48AD13..0x48AD1F`). MEASURED 2026-12-11 on
 `scenarios/transport-escalation.json`: 22 passengers selected before they were loaded were all
 deselected once aboard, Ctrl+A then took none, and none of the twelve carriers has bit 30. A unit attached to a *piece* — the one on a factory pad — has the

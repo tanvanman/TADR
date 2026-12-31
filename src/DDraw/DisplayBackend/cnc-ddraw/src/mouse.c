@@ -16,7 +16,8 @@ void mouse_lock()
     if (g_config.devmode || g_ddraw.bnet_active || !g_ddraw.hwnd)
         return;
 
-    if (g_hook_active && !g_mouse_locked && !util_is_minimized(g_ddraw.hwnd))
+    if (g_hook_active && !g_mouse_locked && !util_is_minimized(g_ddraw.hwnd) &&
+        (!real_GetForegroundWindow || real_GetForegroundWindow() == g_ddraw.hwnd))
     {
         int game_count = InterlockedExchangeAdd((LONG*)&g_ddraw.show_cursor_count, 0);
         int cur_count = real_ShowCursor(TRUE) - 1;
@@ -68,14 +69,21 @@ void mouse_unlock()
         RECT rc = { 0 };
         real_GetClientRect(g_ddraw.hwnd, &rc);
         real_MapWindowPoints(g_ddraw.hwnd, HWND_DESKTOP, (LPPOINT)&rc, 2);
-        OffsetRect(&rc, g_ddraw.render.viewport.x, g_ddraw.render.viewport.y);
 
-        int cur_x = InterlockedExchangeAdd((LONG*)&g_ddraw.cursor.x, 0);
-        int cur_y = InterlockedExchangeAdd((LONG*)&g_ddraw.cursor.y, 0);
+        POINT cur_pt = { 0 };
+        BOOL inside = !real_GetCursorPos || (real_GetCursorPos(&cur_pt) && PtInRect(&rc, cur_pt));
 
-        real_SetCursorPos(
-            (int)(rc.left + (cur_x * g_ddraw.mouse.scale_x)),
-            (int)(rc.top + (cur_y * g_ddraw.mouse.scale_y)));
+        if (inside)
+        {
+            OffsetRect(&rc, g_ddraw.render.viewport.x, g_ddraw.render.viewport.y);
+
+            int cur_x = InterlockedExchangeAdd((LONG*)&g_ddraw.cursor.x, 0);
+            int cur_y = InterlockedExchangeAdd((LONG*)&g_ddraw.cursor.y, 0);
+
+            real_SetCursorPos(
+                (int)(rc.left + (cur_x * g_ddraw.mouse.scale_x)),
+                (int)(rc.top + (cur_y * g_ddraw.mouse.scale_y)));
+        }
 
         real_SetCursor(LoadCursor(NULL, IDC_ARROW));
 

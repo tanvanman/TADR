@@ -18,6 +18,7 @@
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tamem.h"
+#include "ModelFile.h"
 #include "tafunctions.h"
 
 #include <cstring>
@@ -401,7 +402,7 @@ namespace
 		{
 			if (id >= 9 && id <= 11)
 				a = UnitId(a);
-			return reinterpret_cast<GetFn>(Slot(m_cob, VT_GET))(m_cob, id, a, b, c, d);
+			return reinterpret_cast<GetFn>(static_cast<const CobScriptObject*>(m_cob)->Vtable[VT_GET / sizeof(void*)])(m_cob, id, a, b, c, d);
 		}
 		int32_t Rand(int32_t n) override { return reinterpret_cast<RandFn>(VA_RAND)(n); }
 		int32_t Cargo(int32_t id) override { return reinterpret_cast<Read1Fn>(Slot(m_cob, 0x48))(m_cob, id); }
@@ -633,10 +634,14 @@ namespace
 	BYTE s_length_rel[4];
 
 	uint32_t FileWord(const unsigned char* at) { uint32_t v; memcpy(&v, at, 4); return v; }
+	template <class T> T FileOffset(uint32_t at) { return reinterpret_cast<T>(static_cast<uintptr_t>(at)); }     // a pointer of a file not yet loaded
 
 	// The pieces of a model's file by where their names are in it: the tree from the file's first
-	// object, an object's name at +0x1C, its next at +0x2C and its first child at +0x30, each an
-	// offset in the file. 0 for a file that is not such a tree, or has more than `room` pieces.
+	// object, an object's name, its next and its first child each an offset in the file, where the
+	// loaded model has its Model3DONode's pointers (the load makes the file's objects into them in
+	// place). 0 for a file that is not such a tree, or has more than `room` pieces.
+	// ModelGuard.cpp asserts that these are Model3DONode's pNameStr, pSibling and pChild.
+	const uint32_t kNodeName = ModelFile::kOffName, kNodeNext = ModelFile::kOffSibling, kNodeChild = ModelFile::kOffChild;
 	unsigned ModelNames(const unsigned char* model, unsigned size, uint32_t* at, unsigned room)
 	{
 		uint32_t todo[64];
@@ -645,10 +650,10 @@ namespace
 		while (depth)
 		{
 			const uint32_t object = todo[--depth];
-			if (object > size || size - object < 0x34 || count == room)     // a loop in the file ends here too
+			if (object > size || size - object < kNodeChild + 4 || count == room)     // a loop in the file ends here too
 				return 0;
-			const uint32_t name = FileWord(model + object + 0x1C), next = FileWord(model + object + 0x2C),
-				child = FileWord(model + object + 0x30);
+			const uint32_t name = FileWord(model + object + kNodeName), next = FileWord(model + object + kNodeNext),
+				child = FileWord(model + object + kNodeChild);
 			if (name >= size || !memchr(model + name, 0, size - name) || depth + 2 > _countof(todo))
 				return 0;
 			at[count++] = name;
@@ -662,8 +667,9 @@ namespace
 
 	void* MakeScript(unsigned type, const char* path, unsigned* size)
 	{
-		static const uint32_t kKilled[] = {     // Killed(severity, corpsetype) { corpsetype = 1; }
-			0x10022000u, 0x10022000u, 0x10021001u, 1, 0x10023002u, 1, 0x10021001u, 0, 0x10065000u };
+		using namespace CobVm;
+		static const uint32_t kKilled[] = {     // Killed(severity, corpsetype) { corpsetype = 1; return 0; }
+			OP_LOCAL, OP_LOCAL, OP_PUSH | OPERAND_CONSTANT, 1, OP_POP | OPERAND_LOCAL, 1, OP_PUSH | OPERAND_CONSTANT, 0, OP_RETURN };
 		static const char kName[] = "Killed";
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		const char* dot = strrchr(path, '.');
@@ -697,9 +703,19 @@ namespace
 			if (blob)
 			{
 				memset(blob, 0, bytes);
-				const uint32_t header[] = { 4, 1, pieces, _countof(kKilled), 0, 0, entries, names, pieceNames, code, texts };
-				static_assert(sizeof header == sizeof(CobHeader), "the made script's header is the file's");
-				memcpy(blob, header, sizeof header);
+				// The file's header is the loaded one's (CobHeader) but for its pointers, offsets from the file's
+				// first byte until the load adds the block's address to each (0x4B24A7..0x4B250D).
+				CobHeader header = {};
+				header.Version = 4;
+				header.MethodCount = 1;
+				header.PieceCount = (int)pieces;
+				header.BytecodeLength = _countof(kKilled);
+				header.MethodEntryPoints = FileOffset<unsigned*>(entries);
+				header.MethodNameOffsets = FileOffset<char**>(names);
+				header.PieceNameOffsets = FileOffset<char**>(pieceNames);
+				header.ByteCodeStart = FileOffset<unsigned char*>(code);
+				header.Sounds = FileOffset<unsigned*>(texts);
+				memcpy(blob, &header, sizeof header);
 				memcpy(blob + code, kKilled, sizeof kKilled);
 				uint32_t where = texts;
 				memcpy(blob + names, &where, 4);

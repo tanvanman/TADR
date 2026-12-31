@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The HUD with the hardware renderer (HARDWARE_RENDERER_ENABLE: ProTA, TA Zero), in a running game.
+"""The HUD with the hardware renderer (HARDWARE_RENDERER_ENABLE: ProTA, TA Zero, Escalation), in a running game.
 
     python3 src/widgets/test/ingame/renderer_test.py --mod prota --game <a ProTA game folder>
 
@@ -12,6 +12,7 @@ map, two of them behind the plates, and the screen itself is read:
   through  the building behind the other one shows, and all of it is darker
   free     the third one is where it belongs, so TA's picture and the renderer's agree on the place
   live     the picture follows the camera
+  pointer  over a widget there is one pointer: Windows' own with Vulkan, so none in the picture, and TA's with OpenGL
 
 On Linux it runs on tadr-cli's private display and needs ffmpeg. On Windows the games open on the desktop, which has
 to be left alone meanwhile, be awake and larger than 1280x960; of it only the game's own window is read. The DLL is
@@ -39,7 +40,7 @@ W, H, DISPLAY_H = 1280, 960, 1024                   # the private display is hig
 SIDE = 160
 SOLID, THROUGH, FREE = (400, 300), (700, 300), (1000, 600)      # each plate's left top corner; there is none at the last
 RAISED = 48                                         # the ground is that much above 0 there, and a building higher than its place
-MODS = {"prota": ("ProTA.ini", "ARMFUS"), "tazero": ("TAZero.ini", "ArmT1AF")}      # a large building
+MODS = {"prota": ("ProTA.ini", "ARMFUS"), "tazero": ("TAZero.ini", "ArmT1AF"), "escalation": ("TAESC.ini", "ARMFUS")}      # a large building
 PLATE = (32, 96, 160)                               # the solid plate's colour, or the nearest the palette has
 
 
@@ -157,6 +158,10 @@ def play(games, name, ini, building, backend, sidebar, work, keep):
     place = (x - 128 + corner[0] - SIDE // 2, y - 32 + corner[1] - SIDE // 2)      # the roster says it on TA's own frame
     middle = changed(area(empty, place, SIDE * 3 // 8), area(full, place, SIDE * 3 // 8))
     yield "free", middle > 0.6, f"{middle:.0%} of what is at {place} changed"
+    games.cli("keys", name, f"dmove:{SOLID[0] + SIDE // 2},{SOLID[1] + SIDE // 2}")
+    time.sleep(1)
+    colours = len(set(area(screen(state), SOLID)))
+    yield "pointer", colours == 1 if backend else colours > 1, f"{colours} colours on the solid plate"
     games.cli("eye", name, eye[0] + 400, eye[1] + 300)
     time.sleep(1)
     moved = changed(area(full, THROUGH), area(screen(state), THROUGH))
@@ -185,7 +190,7 @@ def main():
             print("building", flush=True)
             abtest.build(copy, a.mod, os.cpu_count() or 8)
         games.dll = abtest.dll_of(copy, a.mod)
-    name = names(1)[0] + ("h" if a.mod == "prota" else "z")
+    name = names(1)[0] + {"prota": "h", "tazero": "z", "escalation": "e"}[a.mod]
     games.ready([name])
     failed = 0
     with tempfile.TemporaryDirectory() as work:

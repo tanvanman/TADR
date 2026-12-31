@@ -149,6 +149,11 @@ void main()
     }
     else
         color = lookup(palBase, shadeOff, waterOff, uint(indexAndTexture.x));
-    if (color.a <= 0.0)
+    // Retail unit rasterizers (0x4C0B10/0x4C7A20/0x4C8020) write color-key
+    // pixels to both color and depth without discarding, which lets models use
+    // color-key polygons (e.g. popup-turret underground covers) as Z-masks.
+    // Keep discard for build-color/wireframe overlays (1/2) and attached units
+    // (3) that share a carrier's tile/depth buffer.
+    if (atlas.z != 0u && color.a <= 0.0)
         discard;
 }

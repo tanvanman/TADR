@@ -88,11 +88,18 @@ void LC LcEnter(LcGuard *g, const void *stack)
 		g->stack = (const char *)stack;
 		g->lines = 0;
 		g->over = 0;
+		g->slow = 0;
+		g->inner = 0;
+		g->innerArmed = 0;
+		g->innerLines = 0;
 		g->began = GetTickCount();
 	}
 }
 
-void LC LcLeave(LcGuard *g) { g->calls--; }
+void LC LcLeave(LcGuard *g)
+{
+	if (!--g->calls && !g->slow && GetTickCount() - g->began > LC_SLOW_MS) g->slow = 1;   /* a call of few instructions */
+}
 
 /* Runs every LC_SLICE instructions, in which the processor's stack cannot grow by much. */
 static void Hook(lua_State *L, lua_Debug *ar)
@@ -103,9 +110,17 @@ static void Hook(lua_State *L, lua_Debug *ar)
 	if (!g->over)
 	{
 		if ((size_t)((uintptr_t)g->stack - (uintptr_t)&here) > LC_MAX_C_STACK) g->over = LC_OVER_DEPTH;
-		else if (g->counted && --g->slices <= 0) g->over = LC_OVER_COUNT;
-		else if (GetTickCount() - g->began > LC_MAX_MS) g->over = LC_OVER_CLOCK;
-		else return;
+		else if (g->counted && --g->slices <= 0)
+		{
+			g->slices = 0;                      /* spent, and no lower: what is left is shared (LcHold) */
+			g->over = LC_OVER_COUNT;
+		}
+		else
+		{   /* the clock only marks the call, unless the host has it end one: it is not the same on every machine (core.h) */
+			if (!g->slow && GetTickCount() - g->began > LC_SLOW_MS) g->slow = 1;
+			if (!g->slow || !g->clockEnds) return;
+			g->over = LC_OVER_CLOCK;
+		}
 		lua_sethook(L, Hook, LUA_MASKCOUNT, 1);
 	}
 	luaL_error(L, "%s", g->over == LC_OVER_DEPTH ? "functions call one another too deep through string.gsub, table.sort, a coroutine or the like"
@@ -115,10 +130,51 @@ static void Hook(lua_State *L, lua_Debug *ar)
 void LC LcArm(lua_State *L, int instructions)
 {
 	LcGuard *const g = LcGuardOf(L);
-	if (g->over != LC_OVER_CLOCK) g->over = 0;
+	g->over = 0;
 	g->counted = instructions > 0;
-	g->slices = instructions / LC_SLICE;
+	if (g->calls <= 1) g->slices = instructions / LC_SLICE;
+	else if (!g->innerArmed)
+	{   /* the first call made inside the outermost: the count they share starts */
+		g->innerArmed = 1;
+		g->slices = instructions / LC_SLICE;
+	}
+	else if (g->counted && g->slices <= 0) g->over = LC_OVER_COUNT;    /* inside another: the shared count is spent */
 	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);
+}
+
+/* LuaJIT's countdown to the next call of the hook, and its debt (3rdparty/luajit/src/lj_dispatch.c). */
+LUA_API int lua_tadr_getcount(lua_State *L, int *debt);
+LUA_API void lua_tadr_setcount(lua_State *L, int count, int debt);
+
+void LC LcHold(lua_State *L, LcHeld *held)
+{
+	LcGuard *const g = LcGuardOf(L);
+	held->over = g->over;
+	held->counted = g->counted;
+	held->slices = g->slices;
+	held->count = lua_tadr_getcount(L, &held->debt);
+	held->lines = g->lines;
+	if (g->calls == 1)
+	{   /* from the outermost: the call inside counts from the shared count, and writes from the shared lines */
+		g->slices = g->inner;
+		g->lines = g->innerLines;
+	}
+}
+
+void LC LcResume(lua_State *L, const LcHeld *held)
+{
+	LcGuard *const g = LcGuardOf(L);
+	if (g->calls == 1)
+	{   /* the outermost again, with its own count and lines */
+		g->inner = g->slices;
+		g->slices = held->slices;
+		g->innerLines = g->lines;
+		g->lines = held->lines;
+	}                                           /* else one inside it, which goes on from the shared count and lines */
+	g->over = held->over;
+	g->counted = held->counted;
+	lua_sethook(L, Hook, LUA_MASKCOUNT, g->over ? 1 : LC_SLICE);
+	if (!g->over) lua_tadr_setcount(L, held->count, held->debt);    /* at the instruction it was at, at every depth */
 }
 
 void LC LcDisarm(lua_State *L) { lua_sethook(L, NULL, 0, 0); }

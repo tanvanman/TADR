@@ -649,6 +649,11 @@ namespace
 		TAProgramStruct* program = *TAProgramStruct_PtrPtr;
 		if (!program || !program->Cursor)
 			return;
+#if HARDWARE_RENDERER_ENABLE
+		const volatile LONG* const byWindows = HardwareFrameBridge::HardwareCursorSkipGate();
+		if (byWindows && *byWindows)
+			return;                                 // Windows draws the pointer over the picture, and TA nowhere
+#endif
 		const bool byFlip = program->PointerByFlip == 1;   // else TA's frame draws it (0x4C2870)
 		if (byFlip ? !program->PointerShown : !s_drawn)
 			return;

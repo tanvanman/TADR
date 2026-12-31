@@ -7,9 +7,18 @@ namespace
         UnitPose::Vec3 p[3];float x[3]={},y[3]={},rows[3]={},determinant=0;
         int left=0,right=0,top=0,bottom=0;size_t source=0;
     };
+    inline const Vertex* RecoverySourceVertices(const Instance& i,size_t at)
+    {
+        const size_t staticCount=i.mesh->vertices.size();
+        return at<staticCount?&i.mesh->vertices[at]:&i.animVertices[at-staticCount];
+    }
+    inline size_t RecoveryVertexCount(const Instance& i)
+    {
+        return i.mesh->vertices.size()+i.animVertices.size();
+    }
     void ProjectRecoveryTriangle(const Instance& i,const UnitPose::Result& posed,size_t at,int hotX,int hotY,UnitPose::Vec3 origin,RecoveryTriangle& out)
     {
-        out.determinant=0;out.source=at;const Vertex* v=&i.mesh->vertices[at];
+        out.determinant=0;out.source=at;const Vertex* v=RecoverySourceVertices(i,at);
         if(i.shadow!=0 && !(posed.flags[static_cast<unsigned>(v[0].piece)]&2))return;
         auto& p=out.p;auto& x=out.x;auto& y=out.y;auto& rows=out.rows;
         for(unsigned k=0;k<3;++k)
@@ -152,7 +161,7 @@ namespace
     {
         if(!cache || !remaining)return nullptr;
         for(auto& entry:cache->entries)if(entry.Matches(i,hotX,hotY,origin)){entry.frame=recoveryFrame;return &entry;}
-        size_t count=i.mesh->vertices.size()/3,estimate=count*sizeof(RecoveryTriangle)+i.current.pieces.size()*sizeof(UnitPose::Fields)+2*sizeof(RecoveryEntry);
+        size_t count=RecoveryVertexCount(i)/3,estimate=count*sizeof(RecoveryTriangle)+i.current.pieces.size()*sizeof(UnitPose::Fields)+2*sizeof(RecoveryEntry);
         if(estimate>4*1024*1024 || estimate>*remaining)return nullptr;
         // Reused identities never reuse a mismatching pose. Retire old variants
         // instead of permanently disabling geometry preparation after 32 turns.
@@ -166,7 +175,7 @@ namespace
 #endif
             entry.sample=i.current;entry.hotX=hotX;entry.hotY=hotY;entry.origin=origin;entry.sun=i.sun;entry.lit=i.lit;entry.shadow=i.shadow;entry.shadeScale=i.shadeScale;entry.zeroShade=i.zeroShade;
             entry.triangles.reserve(count);
-            RecoveryTriangle triangle;for(size_t at=0;at<i.mesh->vertices.size();at+=3){ProjectRecoveryTriangle(i,posed,at,hotX,hotY,origin,triangle);if(triangle.determinant>1e-8f)entry.triangles.push_back(triangle);}
+            RecoveryTriangle triangle;for(size_t at=0,total=RecoveryVertexCount(i);at<total;at+=3){ProjectRecoveryTriangle(i,posed,at,hotX,hotY,origin,triangle);if(triangle.determinant>1e-8f)entry.triangles.push_back(triangle);}
             size_t actual=entry.triangles.capacity()*sizeof(RecoveryTriangle)+entry.sample.pieces.capacity()*sizeof(UnitPose::Fields)+2*sizeof(RecoveryEntry);
             if(actual>*remaining || actual>4*1024*1024)return nullptr;
             try{if(recoveryCells)entry.BuildCells((std::min)(*remaining-actual,4*1024*1024-actual));}catch(...){entry.cellOffsets.clear();entry.cellTriangles.clear();}
@@ -197,7 +206,7 @@ namespace
         for(int tx=grid?(clip.left/32)*32:clip.left;tx<clip.right;tx+=step)
         {
             RECT region=clip;if(grid){region.left=(std::max)(clip.left,static_cast<LONG>(tx));region.top=(std::max)(clip.top,static_cast<LONG>(ty));region.right=(std::min)(clip.right,static_cast<LONG>(tx+32));region.bottom=(std::min)(clip.bottom,static_cast<LONG>(ty+32));}
-            size_t count=cached?cached->triangles.size():i.mesh->vertices.size()/3,start=0;
+            size_t count=cached?cached->triangles.size():RecoveryVertexCount(i)/3,start=0;
             bool cell=cached && recoveryCells && cached->Cell(region,start,count);RecoveryTriangle temporary;
             for(size_t n=0;n<count;++n)
             {

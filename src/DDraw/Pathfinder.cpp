@@ -65,8 +65,6 @@ namespace
 	const size_t CLASS_W = 0x10, CLASS_H = 0x14;        // its grid
 	const size_t CLASS_MAP = 0x18;              // its pathing map
 	const size_t CLASS_WATERMARK = 0x1C;
-	// a mover: [+0] its course
-	const size_t MOVER_CLASS = 0x04, MOVER_STAMP = 0x26, MOVER_FLAGS = 0x2E;   // stamp: its claim; flags bit 2: blocked
 	// the local ground course (vtable 0x4FD458): +0x04 its goal, +0x08 its unit
 	const DWORD VT_GROUND_COURSE = 0x004FD458u;
 	const size_t COURSE_GOAL = 0x04, COURSE_UNIT = 0x08, COURSE_WP = 0x0C, COURSE_COUNT = 0x5C;
@@ -129,6 +127,7 @@ namespace
 		{ 0x0044DCB0u, 0x047u, 0x416E424Cu, "the ring's in_goal" },
 		{ 0x0044DD00u, 0x0B3u, 0x3EF8E359u, "the ring's heuristic" },
 		{ 0x0044F080u, 0x07Au, 0x4966A020u, "set path" },
+		{ 0x0044F1A0u, 0x0B9u, 0x11D49F96u, "the course's step" },
 		{ 0x0044F260u, 0x024u, 0x5FE53B03u, "wants search" },
 		{ 0x0044F2A0u, 0x1AFu, 0x8BA72277u, "set goal" },
 	};
@@ -150,6 +149,7 @@ namespace
 	const int      kPool        = 65536;       // a scratch's nodes: the engine's node word is 16 bits
 	const unsigned kSlots       = 65536;       // unit slots: a cell names its unit by a u16 slot
 	const size_t   kCopyBytes   = 32u << 20;   // the copies' block, at most
+	const size_t   kCrowdBytes  = 96u << 20;   // the crowd's maps, all players' together, at most
 	const unsigned kClassPages  = CLASS_COUNT + kHelpers;
 
 	// ---- reading engine memory --------------------------------------------------------------------
@@ -175,7 +175,22 @@ namespace
 		return (size_t)cls >= VA_CLASSES && !(ci % CLASS_STRIDE) && ci / CLASS_STRIDE < CLASS_COUNT ? (int)(ci / CLASS_STRIDE) : -1;
 	}
 
-	__forceinline char* MoverOf(const UnitStruct* u) { return reinterpret_cast<char*>(u->Mover); }
+	__forceinline UnitMoverStruct* MoverOf(const UnitStruct* u) { return u->Mover; }
+	// The unit's local ground course, or null, as the engine's examination reads it (0x40ED33..0x40ED4D: a type, a mover,
+	// the mover's class); no other course class ever asks for a search (their slot is 0x44EFF0, `xor eax, eax`).
+	__forceinline char* GroundCourse(const UnitStruct* u)
+	{
+		const UnitMoverStruct* mover;
+		char* course;
+		return u->UnitID && (mover = MoverOf(u)) && mover->MovementClass && (course = static_cast<char*>(mover->MoveCourse)) &&
+			Get<DWORD>(course, 0) == VT_GROUND_COURSE ? course : nullptr;
+	}
+	// ...while it holds a path of two corners or more.
+	__forceinline char* PathCourse(const UnitStruct* u)
+	{
+		char* const course = GroundCourse(u);
+		return course && (Get<unsigned char>(course, COURSE_FLAGS) & 1) && Get<int>(course, COURSE_COUNT) >= 2 ? course : nullptr;
+	}
 	// A unit's cell and footprint as the remark 0x440830 takes them: two words packed in a dword each.
 	__forceinline unsigned CellWord(const UnitStruct* u) { return *reinterpret_cast<const unsigned*>(&u->XGridPos); }
 	__forceinline unsigned FootWord(const UnitStruct* u) { return *reinterpret_cast<const unsigned*>(&u->SizeFootX); }
@@ -253,8 +268,8 @@ namespace
 			return true;
 		if (unit == v.absent)
 			return false;
-		const char* mover = MoverOf(unit);
-		return !mover || Get<unsigned>(mover, MOVER_STAMP) < v.wm;
+		const UnitMoverStruct* mover = MoverOf(unit);
+		return !mover || mover->ClaimStamp < v.wm;
 	}
 
 	// One cell's answer of the rectangle rule 0x47DFC0: 0 blocked, 1 bad, 3 good (the loop body).
@@ -433,7 +448,8 @@ namespace
 	// THE QUERY of `unit`'s search in class `cls` for `goal`: the goal, the unit's cell and heading, the
 	// patch of `kind` (a fresh one into `code`; a given one already in `patch`), the maps the search is to read,
 	// the player's explored bit and the weight. The release scheduler and the check build's oracle make it
-	// alike (but for Query::straighten, the release's alone), so the check holds the release query to the engine's.
+	// alike (but for Query::straighten and Query::crowd, the release's alone), so the check holds the release query
+	// to the engine's.
 	// WHAT THE SEARCH READS OF ITS OWN RECTANGLE, as the engine's watermark 0x440AF0 decides it for the
 	// searcher: its claim stamp below the class's watermark from before this search's update (0x440B33),
 	// the rectangle recomputed with it left out (0x440B45): PATCH_FRESH; its stamp at or above that but
@@ -444,7 +460,7 @@ namespace
 	enum PatchKind { PATCH_NONE, PATCH_FRESH, PATCH_GIVEN, PATCH_REFUSED };
 	PatchKind PatchKindOf(const UnitStruct* unit, unsigned old_wm, unsigned new_wm)
 	{
-		const unsigned stamp = Get<unsigned>(MoverOf(unit), MOVER_STAMP);
+		const unsigned stamp = MoverOf(unit)->ClaimStamp;
 		return stamp < old_wm ? PATCH_FRESH : stamp < new_wm ? PATCH_GIVEN : PATCH_NONE;
 	}
 
@@ -484,7 +500,7 @@ namespace
 	struct Job
 	{
 		UnitStruct* unit;
-		char* mover;
+		UnitMoverStruct* mover;
 		char* course;
 		char* goal;
 		char* cls;
@@ -501,6 +517,9 @@ namespace
 		bool stale;                 // a set goal came while it ran: its result is not applied
 		bool applied;               // its result is applied (before the tick's join: by a set goal or StepReap)
 		bool pinned;                // it pins its pages of the copies, ex and cl
+		PathCrowd::Route held;      // what the job has booked: the unit's path of before, given back as the search begins,
+		PathCrowd::Route route;     // and the path it finds,
+		int amount;                 // by so much a block
 		unsigned char ex, cl;
 		Patch patch;
 		Query q;                    // its seat is set with the writes, the rest with the query
@@ -598,6 +617,24 @@ namespace
 	// next unit never inherits it -- and each kind's cursor, the slot served last.
 	unsigned s_found[kSlots];
 	unsigned s_cursor[2];
+
+	// THE CROWD (PathCrowd.h). A map of bookings a player, made at the player's first search that wants one, the local
+	// human's before any other's; and per unit slot the path the unit follows, as it stands booked. EACH BOOKING IS IN ONE
+	// PLACE: its unit's slot, or a job's `held` or `route`. It is moved from one to another (JobWrites, RouteToSlot) or given
+	// back (RouteDrop, RouteGiveBack), never copied, and a job that ends gives back what it still has (JobFree): so a map
+	// with no path on it is zero.
+	// WHO TOUCHES THEM: the slots' paths are the scheduler's thread's alone; a job's two are its helper's from the moment it
+	// takes the job until JOB_DONE. The counts are atomic and are every thread's. A map's pointer and its size are written by
+	// the scheduler's thread, before a job that uses them is handed out.
+	// THE LIFETIME: the maps are freed only once every search has ended (DueDrop).
+	PathCrowd::Count* s_crowd[10];
+	size_t s_crowd_bytes;           // of all of them
+	int s_bw, s_bh;                 // their blocks
+	unsigned s_said_crowd;          // a bit a player with no map for want of memory, told to the log
+	PathCrowd::Route* s_route;      // kSlots of them, made with the first map
+	bool s_routed[kSlots];          // the slots with one
+	// The check build has no crowd costs: it can hold no other paths to the engine's.
+	const bool kCrowd = !TDRAW_PATHFIND_VERIFY;
 
 	// THE GAME: which scheduler serves it, chosen at its first tick with no engine search under way.
 	enum Serving { SERVING_UNDECIDED, SERVING_OURS, SERVING_ENGINE };
@@ -718,6 +755,91 @@ namespace
 		(void)slot;
 		(void)now;
 #endif
+	}
+
+	// ---- the crowd's bookings ---------------------------------------------------------------------
+
+	__forceinline void CrowdBook(const PathCrowd::Route& r, int by) { PathCrowd::Book(s_crowd[r.seat], s_bw, s_bh, r, by); }
+
+	// Gives back what a job has booked, if anything.
+	void RouteGiveBack(PathCrowd::Route* r)
+	{
+		if (r->n)
+			CrowdBook(*r, -1);
+		r->n = 0;
+	}
+
+	// Gives back what a slot has booked.
+	void RouteDrop(unsigned slot)
+	{
+		CrowdBook(s_route[slot], -1);
+		s_routed[slot] = false;
+	}
+
+	// What a job has booked, if anything, becomes its unit's, in place of what the slot has.
+	void RouteToSlot(unsigned slot, PathCrowd::Route* r)
+	{
+		if (!r->n)
+			return;
+		if (s_routed[slot])
+			RouteDrop(slot);
+		s_route[slot] = *r;
+		s_routed[slot] = true;
+		r->n = 0;
+	}
+
+	// Every map freed and every slot's path forgotten. Where no helper is in a search: DueDrop alone calls it.
+	void CrowdDrop()
+	{
+		for (PathCrowd::Count*& map : s_crowd)
+			if (map)
+			{
+				VirtualFree(map, 0, MEM_RELEASE);
+				map = nullptr;
+			}
+		s_crowd_bytes = 0;
+		s_said_crowd = 0;
+		std::memset(s_routed, 0, sizeof s_routed);
+	}
+
+	// The player's map, made when it has none: zeros. None when the memory is not to be had, as for the last of many computer
+	// players on a map of the largest size: its paths then have no crowd costs.
+	void CrowdMake(unsigned seat, int w, int h)
+	{
+		if (s_crowd[seat])
+			return;
+		const size_t bytes = PathCrowd::Counts(w, h) * sizeof(PathCrowd::Count);
+		if (s_crowd_bytes + bytes <= kCrowdBytes && (s_route || (s_route = new (std::nothrow) PathCrowd::Route[kSlots])))
+			s_crowd[seat] = static_cast<PathCrowd::Count*>(VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+		if (!s_crowd[seat])
+		{
+			if (!(s_said_crowd & 1u << seat))
+				IDDrawSurface::OutptFmtTxt("[Pathfinder] player %u's paths have no crowd costs: no %u KB for their map, with %u KB in use",
+					seat, (unsigned)(bytes >> 10), (unsigned)(s_crowd_bytes >> 10));
+			s_said_crowd |= 1u << seat;
+			return;
+		}
+		s_crowd_bytes += bytes;
+		s_bw = PathCrowd::Side(w);
+		s_bh = PathCrowd::Side(h);
+	}
+
+	// A unit's booked path beside the unit: what it has passed is given back, and all of it when the course no longer holds
+	// that path. The course drops a corner as the unit reaches the next (0x44F205), so the leg follows from the count.
+	void RouteKeep(unsigned slot, const UnitStruct* u)
+	{
+		PathCrowd::Route& r = s_route[slot];
+		const char* const course = PathCourse(u);
+		const int count = course ? Get<int>(course, COURSE_COUNT) : 0, leg = r.n - count;
+		auto is = [&](int at, int corner)
+		{
+			const short* const px = reinterpret_cast<const short*>(course + COURSE_WP) + 2 * at;
+			return PathCrowd::Cell(px[0], r.foot_x) == r.at[corner][0] && PathCrowd::Cell(px[1], r.foot_z) == r.at[corner][1];
+		};
+		if (course && leg >= 0 && is(1, leg + 1) && is(count - 1, r.n - 1))
+			PathCrowd::Pass(s_crowd[r.seat], s_bw, s_bh, &r, leg, PathCrowd::StepAt(r, leg, u->XGridPos, u->YGridPos));
+		else
+			RouteDrop(slot);
 	}
 
 	// ---- the scratches and the copies --------------------------------------------------------------
@@ -849,18 +971,11 @@ namespace
 		return TICK_OPEN;
 	}
 
-	// The unit's local ground course when it wants a search, as the engine's examination reads it
-	// (0x40ED33..0x40ED4D: a type, a mover, the mover's class) and its wants-search 0x44F260 tests bit 1;
-	// no other course class ever answers yes (their slot is 0x44EFF0, `xor eax, eax`).
+	// The unit's ground course when it wants a search: the engine's wants-search 0x44F260 tests bit 1.
 	__forceinline char* WantingCourse(const UnitStruct* unit)
 	{
-		const char* mover;
-		char* course;
-		if (!unit->UnitID || !(mover = MoverOf(unit)) || !Get<const char*>(mover, MOVER_CLASS) ||
-			!(course = Get<char*>(mover, 0)) || Get<DWORD>(course, 0) != VT_GROUND_COURSE ||
-			!(Get<unsigned char>(course, COURSE_FLAGS) & 2))
-			return nullptr;
-		return course;
+		char* const course = GroundCourse(unit);
+		return course && (Get<unsigned char>(course, COURSE_FLAGS) & 2) ? course : nullptr;
 	}
 
 	// THE WALK, one pass over the unit array. s_ready[0] takes the units served first -- a new goal (the
@@ -881,14 +996,16 @@ namespace
 		for (unsigned slot = 0; slot < e->units.n; slot++)
 		{
 			UnitStruct* u = e->units.first + slot;
-			const char* const mover = MoverOf(u);
-			if (slot && mover && (u->UnitSelected & 0x10000000u) && Get<unsigned>(mover, MOVER_STAMP) < e->wm)
+			const UnitMoverStruct* const mover = MoverOf(u);
+			if (slot && mover && (u->UnitSelected & UnitAlive_State) && mover->ClaimStamp < e->wm)
 			{
 				s_still_slot[e->nstill] = (unsigned short)slot;
-				s_still_stamp[e->nstill++] = Get<unsigned>(mover, MOVER_STAMP);
+				s_still_stamp[e->nstill++] = mover->ClaimStamp;
 			}
 			while (b < e->nblock && u > e->block[b].b1)
 				b++;
+			if (s_routed[slot] && !((slot ^ e->now) & 3))      // each booked path every 4 ticks
+				RouteKeep(slot, u);
 			if (b >= e->nblock || u < e->block[b].b0)
 				continue;
 			const char* course = WantingCourse(u);
@@ -901,7 +1018,7 @@ namespace
 			unsigned kind;
 			if (!stamp)
 				kind = 0;
-			else if (!(Get<unsigned char>(mover, MOVER_FLAGS) & 4) && Get<int>(course, COURSE_COUNT) < 2 && s_found[slot] == stamp)
+			else if (!(mover->Flags & 4) && Get<int>(course, COURSE_COUNT) < 2 && s_found[slot] == stamp)
 				kind = 0;
 			else if (e->now >= stamp + kRetry)     // the engine's gate as 0x44F271 compares it
 				kind = 1;
@@ -927,15 +1044,15 @@ namespace
 		Put<unsigned>(cls, CLASS_WATERMARK, e.wm);
 		if (e.wm == old)
 			return old;
-		const unsigned stamp = Get<unsigned>(j->mover, MOVER_STAMP);
-		Put<unsigned>(j->mover, MOVER_STAMP, e.now);
+		const unsigned stamp = j->mover->ClaimStamp;
+		j->mover->ClaimStamp = e.now;
 		for (unsigned i = 0; i < e.nstill; i++)
 			if (s_still_stamp[i] >= old && s_still_slot[i] != j->slot)
 			{
 				const UnitStruct* u = e.units.first + s_still_slot[i];
 				reinterpret_cast<RemarkFn>(VA_REMARK)(cls, CellWord(u), FootWord(u));
 			}
-		Put<unsigned>(j->mover, MOVER_STAMP, stamp);
+		j->mover->ClaimStamp = stamp;
 		return old;
 	}
 
@@ -949,9 +1066,9 @@ namespace
 		j->slot = slot;
 		j->unit = e.units.first + slot;
 		j->mover = MoverOf(j->unit);
-		j->course = Get<char*>(j->mover, 0);
+		j->course = static_cast<char*>(j->mover->MoveCourse);
 		j->goal = Get<char*>(j->course, COURSE_GOAL);
-		j->cls = Get<char*>(j->mover, MOVER_CLASS);
+		j->cls = static_cast<char*>(j->mover->MovementClass);
 		j->stamp = e.now ? e.now : 1;
 		j->stamp0 = Get<unsigned>(j->course, COURSE_STAMP);
 		Put<unsigned>(j->course, COURSE_STAMP, j->stamp);
@@ -965,6 +1082,19 @@ namespace
 			return;
 		j->whole = true;
 		j->ci = (unsigned)ci;
+		if (kCrowd)
+		{
+			// this machine's human first: the computer players may use up kCrowdBytes
+			const unsigned human = (unsigned char)e.ta->LocalHumanPlayer_PlayerID;
+			if (human < 10)
+				CrowdMake(human, e.w, e.h);
+			CrowdMake(j->q.seat, e.w, e.h);
+		}
+		if (s_routed[slot])
+		{
+			j->held = s_route[slot];        // taken back as its search begins (TaskSearch)
+			s_routed[slot] = false;
+		}
 		const PatchKind kind = PatchKindOf(j->unit, ClassTick(e, j->cls, j), e.wm);
 		j->patch_kind = (unsigned char)(kind == PATCH_GIVEN && !PatchCopy(j->cls, j->unit, j->code, &j->patch) ? PATCH_REFUSED : kind);
 		// an obstacle: its rectangle is recomputed in the map with the unit in it, as the cleanup 0x440BE0
@@ -973,8 +1103,12 @@ namespace
 			reinterpret_cast<RemarkFn>(VA_REMARK)(j->cls, CellWord(j->unit), FootWord(j->unit));
 	}
 
-	// The unit put back as the walk found it: the course's stamp before the writes.
-	__forceinline void JobPutBack(Job* j) { Put<unsigned>(j->course, COURSE_STAMP, j->stamp0); }
+	// The unit put back as the walk found it: the course's stamp before the writes, and the path it had booked.
+	void JobPutBack(Job* j)
+	{
+		Put<unsigned>(j->course, COURSE_STAMP, j->stamp0);
+		RouteToSlot(j->slot, &j->held);
+	}
 
 	// THE QUERY of one job, made from the engine's memory while the scheduler's thread is inside the
 	// scheduler, on the tick's copies when the searches are made beside the game, else the engine's own maps. A job
@@ -993,6 +1127,12 @@ namespace
 			// here and not in MakeQuery: the check build holds that one's path to the engine's own
 			j->q.straighten = true;
 			j->ready = true;
+			if (s_crowd[j->q.seat] && j->unit->UnitType)
+			{
+				const uint32_t speed = j->unit->UnitType->lRawSpeed_maxvelocity;
+				j->q.crowd = { s_crowd[j->q.seat], s_bw, s_bh, PathCrowd::Own(speed) };
+				j->amount = PathCrowd::Amount(speed);
+			}
 			break;
 		case QUERY_OTHER_GOAL:
 			j->other = true;
@@ -1024,7 +1164,8 @@ namespace
 	//   THE FIRST, s_m->sync, begun and ended inside the scheduler (RunSend, RunWait): the jobs' queries
 	//     and the tick's copies. Its tasks read engine memory.
 	//   THE SECOND, the searches, one of s_m->bg. Its tasks read their own job, the pages that job pins and
-	//     their thread's scratch, and write that job's result and that scratch.
+	//     their thread's scratch, and write that job's result and bookings and that scratch. The one thing they share
+	//     is the player's map of bookings, whose counts they read and write (THE CROWD).
 	// THE ORDERING the helpers rest on is one word a helper, help[k]:
 	//   - only the scheduler's thread gives a handing-out, by exchanging null for it (RunSend) and then
 	//     setting the helper's event; helper k puts null back as the last thing it does (HelperMain), and
@@ -1169,8 +1310,16 @@ namespace
 			LARGE_INTEGER t0, t1;
 			QueryPerformanceCounter(&t0);
 #endif
+			RouteGiveBack(&j->held);
 			if (j->ready)
 				Search(s, j->q, &j->r);
+			if (j->q.crowd.load && j->r.kind == Found && j->r.n >= 2 && j->r.n <= kWaypoints)
+			{
+				// booked by the thread that found it, so the next search that begins pays for it
+				j->route = PathCrowd::RouteOf(j->r.pts, j->r.n, j->q.fx, j->q.fz, j->amount);
+				j->route.seat = j->q.seat;
+				CrowdBook(j->route, 1);
+			}
 #if TDRAW_PATHFIND_VERIFY
 			QueryPerformanceCounter(&t1);
 			InterlockedExchangeAdd64(&s_search_counts, t1.QuadPart - t0.QuadPart);
@@ -1191,6 +1340,8 @@ namespace
 			s_m->cl_pin[j->cl]--;
 			j->pinned = false;
 		}
+		RouteGiveBack(&j->held);
+		RouteGiveBack(&j->route);
 		s_m->free[s_m->nfree++] = j;
 	}
 
@@ -1201,16 +1352,17 @@ namespace
 	// THE LIFETIME of what it follows: a unit's course and mover are freed only by the unit's teardown,
 	// which destroys the course (0x43DD10), frees the mover and then zeroes the unit's +0 and its type +0xA6
 	// (0x486DA9..0x486DC7), on this same thread. So a unit gone since the search fails the type or the
-	// mover test here before any pointer of it is followed (DISASSEMBLED).
+	// mover test here before any pointer of it is followed (DISASSEMBLED). TenPlayerReplay's MakeSlotRemote
+	// frees them too, on this thread, and makes a remote course in their place: that fails the class test.
 	bool JobCourseStands(const Job* j)
 	{
 		Units units;
 		if (!units.Open(Main()) || units.At(j->slot) != j->unit || !j->unit->UnitID)
 			return false;
-		const char* mover = MoverOf(j->unit);
-		if (!mover || mover != j->mover || Get<const char*>(mover, MOVER_CLASS) != j->cls)
+		const UnitMoverStruct* mover = MoverOf(j->unit);
+		if (!mover || mover != j->mover || mover->MovementClass != j->cls)
 			return false;
-		const char* course = Get<const char*>(mover, 0);
+		const char* course = static_cast<const char*>(mover->MoveCourse);
 		return course && course == j->course && Get<DWORD>(course, 0) == VT_GROUND_COURSE &&
 			Get<unsigned>(course, COURSE_STAMP) == j->stamp;
 	}
@@ -1264,6 +1416,7 @@ namespace
 			reinterpret_cast<GoalFlagFn>(VA_GOAL_FLAG)(j->goal, flags);
 		reinterpret_cast<SetPathFn>(VA_SET_PATH)(j->course, found ? j->r.pts : nullptr, found ? j->r.n : 0);
 		s_found[j->slot] = found ? j->stamp : 0;
+		RouteToSlot(j->slot, &j->route);
 		if (j->other && s_said_other++ < 4)
 			IDDrawSurface::OutptFmtTxt("[Pathfinder] a goal of a kind the search has not (vtable %#x): no path", Get<DWORD>(j->goal, 0));
 		if (j->r.kind != Found && j->r.kind != NoSearch && j->r.kind != NoPath && j->r.kind != OffGrid && s_said_failed++ < 4)
@@ -1370,7 +1523,7 @@ namespace
 		}
 	}
 
-	// Ends every search and drops every job, results and all: a new game, scratches about to be freed.
+	// Ends every search and drops every job, results, bookings and all: a new game, scratches about to be freed.
 	// THE LIFETIME: it returns once no helper is in any handing-out. No stamp is put back: a new game makes
 	// its units again.
 	void DueDrop()
@@ -1388,6 +1541,7 @@ namespace
 			JobFree(s_m->carry[i]);
 		s_m->tick = nullptr;
 		s_m->ncarry = 0;
+		CrowdDrop();
 	}
 
 	// The tick's pages: a free explored page, and a free class page for each class it searches; each whole
@@ -1483,8 +1637,9 @@ namespace
 			return true;
 		unsigned n[2], at[2], taken[2] = { 0, 0 }, nj = 0;
 		Walk(&e, n);
-		// THE WEIGHT, by the tick's load, one for all. (The engine keeps one per player, by the slots its budget
-		// examined in 150 calls over the units a player may have: 0x40EBBF..0x40EC06.)
+		// THE WEIGHT, by the tick's load, one for all, before a crowd raises a search's own (PathCrowd::Weight).
+		// (The engine keeps one per player, by the slots its budget examined in 150 calls over the units a player may
+		// have: 0x40EBBF..0x40EC06.)
 		const unsigned ready = n[0] + n[1];
 		e.weight = PathWeight::Weight(e.weight, ready);
 #if TDRAW_PATHFIND_VERIFY
@@ -1890,7 +2045,7 @@ namespace
 		}
 		Search(&s_pf[0], q, &s_or.res);
 		s_or.unit = unit;
-		s_or.course = Get<const char*>(MoverOf(unit), 0);
+		s_or.course = static_cast<const char*>(MoverOf(unit)->MoveCourse);
 		s_or.node = Get<const char*>(goal, 4);
 		s_or.node_flags0 = s_or.node ? Get<unsigned>(s_or.node, NODE_FLAGS) : 0;
 		s_or.gametime = (unsigned)ta->GameTime;
@@ -2193,6 +2348,26 @@ namespace Pathfinder
 #endif
 			kCapSearches, 1 + s_helpers, s_cores);
 	}
+
+#ifdef TADR_DEBUG_PIPE
+	// The paths booked, and the sum over every player's map of what they hold: with no path booked and no search under way, 0.
+	void Describe(char* text, size_t size)
+	{
+		unsigned routes = 0, most = 0;
+		unsigned long long sum = 0;
+		for (const bool routed : s_routed)
+			routes += routed;
+		for (const PathCrowd::Count* map : s_crowd)
+			for (size_t i = 0; map && i < (size_t)s_bw * s_bh * PathCrowd::kSectors; i++)
+			{
+				const unsigned v = map[i];
+				sum += v;
+				most = v > most ? v : most;
+			}
+		_snprintf_s(text, size, _TRUNCATE, "routes=%u booked=%llu densest=%u bytes=%u serving=%d", routes, sum, most,
+			(unsigned)s_crowd_bytes, (int)s_serving);
+	}
+#endif
 
 	// The sites go back, and nothing is waited for. With a helper the module is pinned (HelpersStart),
 	// so this runs only as the process ends: its other threads are gone already, and a helper that was

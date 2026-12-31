@@ -29,6 +29,7 @@
 #include "PacketChatRouter.h"
 #include "ChatHijackIds.h"
 #include "TenPlayerReplay.h"
+#include "CommanderInitialSyncLogic.h"
 #include "hook/hook.h"
 #include "StockCode.h"
 #include "UnitMessageGuard.h"
@@ -106,7 +107,7 @@ namespace
 	using LuaFacts::OnMap;
 	using LuaFacts::PointOf;
 
-	// The engine's vtable of a COB object, as its runner calls it (CobInterpreter.cpp, EVERY EFFECT).
+	// The ids of COB's GET, by the cases of its jump table 0x480AC4 (docs/engine-map/cob.md, GET).
 	const int GET_PIECE_XZ = 7, GET_PIECE_Y = 8;        // 0x480811, 0x48083F
 
 	typedef void (__thiscall *DoneFn)(void* object, int32_t value);
@@ -172,6 +173,7 @@ namespace
 	void UG Move(void* u, int piece, int axis, int distance, int speed, int now) { CobVm::Pieces::Move(Of(u)->cob, Of(u)->pieces, piece, axis, distance, speed, now != 0); }
 	void UG Spin(void* u, int piece, int axis, int speed, int acceleration) { CobVm::Pieces::Spin(Of(u)->cob, Of(u)->pieces, piece, axis, speed, acceleration); }
 	void UG StopSpin(void* u, int piece, int axis, int deceleration) { CobVm::Pieces::StopSpin(Of(u)->cob, Of(u)->pieces, piece, axis, deceleration); }
+	static_assert(UG_SHOWN == PrimitiveShown && UG_CACHED == PrimitiveCached && UG_SHADED == PrimitiveShaded, "the host's piece flags are the engine's");
 	void UG SetFlag(void* u, int piece, int flag, int on) { CobVm::Pieces::SetFlag(Of(u)->cob, Of(u)->pieces, piece, (unsigned)flag, on != 0); }
 	int UG Angle(void* u, int piece, int axis) { return CobVm::Pieces::Angle(Of(u)->cob, Of(u)->pieces, piece, axis); }
 	int UG Offset(void* u, int piece, int axis) { return CobVm::Pieces::Offset(Of(u)->cob, Of(u)->pieces, piece, axis); }
@@ -387,10 +389,10 @@ namespace
 		for (; id <= last; id++)
 		{
 			const UnitStruct* other = UnitAt(id);
-			if (!other || !other->UnkPTR2 || LuaOf(other) || Unfinished(other) || (f && !which.Passes(other)))
+			if (!other || !other->Script || LuaOf(other) || Unfinished(other) || (f && !which.Passes(other)))
 				continue;
-			if (IndexOf(other->UnkPTR2, function) >= 0)
-				StartNamed(other->UnkPTR2, function, NULL, 0, count < 4 ? count : 4, a[0], a[1], a[2], a[3]);
+			if (IndexOf(other->Script, function) >= 0)
+				StartNamed(other->Script, function, NULL, 0, count < 4 ? count : 4, a[0], a[1], a[2], a[3]);
 		}
 	}
 
@@ -910,7 +912,8 @@ namespace
 	const char* const kLandIfCan = reinterpret_cast<const char*>(0x005012BCu);     // "VTOL_LANDIFCAN", as STOP pushes it for an aircraft (0x401C86)
 	const char* const kHelpBuild = reinterpret_cast<const char*>(0x005013F0u);     // "HelpBuild", as a guard's assist pushes it (0x406636)
 	const char* const kAirHelpBuild = reinterpret_cast<const char*>(0x00501A30u);  // "VTOL_HelpBuild", an aircraft's (0x4100C2)
-	const unsigned kMoveCommand = 2, kAttackCommand = 3, kGuardCommand = 7, kPatrolCommand = 9;
+	const unsigned kMoveCommand = ordertype::MOVE, kAttackCommand = ordertype::ATTACK, kGuardCommand = ordertype::DEFEND,
+	               kPatrolCommand = ordertype::PATROL;
 
 	// The action of that name; the one the game gives the unit for a command. 0: none.
 	int ActionNamed(const char* name)
@@ -941,7 +944,7 @@ namespace
 	}
 	// A patrol that begins and finds this mark on none of its unit's orders adds a point where the unit
 	// is (0x43A020), and then marks itself.
-	const unsigned kOwnPoints = 0x8000;
+	const unsigned kOwnPoints = orderstate::OWN_POINTS;
 	const char* OrderName(int action)
 	{
 		const COBHandle* handle = action > 0 ? HandleOf(action) : NULL;
@@ -953,7 +956,6 @@ namespace
 	const char* const kGetBuilt = reinterpret_cast<const char*>(0x005012ECu);      // "GETBUILT", as the factory pushes it (0x40299B)
 	const char* const kAddBuild = reinterpret_cast<const char*>(0x005026B8u);      // the menu's two sounds (0x419B27, 0x419B2E)
 	const char* const kSubBuild = reinterpret_cast<const char*>(0x005026ACu);
-	const int STATE_ON = 1, STATE_BUILDING = 8;
 	const int kAskEvery = 30;           // game ticks between two times a hardpoint is asked for a build that got none
 	const int kTryEvery = 15;           // and for one whose piece is not free yet, as the factory's order tries (0x4028A2)
 
@@ -1017,7 +1019,7 @@ namespace
 	BYTE s_callRel[_countof(kCallSites)][4];
 	bool s_bays;                        // the finish leaves a built unit on its piece: units are built on pieces
 
-	Unit* LuaOf(const UnitStruct* unit) { return unit && unit->UnkPTR2 ? CobInterpreter::LuaOf(unit->UnkPTR2) : NULL; }
+	Unit* LuaOf(const UnitStruct* unit) { return unit && unit->Script ? CobInterpreter::LuaOf(unit->Script) : NULL; }
 	const UnitDefStruct* TypeAt(int type)
 	{
 		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
@@ -1287,7 +1289,7 @@ namespace
 
 	bool HookMover();                   // below, with the other hooks: the mover's are in, or s_moves is false
 
-	const int CANATTACK = 0x10;         // in UnitTypeMask_1
+	const int CANATTACK = UNITINFOMASK_1::canattack;
 	bool Flies(const UnitDefStruct* def) { return (def->UnitTypeMask_0 & UNITINFOMASK_0::canfly) != 0; }
 
 	int UG Limit(void* u, int what, double value, char* why)
@@ -1455,7 +1457,7 @@ namespace
 	{
 		UnitOrdersStruct* node = *link;
 		if (node != unit->UnitOrders)
-			node->Order_State |= 0x10000;
+			node->Order_State |= orderstate::NOT_HEAD;
 		*link = node->NextOrder;
 		reinterpret_cast<OrderEndFn>(VA_ORDER_END)(node);
 		free_SafeWay(node);
@@ -1475,7 +1477,8 @@ namespace
 		int n = 0;
 		for (UnitOrdersStruct** link = &unit->UnitOrders; u->patrols && *link && n < 256; n++)
 		{
-			const int* at = reinterpret_cast<const int*>(&(*link)->Pos);
+			int at[3];
+			PointOf((*link)->Pos, at);
 			bool own = false;
 			if (strstr(OrderName((*link)->COBHandler_index), "Patrol"))
 				for (int i = 0; i < u->patrols && !own; i++)
@@ -1508,6 +1511,15 @@ namespace
 	void* const kLandingOrder = reinterpret_cast<void*>(0x004118E0u);              // VTOL_Landing
 	const int kCallEvery = 30, kCallReach = 0xF00, kCallAsked = 16;
 
+	// Escalation's exe has its hurt aircraft seek no pad when their type has cantbetransported: the test
+	// after the health's at 0x41052B, which the other exes do not have. Copied where it is there.
+	bool NoPadIfCantBeTransported()
+	{
+		static const unsigned char kTest[] = { 0xF6, 0x81, 0x47, 0x02, 0x00, 0x00, 0x08 };    // test byte [ecx+0x247],8
+		static const bool there = !memcmp(reinterpret_cast<const void*>(0x0041052Bu), kTest, sizeof kTest);
+		return there;
+	}
+
 	void* OrderCode(const UnitOrdersStruct* order)
 	{
 		const COBHandle* handle = order ? HandleOf(order->COBHandler_index) : NULL;
@@ -1536,7 +1548,8 @@ namespace
 			if (code == kLandingOrder && a->UnitOrders->AttackTargat == unit)
 				coming++;
 			if (code != kStandbyOrder || a->TransporterUnit_p || Unfinished(a) || LuaDrones::MotherOf(id) || (type->UnitTypeMask_0 & isairbase)
-				|| a->Health >= (int)((*reinterpret_cast<const uint32_t*>(&type->nMaxHP) >> 2) * 3))
+				|| (unsigned)a->Health >= (type->MaxHealth >> 2) * 3      // unsigned, as the engine's (0x41051E..0x410533)
+				|| (NoPadIfCantBeTransported() && (type->UnitTypeMask_1 & cantbetransported)))
 				continue;
 			int there[3];
 			PlaceOf(a, there);
@@ -1771,7 +1784,7 @@ namespace
 			return 0;
 		}
 		const int cruise = (short)def->cruisealt;
-		const int bases[2] = { unit->pSortBucket ? unit->pSortBucket->unk_01 : -1, (*TAmainStruct_PtrPtr)->SeaLevel };
+		const int bases[2] = { unit->pSortBucket ? unit->pSortBucket->CruiseBase : -1, (*TAmainStruct_PtrPtr)->SeaLevel };
 		for (int i = 0; i < 2; i++)
 			if (bases[i] >= 0 && course->TargetHeight == (cruise + bases[i]) << 16)
 			{
@@ -2009,7 +2022,7 @@ namespace
 			return Why(why, kTaken), false;
 		return true;
 	}
-	// The unit's health in proportion, as one of the type `to`.
+	// The unit's health in proportion, as one of the type `to`; whole, the health the create gives (0x485B17).
 	short HealthAs(const UnitStruct* unit, const UnitDefStruct* from, const UnitDefStruct* to, short none)
 	{
 		if (from->nMaxHP <= 0)
@@ -2112,7 +2125,7 @@ namespace
 	typedef void (__stdcall *OfUnitFn)(UnitStruct* unit);
 	const DWORD VA_MOVER_MAKE = 0x0043DC00u, VA_COURSE_END = 0x0043DD10u, VA_SET_LAYER = 0x0043D210u, VA_SLOTS_MAKE = 0x0049E070u,
 	            VA_SIGHT_AWAY = 0x00482090u, VA_SIGHT_NEW = 0x00482AC0u;
-	const unsigned kCloakWanted = 0x800, kAvailable = 0x800000, kOnOff = 4;
+	const unsigned kCloakWanted = UnitCloakOn_State, kAvailable = UNITINFOMASK_0::available, kOnOff = UNITINFOMASK_1::onoffable;
 
 	double Eased(const Unit* u, double from, double to)
 	{
@@ -2167,7 +2180,7 @@ namespace
 		bool attacks, went;
 		unsigned patrols;                       // kOwnPoints, where the order has it
 		int action, param[3], at[3], moves;     // moves: its row in kMoveOrders, -1 for none
-		short leash[4];
+		short leashX, leashZ, rememberX, rememberY;     // the engine copies an order's with the rest of it (0x43AA4B, 0x43AA5F)
 		uint16_t target;
 	};
 
@@ -2187,15 +2200,18 @@ namespace
 						k.moves = i;
 			k.went = node == went;
 			k.patrols = strstr(OrderName(k.action), "Patrol") ? node->Order_State & kOwnPoints : 0;
-			memcpy(k.at, &node->Pos, sizeof k.at);
+			PointOf(node->Pos, k.at);
 			k.param[0] = (int)node->BuildUnitID;
 			k.param[1] = node->BuildCount;
 			k.param[2] = node->OrderParam3;
-			memcpy(k.leash, &node->LeashOriginX, sizeof k.leash);
+			k.leashX = node->LeashOriginX;
+			k.leashZ = node->LeashOriginZ;
+			k.rememberX = node->RemeberX;
+			k.rememberY = node->RemeberY;
 			k.target = node->AttackTargat ? (uint16_t)node->AttackTargat->UnitInGameIndex : 0;
 			// The engine's own, for a unit with nothing to do: it gives the new type's. An order put first
 			// on such a unit has the mark too (0x43ACF2), with the engine's still behind it.
-			const bool own = (node->Order_State & 0x4000) != 0 && !node->NextOrder && !k.went;
+			const bool own = (node->Order_State & orderstate::DEFAULT_MISSION) != 0 && !node->NextOrder && !k.went;
 			unit->UnitOrders = node->NextOrder;
 			if (!own && !k.attacks && k.moves < 0)
 				k.node = node;
@@ -2244,7 +2260,10 @@ namespace
 				node = MakeOrder(ActionNow(unit, k, target, flew), target, k.at, k.param);
 				if (!node)
 					continue;
-				memcpy(&node->LeashOriginX, k.leash, sizeof k.leash);
+				node->LeashOriginX = k.leashX;
+				node->LeashOriginZ = k.leashZ;
+				node->RemeberX = k.rememberX;
+				node->RemeberY = k.rememberY;
 				node->Order_State |= k.patrols;
 			}
 			reinterpret_cast<OrderFirstFn>(VA_ORDER_FIRST)(unit, node);
@@ -2307,7 +2326,7 @@ namespace
 		std::vector<KeptOrder> kept;
 		TakeOrders(u, unit, kept);
 		const UnitMoverStruct moved = *m;
-		const bool sight = ((*TAmainStruct_PtrPtr)->LosType & 2) != 0;     // as the death tests it (0x486838)
+		const bool sight = ((*TAmainStruct_PtrPtr)->LosType & Permanent) != 0;     // as the death tests it (0x486838)
 		if (sight)
 			reinterpret_cast<OfUnitFn>(VA_SIGHT_AWAY)(unit);
 		reinterpret_cast<OfUnitFn>(VA_UNFILE)(unit);
@@ -2322,11 +2341,13 @@ namespace
 		unit->YGridPos = grid[1];
 		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & isairbase) << 21)
 			| ((def->UnitTypeMask_0 & 0x10000) << 15);     // bits 30 and 31, as the create has them from the type's bits 9 and 16
+			                                                // (0x485AE7..0x485B03, 0x485AAD..0x485AC5); what bit 16 means is not known
+		unit->ZBufferFlag = (unsigned char)((unit->ZBufferFlag & ~1u) | ((def->UnitTypeMask_0 & zbuffer) ? 1u : 0u));   // as the create (0x485ACB)
 		MakeSlots(u, unit, was);
 
 		reinterpret_cast<void* (__thiscall*)(void*, UnitStruct*)>(VA_MOVER_MAKE)(m, unit);
 		m->ClaimStamp = moved.ClaimStamp;
-		memcpy(m->data2A, moved.data2A, sizeof m->data2A);
+		memcpy(m->data2A, moved.data2A, sizeof m->data2A);    // not known, and kept: the make (0x43DC00) writes none of them
 		u->blendAt = (*TAmainStruct_PtrPtr)->GameTime;
 		u->blendTicks = ticks;
 		u->blendHeight = PlaceIn(unit)[1];
@@ -2335,10 +2356,10 @@ namespace
 		if (flies)
 			reinterpret_cast<void (__thiscall*)(void*, UnitStruct*, int)>(VA_SET_LAYER)(m, unit, UnitLayer_Air);
 		else if (flew && Mine(u) && !(def->UnitTypeMask_0 & UNITINFOMASK_0::activatewhenbuilt) && !(def->UnitTypeMask_1 & kOnOff))
-			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_ON, 0);    // flying alone had it on
+			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, UnitActivated_State2, 0);    // flying alone had it on
 		if (Mine(u) && !(def->UnitTypeMask_1 & UNITINFOMASK_1::cancloak))
 			unit->UnitSelected &= ~kCloakWanted;       // as the player's own order to decloak (0x4030BE)
-		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitLayer_Mask) | (flies ? UnitLayer_Air : 1u);
+		unit->UnitSelected = (unit->UnitSelected & ~(unsigned)UnitLayer_Mask) | (flies ? UnitLayer_Air : UnitLayer_Ground);
 		memcpy(m->Velocity, moved.Velocity, sizeof m->Velocity);
 		m->Speed = moved.Speed;
 		if (flew && !flies)
@@ -2354,7 +2375,7 @@ namespace
 			reinterpret_cast<OfUnitFn>(VA_SIGHT_NEW)(unit);
 		GiveOrders(u, unit, kept, Flies(was));      // an aircraft on the ground has an aircraft's orders
 		LuaDrones::Reordered(unit);
-		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & 0x4000)))
+		if (flies && Mine(u) && (!unit->UnitOrders || (unit->UnitOrders->Order_State & orderstate::DEFAULT_MISSION)))
 			GoFirst(u, unit, PlaceIn(unit));        // an aircraft without an order has no goal, and the other machines would leave it on the ground
 		if (unit->UnitSelected & UnitSelected_State)
 			reinterpret_cast<RelabelFn>(VA_PAGES)(unit);
@@ -2426,7 +2447,7 @@ namespace
 		if (Unfinished(unit))
 		{   // the engine makes every copy of another machine's unit unfinished, and no message says that
 			// one made whole is not: the owner's round robin would, up to a minute later (0x486299, 0x48B200)
-			const int most = unit->UnitType->nMaxHP;
+			const int most = unit->UnitType->nMaxHP;    // what the create gives (0x485B17)
 			unit->Nanoframe = 0.0f;
 			unit->Health = (short)(health < 1 ? 1 : health > most ? most : health);
 		}
@@ -2563,7 +2584,7 @@ namespace
 	// The layer of a nano spray from a unit to one that stands on it. The engine's is 6, drawn before
 	// every unit that is not on the ground (0x469B18, 0x469BA3), so all of it would lie under the
 	// hull of a carrier in the air: for that one it is 8, the next layer after them (0x469BD7).
-	int SprayLayer(const UnitStruct* carrier) { return (carrier->UnitSelected & UnitLayer_Mask) != 1 ? 8 : 6; }
+	int SprayLayer(const UnitStruct* carrier) { return (carrier->UnitSelected & UnitLayer_Mask) != UnitLayer_Ground ? 8 : 6; }
 
 	// The spray over an aircraft under repair on a Lua unit's pad (SelfRepair, 0x4025AE): the
 	// engine's, in the layer above. Its order is at [esp+0x3C] behind the call, the pad's unit in it.
@@ -2608,7 +2629,7 @@ namespace
 		if (building == u->building)
 			return true;
 		u->building = building;
-		reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_BUILDING, building);
+		reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, UnitBuilding_State2, building);
 		return UnitOf(u) != NULL;
 	}
 
@@ -2715,7 +2736,7 @@ namespace
 	// what it carries (0x459604..0x4596DD): the scratch frame grown to hold it all (0x4589C0), each
 	// carried unit's picture made anew (0x4586A0) and painted in at its place (0x4B90A0), and then the
 	// whole made black (0x4B96A0) as 0x45A470 does. Drawing only.
-	void __stdcall Shadow(unsigned char* draw, void* composite, Object3doStruct* model)
+	void __stdcall Shadow(ModelDrawContext* draw, void* composite, Object3doStruct* model)
 	{
 		typedef void (__thiscall *ShapeFn)(void* draw, void* composite);
 		typedef void (__thiscall *GrowFn)(void* draw, void* composite, Object3doStruct* model);
@@ -2733,7 +2754,6 @@ namespace
 			reinterpret_cast<ShapeFn>(0x0045A470u)(draw, composite);
 			return;
 		}
-		void*& scratch = *reinterpret_cast<void**>(draw + 0x10);
 		reinterpret_cast<GrowFn>(0x004589C0u)(draw, composite, model);
 		const int* at = reinterpret_cast<const int*>(&unit->XPos__);
 		for (UnitStruct* c = NextCarried(unit, NULL); c; c = NextCarried(unit, c))
@@ -2745,9 +2765,9 @@ namespace
 				continue;
 			const int* on = reinterpret_cast<const int*>(&c->XPos__);
 			const int up = (on[1] - at[1]) >> 16;
-			reinterpret_cast<MergeFn>(0x004B90A0u)(c->Object3do->BodyImage, scratch, (on[0] - at[0]) >> 16, ((on[2] - at[2]) >> 16) - (up >> 1), up);
+			reinterpret_cast<MergeFn>(0x004B90A0u)(c->Object3do->BodyImage, draw->scratch, (on[0] - at[0]) >> 16, ((on[2] - at[2]) >> 16) - (up >> 1), up);
 		}
-		reinterpret_cast<BlackFn>(0x004B96A0u)(scratch);
+		reinterpret_cast<BlackFn>(0x004B96A0u)(draw->scratch);
 	}
 
 	// In 0x45A470's place: ecx the draw, the composite on the stack, and the model in the caller's ebp.
@@ -2893,7 +2913,7 @@ namespace
 		if (on != u->switchedOn)
 		{
 			u->switchedOn = on;
-			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, STATE_ON, on);
+			reinterpret_cast<StateBitsFn>(VA_STATE_BITS)(unit, UnitActivated_State2, on);
 		}
 	}
 
@@ -3087,7 +3107,7 @@ namespace
 		const bool targetable = LuaUnits::Extension(unit) == LuaUnits::EXTENSION_TARGETABLE;
 		if (targetable && unit->cOwnerID != (*TAmainStruct_PtrPtr)->LocalHumanPlayer_PlayerID)
 			return found;
-		const bool work = Unfinished(unit) || (targetable && unit->Health < (int)unit->UnitType->nMaxHP);
+		const bool work = Unfinished(unit) || (targetable && (unsigned)unit->Health < unit->UnitType->MaxHealth);    // unsigned, as 0x4024B6
 		return work && MayOrder() && BuilderSelected(carrier) ? found : (unsigned short)carrier->UnitInGameIndex;
 	}
 
@@ -3238,9 +3258,10 @@ namespace
 	// changed in place, to that form of its script (script.forms), and is not to be made again.
 	BOOL __stdcall ChangedInPlace(const BYTE* create)
 	{
+		typedef CommanderInitialSyncLogic::CreateUnitPacket09 Packet;     // the engine's 0x09, as the create reads it
 		uint16_t type, id;
-		memcpy(&type, create + 1, 2);
-		memcpy(&id, create + 3, 2);
+		memcpy(&type, create + offsetof(Packet, unitDefId), sizeof type);
+		memcpy(&id, create + offsetof(Packet, unitIndex), sizeof id);
 		const UnitDefStruct* def = TypeAt(type);
 		UnitStruct* unit = def ? UnitAt(id) : NULL;
 		Unit* u = unit ? LuaOf(unit) : NULL;
@@ -4009,7 +4030,7 @@ const void* LuaUnits::KeepShared(const UnitStruct* unit, size_t* size)
 		const UnitStruct* each = &ta->BeginUnitsArray_p[id];
 		if (each == unit)
 			break;
-		if (each->cOwnerID == unit->cOwnerID && (each->UnitSelected & UnitAlive_State) && each->UnkPTR2)
+		if (each->cOwnerID == unit->cOwnerID && (each->UnitSelected & UnitAlive_State) && each->Script)
 			return NULL;
 	}
 	return UgHostKeepShared(unit->cOwnerID, size);
@@ -4044,8 +4065,10 @@ void LuaUnits::Announce()
 // +units reload [NAME], +units errors, +units time
 void __stdcall LuaUnits::Command(char* argv[])
 {
-	const int count = *(const int*)(argv + 52);     // TA's token line: up to 52 texts, then how many
-	const char* verb = count > 1 ? argv[1] : "";
+	// The dispatcher hands over the line cut into its words (0x4B7910..0x4B79D9).
+	const CommandWords* words = reinterpret_cast<const CommandWords*>(argv);
+	const int count = words->Count;
+	const char* verb = count > 1 ? words->Word[1] : "";
 	if (!Enabled())
 		Say("Lua unit scripts run in a game.");
 	else if (!_stricmp(verb, "reload") && Networked())
@@ -4056,13 +4079,13 @@ void __stdcall LuaUnits::Command(char* argv[])
 	else if (!_stricmp(verb, "reload"))
 	{
 		int loaded = 0, failed = 0;
-		CobInterpreter::ReloadLua(count > 2 ? argv[2] : NULL, &loaded, &failed);
+		CobInterpreter::ReloadLua(count > 2 ? words->Word[2] : NULL, &loaded, &failed);
 		if (failed)
 			Say("Lua: unit scripts reloaded: %d, failed: %d (+units errors)", loaded, failed);
 		else if (loaded || count <= 2)
 			Say("Lua: unit scripts reloaded: %d", loaded);
 		else
-			Say("Lua: no %.20s.lua beside a unit's .cob", argv[2]);
+			Say("Lua: no %.20s.lua beside a unit's .cob", words->Word[2]);
 	}
 	else if (!_stricmp(verb, "errors"))
 	{

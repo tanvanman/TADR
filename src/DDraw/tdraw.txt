@@ -102,7 +102,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Coordinated multi-transport Load/Unload                     y     n     n      n     y      n      n
   Guard retaliation respects fire and movement orders         y     n     n      n     y      n      n
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     y      n      n
-  built-in display backend and Vulkan hardware renderer       y     n     n      n     y      n      n
+  built-in display backend and Vulkan hardware renderer       y     y     n      n     y      n      n
   units exiting factories draw above build pads               y     n     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
@@ -157,6 +157,19 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2026.12.31
+- The hardware renderer responds faster and no longer stutters on animated buildings, can use the Windows mouse cursor
+  in-game, and fixes cloaked transports' cargo, underground model parts and cursor problems when minimised or on several
+  monitors (thanks TAG_Venom; see NEW FEATURES IN DETAIL)
+- HARDWARE_RENDERER_ENABLE: 0 to 1 for escalation
+
+*2026.12.30.5
+- Fixed 10-player replays crashing or showing units nobody built when you watch as the 10th player's faction (thanks RDKL)
+
+*2026.12.30.4
+- Large groups of ground units spread out over the ways there are instead of walking in single file, and jam less where
+  two of your own groups meet (thanks Code-Herder)
 
 *2026.12.30.3
 - Fixed battle smudges and explosion scars being baked onto the megamap terrain when opening the megamap late in a game
@@ -700,6 +713,13 @@ NEW FEATURES IN BRIEF:
 - Change ctrl+s to use CTRL_W and NOTAIR/NAIR categories so as not to select jammers etc
 
 NEW FEATURES IN DETAIL:
+
+- Hardware renderer: VSync, integrated graphics and the mouse cursor
+  VSync is now off unless you have chosen otherwise. On a PC whose only Vulkan
+  graphics are integrated, Hardware models starts switched off if you have never
+  set it. Both can be changed in the Display tab of the Ctrl+F2 dialog. The
+  Windows mouse cursor is used in-game when the game runs at the screen's native
+  resolution or when Scale mouse speed is on.
 
 - More than three weapons a unit
 

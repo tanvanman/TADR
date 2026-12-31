@@ -37,7 +37,7 @@ BOOL WINAPI fake_GetCursorPos(LPPOINT lpPoint)
 
     realpt = pt;
 
-    if ((g_mouse_locked || g_config.devmode || g_ddraw.bnet_active) && 
+    if ((((g_mouse_locked || g_config.devmode) && !util_is_minimized(g_ddraw.hwnd)) || g_ddraw.bnet_active) && 
         (!g_config.windowed || real_ScreenToClient(g_ddraw.hwnd, &pt)))
     {
         int x = max(pt.x - g_ddraw.mouse.x_adjust, 0);
@@ -257,7 +257,9 @@ BOOL WINAPI fake_SetCursorPos(int X, int Y)
     if (!g_ddraw.ref || !g_ddraw.hwnd || !g_ddraw.width)
         return real_SetCursorPos(X, Y);
 
-    if (!g_mouse_locked && !g_config.devmode)
+    if ((!g_mouse_locked && !g_config.devmode) ||
+        (real_GetForegroundWindow && real_GetForegroundWindow() != g_ddraw.hwnd) ||
+        IsIconic(g_ddraw.hwnd))
         return TRUE;
 
     POINT pt = { X, Y };

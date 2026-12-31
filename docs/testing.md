@@ -45,7 +45,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `lua-units` | `src/lua/*`, `src/units/host.*`, `src/3rdparty/luajit/*` | MSVC | 20 s | Lua unit scripts without the game: every function and every deliberate fault of a script |
 | `lua-units-game` | `src/lua/*`, `src/units/host.*`, `LuaUnits.*`, `LuaDrones.*`, `LuaExtensions.*`, `LuaFacts.*`, `LuaCommands.*`, `CobInterpreter.*`, `ExtraWeapons.*`, `UnitMessageGuard.cpp` | 1 game | 5 min | Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved games. With `-- --join INSTANCE` network games too |
 | `lua-widgets` | `src/lua/*`, `src/widgets/*.c`, `src/widgets/*.h`, `src/3rdparty/luajit/*` | MSVC | 20 s | HUD widgets in Lua without the game: every function, every deliberate fault of a widget, and the reference against the code |
-| `lua-widgets-game` | `src/widgets/draw.*`, `FloatingHud.*`, `HudWidgets.*`, `HudSettings.*`, `HardwareFrameBridge.*`, `iddrawsurface.*` | 1 game | 4 min | The HUD over the hardware renderer, in the game: widgets lie over the units, and with the Minimalistic Left Sidebar the units are where the map is. ProTA or, with `-- --mod tazero`, TA Zero |
+| `lua-widgets-game` | `src/widgets/draw.*`, `FloatingHud.*`, `HudWidgets.*`, `HudSettings.*`, `HardwareFrameBridge.*`, `iddrawsurface.*` | 1 game | 4 min | The HUD over the hardware renderer, in the game: widgets lie over the units, and with the Minimalistic Left Sidebar the units are where the map is, and there is one pointer. ProTA or, with `-- --mod tazero` or `escalation`, another |
 | `cobvm` | `CobVm.*`, `CobInterpreter.cpp` | MSVC | 15 s | The unit script interpreter, with a faulting page after every block |
 | `tnt-file` | `TntFile.h`, `LeBytes.h` | g++ | 5 s | What the map file check passes, the engine can load |
 | `tdf-parse` | `TdfParse.h`, `OtaFile.h` | g++ | 10 s | The parser of text files (.ota, .fbi, .tdf, .gui): fixed cases and random text, no stray access |
@@ -61,8 +61,8 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `palette-file` | `PaletteFile.h`, `PaletteGuard.*` | g++ | 5 s | Palettes and colour tables: never more copied than the file has |
 | `megamap-features` | `MegamapFeatureFilter.h`, `UnitMinimap.cpp`, `MappedMAP.cpp`, `mappedmap.h`, `fullscreenminimap.cpp` | g++ | 5 s | Which map features are baked onto the megamap, excluding battle smudges |
 | `drawn-move` | `DrawnMove*.*`, `Widgets/VirtualKeyField.cpp`, `dialog.cpp`, `MegamapControl.cpp`, `tahook.cpp`, `config*.h` | g++ | 50 s | Drawn move formations: the geometry and the input, against a fake engine |
-| `path-shape` | `PathSearch.*`, `PathWeight.h`, `config*.h` | g++ | 10 s | The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and wander no more than at the engine's, and none made straight is longer or worse |
-| `path-weave` | `PathSearch.*`, `PathWeight.h`, `Pathfinder.*`, `config*.h` | 1 game | 45 min | Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, and as many arrive |
+| `path-shape` | `PathSearch.*`, `PathWeight.h`, `PathCrowd.h`, `config*.h` | g++ | 10 s | The paths a group is given, on 43 kinds of ground and goal: at the weights the rule picks they weave and wander no more than at the engine's, and none made straight is longer or worse. With crowd costs a group of 200 spreads out, two that change places keep apart, and every booking is given back |
+| `path-weave` | `PathSearch.*`, `PathWeight.h`, `PathCrowd.h`, `Pathfinder.*`, `config*.h` | 1 game | 45 min | Groups of 8 to 100, and armies of 1100, sent over many kinds of ground, made as maps: they weave no more than with the engine's scheduler, as many arrive, and no path stays booked once the units stand |
 | `build-rectangle` | `BuildRectangle*.*` | g++ | 5 s | The order buildings of a dragged rectangle are laid in |
 | `chat-font` | `ChatFont.*`, `ddraw.rc`, `resource.h` | Windows |  | The chat font: every size, drawn as GDI draws it |
 | `prequeue` | `FactoryPrequeue.*` | g++ | 5 s | Selecting an unfinished factory: eligibility, the gates, rollback |
@@ -142,7 +142,7 @@ machine in a live vote, and capturing a unit in a network game.
   check: `src/widgets/test/widgets`, `src/widgets/test/panel` (pictures in `src/widgets/test/panel/images`),
   `src/widgets/test/scale` and `src/widgets/test/art`. **In the game** (`lua-widgets-game`), in
   `src/widgets/test/ingame`: it reads the screen itself, so `--game` has to be ProTA's folder, or TA Zero's with
-  `-- --mod tazero`; the other mods have no hardware renderer. `renderer_test.py --help` says what each check is.
+  `-- --mod tazero`, or Escalation's with `-- --mod escalation`; the other mods have no hardware renderer. `renderer_test.py --help` says what each check is.
 - **More than three weapons a unit** (`extra-weapons`): [its README](../src/DDraw/test/extra_weapons/README.md) says what
   each of its twelve games checks and how to play its scenarios by hand.
 - **Drawn move formations**: [DRAWN_MOVE_TESTING.md](../src/DDraw/test/DRAWN_MOVE_TESTING.md), with a checklist to

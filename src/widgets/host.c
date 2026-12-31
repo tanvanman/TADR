@@ -1994,6 +1994,7 @@ static void LoadWidget(Widget *w)
 	if (!data) { Fail(w, "loading", "the file cannot be read"); return; }
 	w->L = LcNewState(&w->guard, MEMORY_LIMIT, "ran for over a second and was stopped");
 	if (!w->L) { G->release(data); Fail(w, "loading", "out of memory"); return; }
+	w->guard.clockEnds = 1;
 	lua_atpanic(w->L, Panic);
 	lua_pushcfunction(w->L, Prepare);
 	if (!Call(w, 0, 0)) { G->release(data); Fail(w, "loading", lua_tostring(w->L, -1)); return; }
@@ -2118,7 +2119,7 @@ static int DrawList(Widget *w, const WgSurface *s)
 	int i;
 	for (i = 0; i < w->commandCount; i++)
 	{
-		if (Milliseconds() - start > LC_MAX_MS)
+		if (Milliseconds() - start > LC_SLOW_MS)
 		{
 			Fail(w, FUNCTIONS[F_DRAW], "what it draws takes over a second");
 			return 0;

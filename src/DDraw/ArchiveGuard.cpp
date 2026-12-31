@@ -234,6 +234,11 @@ namespace
 	}
 }
 
+// The directory the open leaves in memory (tamem.h's HPI types) is the file's, as this guard checks it.
+static_assert(sizeof(HPIDirectoryEntry) == HpiFile::kEntry && sizeof(HPIDirectory) == HpiFile::kFolder
+	&& offsetof(HPIDirectoryBlock, Root) == HpiFile::kOffRoot && sizeof(HPIStoredFile) == HpiFile::kFile,
+	"the directory as the archive guard checks it");
+
 namespace ArchiveGuard
 {
 	void Install()

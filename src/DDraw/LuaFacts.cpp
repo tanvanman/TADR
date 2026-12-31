@@ -151,7 +151,7 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 	const bool mine = viewer && u->cOwnerID == (unsigned char)(viewer - Main()->Players);
 	if (!u->UnitID || !def || !viewer || (!mine && !CheckUnitInPlayerLOS(viewer, u)))
 		return false;
-	const bool all = mine || (Main()->GameStateMask & 2) != 0;     // bit 1: TA's debug display
+	const bool all = mine || (Main()->GameStateMask & GameState_Debug) != 0;
 	const bool hides = (def->UnitTypeMask_0 & UNITINFOMASK_0::hidedamage) != 0;
 	memset(out, 0, sizeof *out);
 	out->id = u->UnitInGameIndex;
@@ -168,7 +168,7 @@ bool LuaFacts::Unit(UnitStruct* u, PlayerStruct* viewer, LcUnit* out)
 			CopyText(out->title, sizeof out->title, u->Owner_PlayerPtr0->Name, sizeof u->Owner_PlayerPtr0->Name);
 	}
 	out->seesHealth = mine || !hides;
-	out->maxHealth = def->nMaxHP;
+	out->maxHealth = (int)def->MaxHealth;
 	out->health = max(0, min((int)u->Health, out->maxHealth));
 	out->progress = u->Nanoframe != 0.0f ? min(1.0 - u->Nanoframe, 0.9999) : 1.0;
 	out->seesEconomy = all;
@@ -216,7 +216,7 @@ int LuaFacts::UnitInfo(const UnitDefStruct* def, LcUnitInfo* out)
 	out->metal = def->buildcostmetal;
 	out->energy = def->buildcostenergy;
 	out->buildTime = def->buildtime;
-	out->health = def->nMaxHP;
+	out->health = def->nMaxHP;                  // what the create gives a new one (0x485B17)
 	out->mobile = def->bmcode != 0;
 	out->builds = (def->UnitTypeMask_0 & UNITINFOMASK_0::builder) && def->nWorkerTime > 0;
 	// a slot without a weapon may have the null record, whose ID is 0 (read at 0x49E0C2)
@@ -344,6 +344,13 @@ bool LuaFacts::OnMap(const double xz[2])
 	return xz[0] >= 0 && xz[1] >= 0 && xz[0] < ta->FeatureMapSizeX * 16.0 && xz[1] < ta->FeatureMapSizeY * 16.0;
 }
 
+void LuaFacts::PointOf(const Position_Dword& at, int out[3])
+{
+	out[0] = (int)((unsigned)at.X << 16 | at.x_);
+	out[1] = (int)((unsigned)at.Z << 16 | at.z_);
+	out[2] = (int)((unsigned)at.Y << 16 | at.y_);
+}
+
 void LuaFacts::PointOf(const double xz[2], int out[3])
 {
 	out[0] = (int)(xz[0] * 65536.0);
@@ -396,9 +403,9 @@ int LuaFacts::OrderOf(const UnitStruct* unit, LcOrder* out)
 
 int LuaFacts::CobGet(const UnitStruct* unit, int id, int* value)
 {
-	if (!unit || !unit->UnkPTR2)
+	if (!unit || !unit->Script)
 		return 0;
-	*value = CobInterpreter::Get(unit->UnkPTR2, id, 0, 0, 0, 0);
+	*value = CobInterpreter::Get(unit->Script, id, 0, 0, 0, 0);
 	return 1;
 }
 
@@ -497,15 +504,14 @@ void LuaFacts::StretchOf(const PlayerStruct& player, int* first, int* last)
 	}
 }
 
-// The engine's categories: a sorted array of { name, mask } from *0x51E6B4 to *0x51E6B8, a mask
-// one bit a unit type by the type's row (docs/engine-map/units.md, the unit-category map). Read
-// only: the engine's own lookup 0x488C50 adds a name it does not find. The masks are as long as
+// The engine's categories (TAUnitCategories_Ptr), a mask one bit a unit type by the type's row
+// (docs/engine-map/units.md, the unit-category map). Read only: the engine's own lookup 0x488C50
+// adds a name it does not find. The masks are as long as
 // the engine made them: its `push` at 0x488CC2, 0x40 bytes unless LimitCrack has raised it.
 static const unsigned* CategoryMask(const char* name, unsigned* types)
 {
-	struct Entry { const char* name; const uint32_t* mask; };
-	const Entry* at = *reinterpret_cast<const Entry* const*>(0x51E6B4);
-	const Entry* end = *reinterpret_cast<const Entry* const*>(0x51E6B8);
+	const UnitCategoryEntry* at = TAUnitCategories_Ptr->first;
+	const UnitCategoryEntry* end = TAUnitCategories_Ptr->end;
 	const unsigned char* push = reinterpret_cast<const unsigned char*>(0x488CC2);
 	const unsigned bytes = push[0] == 0x68 ? *reinterpret_cast<const uint32_t*>(push + 1) : 0x40;
 	if (!at || end < at || (size_t)(end - at) > 4096)
@@ -513,10 +519,10 @@ static const unsigned* CategoryMask(const char* name, unsigned* types)
 	*types = bytes * 8;
 	while (at < end)                                // the halves, as 0x488C50 does
 	{
-		const Entry* half = at + (end - at) / 2;
-		const int off = half->name ? _stricmp(half->name, name) : 0;
+		const UnitCategoryEntry* half = at + (end - at) / 2;
+		const int off = half->Name ? _stricmp(half->Name, name) : 0;
 		if (!off)
-			return half->name ? reinterpret_cast<const unsigned*>(half->mask) : NULL;
+			return half->Name ? half->Mask : NULL;
 		if (off < 0)
 			at = half + 1;
 		else
@@ -605,34 +611,26 @@ namespace
 	// one: so the file is looked for in the archives only.
 	OPENTAFILE* OpenInArchives(const char* path) { return fopen_HPI(const_cast<char*>(path), const_cast<char*>("")); }
 
-#pragma pack(push, 1)
-	enum { ARCHIVE_FOLDER = 1 };
-	struct ArchiveEntry { const char* name; const void* child; unsigned char flags; };      // child: a folder's ArchiveFolder
-	struct ArchiveFolder { int count; const ArchiveEntry* first; };
-	struct ArchiveDirectory { char head[0x10]; const ArchiveFolder* root; };
-	struct Archive { void* file; int field_4; const ArchiveDirectory* directory; };
-#pragma pack(pop)
-	static_assert(sizeof(ArchiveEntry) == 9 && offsetof(TAProgramStruct, HAPIFILE_array) == 0x618, "the engine's");
-	typedef const ArchiveFolder* (__stdcall *FindFolderFn)(const ArchiveFolder* root, const char* path);    // path: with its last backslash
+	typedef const HPIDirectory* (__stdcall *FindFolderFn)(const HPIDirectory* root, const char* path);    // path: with its last backslash
 	const size_t kArchivedPath = 160;
 
 	// path: the folder's, `at` characters with its backslash.
-	void EachIn(const ArchiveFolder* folder, char (&path)[kArchivedPath], size_t at, int depth, int deep, void (*each)(const char* path, int depth))
+	void EachIn(const HPIDirectory* folder, char (&path)[kArchivedPath], size_t at, int depth, int deep, void (*each)(const char* path, int depth))
 	{
-		for (int i = 0; i < folder->count; i++)
+		for (int i = 0; i < folder->Count; i++)
 		{
-			const ArchiveEntry& entry = folder->first[i];
-			const size_t length = strlen(entry.name);
-			const bool inner = (entry.flags & ARCHIVE_FOLDER) != 0;
+			const HPIDirectoryEntry& entry = folder->First[i];
+			const size_t length = strlen(entry.Name);
+			const bool inner = (entry.Flag & HPIEntry_Folder) != 0;
 			if (!length || at + length + (inner ? 2 : 1) > sizeof path)
 				continue;
-			memcpy(path + at, entry.name, length + 1);
+			memcpy(path + at, entry.Name, length + 1);
 			if (!inner)
 				each(path, depth);
-			else if (entry.child && depth < deep)
+			else if (entry.Child && depth < deep)
 			{
 				memcpy(path + at + length, "\\", 2);
-				EachIn(static_cast<const ArchiveFolder*>(entry.child), path, at + length + 1, depth + 1, deep, each);
+				EachIn(static_cast<const HPIDirectory*>(entry.Child), path, at + length + 1, depth + 1, deep, each);
 			}
 		}
 	}
@@ -667,20 +665,22 @@ bool LuaFacts::InArchives(const char* path)
 }
 
 // The archives' own directories, as the engine holds them (docs/engine-map/process.md, the directory
-// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too.
+// in memory), and not its list of files (0x4BC4B0, 0x4BC640), which has loose files in it too. The
+// archive guard has checked them, in the file's own layout (ArchiveGuard.cpp ties the types to HpiFile.h).
 void LuaFacts::EachArchived(const char* folder, int deep, void (*each)(const char* path, int depth))
 {
 	const TAProgramStruct* program = *TAProgramStruct_PtrPtr;
-	const Archive* const* archives = program ? reinterpret_cast<const Archive* const*>(program->HAPIFILE_array) : NULL;
+	const HPIArchive* const* archives = program ? program->HAPIFILE_array : NULL;
 	char path[kArchivedPath];
 	if (_snprintf_s(path, _TRUNCATE, "%s\\", folder) < 0)
 		return;
 	const size_t at = strlen(path);
 	for (int i = 0; archives && i < program->HAPIFILECount; i++)
 	{
-		const ArchiveFolder* root = archives[i] && archives[i]->directory ? archives[i]->directory->root : NULL;
+		const HPIDirectoryBlock* block = archives[i] ? archives[i]->DirectoryBlock : NULL;
+		const HPIDirectory* root = block ? block->Root : NULL;
 		path[at] = 0;
-		if (const ArchiveFolder* found = root ? reinterpret_cast<FindFolderFn>(0x4BC800)(root, path) : NULL)
+		if (const HPIDirectory* found = root ? reinterpret_cast<FindFolderFn>(0x4BC800)(root, path) : NULL)
 			EachIn(found, path, at, 0, deep, each);
 	}
 }
