@@ -1510,7 +1510,7 @@ namespace
 
 	// Escalation's exe has its hurt aircraft seek no pad when their type has cantbetransported: the test
 	// after the health's at 0x41052B, which the other exes do not have. Copied where it is there.
-	bool NoPadWhenCarried()
+	bool NoPadIfCantBeTransported()
 	{
 		static const unsigned char kTest[] = { 0xF6, 0x81, 0x47, 0x02, 0x00, 0x00, 0x08 };    // test byte [ecx+0x247],8
 		static const bool there = !memcmp(reinterpret_cast<const void*>(0x0041052Bu), kTest, sizeof kTest);
@@ -1546,7 +1546,7 @@ namespace
 				coming++;
 			if (code != kStandbyOrder || a->TransporterUnit_p || Unfinished(a) || LuaDrones::MotherOf(id) || (type->UnitTypeMask_0 & isairbase)
 				|| (unsigned)a->Health >= (type->MaxHealth >> 2) * 3      // unsigned, as the engine's (0x41051E..0x410533)
-				|| (NoPadWhenCarried() && (type->UnitTypeMask_1 & cantbetransported)))
+				|| (NoPadIfCantBeTransported() && (type->UnitTypeMask_1 & cantbetransported)))
 				continue;
 			int there[3];
 			PlaceOf(a, there);

@@ -927,8 +927,9 @@ A hardpoint that holds `"aircraft"` is a pad. The game puts an aircraft down on 
 - An aircraft with under 3/4 of its health goes to a pad of its player by itself while it patrols or attacks, or fights for a unit it guards, and takes up its order again when it is repaired.
 - The player sends one with the default command on the unit, which the right-click interface gives. That one stays on the pad until it is ordered away.
 - An aircraft with nothing to do stays where it is, however damaged, and however near the pad.
+- In Escalation, an aircraft whose unit file has `cantbetransported` goes to no pad at all, and the player cannot send it to one.
 
-A script with `CanCallIn` adds the third case. Once a second the game asks it about each such aircraft of its player within 3,840 map pixels, the reach of the game's own search, that has under 3/4 of its health: the nearest first, 16 at most, and only while a pad is free for one more.
+A script with `CanCallIn` adds the third case. Once a second the game asks it about each such aircraft of its player within 3,840 map pixels, the reach of the game's own search, that has under 3/4 of its health and may use a pad: the nearest first, 16 at most, and only while a pad is free for one more.
 
 ```lua
 function script:CanCallIn(aircraft)

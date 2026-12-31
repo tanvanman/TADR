@@ -1129,7 +1129,7 @@ struct SavedGameReader {
 // recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
-	void* const* Vtable;			// 0x00: its class's functions, which COB's runner calls (CobVm.h's VT_*); the make 0x4B0610 sets 0x4FDB00 (0x4B061A)
+	void* const* Vtable;			// 0x00: its class's functions, which COB's runner calls (CobVm.h's VT_*): a unit's is 0x4FD698, stored at 0x485D8D over the base's 0x4FDB00 that the make 0x4B0610 sets (0x4B061A)
 	int Rate;						// 0x04: what 0x4B6330 returns at the constructor (0x4B0641); script speeds are divided by it (0x4B0EDE)
 	CobHeader* File;				// 0x08: the unit's loaded script, stored by the attach (0x4B072A)
 	char data0C[4];
@@ -1281,7 +1281,7 @@ static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cob
 // UnitStruct::cIsCloaked, the engine's second word of flags.
 enum UnitState2
 {
-	UnitActivated_State2     = 0x01,        // set: SET ACTIVATION starts Activate, cleared: Deactivate (0x48B090, docs/engine-map/cob.md)
+	UnitActivated_State2     = 0x01,        // set: Activate, cleared: Deactivate (0x48B090: 0x48B106, 0x48B12B)
 	UnitBuilding_State2      = 0x08,        // set: StartBuilding, cleared: StopBuilding (0x48B14E, 0x48B169)
 	UnitParalyzed_State2     = 0x10         // set by the Paralyze order 0x402D10
 };
