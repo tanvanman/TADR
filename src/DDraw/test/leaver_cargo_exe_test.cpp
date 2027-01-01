@@ -488,7 +488,7 @@ static void RealDeaths()
 		}
 }
 
-// What B lets through: every message but a kind 6 hit and a detach, about a unit and a carrier of this machine.
+// What B lets through: every message but a kind 6 hit, an attach and a detach, about a unit and a carrier of this machine.
 static void WhatStillCounts()
 {
 	const World w = Make({ { 2, Of(Y) }, { 3, Of(Y, 3000, 0, 2) }, { 4, Of(Y) }, { 5, Of(X) }, { 6, Of(Y, 3000, 0, 5) }, { 7, Of(Z) }, { 9, Of(X, 3000, 0, 2) } });
@@ -498,10 +498,11 @@ static void WhatStillCounts()
 		for (int kind = 0; kind <= 11; ++kind)
 			for (int amount : { 100, 30000 })
 				messages.push_back(Hit(Z, slot, kind, amount, kind & 1 ? 7 : 0));
-		for (int carrier : { 0, 5, 7 })
+		for (int carrier : { 0, 2, 4, 5, 7 })
 			messages.push_back(Attach(Z, slot, carrier));
 	}
-	int kept = 0;
+	const std::string before = Machine(w, Y, true).States(w);
+	int kept = 0, refused = 0;
 	for (const Message& m : messages)
 	{
 		Machine stock(w, Y, false), fixed(w, Y, true);
@@ -513,10 +514,46 @@ static void WhatStillCounts()
 			CHECK(stock.State(3) != fixed.State(3), "%s: harmless in stock too", Show({ m }).c_str());
 			++kept;
 		}
+		else if (m.data[0] == 0x0A && !IsDetach(m) && w.units.at(Word(m.data, 1)).owner == Y && w.units.at(Word(m.data, 3)).owner == Y)
+		{
+			CHECK(fixed.States(w) == before, "%s: %s", Show({ m }).c_str(), fixed.States(w).c_str());
+			++refused;
+		}
 		else
 			CHECK(stock.States(w) == fixed.States(w), "%s from Z on %d: stock %s, fixed %s", Show({ m }).c_str(), Word(m.data, 1), stock.States(w).c_str(), fixed.States(w).c_str());
 	}
 	CHECK(kept == 3, "%d messages about cargo of our own, not 3", kept);
+	CHECK(refused == 8, "%d attaches to carriers of our own, not 8", refused);
+}
+
+// Escalation's advanced submarine pens attach some of their frames and drop them a tick later, by a script that runs on
+// every machine, so that the owner hears both from each of the others (a recorded game: +133, +211, +259, +321, +326 ms).
+// Whatever the order, the frame ends as the owner's own script left it.
+static void SubmarinePen()
+{
+	const std::vector<std::vector<Message>> streams = {
+		{ Attach(X, 3, 2), Attach(X, 3, 0) }, { Attach(Z, 3, 2), Attach(Z, 3, 0) }, { Attach(L, 3, 2), Attach(L, 3, 0) } };
+	std::vector<size_t> at(streams.size());
+	std::vector<Message> so_far;
+	std::vector<std::vector<Message>> all;
+	Orders(streams, at, so_far, all);
+	CHECK(all.size() == 90, "%d orders, not 90", static_cast<int>(all.size()));
+	for (int carrier : { 0, 2 })                   // the owner's script has dropped it, or is about to
+	{
+		const World w = Make({ { 2, Of(Y) }, { 3, Of(Y, 300, .5f, carrier) } });
+		const std::string mine = Machine(w, Y, true).State(3);
+		for (const auto& order : all)
+		{
+			Machine stock(w, Y, false), fixed(w, Y, true);
+			for (const Message& m : order)
+			{
+				stock.Take(m);
+				fixed.Take(m);
+				CHECK(fixed.State(3) == mine, "a pen's frame, the owner's in %d, after %s: %s", carrier, Show(order).c_str(), fixed.State(3).c_str());
+			}
+			CHECK(stock.State(3) == "alive, 300 HP, in 0", "a pen's frame in stock: %s", stock.State(3).c_str());
+		}
+	}
 }
 
 // A third machine's copy of a unit that B kept: wrong until the owner's next word about it, then right.
@@ -654,6 +691,7 @@ int main(int argc, char** argv)
 	SomebodyElsesTransport();
 	RealDeaths();
 	WhatStillCounts();
+	SubmarinePen();
 	TheOthersCopies();
 	Games(3000, 1);
 	Patch(false);

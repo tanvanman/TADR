@@ -12,13 +12,19 @@
 // Two halves, since players are on different releases. Neither changes a message:
 //   A, the player who quits: the teardown says nothing about a unit when neither it nor its carrier belongs
 //      to this machine. The leaver's own units die as before, and the passengers of its transports with them.
-//   B, the player who stays, against a leaver without A: Ignores() names a kind 6 hit or a detach that came
-//      from the network for a unit of this machine in a carrier of this machine. UnitMessageGuard drops it.
-//      Nobody else can know such a thing first. When the carrier dies, it dies here, and its cargo with it.
+//   B, the player who stays, against a leaver without A: Ignores() names a kind 6 hit, a detach or an attach
+//      that came from the network for a unit and a carrier that are both this machine's. UnitMessageGuard drops
+//      it.
+//      When the carrier dies, it dies here, and its cargo with it; whatever else a unit gets on or off by, its
+//      orders and its carrier's script, runs here too.
 //
-// B also acts when nobody quits. A machine that still has the old copy of a slot when the slot's next unit
-// arrives destroys that copy (0x486244), and the detach this sends names the new unit, by then a frame in its
-// lab. The owner no longer lets the frame go for it.
+// B also acts when nobody quits, on two kinds of message:
+//   - A machine that still has the old copy of a slot when the slot's next unit arrives destroys that copy
+//     (0x486244), and the detach this sends names the new unit, by then a frame in its lab.
+//   - A script's attach and drop go out from every machine that runs the script (0x481340, 0x4813B0).
+//     Escalation's advanced submarine pens attach some frames and drop them a tick later, without asking
+//     whose the pen is. So B ignores the attach as well: with the detach alone ignored, the frame that the
+//     owner's own script has dropped would be back in the pen, and stay.
 //
 // B asks for BOTH owners. A unit in another player's transport must take the hit: when that transport is
 // shot down, the hit and the detach of a third machine can arrive before the death itself. The detach can't

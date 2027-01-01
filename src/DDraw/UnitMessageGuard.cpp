@@ -167,7 +167,7 @@ namespace
 		if (!logged)
 		{
 			logged = true;
-			IDDrawSurface::OutptFmtTxt("[LeaverCargoFix] ignored another player's message 0x%02X about cargo of ours (logged once)", msg[0]);
+			IDDrawSurface::OutptFmtTxt("[LeaverCargoFix] ignored another player's message 0x%02X about a unit and a carrier of ours (logged once)", msg[0]);
 		}
 		return true;
 	}

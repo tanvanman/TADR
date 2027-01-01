@@ -1838,8 +1838,9 @@ validated piece below 255. No new unit/network ID format is introduced.
 ATTACH does nothing for cargo id 0, for a unit without `+0x110` bit 28, or for one whose `+0x86` already
 names another carrier (`0x481345..0x48138F`) [DISASSEMBLED 2026-12-21].
 Neither asks who owns the unit (`0x481340..0x4813AC`, `0x4813B0..0x481428`), so a script that runs on every machine attaches
-or drops for all of them; Escalation's labs and geothermals ask getter 75 first [DISASSEMBLED 2026-12-31, `ARMALAB.COB` and
-`ARMGEO.COB` decompiled].
+or drops for all of them; Escalation's labs and geothermals ask getter 75 first. 49 of its 99 routines that attach or drop
+don't: the `Detect` of the four advanced submarine pens and of the Commanders, the transports' and the gates' `Killed`
+[all 552 scripts of 10.3 decompiled 2026-12-31; the test is that the routine reads getter 75 anywhere].
 
 **The two piece counts are not interchangeable.** Disassembly of `0x42D6C2..0x42D8FA`
 shows the definition loader publishing its model template in `main+0x14377[type]`

@@ -111,7 +111,7 @@ namespace LeaverCargoFix
 				return;
 			}
 		}
-		IDDrawSurface::OutptTxt("[LeaverCargoFix] installed");
+		IDDrawSurface::OutptTxt("[LeaverCargoFix] installed in the teardown; the other half is UnitMessageGuard's");
 	}
 
 	void Shutdown()
@@ -123,12 +123,14 @@ namespace LeaverCargoFix
 	bool Ignores(const std::uint8_t* msg)
 	{
 		const bool hit    = msg[0] == kDamage && msg[8] == kCargoHit;
-		const bool detach = msg[0] == kAttach && UnitMessage::Word(msg, 3) == 0;
+		const bool attach = msg[0] == kAttach;
 		const unsigned index = UnitMessage::Word(msg, 1);
-		if (!(hit || detach) || !index)
+		if (!(hit || attach) || !index)
 			return false;
-		const UnitStruct* const unit = &(*TAmainStruct_PtrPtr)->BeginUnitsArray_p[index];
-		const UnitStruct* const carrier = unit->TransporterUnit_p;
+		const UnitStruct* const units = (*TAmainStruct_PtrPtr)->BeginUnitsArray_p;
+		const UnitStruct* const unit = &units[index];
+		const unsigned to = attach ? UnitMessage::Word(msg, 3) : 0;      // 0: a detach, from the carrier it has
+		const UnitStruct* const carrier = to ? &units[to] : unit->TransporterUnit_p;
 		return carrier && IsOurs(unit) && IsOurs(carrier);
 	}
 }

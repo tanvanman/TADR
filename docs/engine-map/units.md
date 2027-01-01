@@ -1940,7 +1940,7 @@ the map's edge an aircraft can fly was not derived [not established].
   its own detach. The owner believes both: the hit is an ordinary one to `0x489CE0`, so the unit being built in a
   lab dies, and the detach takes a frame out of a lab that still stands. Neither receiver compares the
   sender with the owner. TADR's `LeaverCargoFix.cpp` (`LEAVER_CARGO_FIX_ENABLE`) keeps the leaver quiet about units when
-  neither they nor their carrier are its own, and lets an owner drop both messages when the carrier is its
+  neither they nor their carrier are its own, and lets an owner drop these messages, and an attach, when the carrier is its
   own as well. MEASURED in 69 recorded Escalation games: 881 units died of kind 6 within 3 s of such a hit from
   another machine, 851 of them in a carrier of their own player; all 619 unfinished ones were.
   How many die is a race: the messages leave in one packet, the receiver reads one per tick
@@ -1954,13 +1954,19 @@ the map's edge an aircraft can fly was not derived [not established].
   In Escalation the cargo of a building is often an upgrade, a unit its script attaches to it (`ALL_L2` on a lab,
   `ARMGEO_UPGRADE` on a geothermal). MEASURED in 410 recorded Escalation games: in the last 15 s before a player's messages
   end, 822 carried units of owners who played on for two minutes or more died within 5 s of that player's first detach (565
-  unfinished ones, 171 upgrades; 38 games), and 2 653 were only detached.
+  unfinished ones, 197 upgrades; 38 games), and 2 653 were only detached.
 - **Detaches from machines that don't own the unit come in ordinary play too.** `CreateFromNetwork 0x4861D0` kills what
   its copy of the slot still holds (`0x486237..0x486244`), and that destructor's detach names the slot, so it is the
   slot's new unit, by then a frame in its lab, that its owner lets go. MEASURED in the same 410 games: 3 029 frames (64
   games), half of them within 0.22 s of their own attach; 2 993 were finished all the same. Of finished units there were
   4: three whose carrier had really died (its owner's messages reached the recorder late) and one not explained. An owner
   with `LeaverCargoFix` ignores these as well.
+- **A script's attach and drop go out from every machine that runs it** ([cob.md](cob.md), Transport operands). Escalation's
+  advanced submarine pens (`ARMASPEN`, `CORASPEN`, `ARMESPEN`, `CORESPEN`) attach a Triton, Ark or decoy Commander frame to a
+  piece and drop it a tick later, from `StartBuilding`, which `0x438590` sends to everyone, so the owner hears the pair
+  from each of the others. MEASURED in the same 410 games: 1 610 such attaches in pens (7 games); in the
+  one looked at message by message, up to a third of a second after the owner's own pair. An owner that ignored only the detach would put back a frame it had let go: `LeaverCargoFix`
+  ignores both. The recorded messages put through its rule leave 456 of 461 such frames loose when they are finished, stock's 452.
 - **Who makes which kind of hit** [DISASSEMBLED 2026-12-31, the pushes before the twelve calls of `0x489BB0`]: 6 comes
   from the cargo loop alone (`0x48680B`, 3 there if the carrier died of 3). The kill-all
   `0x486F10` hits with 3 (`0x486F94`), a unit given away or captured dies of 4 (`0x4886A4`, `0x4887D0`), the build handlers
