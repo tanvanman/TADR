@@ -14,7 +14,8 @@ tamem.h has (checklist 2.6), in the files that include tamem.h. A form it does n
 
 The layouts are the compiler's own, from MSVC's /d1reportAllClassLayout, so a field no static_assert covers is
 found too: msvc-wine's cl on Linux (MSVC_BIN, MSVC_WINEPREFIX, as build-linux.sh), `cl` on the PATH on Windows
-(a Visual Studio developer prompt). Without a compiler it falls back to tamem.h's static_asserts, and says so.
+(a Visual Studio developer prompt). Without a compiler, or when it fails on tamem.h, it falls back to tamem.h's
+static_asserts, and says so.
 
 It changes nothing in the repository: it runs git, and the compiler on a file in a temporary folder it removes,
 and writes only --out. It decides nothing: a hit is a question for the reviewer, which names the field or cites the
@@ -44,10 +45,14 @@ CCAST = re.compile(r"\(\s*" + TYPE + r"\)\s*\(\s*(" + BASE + r")\s*\+\s*" + OFF 
 ASM = re.compile(r"\[\s*(e[abcd]x|e[sd]i|ebp|esp)\s*\+\s*(" + ASMNUM + r")\s*\]", re.I)
 MNEMONIC = re.compile(r"\s*(?:__asm\s+)?(?:mov|movzx|movsx|lea|cmp|test|add|sub|and|or|xor|push|pop|inc|dec|imul|shl|"
                       r"shr|sar|xchg|fld|fild|fst|fstp|fistp|fcomp|fadd|fmul|call|jmp)\b", re.I)
-LOCALSTRUCT = re.compile(r"^\s*(?:typedef\s+)?(?:struct|union)\s+(" + NAME + r")?\s*(?::[^{;]*)?\{")
-# The same with its brace on the next line, as most of the tree writes it: a name, a base list, nothing after.
-LOCALSTRUCT_HEAD = re.compile(r"^\s*(?:typedef\s+)?(?:struct|union)\s+(" + NAME + r")\s*(?::[^{;]*)?$")
-CONST = re.compile(r"\b(" + NAME + r")\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)[uU]?\b")
+# A declaration: `static`, `const`, `typedef` or a template before it, `alignas(4)` or `__declspec(...)` in it, a name
+# that may be qualified (LuaUnits::Unit) or none, `final`, a base list; its brace on the line (LOCALSTRUCT) or, as most
+# of the tree writes it, on a line after it with nothing else on this one (LOCALSTRUCT_HEAD).
+DECL = (r"^\s*(?:(?:static|const|constexpr|typedef|inline)\s+|template\s*<[^>]*>\s*)*(?:struct|union)\b\s*"
+        r"(?:(?:alignas|__declspec)\s*\([^)]*\)\s*)*(" + NAME + r"(?:::" + NAME + r")*)?\s*(?:final\s*)?(?::(?!:)[^{;]*)?")
+LOCALSTRUCT = re.compile(DECL + r"\{")
+LOCALSTRUCT_HEAD = re.compile(DECL + r"$")
+CONST = re.compile(r"\b(" + NAME + r")\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)" + SUFFIX + r"\b")
 STACK = re.compile(r"(?:^|->|\.)(?:esp|ebp)$", re.I)   # a frame's slot: the call's own layout, not a structure
 def num(text):
     """A number as C or MASM writes it; None for one that is neither (010 is decimal 10 here, as most code means)."""
@@ -98,19 +103,29 @@ def layouts(tamem):
     cl, env = find_cl()
     failed = "no compiler found, so "
     if cl:
+        # A copy of the file, compiled alone in a folder of its own: no /I, since /I src/DDraw would have tamem.h's
+        # <ddraw.h> open the project's own ddraw.h, which does not compile by itself. All its includes are <...>.
         tmp = tempfile.mkdtemp()
+        dump, rc = "", None
         try:
+            shutil.copyfile(tamem, os.path.join(tmp, "tamem.h"))
             unit = os.path.join(tmp, "t.cpp")
             with open(unit, "w") as f:
-                f.write('#include <windows.h>\n#include "%s"\n' % os.path.basename(tamem))
-            r = run(cl + ["/nologo", "/c", "/EHsc", "/std:c++17", "/d1reportAllClassLayout", "/I",
-                          os.path.dirname(os.path.abspath(tamem)), "/Fo" + os.path.join(tmp, "t.obj"), unit],
-                    env=env, cwd=tmp)
-            dump = r.stdout if r.returncode == 0 else ""     # a failed compile may have printed some layouts: none is taken
+                f.write('#include <windows.h>\n#include "tamem.h"\n')
+            r = run(cl + ["/nologo", "/c", "/EHsc", "/std:c++17", "/d1reportAllClassLayout",
+                          "/Fo" + os.path.join(tmp, "t.obj"), unit], env=env, cwd=tmp)
+            rc = r.returncode
+            dump = r.stdout if rc == 0 else ""     # a failed compile may have printed some layouts: none is taken
+        except OSError as e:
+            failed = "the compiler could not be run (%s), so " % e.strerror
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        failed = ("the compiler failed on tamem.h (%d), so " % r.returncode if r.returncode
-                  else "the compiler gave no layout of tamem.h's structures, so ")
+        if rc in (126, 127):
+            failed = "the compiler could not be run (%d: no wine or no shell?), so " % rc
+        elif rc:
+            failed = "the compiler failed on tamem.h (%d), so " % rc
+        elif rc == 0:
+            failed = "the compiler gave no layout of tamem.h's structures, so "
         found, cur = {}, None
         for line in dump.splitlines():
             m = re.match(r"^class (\S+)\tsize\((\d+)\):", line)
@@ -161,7 +176,7 @@ def added_lines(base):
             if d.startswith("+"):
                 out.append((path, line, d[1:]))
                 line += 1
-            elif not d.startswith("-"):
+            elif not d.startswith(("-", "\\")):         # "\ No newline at end of file" is no line
                 line += 1
     return out
 
@@ -169,6 +184,7 @@ def added_lines(base):
 def code(line):
     """The line without its // comment and string literals, so text about an offset is not an access."""
     line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
+    line = re.sub(r"/\*.*?\*/", " ", line)
     return line.split("//", 1)[0]
 
 
@@ -200,7 +216,7 @@ def main():
         found = []
         m = LOCALSTRUCT.match(c)
         if not m and LOCALSTRUCT_HEAD.match(c):
-            after = [l for l in files[path][n:n + 4] if l.strip()]
+            after = [l for l in files[path][n:n + 8] if code(l).strip()]     # blank and comment lines skipped
             m = LOCALSTRUCT_HEAD.match(c) if after and after[0].lstrip().startswith("{") else None
         if m and os.path.basename(path) != os.path.basename(a.tamem) and \
                 any(re.match(r'\s*#\s*include\s*"tamem\.h"', l) for l in files[path]):
