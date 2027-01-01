@@ -1475,7 +1475,7 @@ namespace ModelCapture
                     if(instance->waterMode!=0)
                     {
                         int childAltitude=static_cast<SHORT>(static_cast<unsigned>(childPosition[1])>>16);
-                        int childCut=(sea-childAltitude)+static_cast<int>(child.heightBias);
+                        int childCut=(sea-childAltitude)+static_cast<int>(result.heightBias);
                         if(childCut>=0)
                         {
                             desiredMode=instance->waterMode;
@@ -1738,6 +1738,12 @@ namespace ModelCapture
         attachedWater=Capture(object.data(),16,16,0,0,1,true,subWater) && subWater.skinned->waterMode==1 &&
             subWater.attached.size()==1 && subWater.attached[0].unit->skinned->waterMode==1 &&
             subWater.attached[0].unit->skinned->water.empty() && attachedWater;
+        // Digger child under a normal parent still uses the parent's bias (50), not 125.
+        std::vector<BYTE> diggerDef=definition;DWORD diggerFlag=0x40000000u;write(diggerDef,0x241,&diggerFlag,4);
+        pointer=diggerDef.data();write(childUnit,0x92,&pointer,4);write(unit,0x110,&parentSonar,4);
+        attachedWater=Capture(object.data(),16,16,0,0,1,true,subWater) && subWater.attached.size()==1 &&
+            subWater.attached[0].unit->skinned->waterMode==2 && subWater.attached[0].unit->skinned->waterCut==58.f && attachedWater;
+        pointer=definition.data();write(childUnit,0x92,&pointer,4);
         root[0x1427F]=0;root[0x2A43]=0;write(unit,0x110,&state,4);write(childUnit,0x110,&state,4);
         printf("Capture attached water: attachedCargoInheritsParentWaterlinePolicy=%u\n",attachedWater);ok=ok && attachedWater;
         pointer=childUnit.data();write(childUnit,0x8E,&pointer,4);
