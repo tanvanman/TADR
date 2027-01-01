@@ -51,7 +51,7 @@ The host has a second suite that needs no game: `python3 src/units/test/host_tes
 `.fbi` under new names: one with the `.cob`, one with the same `.cob` and the Lua file. One unit of
 each is placed the same way on flat ground, with the same target or attacker if the case has one.
 The DLL writes what each script is asked and what it does at every game tick, and the two units'
-lines must be the same from their first tick on. There are 71: pieces, sleeps, sums, threads and
+lines must be the same from their first tick on. There are 73: pieces, sleeps, sums, threads and
 signals, weapons, deaths, and what the engine tells and asks each class of unit (a builder, an air
 and a hover transport, an aircraft, a pad, a wind generator, an extractor, a hovercraft, a passenger
 a transport comes for).
@@ -65,7 +65,13 @@ carried (`0x10045000`). The one left, `0x10063000`, writes into the runner's own
 count of five, over its return address ([cob.md](../../../../docs/engine-map/cob.md)); TADR's
 interpreter refuses any file that has it, so no unit on it is made, and no case can have it.
 
-Two of them are about a script's say over its weapons, which COB has no word for, so the COB unit
+**And every function the engine starts or asks by name**: `move-rates` is a tank whose unit file has
+`MoveRate1` and `MoveRate2` below its top speed, so that it goes through all three rates and back
+(without those lines a unit never passes the first: `0x43DA9A`), and `sixteen-one-aim` has the
+names of the weapons up to the sixteenth. Both fail when one of the names is not called. `emit` has
+all nine kinds of `emit-sfx`.
+
+Three of them are about a script's say over its weapons, which COB has no word for, so the COB unit
 shows what must not change:
 
 - `three-asked`: a three-weapon tower whose Lua twin also has a `ChooseTarget` that gives the
@@ -78,6 +84,7 @@ shows what must not change:
   eight aims that all wait the two differ, and rightly: a COB unit has eight threads, its ninth
   start is refused (seen: its first weapon's next aim, for three ticks after its shot), and the
   Lua unit, with 64, starts it.
+- `sixteen-one-aim`: the same with sixteen, the most a unit can have.
 
 **Stock units: the game's own scripts (`STOCK` in `cases.py`, `decompile.py`).** One stock unit
 of each class runs its own `.cob`, and its twin runs that same script read back from the `.cob`

@@ -698,8 +698,10 @@ unit runs it and no structure does.
 - **The thresholds are absolute FBI values**: def `+0x1AE` is `moverate1` (`0x503DEC`), `+0x1B2`
   `moverate2` (`0x503DE0`), read by `0x4C4800` (16.16) with **the default `2 × maxvelocity`** (def
   `+0x192`, shifted left once and pushed as the default, `0x42C1E6..0x42C225`). So a unit whose
-  speed never passes twice its MaxVelocity is always class 1 when it moves [INFERRED: the speed
-  `+0x20` is in maxvelocity's units, from the shared compare].
+  speed never passes twice its MaxVelocity is always class 1 when it moves. The speed `+0x20` is in
+  maxvelocity's units [MEASURED 2027-01-01, TADR's A/B case `move-rates`: an ARMSTUMP, `Acceleration`
+  0.016, with `MoveRate1=0.4` and `MoveRate2=0.8` starts MoveRate2 25 ticks after StartMoving and
+  MoveRate3 25 later, then 2, 1 and StopMoving as it brakes].
 - A class different from `+0x110` bits 2–3 (`0x43DABF..0x43DACF`): new class 0 starts
   **StopMoving** (`0x50523C`); a nonzero class after class 0 starts **StartMoving** (`0x505230`),
   both at `0x43DAF2`; then class 1, 2 or 3 starts **MoveRate1/2/3** (`0x50520C`, `0x505218`,

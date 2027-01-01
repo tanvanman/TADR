@@ -230,9 +230,15 @@ def cases(pieces_of):
     add("moving", [("StartMoving", [], [mark(turret, 100), ("spin", barrel, "z", 200 * DEG, 0)]),
                    ("StopMoving", [], [mark(turret, 200), ("stopspin", barrel, "z", 10 * DEG)]),
                    ("Create", [], [mark(flare, 1)])], stimulus="move", ticks=300)
+    # All three of the engine's move rates, up and down again. Its levels are the unit file's MoveRate1 and
+    # MoveRate2, and by default twice the top speed, which no unit passes (0x43DA9A, 0x43DAB1).
+    add("move-rates", [(f"MoveRate{n}", [], [mark(turret, n), ("set", "seen", ("+", ("*", "seen", 4), n)), ("turn", flare, "y", "seen", None)])
+                       for n in (1, 2, 3)] + [("StopMoving", [], [mark(turret, 9)]), ("Create", [], [mark(flare, 1)])],
+        stimulus="move", statics=["seen"], ticks=450, settings={"MoveRate1": "0.4", "MoveRate2": "0.8"},
+        expect=["MoveRate1", "MoveRate2", "MoveRate3", "StopMoving"])
     add("emit", [("Create", [], [("set", "n", 0), ("while", ("<", "n", 3), [
         ("emit", base, 257), ("sleep", 100), ("emit", turret, 258), ("emit", barrel, 0), ("sleep", 67), ("emit", flare, 259),
-        ("emit", base, 1), ("emit", base, 2), ("set", "n", ("+", "n", 1))])], ["n"])], ticks=40)
+        *[("emit", base, kind) for kind in (1, 2, 3, 4, 5)], ("set", "n", ("+", "n", 1))])], ["n"])], ticks=40)
 
     # ---- weapons --------------------------------------------------------------------------------
     def gun(aim_extra=(), fire_extra=(), aim_speed=90 * DEG, answer=1):
@@ -307,16 +313,16 @@ def cases(pieces_of):
         add("three-asked", three(), base="CORDOOM", stimulus="attack", statics=["aims", "shots"], general=True, ticks=115,
             fire="at_will", reach=600, lua_more=ASKED)
 
-        # Eight weapons, the fourth to the eighth by ExtraWeapons.cpp's names in the .cob and under
+        # Eight weapons and sixteen, the fourth on by ExtraWeapons.cpp's names in the .cob and under
         # the one Aim, Fire, AimFrom and FireFrom in Lua. Each weapon has a piece of its own. The
-        # first three wait for their turrets and their shots take a moment; the other five answer
+        # first three wait for their turrets and their shots take a moment; the others answer
         # and fire in the call, because a COB unit has eight threads for everything: with eight
         # aims that wait, the COB unit's ninth start is refused (seen: its first weapon's aim, for
         # three ticks after its shot) where the Lua unit, with 64, starts it.
-        def eight():
-            own = [d[5], d[15], d[16], d[7], d[8], d[9], d[10], d[11]]
+        def many(count):
+            own = [d[n] for n in (5, 15, 16, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21)][:count]
             functions = [("Create", [], [("hide", d[1])])]
-            for w, word in enumerate(("Primary", "Secondary", "Tertiary", "Weapon4", "Weapon5", "Weapon6", "Weapon7", "Weapon8")):
+            for w, word in enumerate(["Primary", "Secondary", "Tertiary"] + [f"Weapon{n}" for n in range(4, count + 1)]):
                 waits = w < 3
                 functions += [
                     ("Aim" + word, ["heading", "pitch"], [("signal", 2 << w), ("mask", 2 << w)] + (
@@ -327,9 +333,14 @@ def cases(pieces_of):
                     ("AimFrom" + word, ["piecenum"], [("set", "piecenum", d.index(own[w]))]),
                     ("Query" + word, ["piecenum"], [("set", "piecenum", 1 + w % 4)])]
             return functions + [("SweetSpot", ["piecenum"], [("set", "piecenum", 0)])]
-        add("eight-one-aim", eight(), base="CORDOOM", stimulus="attack", statics=["aims"], general=True, ticks=115, fire="at_will",
+        add("eight-one-aim", many(8), base="CORDOOM", stimulus="attack", statics=["aims"], general=True, ticks=115, fire="at_will",
             reach=600, more_weapons=True, lua_more=ASKED,
             settings={f"Weapon{n}": "=Weapon1" for n in range(4, 9)})
+        # the most a unit can have; light lasers past the third, so that the stores last
+        add("sixteen-one-aim", many(16), base="CORDOOM", stimulus="attack", statics=["aims"], general=True, ticks=115, fire="at_will",
+            reach=600, more_weapons=True, lua_more=ASKED,
+            settings={f"Weapon{n}": "=Weapon2" for n in range(4, 17)},
+            expect=[f"{kind}Weapon{n}" for kind in ("Aim", "Fire", "AimFrom", "Query") for n in range(4, 17)])
 
     # A building the game switches on when it is made.
     o = pieces_of("ARMSOLAR")
