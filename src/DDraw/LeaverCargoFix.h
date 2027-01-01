@@ -15,16 +15,16 @@
 //   B, the player who stays, against a leaver without A: Ignores() names a kind 6 hit, a detach or an attach
 //      that came from the network for a unit and a carrier that are both this machine's. UnitMessageGuard drops
 //      it.
-//      When the carrier dies, it dies here, and its cargo with it; whatever else a unit gets on or off by, its
-//      orders and its carrier's script, runs here too.
+//      When the carrier dies, it dies here, and its cargo with it. The orders and scripts that put a unit on a
+//      carrier of ours run here too, but for one: another player's transport that lands on our air pad sets
+//      its passenger down there (0x411E41). So an attach counts while the unit is in another's carrier.
 //
 // B also acts when nobody quits, on two kinds of message:
-//   - A machine that still has the old copy of a slot when the slot's next unit arrives destroys that copy
-//     (0x486244), and the detach this sends names the new unit, by then a frame in its lab.
+//   - Detaches of frames in their owner's lab, from machines that have destroyed their own copy of the frame.
 //   - A script's attach and drop go out from every machine that runs the script (0x481340, 0x4813B0).
-//     Escalation's advanced submarine pens attach some frames and drop them a tick later, without asking
-//     whose the pen is. So B ignores the attach as well: with the detach alone ignored, the frame that the
-//     owner's own script has dropped would be back in the pen, and stay.
+//     Escalation's submarine pens (ARMASPEN and three more) attach some frames and drop them a tick later,
+//     without asking whose the pen is. So B ignores the attach as well: with the detach alone ignored, the
+//     frame that the owner's own script has dropped would be back in the pen, and stay.
 //
 // B asks for BOTH owners. A unit in another player's transport must take the hit: when that transport is
 // shot down, the hit and the detach of a third machine can arrive before the death itself. The detach can't

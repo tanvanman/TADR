@@ -129,9 +129,11 @@ namespace LeaverCargoFix
 			return false;
 		const UnitStruct* const units = (*TAmainStruct_PtrPtr)->BeginUnitsArray_p;
 		const UnitStruct* const unit = &units[index];
-		const unsigned to = attach ? UnitMessage::Word(msg, 3) : 0;      // 0: a detach, from the carrier it has
-		const UnitStruct* const carrier = to ? &units[to] : unit->TransporterUnit_p;
-		return carrier && IsOurs(unit) && IsOurs(carrier);
+		const UnitStruct* const in = unit->TransporterUnit_p;
+		const unsigned to = attach ? UnitMessage::Word(msg, 3) : 0;      // 0: a detach
+		if (!IsOurs(unit) || (in && !IsOurs(in)))                        // with `to`: their transport sets it down on our pad (0x411E41)
+			return false;
+		return to ? IsOurs(&units[to]) : in != nullptr;
 	}
 }
 

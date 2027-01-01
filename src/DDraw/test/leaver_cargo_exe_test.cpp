@@ -488,7 +488,8 @@ static void RealDeaths()
 		}
 }
 
-// What B lets through: every message but a kind 6 hit, an attach and a detach, about a unit and a carrier of this machine.
+// What B lets through: every message but a kind 6 hit, an attach and a detach, about a unit and a carrier of this machine;
+// and the attach when the unit is in another player's transport, which lands on a pad of this machine's (0x411E41).
 static void WhatStillCounts()
 {
 	const World w = Make({ { 2, Of(Y) }, { 3, Of(Y, 3000, 0, 2) }, { 4, Of(Y) }, { 5, Of(X) }, { 6, Of(Y, 3000, 0, 5) }, { 7, Of(Z) }, { 9, Of(X, 3000, 0, 2) } });
@@ -514,7 +515,7 @@ static void WhatStillCounts()
 			CHECK(stock.State(3) != fixed.State(3), "%s: harmless in stock too", Show({ m }).c_str());
 			++kept;
 		}
-		else if (m.data[0] == 0x0A && !IsDetach(m) && w.units.at(Word(m.data, 1)).owner == Y && w.units.at(Word(m.data, 3)).owner == Y)
+		else if (m.data[0] == 0x0A && !IsDetach(m) && Word(m.data, 1) != 6 && w.units.at(Word(m.data, 1)).owner == Y && w.units.at(Word(m.data, 3)).owner == Y)
 		{
 			CHECK(fixed.States(w) == before, "%s: %s", Show({ m }).c_str(), fixed.States(w).c_str());
 			++refused;
@@ -523,7 +524,12 @@ static void WhatStillCounts()
 			CHECK(stock.States(w) == fixed.States(w), "%s from Z on %d: stock %s, fixed %s", Show({ m }).c_str(), Word(m.data, 1), stock.States(w).c_str(), fixed.States(w).c_str());
 	}
 	CHECK(kept == 3, "%d messages about cargo of our own, not 3", kept);
-	CHECK(refused == 8, "%d attaches to carriers of our own, not 8", refused);
+	CHECK(refused == 6, "%d attaches to carriers of our own, not 6", refused);
+	Machine landed(w, Y, true);
+	landed.Take(Attach(X, 6, 4));
+	CHECK(landed.State(6) == "alive, 3000 HP, in 4", "set down on our pad by another player's transport: %s", landed.State(6).c_str());
+	landed.Take(Attach(X, 6, 0));
+	CHECK(landed.State(6) == "alive, 3000 HP, in 4", "and on the pad it is ours to let go: %s", landed.State(6).c_str());
 }
 
 // Escalation's advanced submarine pens attach some of their frames and drop them a tick later, by a script that runs on
