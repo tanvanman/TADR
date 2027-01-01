@@ -22,7 +22,9 @@ best first, from the compiler's own layouts; then the structures the range decla
 It finds them by pattern, so it misses some: also read the range for an access it does not match, such
 as an offset in a macro, a table of offsets, a structure copied by `memcpy`, a pointer read at offset 0
 with no `+` (`*(void**)p`), and an array or initializer that fills a structure by position
-(`const uint32_t header[] = { ... }` written over a `CobHeader`).
+(`const uint32_t header[] = { ... }` written over a `CobHeader`). Read it for structures too: a
+declaration the script did not list (one in a macro, a `class`, one whose `{` comes after a comment
+line) is judged as the listed ones are (2.6).
 
 **The rules of the verdict.** Give every entry of the list, and every access you add to it, one of:
 

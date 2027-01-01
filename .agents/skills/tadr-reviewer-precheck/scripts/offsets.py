@@ -31,9 +31,10 @@ NAME = r"[A-Za-z_]\w*"
 BASE = r"[A-Za-z_]\w*(?:(?:->|\.)\w+|\[[^\]]*\])*"
 ACCESS = re.compile(r"cast\s*<|\*\s*\(|\(\s*(?:const\s+)?(?:unsigned\s+)?(?:char|BYTE|WORD|DWORD|int|short|void|float|"
                     r"double|u?int\d+_t|UINT|USHORT|ULONG|LONG)\b[^)]*\*\s*\)|Word\s*\(|\bGet\s*<|\bPut\s*<|memcpy|memcmp")
-PLUS = re.compile(r"(?<![\w>.])(" + BASE + r")\s*\+\s*(" + NUM + r"|[A-Z][A-Z0-9_]{2,}|k[A-Z]\w*)\b")
+SUFFIX = r"(?:[uU][lL]{0,2}|[lL]{1,2}[uU]?)?"    # 0x44u, 16UL: the number is the same
+PLUS = re.compile(r"(?<![\w>.])(" + BASE + r")\s*\+\s*(" + NUM + r"|[A-Z][A-Z0-9_]{2,}|k[A-Z]\w*)" + SUFFIX + r"\b")
 GETPUT = re.compile(r"\b(?:Get|Put)\s*<[^;]*?>\s*\(\s*([^,()]+?)\s*,\s*(" + NUM + r"|" + NAME + r")\s*[,)]")
-OFF = r"(" + NUM + r"|[A-Z][A-Z0-9_]{2,}|k[A-Z]\w*)\b"
+OFF = r"(" + NUM + r"|[A-Z][A-Z0-9_]{2,}|k[A-Z]\w*)" + SUFFIX + r"\b"
 TYPE = r"(?:const\s+)?[\w:]+(?:\s+const)?\s*\*+\s*(?:const\s*)?"
 # A cast's result plus an offset or with a subscript: reinterpret_cast<const BYTE*>(p) + 0x10, ((BYTE*)p) + 0x10,
 # reinterpret_cast<const BYTE*>(p)[0x22]; and an offset inside a C cast's parentheses, (int*)(p + 16), any number.
@@ -44,8 +45,10 @@ ASM = re.compile(r"\[\s*(e[abcd]x|e[sd]i|ebp|esp)\s*\+\s*(" + ASMNUM + r")\s*\]"
 MNEMONIC = re.compile(r"\s*(?:__asm\s+)?(?:mov|movzx|movsx|lea|cmp|test|add|sub|and|or|xor|push|pop|inc|dec|imul|shl|"
                       r"shr|sar|xchg|fld|fild|fst|fstp|fistp|fcomp|fadd|fmul|call|jmp)\b", re.I)
 LOCALSTRUCT = re.compile(r"^\s*(?:typedef\s+)?(?:struct|union)\s+(" + NAME + r")?\s*(?::[^{;]*)?\{")
+# The same with its brace on the next line, as most of the tree writes it: a name, a base list, nothing after.
+LOCALSTRUCT_HEAD = re.compile(r"^\s*(?:typedef\s+)?(?:struct|union)\s+(" + NAME + r")\s*(?::[^{;]*)?$")
 CONST = re.compile(r"\b(" + NAME + r")\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)[uU]?\b")
-STACK = re.compile(r"(?:^|->|\.)(?:[Ee]sp|[Ee]bp)$")   # a frame's slot: the call's own layout, not a structure
+STACK = re.compile(r"(?:^|->|\.)(?:esp|ebp)$", re.I)   # a frame's slot: the call's own layout, not a structure
 def num(text):
     """A number as C or MASM writes it; None for one that is neither (010 is decimal 10 here, as most code means)."""
     try:
@@ -93,18 +96,21 @@ def layouts(tamem):
     ours = set(re.findall(r"\b(?:struct|class|union)\s+(" + NAME + r")\s*(?::[^{;]*)?\{", text))
     ours |= set(re.findall(r"\}\s*(" + NAME + r")\s*;", text))
     cl, env = find_cl()
+    failed = "no compiler found, so "
     if cl:
         tmp = tempfile.mkdtemp()
         try:
             unit = os.path.join(tmp, "t.cpp")
             with open(unit, "w") as f:
-                f.write('#include <windows.h>\n#include "tamem.h"\n')
+                f.write('#include <windows.h>\n#include "%s"\n' % os.path.basename(tamem))
             r = run(cl + ["/nologo", "/c", "/EHsc", "/std:c++17", "/d1reportAllClassLayout", "/I",
                           os.path.dirname(os.path.abspath(tamem)), "/Fo" + os.path.join(tmp, "t.obj"), unit],
                     env=env, cwd=tmp)
-            dump = r.stdout
+            dump = r.stdout if r.returncode == 0 else ""     # a failed compile may have printed some layouts: none is taken
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        failed = ("the compiler failed on tamem.h (%d), so " % r.returncode if r.returncode
+                  else "the compiler gave no layout of tamem.h's structures, so ")
         found, cur = {}, None
         for line in dump.splitlines():
             m = re.match(r"^class (\S+)\tsize\((\d+)\):", line)
@@ -126,7 +132,7 @@ def layouts(tamem):
     for s in found:
         members = sorted(set(found[s][1]))
         found[s] = (max(o for o, _, _ in members) + 1, members)
-    return dict(found), "tamem.h's static_asserts only (no compiler found): a field without an assert is missed"
+    return dict(found), "tamem.h's static_asserts only (%sa field without an assert is missed)" % failed
 
 
 def asserted(tamem):
@@ -138,7 +144,8 @@ def added_lines(base):
     if base.startswith("-") or run(["git", "rev-parse", "--verify", "--quiet", base + "^{commit}"]).returncode:
         print("offsets.py: %r is not a commit here: nothing was checked" % base, file=sys.stderr)
         sys.exit(2)
-    r = run(["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", base + "...HEAD", "--", "src",
+    r = run(["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
+             base + "...HEAD", "--", "src",
              ":(exclude)src/3rdparty"])
     if r.returncode:
         print("offsets.py: git diff failed, nothing was checked: " + r.stderr.strip(), file=sys.stderr)
@@ -192,6 +199,9 @@ def main():
         c = code(text)
         found = []
         m = LOCALSTRUCT.match(c)
+        if not m and LOCALSTRUCT_HEAD.match(c):
+            after = [l for l in files[path][n:n + 4] if l.strip()]
+            m = LOCALSTRUCT_HEAD.match(c) if after and after[0].lstrip().startswith("{") else None
         if m and os.path.basename(path) != os.path.basename(a.tamem) and \
                 any(re.match(r'\s*#\s*include\s*"tamem\.h"', l) for l in files[path]):
             declared.append((path, n, m.group(1) or "(no name)", text.strip()))
@@ -219,7 +229,7 @@ def main():
                 continue
             if value is None or value >= MAX_OFFSET or (how == "pointer + offset" and value == 0):
                 continue
-            if STACK.search(base) or re.fullmatch(r"[A-Z][A-Z0-9_]*", base):
+            if STACK.search(base) or (how != "assembly" and re.fullmatch(r"[A-Z][A-Z0-9_]*", base)):
                 skipped["a stack slot or an address, not a structure"] += 1
             elif how == "pointer + offset" and not named and not off.lower().startswith("0x") and value < 4:
                 skipped["a step of 1 to 3 bytes or values, not a field"] += 1
@@ -272,7 +282,7 @@ def main():
     print("# Raw offsets this branch adds\n", file=out)
     print("From `git diff %s...HEAD`, src/ without src/3rdparty; layouts from %s; %d structures.\n"
           % (a.base, source, len(structs)), file=out)
-    print("Each needs a verdict (brief.md): the field it is, or the search of tamem.h that shows the object has no "
+    print("Each needs a verdict (brief-offsets.md): the field it is, or the search of tamem.h that shows the object has no "
           "type. A pointer read from a typed field is that field, even when what it points to has no type. "
           "`p + N` is read as N bytes: where p points at something wider than a byte (`char** argv`), the offset "
           "is N times that, and the members listed for it are not the ones.\n",
