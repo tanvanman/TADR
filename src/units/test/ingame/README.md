@@ -51,9 +51,19 @@ The host has a second suite that needs no game: `python3 src/units/test/host_tes
 `.fbi` under new names: one with the `.cob`, one with the same `.cob` and the Lua file. One unit of
 each is placed the same way on flat ground, with the same target or attacker if the case has one.
 The DLL writes what each script is asked and what it does at every game tick, and the two units'
-lines must be the same from their first tick on. There are 68: pieces, sleeps, sums, threads and
+lines must be the same from their first tick on. There are 71: pieces, sleeps, sums, threads and
 signals, weapons, deaths, and what the engine tells and asks each class of unit (a builder, an air
-and a hover transport, an aircraft, a pad, a wind generator, an extractor, a hovercraft).
+and a hover transport, an aircraft, a pad, a wind generator, an extractor, a hovercraft, a passenger
+a transport comes for).
+
+**Every instruction of the engine's COB runner is in a case but one.** Of its 57 words, `bits` has
+the bitwise ones, `>` and `xor` (the engine's is bitwise too, `0x4B1875`, and the Lua is written
+`bit.bxor`); `stack-words` the three that only pop (`0x10024000`, `0x10009000`, `0x1000A000`: the
+script must go on after each); the hover transport asks whether its passenger is its cargo
+(`0x10044000`) before and after it takes it and sets it down, and `ride`'s passenger whether it is
+carried (`0x10045000`). The one left, `0x10063000`, writes into the runner's own frame and, with a
+count of five, over its return address ([cob.md](../../../../docs/engine-map/cob.md)); TADR's
+interpreter refuses any file that has it, so no unit on it is made, and no case can have it.
 
 Two of them are about a script's say over its weapons, which COB has no word for, so the COB unit
 shows what must not change:

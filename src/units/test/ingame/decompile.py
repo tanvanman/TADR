@@ -17,11 +17,11 @@ import cobfile
 import program
 from program import OP, Refused
 
-BINARY = {OP[k]: k for k in ("+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!=", "and", "or")}
-BINARY.update({0x10035000: "&", 0x10036000: "|", 0x10037000: "^", 0x10059000: "xor"})
+BINARY = {OP[k]: k for k in ("+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!=", "and", "or", "&", "|", "^", "xor")}
 PIECE_AXIS = {OP[k]: k for k in ("move", "turn", "spin", "stopspin", "movenow", "turnnow", "waitturn", "waitmove")}
 PIECE = {OP[k]: k for k in ("show", "hide", "cache", "dontcache", "shade", "dontshade", "emit")}
 PIECE[OP["explode"]] = "explode"
+PIECE.update({OP["pops2"]: "pops2", OP["nop"]: "nop"})
 AXES = "xyz"
 KEYWORDS = set("and break do else elseif end false for function goto if in local nil not or repeat return then true until while".split())
 # What the engine passes each function it calls by name: the count of its parameters.
@@ -134,8 +134,14 @@ def read(blob: bytes) -> program.Script:
                     stack.append(folded(BINARY[word], a, b)); at += 1
                 elif word == OP["not"]:
                     stack.append(("not", pop())); at += 1
-                elif word == 0x10038000:
+                elif word == OP["~"]:
                     stack.append(("~", pop())); at += 1
+                elif word == OP["cargo"]:
+                    stack.append(("cargo", pop())); at += 1
+                elif word == OP["carrier"]:
+                    stack.append(("carrier",)); at += 1
+                elif word == OP["discard"]:
+                    out.append(("discard", pop())); at += 1
                 elif word == OP["rand"]:
                     high, low = pop(), pop()
                     stack.append(("rand", low, high)); at += 1
@@ -164,7 +170,12 @@ def read(blob: bytes) -> program.Script:
                     at += 3
                 elif word in PIECE:
                     kind, which = PIECE[word], piece(code[at + 1])
-                    out.append((kind, which, pop()) if kind in ("emit", "explode") else (kind, which)); at += 2
+                    if kind == "pops2":
+                        b, a = pop(), pop()
+                        out.append(("pops2", which, a, b))
+                    else:
+                        out.append((kind, which, pop()) if kind in ("emit", "explode") else (kind, which))
+                    at += 2
                 elif word in (OP["sleep"], OP["signal"], OP["mask"], OP["return"]):
                     kind = {OP["sleep"]: "sleep", OP["signal"]: "signal", OP["mask"]: "mask", OP["return"]: "return"}[word]
                     out.append((kind, pop())); at += 1

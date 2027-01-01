@@ -848,8 +848,8 @@ shaded) and a word at `+0x26` that every pose change clears `[role unknown]`.
 | `vt+0x1C` / `+0x20` / `+0x24` | `0x480E30` / `0x480E50` / `0x480E70` `(piece)` | — | read bit 0 / 1 / 2 (the last ends `shr eax,2; and eax,1` at `0x480E87`) |
 | `vt+0x28` | `0x480E90` | `0x10009000` (two pops and an inline piece) | **a bare `ret 0xC`**: the opcode only pops |
 | `vt+0x2C` | `0x480EA0` | `0x1000A000` (an inline piece) | **a bare `ret 4`** |
-| `vt+0x48` | `0x481430` `(id)` | `0x10044000` (one pop, the answer pushed) | walks the unit's list from `unit+0x8A` through each entry's `+0x8E` and returns 1 when an entry's `+0xA8` id equals `id`, else 0 [INFERRED: the transport's cargo] |
-| `vt+0x4C` | `0x481470` `()` | `0x10045000` (the answer pushed) | the `+0xA8` id of the unit at `unit+0x86`, 0 when none [INFERRED: the unit carrying this one] |
+| `vt+0x48` | `0x481430` `(id)` | `0x10044000` (one pop, the answer pushed) | walks the unit's list from `unit+0x8A` through each entry's `+0x8E` and returns 1 when an entry's `+0xA8` id equals `id`, else 0: the transport's cargo [MEASURED 2027-01-01, TADR's A/B case `transport-hover`: 0 for its passenger before `attach-unit`, 1 after, still 1 after a drop the engine refused for want of ground, 0 once it is down] |
+| `vt+0x4C` | `0x481470` `()` | `0x10045000` (the answer pushed) | the `+0xA8` id of the unit at `unit+0x86`, 0 when none: the unit carrying this one [MEASURED 2027-01-01, TADR's A/B case `ride`: 0 until a hover transport loads the unit, then not 0] |
 
 So a pose change also touches three words of the model's header: `+0x08` (set when a position
 or angle changes), `+0x04` (zeroed when a cached piece changes) and `+0x10` (zeroed by CACHE and
@@ -1167,7 +1167,7 @@ links).
 bodies whose stack effect is not obvious from it): the two-operand arithmetic and comparison
 words run `0x4B1479..0x4B18AB`, popping `b` then reading `a` in place and writing the result over
 `a`; the logical `OR 0x4B1829` pushes `a` when both sides are zero (so its result is 0/1 anyway)
-and `XOR 0x4B1875` is the plain bitwise word; the logical `NOT` body ends at `0x4B18AB`. Waking a
+and `XOR 0x4B1875` is the plain bitwise word (MEASURED 2027-01-01, TADR's A/B case `bits`: `2 XOR 1` is 3, `6 XOR -1` is -7); the logical `NOT` body ends at `0x4B18AB`. Waking a
 blocked caller is the same eight-record scan in two places — `0x4B19FF` after a `RETURN` and
 `0x4B1AB1` after a `signal` kill — each testing `status & 0xFFF00000 == 0x2800000` and
 `+0x18 == the freed slot`.

@@ -1622,6 +1622,7 @@ A game tick is 1/30 second. Nothing a script does shows between two ticks.
 | `drop-unit unitid;` | `self:Detach(unit)` |
 | `TransportDrop(unitid, position)` | `script:Drop(unit, x, z)` |
 | `rand(1, 6)` | `Game.Random(1, 6)` |
+| `a XOR b` | `bit.bxor(a, b)`: the engine's `XOR` is bitwise, not logical (`0x4B1875`), so `2 XOR 1` is 3 |
 | a static variable | a field of `self` |
 
 A port that uses `self:Call` for each `call-script` and keeps each `sleep` does at every tick what its `.cob` does. Sleeps count the same way: `sleep 30;` and `self:Sleep(0.03)` are both less than one tick, and both wait for the unit's next turn.

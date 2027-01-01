@@ -22,8 +22,16 @@ Statements (tuples):
     ("return", value)
     ("setvalue", id, value)                             COB's set, by the value's number
     ("attach", variable, piece | None)   ("drop", variable)    the unit a transport's function was given; None: out of sight
-Values: a whole number, a variable's name, (op, a, b) with op one of + - * / < <= > >= == != and or,
-("not", a), ("rand", low, high), ("health",), ("buildleft",), ("get", id [, a, b, c, d]).
+    ("discard", value)                                  the value worked out and dropped (0x10024000)
+    ("pops2", piece, a, b)                              two values popped into the piece's slot 0x480E90, which does nothing (0x10009000)
+    ("nop", piece)                                      the piece's slot 0x480EA0, which does nothing (0x1000A000)
+Values: a whole number, a variable's name, (op, a, b) with op one of + - * / < <= > >= == != and or
+& | ^ xor, ("not", a), ("~", a), ("rand", low, high), ("health",), ("buildleft",), ("get", id [, a, b, c, d]),
+("cargo", variable): 1 when the unit that variable holds is carried by this one, and ("carrier",): the number of the
+unit carrying this one, 0 when none. COB's `xor` is the engine's bitwise one (0x4B1875), so it is written bit.bxor.
+
+Every instruction of the engine's runner has a form here but 0x10063000, which writes into the runner's own frame
+(docs/engine-map/cob.md) and which TADR's interpreter refuses in any file: a unit on such a .cob is not made.
 
 The engine's functions keep COB's names here (MoveRate2, setSFXoccupy, SetSpeed, QueryNanoPiece ..)
 and the Lua text is written with the Lua ones (MoveRate, WaterState, Wind or Metal, NanoFrom ..).
@@ -52,6 +60,8 @@ OP = {
     "start": 0x10061000, "call": 0x10062000, "jump": 0x10064000, "return": 0x10065000,
     "jumpzero": 0x10066000, "signal": 0x10067000, "mask": 0x10068000, "explode": 0x10071000,
     "setvalue": 0x10082000, "attach": 0x10083000, "drop": 0x10084000,
+    "&": 0x10035000, "|": 0x10036000, "^": 0x10037000, "~": 0x10038000, "xor": 0x10059000,
+    "discard": 0x10024000, "pops2": 0x10009000, "nop": 0x1000A000, "cargo": 0x10044000, "carrier": 0x10045000,
 }
 AXES = {"x": 0, "y": 1, "z": 2}
 GET_HEALTH, GET_BUILD_LEFT = 4, 17
@@ -104,6 +114,12 @@ end
 local function AT(self, unit, n)                            -- COB's attach: a piece by its number, below 0 out of sight
 	if n < 0 then return self:Attach(unit, "hidden") end
 	return self:Attach(unit, PIECE[n])
+end
+local function CARGO(self, unit)                            -- COB's 0x10044000: the unit is in this one's carried list
+	return (type(unit) ~= "number" and unit and unit.layer == "carried" and unit.host == self) and 1 or 0
+end
+local function CARRIER(self)                                -- COB's 0x10045000: the number of the unit carrying this one
+	return self.layer == "carried" and self.host and self.host.id or 0
 end
 local function div(a, b)                                    -- COB's: toward zero
 	if b == 0 then return 1000 end
@@ -165,8 +181,10 @@ class Script:
                     out.extend([OP["local"], f.vars.index(e)])
                 else:
                     out.extend([OP["static"], self.statics.index(e)])
-            elif e[0] == "not":
-                value(e[1]); out.append(OP["not"])
+            elif e[0] in ("not", "~", "cargo"):
+                value(e[1]); out.append(OP[e[0]])
+            elif e[0] == "carrier":
+                out.append(OP["carrier"])
             elif e[0] == "rand":
                 value(e[1]); value(e[2]); out.append(OP["rand"])
             elif e[0] in ("health", "buildleft"):
@@ -218,6 +236,12 @@ class Script:
                 value(0); out.append(OP["attach"])
             elif k == "drop":
                 value(s[1]); out.append(OP["drop"])
+            elif k == "discard":
+                value(s[1]); out.append(OP["discard"])
+            elif k == "pops2":
+                value(s[2]); value(s[3]); out.extend([OP["pops2"], self.pieces.index(s[1])])
+            elif k == "nop":
+                out.extend([OP["nop"], self.pieces.index(s[1])])
             elif k == "set":
                 value(s[2])
                 if s[1] in f.vars:
@@ -341,11 +365,15 @@ class Script:
                 return f"self:Get({', '.join(value(x) for x in e[1:])})"
             if e[0] == "~":
                 return f"bit.bnot({value(e[1])})"
+            if e[0] == "cargo":
+                return f"CARGO(self, {value(e[1])})"
+            if e[0] == "carrier":
+                return "CARRIER(self)"
             a, b = value(e[1]), value(e[2])
             if e[0] in ("&", "|", "^"):
                 return f"bit.{ {'&': 'band', '|': 'bor', '^': 'bxor'}[e[0]] }({a}, {b})"
-            if e[0] == "xor":
-                return f"B(({a} ~= 0) ~= ({b} ~= 0))"
+            if e[0] == "xor":                   # the engine's is the bitwise word (0x4B1875)
+                return f"bit.bxor({a}, {b})"
             if e[0] in "+-*":
                 return f"({a} {e[0]} {b})"
             if e[0] == "/":
@@ -424,6 +452,12 @@ class Script:
                         lines.append(f"{pad}self:Attach({s[1]}, {chr(34) + 'hidden' + chr(34) if s[2] is None else s[2]})")
                 elif k == "drop":
                     lines.append(f"{pad}self:Detach({s[1]})")
+                elif k == "discard":
+                    lines.append(f"{pad}do local _ = {value(s[1])} end")
+                elif k == "pops2":
+                    lines.append(f"{pad}do local _, _ = {value(s[2])}, {value(s[3])} end     -- COB's 0x10009000 on {s[1]}: nothing")
+                elif k == "nop":
+                    lines.append(f"{pad}-- COB's 0x1000A000 on {s[1]}: nothing")
                 elif k == "set":
                     lines.append(f"{pad}{s[1] if s[1] in f.vars else 'self.' + s[1]} = {value(s[2])}")
                 elif k == "if":

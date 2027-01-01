@@ -13,6 +13,7 @@ and weapons carry it, and what the game does to the unit: its `stimulus`.
     "hurt"     the unit at 60 % health
     "repair"   a half-built building of the unit's side beside it, and the order to work on it
     "load"     a kbot of the unit's side beside it, and the order to load it
+    "ride"     a hover transport of the unit's side beside it, with the order to load the unit
     "pad"      a fighter of the unit's side beside it, badly damaged
     "guard"    a construction vehicle of the unit's side below it on the map, with the order to guard the unit
     "airguard" the same with a construction aircraft
@@ -160,6 +161,21 @@ def cases(pieces_of):
             ("*", ("-", 0, 300), ("/", 1000, 7)), ("-", ("<", 1, 2), ("==", 3, 3))]
     add("sums", [("Create", [], [s for e in sums for s in (("turn", turret, "y", e, None), ("move", barrel, "z", e, None), ("sleep", 34))])],
         ticks=60)
+    # the bitwise words, `>` and COB's xor, which is the bitwise one too (0x4B1875)
+    bits = [("&", 0xF0F0, 0x3C3C), ("&", -1, 12345), ("&", -8, 0x7FFF), ("|", 0x0F00, 0x00F0), ("|", -65536, 255),
+            ("^", 0x5555, 0xFF), ("^", -1, 7), ("~", 0), ("~", 12345), ("~", -40000), (">", 4, 3), (">", 3, 3), (">", -1, 0),
+            ("xor", 2, 1), ("xor", 3, 3), ("xor", 0, 5), ("xor", 6, -1), ("&", ("~", 255), ("|", 4096, 300))]
+    add("bits", [("Create", [], [s for e in bits for s in (("turn", turret, "y", e, None), ("move", barrel, "z", e, None), ("sleep", 34))] + [
+        ("set", "n", 0), ("while", (">", 5, "n"), [
+            mark(flare, ("+", "n", 1)),
+            ("if", (">", "n", 2), [("turn", base, "y", ("*", "n", 1000), None)], [("turn", base, "x", ("*", "n", 1000), None)]),
+            ("sleep", 34), ("set", "n", ("+", "n", 1))])], ["n"])], ticks=80)
+    # three words that change nothing but the stack: a value dropped, two popped into a piece's slot that
+    # does nothing (0x480E90), and that slot's neighbour with none (0x480EA0); the script goes on after each
+    add("stack-words", [("Create", [], [mark(flare, 1), ("discard", ("+", 40, 2)), mark(flare, 2), ("pops2", turret, 7, ("*", 3, 4)),
+                                        mark(flare, 3), ("nop", barrel), mark(flare, 4), ("sleep", 34),
+                                        ("turn", turret, "y", ("+", 100, 200), None), ("discard", ("get", 4)), ("nop", base),
+                                        ("pops2", barrel, ("-", 0, 5), ("health",)), mark(flare, 5)])], ticks=40)
     add("statics", [("Count", ["by"], [("set", "total", ("+", "total", "by")), mark(flare, "total")]),
                     ("Create", [], [("set", "i", 0), ("while", ("<", "i", 12), [
                         ("call", "Count", [("*", "i", 100)]),
@@ -400,7 +416,10 @@ def cases(pieces_of):
     if th:
         add("transport-hover", [("Create", [], [mark(th[1], 1)]),
                                 ("TransportPickup", ["unitid"], [("setvalue", BUSY, 1), ("turn", th[10], "y", 90 * DEG, 180 * DEG),
+                                                                 mark(th[13], ("+", 10, ("cargo", "unitid"))),     # 10: not yet its cargo
                                                                  ("waitturn", th[10], "y"), ("attach", "unitid", th[18]),
+                                                                 mark(th[13], ("+", 10, ("cargo", "unitid"))),     # 11: now it is
+                                                                 mark(th[14], ("+", 10, ("!=", ("carrier",), 0))),
                                                                  ("turn", th[10], "y", 0, 180 * DEG), ("waitturn", th[10], "y"),
                                                                  ("setvalue", BUSY, 0), mark(th[1], 2)]),
                                 # Held over the transport the passenger has no free ground under it, and the
@@ -408,13 +427,25 @@ def cases(pieces_of):
                                 # nothing, the second, held out to the side, does.
                                 ("TransportDrop", ["unitid"], [("setvalue", BUSY, 1), ("turn", th[10], "y", 90 * DEG, 180 * DEG),
                                                                ("waitturn", th[10], "y"), ("drop", "unitid"),
+                                                               mark(th[13], ("+", 20, ("cargo", "unitid"))),     # 21: the drop held
                                                                ("move", th[18], "x", 24 * UNIT, None), ("sleep", 200), ("drop", "unitid"),
+                                                               mark(th[13], ("+", 20, ("cargo", "unitid"))),     # 20: it is down
                                                                ("move", th[18], "x", 0, None),
                                                                ("setvalue", BUSY, 0), mark(th[1], 3)]),
                                 ("setSFXoccupy", ["state"], [mark(th[11], ("+", 40, "state"))]),
                                 ("StartMoving", [], [mark(th[12], 1)]), ("StopMoving", [], [mark(th[12], 2)])],
             base="ARMTHOVR", stimulus="load", ticks=600, then=("unload", 0, -120),
             expect=["TransportPickup", "TransportDrop", "setSFXoccupy"])
+
+    # A passenger: a hover transport comes to load it, and the script sees that it is carried
+    # (COB's 0x10045000, the unit carrying it; Lua's self.layer and self.host).
+    pw = pieces_of("ARMPW")
+    if pw:
+        add("ride", [("Create", [], [("set", "last", -1), ("set", "n", 0), ("while", ("<", "n", 400), [
+            ("set", "c", ("!=", ("carrier",), 0)),
+            ("if", ("!=", "c", "last"), [mark(pw[0], ("+", 20, "c")), mark(pw[1], ("*", ("carrier",), 0)), ("set", "last", "c")]),
+            ("sleep", 34), ("set", "n", ("+", "n", 1))])], ["last", "n", "c"])],
+            base="ARMPW", stimulus="ride", ticks=450)
 
     # A fighter: its speed in three steps, as the engine names them.
     fg = pieces_of("ARMFIG")

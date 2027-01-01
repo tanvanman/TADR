@@ -107,6 +107,7 @@ STURDY, WEAK, TOWER = "CORFUS", "CORESTOR", "CORLLT"
 STUNNER = "ARMSPID"         # its weapon paralyses
 # A unit's own side's: what a builder works on, what a transport loads, what lands on a pad.
 FRAME, PASSENGER, FLYER, HELPER, AIR_HELPER = "ARMRAD", "ARMPW", "ARMFIG", "ARMCV", "ARMCA"
+FERRY = "ARMTHOVR"          # a hover transport that comes to load the unit ("ride")
 FRIEND = (112, 0)           # where that one stands, from the unit
 HELPER_AT = (0, 64)         # and a builder that guards the unit: just down the map from it, where the game sends one that helps
                             # a build (its path is sought to a point due south of the frame), and facing it
@@ -363,13 +364,14 @@ def placed(unit_id, unit_type, x, y, stimulus, fire="hold"):
         unit["orders"] = [{"cmd": "move", "to": [x + 160, y + 64]}]
     # A unit of its own side beside it: something half built to work on, a passenger, a hurt aircraft.
     friend = {"repair": (FRAME, {"nanoframe": 50}), "load": (PASSENGER, {}), "pad": (FLYER, {"health": 20}),
+              "ride": (FERRY, {"orders": [{"cmd": "load", "target": unit_id}]}),
               "guard": (HELPER, {"facing": 180, "orders": [{"cmd": "guard", "target": unit_id}]}),      # facing up the map
               "airguard": (AIR_HELPER, {"orders": [{"cmd": "guard", "target": unit_id}]})}.get(stimulus)
     if friend:
         dx, dy = HELPER_AT if stimulus in ("guard", "airguard") else FRIEND
         out.append({"id": "f" + unit_id, "type": friend[0], "owner": 0, "pos": [x + dx, y + dy], "facing": 0,
                     "fire": "hold", "stance": "hold", **friend[1]})
-        if stimulus not in ("pad", "guard", "airguard"):
+        if stimulus not in ("pad", "guard", "airguard", "ride"):
             unit["orders"] = [{"cmd": stimulus, "target": "f" + unit_id}]
     return out
 
