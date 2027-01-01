@@ -346,6 +346,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClCompile Include="NanoframeNoLos.cpp" />
     <ClCompile Include="BallisticDivZeroGuard.cpp" />
     <ClCompile Include="UnitMessageGuard.cpp" />
+    <ClCompile Include="LeaverCargoFix.cpp" />
     <ClCompile Include="GuardStandingOrders.cpp" />
     <ClCompile Include="CobStatics.cpp" />
     <ClCompile Include="MapGuard.cpp" />
@@ -511,6 +512,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="BallisticDivZeroGuard.h" />
     <ClInclude Include="UnitMessage.h" />
     <ClInclude Include="UnitMessageGuard.h" />
+    <ClInclude Include="LeaverCargoFix.h" />
     <ClInclude Include="GuardStandingOrders.h" />
     <ClInclude Include="CobStatics.h" />
     <ClInclude Include="MapGuard.h" />

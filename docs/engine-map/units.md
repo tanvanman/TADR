@@ -1933,6 +1933,62 @@ the map's edge an aircraft can fly was not derived [not established].
   cargo loop for another player's transport therefore sends that player a 30 000 hit on each
   passenger. `0x489CE0` clamps a remote copy's HP word at 0 (`0x489EF1`) where a local one goes
   pending.
+- **A player who quits sends both for everybody's cargo** [DISASSEMBLED 2026-12-31, and run on the exe's own code
+  by `leaver_cargo_exe_test.cpp`]. The teardown `0x485980` destroys the leaver's copies of the others' units too
+  ([memory.md](memory.md)), and it runs while messages still go out. It frees the units in array order. A carrier
+  that comes before its cargo sends the owner a 30 000 hit of kind 6 and a detach; a cargo that comes first sends only
+  its own detach. The owner believes both: the hit is an ordinary one to `0x489CE0`, so the unit being built in a
+  lab dies, and the detach takes a frame out of a lab that still stands. Neither receiver compares the
+  sender with the owner. TADR's `LeaverCargoFix.cpp` (`LEAVER_CARGO_FIX_ENABLE`) keeps the leaver quiet about units when
+  neither they nor their carrier are its own, and lets an owner drop these messages, and an attach, when the carrier is its
+  own as well. MEASURED in 69 recorded Escalation games: 881 units died of kind 6 within 3 s of such a hit from
+  another machine, 851 of them in a carrier of their own player; all 619 unfinished ones were.
+  How many die is a race: the messages leave in one packet, the receiver reads one per tick
+  ([network.md](network.md), the splitter's due ticks), and those still queued when the leaver's disconnect is noticed
+  are never read. MEASURED 2026-12-31 in live Escalation games on one PC: with normal disconnects the first one or two
+  units in slot order of a player without the fix died in three quits of six (the notice came about 95 ms after the
+  packet in the one that was logged), and in the other three nothing was read. With the disconnect held back 1.5 s every
+  message was read: 12 of 13 carried units died and the 13th, whose slot was below its transport's, came loose. In a
+  game with both kinds of player, such a quit cost the one without the fix 10 dead and 2 loose units and the one with it
+  none of 13; other machines showed those 13 at 0 HP and detached until their round-robin records came, 33 s at 1000 units.
+  A second such quit, on 10.3: 7 of 7 dead without it, none of 7 with it. Fifteen more normal quits on 10.3
+  (2027-01-01), one per game: without the fix the first two frames in slot order died within 0.21 s in two of six; with
+  it the messages were read in three of nine and killed nothing.
+  In Escalation the cargo of a building is often an upgrade, a unit its script attaches to it (`ALL_L2` on a lab,
+  `ARMGEO_UPGRADE` on a geothermal). MEASURED in 410 recorded Escalation games: in the last 15 s before a player's messages
+  end, 822 carried units of owners who played on for two minutes or more died within 5 s of that player's first detach (565
+  unfinished ones, 197 upgrades; 38 games), and 2 653 were only detached.
+- **Detaches from machines that don't own the unit come in ordinary play too.** A peer that
+  destroys its own copy of a frame sends the detach, and the owner lets the frame go in a lab that stands. MEASURED in the
+  same 410 games: 3 029 frames (64 games), half of them within 0.22 s of their own attach; 2 993 were finished all the same.
+  Why the copies are destroyed is open. `CreateFromNetwork 0x4861D0` does it to whatever its slot still holds
+  (`0x486237..0x486244`), but it isn't an older unit: about half of these slots had held none before. A second create
+  of the same frame would do it [INFERRED]. Of finished units there were
+  4: three whose carrier had really died (its owner's messages reached the recorder late) and one not explained. An owner
+  with `LeaverCargoFix` ignores these as well.
+- **A script's attach and drop go out from every machine that runs it** ([cob.md](cob.md), Transport operands). Escalation's
+  submarine pens `ARMASPEN`, `CORASPEN`, `ARMESPEN` and `CORESPEN` attach the frame of an amphibious unit, such as the Triton, to a
+  piece and drop it a tick later, from `StartBuilding`, which `0x438590` sends to everyone, so the owner hears the pair
+  from each of the others. MEASURED in the same 410 games: 1 610 such attaches in pens (7 games); in the
+  one looked at message by message, up to a third of a second after the owner's own pair. An owner that ignored only the detach would put back a frame it had let go: `LeaverCargoFix`
+  ignores both, but for an attach while the unit is in another player's carrier: a transport that lands on an air pad
+  sets its passenger down there (`0x411E1E..0x411E41`), and only the transport's owner runs that order. MEASURED
+  2026-12-31, three instances of 10.3: a player with the fix got his Peewee on his own pad from an ally's MARMATLAS, and frames came
+  out of his `ARMASPEN` and `CORASPEN` and were finished, on all three; the others' pairs were ignored. The recorded
+  messages put through the rule without this exception leave 456 of 461 such frames loose when they are finished, stock's 452.
+- **Who makes which kind of hit** [DISASSEMBLED 2026-12-31, the pushes before the twelve calls of `0x489BB0`]: 6 comes
+  from the cargo loop alone (`0x48680B`, 3 there if the carrier died of 3). The kill-all
+  `0x486F10` hits with 3 (`0x486F94`), a unit given away or captured dies of 4 (`0x4886A4`, `0x4887D0`), the build handlers
+  use 9 (`0x402701` after a completion, `0x41BC49`), the unit tick 11 (`0x48AF32`).
+- **In another player's transport, an owner can't tell a true kind 6 from a false one.** Every peer that runs a
+  dead transport's destructor sends the hit and the detach, so a third peer's can come before the `0x0C` of the
+  transport's owner [INFERRED: messages of different senders have no order between them]. The detach can't be
+  dropped: the transport unloads with the same message (`0x41179F`). An owner that took it and dropped the hit would keep
+  a unit whose transport was shot down, as the `0x0C`'s own cargo loop then finds no passenger.
+- **A remote copy at 0 HP goes on as a unit.** Four places in the exe compare the HP word with 0: the health bar
+  (`0x46A43B`), the death sender (`0x486552`), the receiver of hits (`0x489EBC`) and the unit tick (`0x48AE77`).
+  None chooses a target [a scan for compares within a few instructions of a read of `+0x108`; a longer way round
+  would have been missed]. The owner's round robin puts HP (`0x48B4B2`) and carrier (`0x48B58B`) right again.
 - **The removal from TIMEOUT.GUI.** A peer that stops answering raises `TIMEOUT.GUI` on the others
   ("<name> will be rejected in N seconds"); its `REJECT` (the name at `0x506570`, compared at
   `0x453A14`) calls `0x453010(dpid, 6)` (`0x453A2B`), which holds four of the removal `0x452CC0`'s

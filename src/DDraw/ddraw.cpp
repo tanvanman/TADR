@@ -69,6 +69,7 @@ using namespace std;
 #include "NanoframeNoLos.h"
 #include "BallisticDivZeroGuard.h"
 #include "UnitMessageGuard.h"
+#include "LeaverCargoFix.h"
 #include "UnitStateGuard.h"
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
@@ -522,6 +523,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FACTORY_CONTROL_ENABLE
 		FactoryControl::Install();           // own bytes only: BuildingBuild 0x40278B/0x4027D9/0x4029CA/0x402B34, GetBuilt 0x402F31, Orders UI 0x41A120/0x41A490/0x4A6110
 #endif
+#if LEAVER_CARGO_FIX_ENABLE
+		LeaverCargoFix::Install();           // the rel32 of four calls: 0x4859A8 in the level teardown; 0x4867CB, 0x48680B and 0x48681D in ApplyUnitDeath (disjoint from TransportedExplosions 0x4867BA/0x4867DA; the targets' entries stay stock). Its other half is asked by UnitMessageGuard, which must be installed
+#endif
 		if (NetFuzz::GuardsOn())
 			UnitMessageGuard::Install();         // own bytes only: 5 bytes at 0x45485F before the dispatcher's switch, 7 at 0x49D270 and 8 at 0x49D3FA in the receiver of shots (disjoint from WeaponFiredExt 0x49D27E, EngineLimits 0x49D2BE/0x49D4B5, UnitIdentity 0x49D42A), 11 at 0x486CCF in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and StaleAttackerGuard 0x486D7A), the rel32 of the calls at 0x48BA00 and 0x48B497 (the target's entry 0x4861D0 stays UnitIdentity's and unitrotate's)
 #ifdef TADR_DEBUG_PIPE
@@ -548,6 +552,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		NanoframeNoLos::Shutdown();
 #endif
 		UnitMessageGuard::Shutdown();
+#if LEAVER_CARGO_FIX_ENABLE
+		LeaverCargoFix::Shutdown();
+#endif
 		UnitStateGuard::Shutdown();
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();

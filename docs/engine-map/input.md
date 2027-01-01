@@ -505,6 +505,11 @@ cursor into its own surface, which is where the reference frame wants it.
 | `0x4C2870` | `0x4C297E` | `0x4C2937` | first gate **is** `cmp [+0x1CE], 1` — `0x4C287D` loads `edi = 1`, `0x4C2882` compares against it, `0x4C2888` exits when equal — so it early-outs for as long as the mouse thread is up, whatever its callers do; second gate is a decrement of `+0x1AE`. Its in-play callers (`0x46A3C7`, `0x496A8C`, `0x498434`) are real but reach a function that returns. *[This row said the opposite for one revision on 2026-09-14 — a "correction" that reversed a claim which had been right. Patched anyway: with the mouse thread DOWN, `+0x1CE == 0` and this is a live draw path.]* |
 | `0x4C24B0` | `0x4C258C` | `0x4C256A` (`0x4CBBE0` into `+0x1BE`; `0x4C24DE` is the `GetCursorPos`, not the save) | no call site and no literal found. Patched anyway — "no caller in the image" was also true of `0x4C2990`, which is a thread entry |
 
+A hook on `0x4B7F90` (`ret 0x10`) can tell them apart by the return address: `0x4C6882` is the flip's draw, `0x4C2737`
+the mouse thread's. The range `0x4C24B0..0x4C2867` holds exactly two functions, `0x4C24B0` and `0x4C25E0` (its `ret 4`
+at `0x4C2864`), so it means "the mouse thread" as long as nothing calls the first. TADR's `NativeDrawGate.h` and
+`ModelRenderer.cpp` go by these while Windows draws the pointer [DISASSEMBLED 2026-12-31].
+
 **THE SAVE/RESTORE PAIRING IS THE REASON THE BLIT IS THE PATCH POINT.** `0x4C67C0` is not a
 self-contained draw: it fills the descriptor, writes the position pair, calls the background SAVE
 and only then blits — and **its caller restores that background unconditionally afterwards**

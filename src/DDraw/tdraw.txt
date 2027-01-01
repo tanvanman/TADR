@@ -104,6 +104,7 @@ mitigation, the local ".mute" command, and every bug fix not named here.
   Clear stale attacker pointers; guards ignore dead attack    y     n     n      n     y      n      n
   built-in display backend and Vulkan hardware renderer       y     y     n      n     y      n      n
   units exiting factories draw above build pads               y     n     n      n     n      n      n
+  A quitting player no longer kills others' carried units     n     y     n      n     n      n      n
 
   [1] the thresholds also gate air construction units, which vanilla never gated at all --
       read NEW FEATURES IN DETAIL before enabling this for a new mod
@@ -157,6 +158,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 
 NEW FEATURES IN BRIEF:
+
+*2027.1.2
+- When a player quits, the units in the other players' labs and transports, and their building upgrades, no longer die
+  with it (escalation; thanks RDKL)
 
 *2026.12.31
 - The hardware renderer responds faster and no longer stutters on animated buildings, can use the Windows mouse cursor
