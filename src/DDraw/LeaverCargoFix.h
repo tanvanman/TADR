@@ -16,13 +16,18 @@
 //      from the network for a unit of this machine in a carrier of this machine. UnitMessageGuard drops it.
 //      Nobody else can know such a thing first. When the carrier dies, it dies here, and its cargo with it.
 //
+// B also acts when nobody quits. A machine that still has the old copy of a slot when the slot's next unit
+// arrives destroys that copy (0x486244), and the detach this sends names the new unit, by then a frame in its
+// lab. The owner no longer lets the frame go for it.
+//
 // B asks for BOTH owners. A unit in another player's transport must take the hit: when that transport is
 // shot down, the hit and the detach of a third machine can arrive before the death itself. The detach can't
 // be ignored, as that transport also unloads with it, and a unit that had ignored only the hit would then
 // outlive its transport.
 //
-// Kind 3 (the carrier self-destructed) is left alone, as are all other kinds. B is no protection against a
-// player who sends false messages: a hit of any other kind still counts.
+// Kind 3 (the carrier self-destructed, or its player was rejected) is left alone, as are all other kinds; only
+// the destructor's loop makes a kind 6. B is no protection against a player who sends false messages: a hit of
+// any other kind still counts.
 //
 // The other machines' copies of a unit that B kept can show no health and no carrier for a while. The
 // owner's 0x2C puts both right (0x48B4B2, 0x48B58B). The engine aims at a unit without looking at its health.

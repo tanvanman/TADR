@@ -1951,6 +1951,20 @@ the map's edge an aircraft can fly was not derived [not established].
   message was read: 12 of 13 carried units died and the 13th, whose slot was below its transport's, came loose. In a
   game with both kinds of player, such a quit cost the one without the fix 10 dead and 2 loose units and the one with it
   none of 13; other machines showed those 13 at 0 HP and detached until their round-robin records came, 33 s at 1000 units.
+  In Escalation the cargo of a building is often an upgrade, a unit its script attaches to it (`ALL_L2` on a lab,
+  `ARMGEO_UPGRADE` on a geothermal). MEASURED in 410 recorded Escalation games: in the last 15 s before a player's messages
+  end, 822 carried units of owners who played on for two minutes or more died within 5 s of that player's first detach (565
+  unfinished ones, 171 upgrades; 38 games), and 2 653 were only detached.
+- **Detaches from machines that don't own the unit come in ordinary play too.** `CreateFromNetwork 0x4861D0` kills what
+  its copy of the slot still holds (`0x486237..0x486244`), and that destructor's detach names the slot, so it is the
+  slot's new unit, by then a frame in its lab, that its owner lets go. MEASURED in the same 410 games: 3 029 frames (64
+  games), half of them within 0.22 s of their own attach; 2 993 were finished all the same. Of finished units there were
+  4: three whose carrier had really died (its owner's messages reached the recorder late) and one not explained. An owner
+  with `LeaverCargoFix` ignores these as well.
+- **Who makes which kind of hit** [DISASSEMBLED 2026-12-31, the pushes before the twelve calls of `0x489BB0`]: 6 comes
+  from the cargo loop alone (`0x48680B`, 3 there if the carrier died of 3). The kill-all
+  `0x486F10` hits with 3 (`0x486F94`), a unit given away or captured dies of 4 (`0x4886A4`, `0x4887D0`), the build handlers
+  use 9 (`0x402701` after a completion, `0x41BC49`), the unit tick 11 (`0x48AF32`).
 - **In another player's transport, an owner can't tell a true kind 6 from a false one.** Every peer that runs a
   dead transport's destructor sends the hit and the detach, so a third peer's can come before the `0x0C` of the
   transport's owner [INFERRED: messages of different senders have no order between them]. The detach can't be

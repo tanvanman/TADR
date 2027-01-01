@@ -552,7 +552,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		NanoframeNoLos::Shutdown();
 #endif
 		UnitMessageGuard::Shutdown();
+#if LEAVER_CARGO_FIX_ENABLE
 		LeaverCargoFix::Shutdown();
+#endif
 		UnitStateGuard::Shutdown();
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();

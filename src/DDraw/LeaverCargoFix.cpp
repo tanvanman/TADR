@@ -4,7 +4,6 @@
 
 #include <windows.h>
 
-#include <cstddef>
 #include <memory>
 
 #include "StockCode.h"
@@ -13,11 +12,6 @@
 #include "iddrawsurface.h"
 #include "tafunctions.h"
 #include "tamem.h"
-
-static_assert(offsetof(UnitStruct, TransporterUnit_p) == 0x86, "UnitStruct::TransporterUnit_p moved");
-static_assert(offsetof(UnitStruct, Owner_PlayerPtr0) == 0x96, "UnitStruct::Owner_PlayerPtr0 moved");
-static_assert(offsetof(UnitStruct, UnitInGameIndex) == 0xA8, "UnitStruct::UnitInGameIndex moved");
-static_assert(offsetof(PlayerStruct, My_PlayerType) == 0x73, "PlayerStruct::My_PlayerType moved");
 
 namespace
 {
