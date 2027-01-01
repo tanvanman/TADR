@@ -1951,6 +1951,7 @@ the map's edge an aircraft can fly was not derived [not established].
   message was read: 12 of 13 carried units died and the 13th, whose slot was below its transport's, came loose. In a
   game with both kinds of player, such a quit cost the one without the fix 10 dead and 2 loose units and the one with it
   none of 13; other machines showed those 13 at 0 HP and detached until their round-robin records came, 33 s at 1000 units.
+  A second such quit, on 10.3: 7 of 7 dead without it, none of 7 with it.
   In Escalation the cargo of a building is often an upgrade, a unit its script attaches to it (`ALL_L2` on a lab,
   `ARMGEO_UPGRADE` on a geothermal). MEASURED in 410 recorded Escalation games: in the last 15 s before a player's messages
   end, 822 carried units of owners who played on for two minutes or more died within 5 s of that player's first detach (565
@@ -1969,7 +1970,9 @@ the map's edge an aircraft can fly was not derived [not established].
   from each of the others. MEASURED in the same 410 games: 1 610 such attaches in pens (7 games); in the
   one looked at message by message, up to a third of a second after the owner's own pair. An owner that ignored only the detach would put back a frame it had let go: `LeaverCargoFix`
   ignores both, but for an attach while the unit is in another player's carrier: a transport that lands on an air pad
-  sets its passenger down there (`0x411E1E..0x411E41`), and only the transport's owner runs that order. The recorded
+  sets its passenger down there (`0x411E1E..0x411E41`), and only the transport's owner runs that order. MEASURED
+  2026-12-31, three instances of 10.3: a player with the fix got his Peewee on his own pad from an ally's MARMATLAS, and frames came
+  out of his `ARMASPEN` and `CORASPEN` and were finished, on all three; the others' pairs were ignored. The recorded
   messages put through the rule without this exception leave 456 of 461 such frames loose when they are finished, stock's 452.
 - **Who makes which kind of hit** [DISASSEMBLED 2026-12-31, the pushes before the twelve calls of `0x489BB0`]: 6 comes
   from the cargo loop alone (`0x48680B`, 3 there if the carrier died of 3). The kill-all
