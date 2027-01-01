@@ -1,5 +1,5 @@
 -- What a script knows and sets of how its unit moves (host_test.c, Mover). The test starts its
--- steps under names the engine has: Activate, Deactivate, StartMoving.
+-- steps under names the engine has: Activate, Deactivate, StartMoving, StopMoving.
 local script = Game.UnitScript{}
 
 function script:Create() print("layer", self.layer) end
@@ -42,6 +42,13 @@ function script:Deactivate()
 	print("copy", self:Become("boat"))
 	print("copylimit", self:SetSpeedLimit(0.5))
 	print("copygoto", self:GoTo(1, 2))
+end
+
+-- A speed limit eased: each call the next of these, the last none.
+local eased = { 0.5, 0.6 }
+function script:StopMoving()
+	self.eased = (self.eased or 0) + 1
+	self:SetSpeedLimit(eased[self.eased])
 end
 
 function script:StartMoving()

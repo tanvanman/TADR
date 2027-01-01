@@ -3236,7 +3236,8 @@ namespace
 	}
 
 	// The mover's hooks stand where every unit that moves passes each tick, so they wait for the
-	// first limit a script sets, or the first script with Steer: a game without pays nothing for them.
+	// first limit a script sets or its owner's machine sends, or the first script with Steer: a game
+	// without pays nothing for them.
 	const char* const kNoMover = "[Units] the engine's mover at 0x%X is not the stock one: a script sets no speed, turn or "
 		"altitude limit, and script:Steer is not asked";
 	bool HookMover()

@@ -1252,7 +1252,7 @@ end
 
 ## Movement
 
-The game moves a unit: it finds the way, turns the unit, and stops it at what is in the way. A script takes part in three ways. It limits the unit, it steers it along the game's path, and it sends it somewhere. The functions are for the owner's machine: on another machine each gives `false, "another machine decides for this unit"`. The engine moves a unit's copies on the other machines too, toward what the owner's sends, so the owner's limits go to them, at most ten times a second; `Steer` is asked there as well ([Steering](#steering)).
+The game moves a unit: it finds the way, turns the unit, and stops it at what is in the way. A script takes part in three ways. It limits the unit, it steers it along the game's path, and it sends it somewhere. The functions are for the owner's machine: on another machine each gives `false, "another machine decides for this unit"`. The engine moves a unit's copies on the other machines too, toward what the owner's sends, so the owner's limits go to them ([Limits](#limits)); `Steer` is asked there as well ([Steering](#steering)).
 
 ### Limits
 
@@ -1264,7 +1264,7 @@ The game moves a unit: it finds the way, turns the unit, and stops it at what is
 
 - Each gives `true`, or `false` and why. Called with nothing it lifts the limit: `self:SetSpeedLimit()`.
 - A limit holds until the script changes it, and a [saved game](#saved-games) keeps it.
-- In a network game the copies on the other machines have the owner's limits within a tenth of a second: their engine moves them too, between what the owner's machine sends.
+- In a network game the owner's limits go to the copies on the other machines, whose engine moves them too between what the owner's machine sends: within a tenth of a second of a change, and again each second while the unit has ever had one, and they arrive as the owner's other messages do. They do not count in the unit's ten sends a second.
 - **A limit of 1 is no limit**: the unit moves as its unit file says, to the last digit.
 - An aircraft's speed limit holds its acceleration by the same part, so that it comes to the lower speed within a second.
 - An aircraft's height counts from the highest ground around it, as `cruisealt` does. It changes height at 30 map pixels a second.
@@ -1304,7 +1304,7 @@ end
 |---|---|
 | `self:GoTo(x, z)` | The unit goes to that point of the map. It is a move order of the script's own, put in front of the unit's orders: the player's orders wait behind it and go on when the unit has arrived. A second `GoTo` takes the place of the first. |
 | `self:Halt()` | Ends what the script itself told the unit: a `GoTo`, a `TakeOff`, an `Attack`, a `Guard` or a `Patrol`. The player's orders are not touched. |
-| `self:Land()` | An aircraft sets down where it is, or as near as it finds room. It takes the place of the unit's orders, as the player's stop does. Where the mod has TADR's fix for a loaded transport's stop (ProTA, TA Zero, Total Mayhem), the player's stop does not land an aircraft that carries any unit, and one with an extension or a docked drone always does: `Land` still lands it. |
+| `self:Land()` | An aircraft sets down where it is, or as near as it finds room. It takes the place of the unit's orders, as the player's stop does. Where the mod has TADR's fix for a loaded transport's stop (ProTA, TA Zero, Total Mayhem), the player's stop does not land an aircraft that carries any unit, and one with an extension or a docked drone always carries one: `Land` still lands it. |
 | `self:TakeOff()` | A landed aircraft lifts off and stays over its place. |
 | `self:Attack(unit)`, `self:Attack(x, z)`, `self:Guard(unit)`, `self:Patrol({ {x, z}, ... })` | What the same [orders for a drone](#orders-for-a-drone) do. The player's orders wait behind an attack and a guard, as behind a `GoTo`. A patrol takes their place, and the next thing the script tells the unit ends it. |
 
@@ -1533,7 +1533,8 @@ TA's machines do not compute the same game side by side. Each one decides for th
 |---|---|---|
 | `Create`, the script's threads, the animation, `Fire`, `Rocked`, hits, `Activate`, `StartMoving` | run | run, at the copy's own ticks |
 | `Aim`, `StartBuilding`, `StopBuilding`, `StartTransport` | run when the game decides | run when the owner's message arrives |
-| Targets, shots, damage, builds, movement, death | decided | applied from what the owner sent |
+| Targets, shots, damage, builds, death | decided | applied from what the owner sent |
+| Movement | decided: the path, the limits, `Steer` | the engine moves the copy toward the path the owner sends, under the owner's limits, asking `Steer` |
 | `Send`, `SetShared`, `SetTargetable`, `Become` | work, and the others follow | do nothing: `false, "another machine decides for this unit"` |
 | `Build`, `Attach`, `Detach`, `Remove`, `SetBuildSpeed`, `weapon:SetTarget`, `weapon:ClearTarget` | work | do nothing, with the same reason |
 | `GoTo`, `Attack`, `Guard`, `Patrol`, `Halt`, `Land`, `TakeOff`, every order for a drone | work | do nothing, with the same reason |

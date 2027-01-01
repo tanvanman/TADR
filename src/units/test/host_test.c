@@ -2217,6 +2217,25 @@ static void Mover(void)
 		s_sentCount = 0;
 		Ticks(6);
 		Check(LimitsSent() == 0, "mover: and not again while they stay");
+		Call(a, "StopMoving", 0, 0, 0, 1);      /* 0.5 */
+		Ticks(1);
+		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.5), "mover: a change goes at the next tick (%g)", v[0]);
+		s_sentCount = 0;
+		Call(a, "StopMoving", 0, 0, 0, 1);      /* 0.6, a tick later */
+		Ticks(2);
+		Check(LimitsSent() == 0, "mover: but not twice within three ticks");
+		Ticks(1);
+		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.6), "mover: and the last value follows at the third (%g)", v[0]);
+		s_sentCount = 0;
+		Ticks(29);
+		Check(LimitsSent() == 0, "mover: nothing within a second after");
+		Ticks(1);
+		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.6 && v[1] == 0.25),
+			"mover: then the same limits again, for a copy that missed them (%g, %g)", v[0], v[1]);
+		Call(a, "StopMoving", 0, 0, 0, 1);      /* none */
+		s_sentCount = 0;
+		Ticks(3);
+		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == -1), "mover: a limit lifted goes too (%g)", v[0]);
 		s_limits[UG_LIMIT_TURN] = 0.9;
 		UgHostReceive(s_limitWire, sizeof s_limitWire);
 		Check(s_limits[UG_LIMIT_TURN] == 0.9, "mover: the owner's machine takes none back");

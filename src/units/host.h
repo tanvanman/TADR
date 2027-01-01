@@ -106,8 +106,8 @@ typedef struct UgGame
 	/* A message for units with a COB script: the one numbered `to`, of the sender's player, or with 0
 	   all that pass the filter. Starts Msg_NAME in each that has it, with up to four numbers. */
 	void (UG *tell)(int from, int to, const UgFilter *f, const char *name, const int *values, int count);
-	/* A message or a shared value of the unit, to the other machines of a network game, which hand
-	   it to UgHostReceive. Nothing done where there are none. */
+	/* A message, a shared value or the limits of the unit, to the other machines of a network game,
+	   which hand it to UgHostReceive. Nothing done where there are none. */
 	void (UG *send)(void *unit, const unsigned char *bytes, int size);
 	/* A unit's weapons, slot from 1.
 	   weaponName: the weapon's name; 0: the slot has none.
@@ -145,7 +145,7 @@ typedef struct UgGame
 	int (UG *queued)(void *unit, UgQueued *out, int room);
 	int (UG *setDown)(void *unit, int other, const double *xz, char *why);
 	int (UG *removeBuilt)(void *unit, int other, char *why);
-	/* How the unit moves, where this machine decides for it.
+	/* How the unit moves, where this machine decides for it; limit also on a copy, with its owner's limits.
 	   layer: UG_LAYER_*: where it is.
 	   limit: UG_LIMIT_SPEED and UG_LIMIT_TURN, a part of the unit file's top speed and turn rate, 0
 	   to 1; UG_LIMIT_ALTITUDE, the height an aircraft flies at, in map pixels. A value below 0: as
