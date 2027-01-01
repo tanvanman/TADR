@@ -264,6 +264,9 @@
     <ClCompile Include="UnitMessageGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="LeaverCargoFix.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="test\NetFuzz.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -867,6 +870,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UnitMessageGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="LeaverCargoFix.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GuardStandingOrders.h">

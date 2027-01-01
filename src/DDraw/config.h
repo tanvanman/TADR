@@ -808,3 +808,12 @@
 #if FACTORY_EXIT_DEPTH_ENABLE != 0 && FACTORY_EXIT_DEPTH_ENABLE != 1
 #error "FACTORY_EXIT_DEPTH_ENABLE must be 0 or 1"
 #endif
+
+// A player who quits does not kill units inside the other players' labs and transports; see LeaverCargoFix.h.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef LEAVER_CARGO_FIX_ENABLE
+#error "config_*.h must define LEAVER_CARGO_FIX_ENABLE"
+#endif
+#if LEAVER_CARGO_FIX_ENABLE != 0 && LEAVER_CARGO_FIX_ENABLE != 1
+#error "LEAVER_CARGO_FIX_ENABLE must be 0 or 1"
+#endif
