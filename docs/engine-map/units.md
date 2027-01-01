@@ -1951,7 +1951,9 @@ the map's edge an aircraft can fly was not derived [not established].
   message was read: 12 of 13 carried units died and the 13th, whose slot was below its transport's, came loose. In a
   game with both kinds of player, such a quit cost the one without the fix 10 dead and 2 loose units and the one with it
   none of 13; other machines showed those 13 at 0 HP and detached until their round-robin records came, 33 s at 1000 units.
-  A second such quit, on 10.3: 7 of 7 dead without it, none of 7 with it.
+  A second such quit, on 10.3: 7 of 7 dead without it, none of 7 with it. Fifteen more normal quits on 10.3
+  (2027-01-01), one per game: without the fix the first two frames in slot order died within 0.21 s in two of six; with
+  it the messages were read in three of nine and killed nothing.
   In Escalation the cargo of a building is often an upgrade, a unit its script attaches to it (`ALL_L2` on a lab,
   `ARMGEO_UPGRADE` on a geothermal). MEASURED in 410 recorded Escalation games: in the last 15 s before a player's messages
   end, 822 carried units of owners who played on for two minutes or more died within 5 s of that player's first detach (565
