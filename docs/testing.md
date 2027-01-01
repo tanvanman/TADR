@@ -71,6 +71,8 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `mex-row` | `MexUpgrade*.*`, `TABugFix.cpp`, `tahook.cpp` | g++ | 5 s | Rows of extractors: which slot asks for what |
 | `mex-abi` | `TABugFix.cpp` | Windows |  | The prepared click inside a native caller |
 | `factory-exit-depth` | `FactoryExitDepth*.*` | MSVC | 5 s | Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore |
+| `factory-pad-facing` | `FactoryPadFacing*.*` | g++ | 5 s | Factory pad facing: pacer 0x09+0x0A pairing and remote pad matching predicates |
+| `factory-pad-facing-exe` | `FactoryPadFacing*.*`, `StockCode.h`, `FunctionPatch.*` | MSVC, TotalA.exe | 15 s | Factory pad facing against the exe's own pacer (0x462F30/0x463790), attach (0x48AB70), and create fallback (0x486306) |
 <!-- tests.py map: end -->
 
 A result is `passed`, `FAILED` or `not run`. A test that is not run says why, and says nothing about your change.

@@ -25,6 +25,7 @@ namespace ModelCapture
         uint32_t currentTick=0,int64_t currentTickStart=0,uint64_t poseIdentity=0,
         bool useTeamColor=false);
     void GameState(bool active);
+    void ForgetPoseHistory(const void* object);
     void ObserveTick();
     bool WorldPalette(DWORD* palette);
     void ZeroShade(unsigned level);

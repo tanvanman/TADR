@@ -1037,6 +1037,9 @@
     <ClInclude Include="FactoryPadFacing.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="FactoryPadFacingCore.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="MultiTransportOrders.h">
       <Filter>Header Files</Filter>
     </ClInclude>

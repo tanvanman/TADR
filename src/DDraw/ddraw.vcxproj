@@ -567,6 +567,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="FactoryExitDepth.h" />
     <ClInclude Include="FactoryExitDepthCore.h" />
     <ClInclude Include="FactoryPadFacing.h" />
+    <ClInclude Include="FactoryPadFacingCore.h" />
     <ClInclude Include="MultiTransportOrders.h" />
     <ClInclude Include="MultiTransportOrdersCore.h" />
     <ClInclude Include="FactoryControl.h" />

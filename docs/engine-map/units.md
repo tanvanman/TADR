@@ -2057,8 +2057,16 @@ north, for most mobile types; `0x4860ED`, or `0x486301` from the network), until
 for a local unit whose slot is below the factory's, and the owner's next `0x2C` (`0x48BA46`) for a
 remote one. A frame drawn in that gap shows it. Measured in ProTA: `ARMPT` on a south-facing `ARMSY`,
 child slot 1 and yard slot 20, was drawn (`Object3do+0x18`) at `0x0` and then at `0x8000`; on a joiner,
-six builds in six on west-facing yards stood at `0x0` for one to three ticks before `0x4000`. TADR's
-`FactoryPadFacing` turns the child at `0x48ACA7`, in the attach.
+six builds in six on west-facing yards stood at `0x0` for one to three ticks before `0x4000`. On remote
+peers, offline replays, and live replays, the queued splitter `0x463790`'s paced loop (`0x463A82..0x463A8E`)
+also splits an adjacent `0x09` + `0x0A` pair across consecutive `GameTime` ticks (since `this+0` stays 0
+after `0x462D90`, clamping `dt` to 30 and pacing at 1 subpacket/tick, and the initial threshold 0 advances
+after subpacket 0), leaving the unit unattached at `0x0` for a tick before `0x48AB70` runs; local AI builds
+(`0x456050` vs `0x48AAC0` -> `0x44FDB0`) and 1066-byte frame splits (`0x4628D0`) can also deliver `0x09`
+before `0x0A` in separate packets. TADR's `FactoryPadFacing` turns the child at `0x48ACA7` (in the attach,
+for both structure and mobile builders, clearing HW pose history), holds `0x463A82` when `0x09` is followed
+by its matching `0x0A` attach so both deliver on the same tick, and redirects `0x486306` in `0x4861D0` to
+pre-align separate-packet remote factory spawns via `0x43E060` + `0x43E180`.
 
 **Neither id is bounded here.** Both are scaled into the array as they come (`0x48AB8A..0x48AB9F`,
 `0x48ABAF..0x48ABC4`). The two callers that take an id off the wire are bounded before the call,
