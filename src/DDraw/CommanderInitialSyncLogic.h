@@ -31,7 +31,7 @@ namespace CommanderInitialSyncLogic
 		uint8_t  msgId;         // ChatHijackId::CommanderInitialSync (0x43)
 		uint8_t  size;          // sizeof(CommanderInitialSyncPacket) == 65
 		uint8_t  version;       // kProtocolVersion (1)
-		uint8_t  ownerSlot;     // sender's Players[] index (0..9)
+		uint8_t  ownerSlot;     // sender's local Players[] index (0..9; informational only, never matches receiver slot)
 		uint16_t unitIndex;     // slot 0's UnitInGameIndex
 		uint16_t unitDefId;     // slot 0's UnitID (UnitDef index)
 		int16_t  health;        // UnitStruct::Health
@@ -67,6 +67,8 @@ namespace CommanderInitialSyncLogic
 
 	static_assert(sizeof(CommanderInitialSyncPacket) == 65,
 		"CommanderInitialSyncPacket must fit one 65-byte TA CHAT_05 packet");
+	static_assert(offsetof(CommanderInitialSyncPacket, pad) + sizeof(CommanderInitialSyncPacket::pad) == 65,
+		"CommanderInitialSyncPacket must end with zero-initialized pad (byte 64 terminates TA chat)");
 	static_assert(sizeof(CreateUnitPacket09) == 23,
 		"CreateUnitPacket09 must match TA's 0x17-byte CREATE_UNIT packet");
 
@@ -172,6 +174,71 @@ namespace CommanderInitialSyncLogic
 		if (currentNanoframe != 0.0f)
 			return false;
 		return isStartingCommander;
+	}
+
+	enum class Create09Action
+	{
+		PassThrough,
+		NormalizeOwnerSlot,
+		SkipDuplicate
+	};
+
+	// Classifies an incoming Packet_Dispatcher 0x09 create against the target unit's actual
+	// owner block (BeginUnitsArray_p[pkt.unitIndex].cOwnerID):
+	//   - SkipDuplicate: drops retransmitted initial slot-0 commander 0x09 packets (even if
+	//     a transport/recorder re-queue misattributed wireOwnerSlot).
+	//   - NormalizeOwnerSlot: if an initial remote slot-0 commander 0x09 arrives under a
+	//     different sender slot (e.g. tplayx.dll Overflow correction 2 replacing lpidFrom),
+	//     replaces arg1 ownerSlot with targetUnitOwnerSlot so UNITS_CreateFromNetwork (0x4861D0)
+	//     credits the slot's true owner block instead of drifting two players' UnitsNumber counts.
+	//   - PassThrough: forwards unchanged to 0x4861D0.
+	inline Create09Action DecideCreate09Action(
+		uint32_t wireOwnerSlot,
+		bool isTargetUnitRemoteActive,
+		uint8_t targetUnitOwnerSlot,
+		bool isTargetUnitSlot0,
+		bool isTargetUnitAlive,
+		uint16_t currentUnitId,
+		float currentNanoframe,
+		uint16_t pktUnitDefId,
+		int32_t gameTime,
+		uint16_t playerUnitsSkim,
+		bool isStartingCommander)
+	{
+		if (ShouldIgnoreDuplicateSlot0Create09(
+				isTargetUnitRemoteActive,
+				isTargetUnitSlot0,
+				isTargetUnitAlive,
+				currentUnitId,
+				currentNanoframe,
+				pktUnitDefId,
+				gameTime,
+				playerUnitsSkim,
+				isStartingCommander))
+		{
+			return Create09Action::SkipDuplicate;
+		}
+
+		if (isTargetUnitRemoteActive &&
+			isTargetUnitSlot0 &&
+			isStartingCommander &&
+			playerUnitsSkim > 0 &&
+			gameTime < static_cast<int32_t>(playerUnitsSkim) &&
+			targetUnitOwnerSlot < 10 &&
+			targetUnitOwnerSlot != (wireOwnerSlot & 0xFFu))
+		{
+			return Create09Action::NormalizeOwnerSlot;
+		}
+
+		return Create09Action::PassThrough;
+	}
+
+	inline bool ShouldRestoreZeroHealthOnNanoCompletion(
+		bool nanoCompletedNow,
+		int16_t currentHealth,
+		int16_t pktHealth)
+	{
+		return nanoCompletedNow && currentHealth <= 0 && pktHealth > 0;
 	}
 
 	// Exact byte length of legacy GhostComFixAssist's tick-90 synthetic 0x2C packet:
@@ -303,10 +370,13 @@ namespace CommanderInitialSyncLogic
 		return LegacyAssistAction::IgnoreBenign;
 	}
 
+	// Sender identity is bound by the caller resolving fromDpid -> owner and verified by
+	// globally unique expectedSlot0UnitIndex. pkt.ownerSlot is the sender's local Players[]
+	// slot (always 0 for a remote human, while the receiver sees that player in slots 1..9),
+	// so it is bounds-checked (< 10) rather than compared against the receiver's slot index.
 	inline bool ValidateCommanderInitialSyncPacket(
 		const CommanderInitialSyncPacket& pkt,
 		uint8_t expectedMsgId,
-		uint8_t resolvedSenderSlot,
 		uint16_t expectedSlot0UnitIndex,
 		uint32_t unitDefCount,
 		int32_t mapSizeX,
@@ -316,11 +386,13 @@ namespace CommanderInitialSyncLogic
 			pkt.msgId != expectedMsgId || pkt.size != sizeof(CommanderInitialSyncPacket) ||
 			pkt.version != kProtocolVersion)
 			return false;
-		if (pkt.ownerSlot >= 10 || pkt.ownerSlot != resolvedSenderSlot)
+		if (pkt.ownerSlot >= 10)
 			return false;
 		if (pkt.unitIndex == 0 || pkt.unitIndex != expectedSlot0UnitIndex)
 			return false;
 		if (pkt.unitDefId == 0 || static_cast<uint32_t>(pkt.unitDefId) >= unitDefCount)
+			return false;
+		if (pkt.health < 0)
 			return false;
 		if (!std::isfinite(pkt.nanoframe) || pkt.nanoframe < 0.0f || pkt.nanoframe > 1.0f)
 			return false;

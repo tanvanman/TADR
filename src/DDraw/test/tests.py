@@ -254,6 +254,8 @@ TESTS = [
          'TABugFix.cpp', windows),
     Test('factory-exit-depth', 'MSVC', 5, 'Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore',
          'factory_exit_depth_test.cpp', 'FactoryExitDepth*.*', factory_exit_depth),
+    Test('commander-initial-sync', 'g++', 5, 'Initial remote commander sync: 0x43 validation, cross-owner 0x09 normalization/dedup, and state-5 deferral',
+         'commander_initial_sync_test.cpp', 'CommanderInitialSync*.*', cpp),
 ]
 
 # In the test folder, and not a test: what the tests share, and checks of a DLL you built
