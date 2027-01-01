@@ -15,12 +15,13 @@ namespace VisualMotion
         int64_t start=0,span=0;bool interpolate=false,shadowInterpolate=false;
         int anchorX=0,anchorY=0,shadowAnchorY=0,orderZ=0,orderHeight=0;uint32_t orderId=0;
         bool displayGrid=false,aircraft=false;
-        bool Empty()const{return x==0 && y==0 && shadowY==0 && (!interpolate || (dx==0 && dy==0 && shadowDy==0));}
+        bool Empty()const{return x==0 && y==0 && shadowY==0 && (!interpolate || (dx==0 && dy==0)) && (!shadowInterpolate || (dx==0 && shadowDy==0));}
         int PadX()const{return static_cast<int>(ceilf(fabsf(x)+(interpolate?fabsf(dx):0)))+1;}
         int PadY()const{return static_cast<int>(ceilf((std::max)(fabsf(y)+(interpolate?fabsf(dy):0),fabsf(shadowY)+(shadowInterpolate?fabsf(shadowDy):0))))+1;}
     };
     inline UnitPose::Vec3 Offset(const Track& t,int64_t now,int64_t frequency,bool shadow=false)
     {
+        if(shadow && !t.shadowInterpolate)return {0,0,0};
         UnitPose::Vec3 result={t.x,shadow?t.shadowY:t.y,0};
         if(!(shadow?t.shadowInterpolate:t.interpolate) || frequency<=0 || t.span<=0 || now<t.start || now-t.start>=t.span)return result;
         double ms=static_cast<double>(t.span)*1000.0/frequency;if(ms<=.5 || ms>=500)return result;
@@ -32,10 +33,13 @@ namespace VisualMotion
         // A whole display-pixel translation preserves a tile's sample phase.
         // At144Hz the motion still advances at display-pixel resolution, without
         // adding a bilinear blur to crisp texels at each fractional position.
+        // Leave zero-offset axes untouched so stationary anchors never shift at
+        // non-integer display scales when a track is present.
         if(!t.displayGrid || !std::isfinite(scaleX) || !std::isfinite(scaleY) || scaleX<.5f || scaleY<.5f || scaleX>16 || scaleY>16)return value;
         int x=t.anchorX+copyX,y=(shadow?t.shadowAnchorY:t.anchorY)+copyY;
-        value.x=static_cast<float>(floor((x+static_cast<double>(value.x))*scaleX+.5)/scaleX-x);
-        value.y=static_cast<float>(floor((y+static_cast<double>(value.y))*scaleY+.5)/scaleY-y);return value;
+        if(value.x!=0.f)value.x=static_cast<float>(floor((x+static_cast<double>(value.x))*scaleX+.5)/scaleX-x);
+        if(value.y!=0.f)value.y=static_cast<float>(floor((y+static_cast<double>(value.y))*scaleY+.5)/scaleY-y);
+        return value;
     }
     class History
     {
@@ -102,14 +106,15 @@ namespace VisualMotion
             e.seenTick=next.tick;e.following=cameraFollowing;
             Track t;
             // Stock anchors truncate relative X/Z and floor half of whole Y.
+            // Keep subpixel remainders strictly on actively moving axes so
+            // stationary units, odd-height structures, and unmoving axes match
+            // stock integer anchors with zero shift when Smooth Motion toggles.
             uint32_t relativeX=static_cast<uint32_t>(world[0])-static_cast<uint32_t>(camera[0]),relativeZ=static_cast<uint32_t>(world[2])-static_cast<uint32_t>(camera[2]);
-            t.x=(relativeX&65535)/65536.f;float z=(relativeZ&65535)/65536.f;
+            float fracX=(relativeX&65535)/65536.f,z=(relativeZ&65535)/65536.f;
             int height=static_cast<int16_t>(static_cast<uint32_t>(world[1])>>16);
             t.anchorX=static_cast<int16_t>(relativeX>>16)+128;t.anchorY=static_cast<int16_t>(relativeZ>>16)-(height>>1)+32;
             t.shadowAnchorY=groundValid?static_cast<int16_t>(relativeZ>>16)-(ground>>1)+32:t.anchorY;
             t.orderZ=static_cast<int16_t>(static_cast<uint32_t>(world[2])>>16);t.orderHeight=height;t.orderId=static_cast<uint32_t>(pose.identity>>32);t.aircraft=aircraft;t.displayGrid=true;
-            t.y=z-(static_cast<float>(world[1]/131072.0)-(height>>1));
-            t.shadowY=groundValid?z-static_cast<float>(ground*.5-(ground>>1)):t.y;
             bool cameraStable=!cameraFollowing && camera[0]==e.current.camera[0] && camera[2]==e.current.camera[2] &&
                 (!e.hasPrevious || (camera[0]==e.previous.camera[0] && camera[2]==e.previous.camera[2]));
             if(!cameraStable)++statistics.cameraBypasses;
@@ -120,10 +125,17 @@ namespace VisualMotion
                 if(!bounded)e.hasPrevious=false; // a teleport must not revive on a repeated sample
                 if(bounded && t.span>0)
                 {
-                    t.interpolate=true;t.dx=static_cast<float>(d[0]/65536.0);t.dy=static_cast<float>((d[2]-.5*d[1])/65536.0);
+                    t.dx=static_cast<float>(d[0]/65536.0);t.dy=static_cast<float>((d[2]-.5*d[1])/65536.0);
+                    t.interpolate=(t.dx!=0.f || t.dy!=0.f);
+                    if(t.dx!=0.f)t.x=fracX;
+                    if(t.dy!=0.f)t.y=z-(static_cast<float>(world[1]/131072.0)-(height>>1));
                     int64_t groundDelta=static_cast<int64_t>(ground)-e.previous.ground;
-                    t.shadowInterpolate=groundValid && e.previous.groundValid && groundDelta>=-128 && groundDelta<=128;
-                    if(t.shadowInterpolate)t.shadowDy=static_cast<float>(d[2]/65536.0-.5*groundDelta);
+                    if(groundValid && e.previous.groundValid && groundDelta>=-128 && groundDelta<=128)
+                    {
+                        t.shadowDy=static_cast<float>(d[2]/65536.0-.5*groundDelta);
+                        t.shadowInterpolate=(t.dx!=0.f || t.shadowDy!=0.f);
+                        if(t.shadowDy!=0.f)t.shadowY=z-static_cast<float>(ground*.5-(ground>>1));
+                    }
                 }
             }
             return t;

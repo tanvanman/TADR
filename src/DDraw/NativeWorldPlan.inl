@@ -315,7 +315,7 @@ struct NativeWorldPlan
             draw.width=unit.width;draw.height=unit.height;draw.opacity=unit.opacity;
             if(!draw.width || !draw.height || draw.width>8192 || draw.height>8192 || !Mask(layer,draw,layers.size()))return false;
             const auto motion=layer.lineColor>=0?(layer.lineInterp?UnitPose::Vec3{}:ComposedLineMotion(renderer,layer,frame.width,frame.height,output.width,output.height)):
-                (layer.effect && unit.skinned && unit.skinned->motion?VisualMotion::Offset(*unit.skinned->motion,now.QuadPart,frequency.QuadPart,unit.skinned->shadow):
+                (layer.effect && unit.skinned && unit.skinned->motion?VisualMotion::OnDisplayGrid(*unit.skinned->motion,VisualMotion::Offset(*unit.skinned->motion,now.QuadPart,frequency.QuadPart,unit.skinned->shadow),float(output.width)/frame.width,float(output.height)/frame.height,unit.skinned->shadow,renderer.motionCopyX,renderer.motionCopyY):
                 (unit.skinned?ComposedMotion(renderer,*unit.skinned,frame.width,frame.height,output.width,output.height):UnitPose::Vec3{}));
             if(layer.gpuPolyColor>=0)
             {
