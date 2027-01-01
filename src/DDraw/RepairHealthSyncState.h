@@ -2,6 +2,7 @@
 
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace RepairHealthSyncState
@@ -13,6 +14,24 @@ namespace RepairHealthSyncState
     constexpr std::uint32_t kIdleReconcileDamageQuietMs = 1000;
     constexpr int kIdleReconcileDamageQuietTicks = 30;
     constexpr unsigned kCandidateChecksPerPass = 64;
+    constexpr std::size_t kWireRecordCapacity = 5;
+    // Cap outgoing packets to 4 records so the trailing bytes (including byte
+    // 64 of the 65-byte CHAT_05 envelope) always stay zero for TPacket sizers.
+    constexpr std::size_t kMaxSendRecordsPerPacket = 4;
+
+    inline bool ShouldTrackAsLocalOwner(bool playingDemo, int ownerSlot, int localSlot)
+    {
+        return !playingDemo && localSlot >= 0 && localSlot < 10 && ownerSlot == localSlot;
+    }
+
+    inline bool ShouldAcceptHealthSyncSender(bool playingDemo, int senderSlot, int localSlot)
+    {
+        if (senderSlot < 0 || senderSlot >= 10)
+            return false;
+        if (playingDemo)
+            return true;
+        return localSlot >= 0 && localSlot < 10 && senderSlot != localSlot;
+    }
 
     // Unsigned subtraction also handles GetTickCount's 49-day wrap.
     struct Cadence

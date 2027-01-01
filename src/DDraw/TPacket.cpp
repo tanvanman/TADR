@@ -285,14 +285,16 @@ unsigned TPacket::getExpectedSubPacketSize(const std::uint8_t *s, unsigned sz)
     case SubPacketCode::UNK_03: len = 7;     break;
     case SubPacketCode::CHAT_05:
         len = 65;
-        if (s[len - 1] != 0)
+        // Empty-text chat hijack packets (s[1] == 0) are always 65 bytes.
+        // Guard bounds before checking byte 64 / trailing MAP_POSITION_FC.
+        if (sz >= len && s[1] != 0 && s[len - 1] != 0)
         {
             // older recorder versions sometimes emit more text than they should
             // however, it is send as a single packet.
             len = sz;
             // And if map position is enabled, the last 5 bytes should be the map
             // pos data
-            if (SubPacketCode(s[len - 5]) == SubPacketCode::MAP_POSITION_FC)
+            if (len >= 5 && SubPacketCode(s[len - 5]) == SubPacketCode::MAP_POSITION_FC)
             {
                 len -= 5;
             }

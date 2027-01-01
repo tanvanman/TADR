@@ -33,6 +33,9 @@ namespace
 	const unsigned int kStockSyncSendAddress = 0x0048B200;
 	const unsigned int kStockSyncRecvAddress = 0x0048B3F0;
 	const unsigned int kSelectedUnitHealthValueAddress = 0x0046B069;
+	const unsigned int kBuilderTargetHealthValueAddress = 0x0046B655;
+	const unsigned int kUnitDrawHealthBarCallAddress = 0x00469CB9;
+	const unsigned int kUnitDrawHealthBarTargetAddress = 0x0046A430;
 	const unsigned int kBottomStateCompareAddress = 0x0046ACD7;
 	const unsigned int kBottomStateCompareExitAddress = 0x0046ACDD;
 	const unsigned int kCobEmitSfxAddress = 0x00480EB0;
@@ -54,9 +57,10 @@ namespace
 	const unsigned char kHealDamageType = 0x0A;
 	const unsigned char kDamagePacketOpcode = 0x0B;
 	const unsigned char kRecordCompleted = 0x01;
-	const size_t kRecordsPerPacket = 5;
 	const size_t kRenderStackCapacity = 32;
 	const int kMaxTrackedClampLoss = SHRT_MAX * 4;
+
+	typedef void (__stdcall* DrawHealthBarFn)(OFFSCREEN* surface, UnitStruct* unit, int centerX, int y);
 
 #pragma pack(push, 1)
 	struct HealthDeltaRecordWire
@@ -78,7 +82,7 @@ namespace
 		unsigned char version;
 		unsigned char count;
 		unsigned int ownerGameTime;
-		HealthDeltaRecordWire records[kRecordsPerPacket];
+		HealthDeltaRecordWire records[kWireRecordCapacity];
 	};
 #pragma pack(pop)
 
@@ -86,6 +90,18 @@ namespace
 		"HealthDeltaRecordWire must pack cleanly into 65-byte chat envelope");
 	static_assert(sizeof(HealthSyncPacket) == 65,
 		"HealthSyncPacket must fit one TA chat packet");
+	// Byte 64 (the last byte of the 65-byte chat envelope) must remain zero on
+	// every outgoing packet so TADR Recorder's TPacket.PacketLength and
+	// gpgnet4ta's TPacket::getExpectedSubPacketSize do not trigger their legacy
+	// long-chat fallback (which swallows trailing subpackets or truncates 5
+	// bytes when byte 60 happens to be 0xFC). Leaving the 5th record slot
+	// zero-initialized on send keeps byte 64 zero while remaining wire-compatible
+	// with v13 receivers and existing replays.
+	static_assert(kMaxSendRecordsPerPacket < kWireRecordCapacity,
+		"Outgoing packets must leave at least one trailing zeroed record slot");
+	static_assert(offsetof(HealthSyncPacket, records)
+		+ kMaxSendRecordsPerPacket * sizeof(HealthDeltaRecordWire) < 65,
+		"Outgoing payload must leave byte 64 zero-init");
 	static_assert(sizeof(UnitStruct) == 0x118, "UnitStruct stride must match TA");
 	static_assert(offsetof(UnitStruct, UnitType) == 0x92, "UnitStruct.UnitType");
 	static_assert(offsetof(UnitStruct, UnitInGameIndex) == 0xA8,
@@ -150,6 +166,8 @@ namespace
 
 	bool g_installed = false;
 	std::vector<std::unique_ptr<InlineSingleHook> > g_hooks;
+	std::unique_ptr<SingleHook> g_unitDrawHealthBarCallHook;
+	unsigned char g_unitDrawHealthBarCallPatch[5] = {};
 	std::vector<RepairTarget> g_repairTargets;
 	std::vector<HealthCorrection> g_corrections;
 	std::vector<unsigned short> g_candidates;
@@ -259,6 +277,27 @@ namespace
 	{
 		return unit && player.LOS_MEMORY_p && CheckUnitInPlayerLOS(
 			const_cast<PlayerStruct*>(&player), const_cast<UnitStruct*>(unit)) != 0;
+	}
+
+	int SessionPlayerSlot(const TAdynmemStruct* ta)
+	{
+		if (!ta)
+			return -1;
+		// OrgLocalPlayerID stays constant across replay POV switches (whereas
+		// ViewPlayerLos_Replay overwrites LocalHumanPlayer_PlayerID).
+		if (LocalShare && LocalShare->OrgLocalPlayerID < 10)
+			return static_cast<int>(LocalShare->OrgLocalPlayerID);
+		const int localSlot = ta->LocalHumanPlayer_PlayerID;
+		return (localSlot >= 0 && localSlot < 10) ? localSlot : -1;
+	}
+
+	bool IsUnitVisibleToView(const TAdynmemStruct* ta, const UnitStruct* unit, int viewSlot)
+	{
+		if (!ta || !unit || viewSlot < 0 || viewSlot >= 10)
+			return false;
+		if (DataShare && DataShare->PlayingDemo && !IsWatchingOtherPlayerPov())
+			return true;
+		return PositionInPlayerLos(unit, ta->Players[viewSlot]);
 	}
 
 	int ViewPlayerSlot(const TAdynmemStruct* ta)
@@ -412,8 +451,21 @@ namespace
 
 	void RequestHoveredBottomStateRefresh(TAdynmemStruct* ta, unsigned short unitIndex)
 	{
-		if (ta && ta->MouseOverUnit == unitIndex)
-			InterlockedExchange(&g_bottomStateRefreshUnit, unitIndex);
+		if (!ta || ta->MouseOverUnit == 0)
+			return;
+		if (ta->MouseOverUnit == unitIndex)
+		{
+			InterlockedExchange(&g_bottomStateRefreshUnit, ta->MouseOverUnit);
+			return;
+		}
+		// Hovering a constructor shows its build/repair target's health bar on
+		// the right side of the bottom panel (FUN_00439dd0 -> UnitOrders->AttackTargat).
+		UnitStruct* hovered = UnitByIndex(ta, static_cast<unsigned short>(ta->MouseOverUnit));
+		if (hovered && hovered->UnitOrders && hovered->UnitOrders->AttackTargat
+			&& static_cast<unsigned short>(hovered->UnitOrders->AttackTargat->UnitInGameIndex) == unitIndex)
+		{
+			InterlockedExchange(&g_bottomStateRefreshUnit, ta->MouseOverUnit);
+		}
 	}
 
 	int __stdcall BottomStateRefreshHook(PInlineX86StackBuffer stack)
@@ -514,8 +566,9 @@ namespace
 		if (maxHp == 0)
 			return 0;
 
+		const bool playingDemo = (DataShare && DataShare->PlayingDemo != 0);
 		const int localSlot = ta->LocalHumanPlayer_PlayerID;
-		if (localSlot < 0 || localSlot >= 10)
+		if (!playingDemo && (localSlot < 0 || localSlot >= 10))
 			return 0;
 
 		const bool isHeal = (damageType == kHealDamageType);
@@ -526,12 +579,12 @@ namespace
 
 		const int curHp = static_cast<int>(unit->Health);
 
-		// Path 1: Owner-side tracking for our own local units.
-		if (unit->cOwnerID == localSlot)
+		// Path 1: Owner-side tracking for our own local units (live games only).
+		// In replays, selecting a player's POV points LocalHumanPlayer_PlayerID
+		// at that player, but every player's units still arrive over the replay
+		// stream and must use Path 2.
+		if (ShouldTrackAsLocalOwner(playingDemo, unit->cOwnerID, localSlot))
 		{
-			if (DataShare->PlayingDemo)
-				return 0;
-
 			RepairTarget& target = g_repairTargets[unitIndex];
 			if (!target.initialized || target.identity != unit->Object3do
 				|| target.unitType != static_cast<unsigned short>(unit->UnitID))
@@ -652,17 +705,15 @@ namespace
 			return 0;
 		}
 
+		const bool playingDemo = (DataShare && DataShare->PlayingDemo != 0);
 		const int localSlot = ta->LocalHumanPlayer_PlayerID;
-		if (localSlot < 0 || localSlot >= 10)
+		if (!playingDemo && (localSlot < 0 || localSlot >= 10))
 			return 0;
 
-		if (builtUnit->cOwnerID == localSlot)
+		if (ShouldTrackAsLocalOwner(playingDemo, builtUnit->cOwnerID, localSlot))
 		{
-			if (!DataShare->PlayingDemo)
-			{
-				TransitionLocalTargetToCompleted(
-					g_repairTargets[unitIndex], builtUnit, GetTickCount());
-			}
+			TransitionLocalTargetToCompleted(
+				g_repairTargets[unitIndex], builtUnit, GetTickCount());
 			return 0;
 		}
 
@@ -764,8 +815,9 @@ namespace
 		if (!TryGetUnitIndex(ta, unit, unitIndex))
 			return 0;
 
+		const bool playingDemo = (DataShare && DataShare->PlayingDemo != 0);
 		const int ownerSlot = ResolveOwnerSlotForUnit(ta, unit);
-		if (ownerSlot == ta->LocalHumanPlayer_PlayerID)
+		if (ShouldTrackAsLocalOwner(playingDemo, ownerSlot, ta->LocalHumanPlayer_PlayerID))
 			return 0;
 		HealthCorrection& correction = g_corrections[unitIndex];
 		const bool keepDamageClock = (ownerSlot >= 0 && ownerSlot < 10
@@ -899,14 +951,14 @@ namespace
 			|| packet->msgId != ChatHijackId::RepairHealthSync
 			|| packet->size != sizeof(HealthSyncPacket)
 			|| packet->version != kProtocolVersion
-			|| packet->count == 0 || packet->count > kRecordsPerPacket)
+			|| packet->count == 0 || packet->count > kWireRecordCapacity)
 		{
 			return;
 		}
 
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		PlayerStruct* sender = FindPlayerByDPID(fromDpid);
-		if (!ta || DataShare->TAProgress != TAInGame || !sender
+		if (!ta || !DataShare || DataShare->TAProgress != TAInGame || !sender
 			|| !sender->PlayerActive || !sender->PlayerInfo
 			|| (sender->PlayerInfo->PropertyMask & WATCH) != 0
 			|| GetInferredPlayerType(sender) != Player_RemoteHuman
@@ -915,28 +967,32 @@ namespace
 			return;
 		}
 
+		const bool playingDemo = (DataShare->PlayingDemo != 0);
 		const int senderSlot = sender->PlayerAryIndex;
 		const int localSlot = ta->LocalHumanPlayer_PlayerID;
 		const int viewSlot = ViewPlayerSlot(ta);
-		if (senderSlot < 0 || senderSlot >= 10 || localSlot < 0 || localSlot >= 10
-			|| viewSlot < 0 || senderSlot == localSlot)
+		if (!ShouldAcceptHealthSyncSender(playingDemo, senderSlot, localSlot)
+			|| viewSlot < 0)
 		{
 			return;
 		}
 
 		PlayerStruct& viewer = ta->Players[viewSlot];
 		const unsigned int nowMs = GetTickCount();
-		const bool playingDemo = (DataShare->PlayingDemo != 0);
 		unsigned int accepted = 0;
 
 		for (size_t i = 0; i < packet->count; ++i)
 		{
 			const HealthDeltaRecordWire& record = packet->records[i];
 			UnitStruct* unit = UnitByIndex(ta, record.unitIndex);
+			// In live games, reject units outside viewer LOS on receive so no
+			// fog-of-war data is cached. In replays, store corrections for all
+			// players so switching POV or returning to free-roam shows accurate
+			// health immediately, while ActiveCorrection still enforces POV LOS.
 			if (!unit || !IsDisplayableUnitSlot(unit, record.unitIndex)
 				|| unit->cOwnerID != senderSlot
 				|| static_cast<unsigned short>(unit->UnitID) != record.unitType
-				|| !PositionInPlayerLos(unit, viewer))
+				|| (!playingDemo && !PositionInPlayerLos(unit, viewer)))
 			{
 				continue;
 			}
@@ -1074,7 +1130,7 @@ namespace
 
 		// Never expose health or construction outside native LOS, but preserve
 		// the delta state across temporary LOS loss so re-scouting stays accurate.
-		if (!PositionInPlayerLos(unit, ta->Players[viewSlot]))
+		if (!IsUnitVisibleToView(ta, unit, viewSlot))
 			return nullptr;
 
 		return &correction;
@@ -1263,6 +1319,62 @@ namespace
 		return 0;
 	}
 
+	int __stdcall BuilderTargetHealthValueHook(PInlineX86StackBuffer stack)
+	{
+		if (!g_installed)
+			return 0;
+
+		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		UnitStruct* unit = reinterpret_cast<UnitStruct*>(stack->Esi);
+		if (!ta || !unit)
+			return 0;
+		HealthCorrection* correction = ActiveCorrection(ta, unit);
+		const int stockHealth = static_cast<int>(stack->Edx);
+		if (!correction || !correction->hasHealthCorrection)
+			return 0;
+
+		const unsigned short displayed = ClampedDisplayHealth(*correction, unit);
+		if (displayed == (std::max)(stockHealth, 0))
+			return 0;
+
+		stack->Edx = displayed;
+		return 0;
+	}
+
+	// Wraps the sole call site (0x00469CB9) to Unit_DrawHealthBar (0x0046A430),
+	// so both stock TA and HealthBarColors draw synced overhead health bars
+	// when viewing a player's POV in a replay without mutating simulation state.
+	void __stdcall DrawUnitHealthBarProxy(OFFSCREEN* surface, UnitStruct* unit, int centerX, int y)
+	{
+		const DrawHealthBarFn drawHealthBar =
+			reinterpret_cast<DrawHealthBarFn>(kUnitDrawHealthBarTargetAddress);
+		if (!g_installed || !unit)
+		{
+			drawHealthBar(surface, unit, centerX, y);
+			return;
+		}
+
+		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		HealthCorrection* correction = ActiveCorrection(ta, unit);
+		if (!correction || !correction->hasHealthCorrection)
+		{
+			drawHealthBar(surface, unit, centerX, y);
+			return;
+		}
+
+		const short savedHealth = unit->Health;
+		const unsigned short displayed = ClampedDisplayHealth(*correction, unit);
+		unit->Health = static_cast<short>(displayed);
+		__try
+		{
+			drawHealthBar(surface, unit, centerX, y);
+		}
+		__finally
+		{
+			unit->Health = savedHealth;
+		}
+	}
+
 	unsigned short Recipients(TAdynmemStruct* ta, int localSlot)
 	{
 		unsigned short mask = 0;
@@ -1305,8 +1417,8 @@ namespace
 		packet.version = kProtocolVersion;
 		packet.ownerGameTime = static_cast<unsigned int>(ta->GameTime);
 
-		std::array<unsigned short, kRecordsPerPacket> packedIndices = {};
-		std::array<unsigned char, kRecordsPerPacket> packedNanoSteps = {};
+		std::array<unsigned short, kMaxSendRecordsPerPacket> packedIndices = {};
+		std::array<unsigned char, kMaxSendRecordsPerPacket> packedNanoSteps = {};
 
 		const size_t checks = (std::min)(g_candidates.size(),
 			static_cast<size_t>(kCandidateChecksPerPass));
@@ -1348,7 +1460,7 @@ namespace
 
 			packedIndices[slotIdx] = index;
 			packedNanoSteps[slotIdx] = QuantizeNanoframe(unit->Nanoframe);
-			if (packet.count == kRecordsPerPacket)
+			if (packet.count == kMaxSendRecordsPerPacket)
 				break;
 		}
 
@@ -1389,17 +1501,21 @@ namespace
 		TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
 		if (!ta)
 			return;
+		const int sessionSlot = SessionPlayerSlot(ta);
+		if (sessionSlot < 0)
+			return;
+
+		const unsigned int sessionDpid = ta->Players[sessionSlot].DirectPlayID;
+		if (sessionDpid != g_sessionDpid || gameTime < g_lastTick)
+			ResetSession(sessionDpid, gameTime);
+		g_lastTick = gameTime;
+
 		const int localSlot = ta->LocalHumanPlayer_PlayerID;
 		if (localSlot < 0 || localSlot >= 10)
 			return;
-
-		const unsigned int localDpid = ta->Players[localSlot].DirectPlayID;
-		if (localDpid != g_sessionDpid || gameTime < g_lastTick)
-			ResetSession(localDpid, gameTime);
-		g_lastTick = gameTime;
-
 		PlayerStruct& local = ta->Players[localSlot];
-		if (DataShare->PlayingDemo || DataShare->TAProgress != TAInGame
+		const unsigned int localDpid = local.DirectPlayID;
+		if (!DataShare || DataShare->PlayingDemo || DataShare->TAProgress != TAInGame
 			|| ta->IsGamePaused || !local.PlayerActive || localDpid == 0
 			|| !local.PlayerInfo || (local.PlayerInfo->PropertyMask & WATCH) != 0)
 		{
@@ -1450,6 +1566,7 @@ namespace RepairHealthSync
 			{ kStockSyncSendAddress, 5, { 0xA1, 0xE8, 0x1D, 0x51, 0x00 }, StockSyncSendObserverHook },
 			{ kStockSyncRecvAddress, 5, { 0xA1, 0xE8, 0x1D, 0x51, 0x00 }, StockSyncRecvObserverHook },
 			{ kSelectedUnitHealthValueAddress, 8, { 0x8B, 0xC6, 0x8B, 0x08, 0x89, 0x4C, 0x24, 0x14 }, SelectedUnitHealthValueHook },
+			{ kBuilderTargetHealthValueAddress, 8, { 0x8B, 0xC5, 0x8B, 0x89, 0xFA, 0x01, 0x00, 0x00 }, BuilderTargetHealthValueHook },
 			{ kBottomStateCompareAddress, 6, { 0x8B, 0xF0, 0x33, 0xD2, 0xF3, 0xA6 }, BottomStateRefreshHook },
 			{ kCobEmitSfxAddress, 5, { 0x83, 0xEC, 0x18, 0x33, 0xD2 }, CobEmitSfxHook },
 			// TeamColorNanolathe owns this shared entry hook and calls
@@ -1458,6 +1575,7 @@ namespace RepairHealthSync
 			{ kNanoframeRenderExitAddress1, 5, { 0x33, 0xC0, 0x5F, 0x5E, 0x5D }, UnitRenderExitHook },
 			{ kNanoframeRenderExitAddress2, 8, { 0x5F, 0x5E, 0x5D, 0xB8, 0x01, 0x00, 0x00, 0x00 }, UnitRenderExitHook }
 		};
+		const unsigned char expectedDrawHealthBarCall[5] = { 0xE8, 0x72, 0x07, 0x00, 0x00 };
 		for (const HookSite& site : sites)
 		{
 			if (std::memcmp(reinterpret_cast<const void*>(site.address), site.expected, site.length) != 0)
@@ -1466,6 +1584,14 @@ namespace RepairHealthSync
 					"[RepairHealthSync] disabled: incompatible hook at %08X", site.address);
 				return;
 			}
+		}
+		if (std::memcmp(reinterpret_cast<const void*>(kUnitDrawHealthBarCallAddress),
+			expectedDrawHealthBarCall, sizeof(expectedDrawHealthBarCall)) != 0)
+		{
+			IDDrawSurface::OutptFmtTxt(
+				"[RepairHealthSync] disabled: incompatible hook at %08X",
+				kUnitDrawHealthBarCallAddress);
+			return;
 		}
 		g_hooks.reserve(sizeof(sites) / sizeof(sites[0]));
 		for (const HookSite& site : sites)
@@ -1476,6 +1602,12 @@ namespace RepairHealthSync
 					site.address, site.length, INLINE_5BYTESLAGGERJMP, site.callback));
 			}
 		}
+		const DWORD relativeDrawCall =
+			reinterpret_cast<DWORD>(&DrawUnitHealthBarProxy) - (kUnitDrawHealthBarCallAddress + 5);
+		g_unitDrawHealthBarCallPatch[0] = 0xE8;
+		std::memcpy(g_unitDrawHealthBarCallPatch + 1, &relativeDrawCall, sizeof(relativeDrawCall));
+		g_unitDrawHealthBarCallHook.reset(new SingleHook(
+			kUnitDrawHealthBarCallAddress, 5, INLINE_UNPROTECTEVINMENT, g_unitDrawHealthBarCallPatch));
 
 		PacketChatRouter::GetInstance()->RegisterHandler(
 			ChatHijackId::RepairHealthSync, HandleHealthSync, true);
@@ -1489,6 +1621,7 @@ namespace RepairHealthSync
 	{
 		g_installed = false;
 		RestoreRenderFrames();
+		g_unitDrawHealthBarCallHook.reset();
 		g_hooks.clear();
 		ResetSession(0, -1);
 	}
@@ -1536,7 +1669,7 @@ namespace RepairHealthSync
 			|| correction.unitType != static_cast<unsigned short>(unit->UnitID)
 			|| correction.displayNanoframe < 0.0f
 			|| correction.displayNanoframe >= raw
-			|| !PositionInPlayerLos(unit, ta->Players[viewSlot]))
+			|| !IsUnitVisibleToView(ta, unit, viewSlot))
 		{
 			return raw;
 		}
