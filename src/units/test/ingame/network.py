@@ -16,6 +16,8 @@ files from archives alone. Each machine owns the same set of units, far from the
             shoot the turret: the hull is hurt, then, once its script has said so, the turret.
   mother    a mothership (net/mother.lua) and her drone: built, sent out, docked and taken apart, and
             after each step the other machine has the drone where hers has it.
+  held      a unit its script stops with SetSpeedLimit(0) on a long move (net/held.lua): the copy
+            on the other machine, which its engine moves too, must stop with it.
   files     net/plain.lua under three names. SAME is the same file on both machines. DIFFERS has
             a byte more on the joiner: the game leaves that type out on both. LOOSE is the same
             in both archives, and another file, loose, on the host: both run the archive's.
@@ -50,6 +52,7 @@ TRACE = "abtrace-net.txt"
 TALK, AIM, YARD, HULL, HEIR, SHOT, SHOTAT, SAME, DIFFERS, LOOSE = "ZN80", "ZN81", "ZN82", "ZN83", "ZN84", "ZN85", "ZN86", "ZN90", "ZN91", "ZN92"
 MOTHER, DRONE, MOTHERSHIP = "ZN87", "ZN88", "ZN89"
 SHIFT, SHIFT_SLOW, SHIFT_AIR = "ZN93", "ZN94", "ZN95"    # one unit and its other two forms, which have no script file
+HELD = "ZN96"                           # the unit its script stops on a move (net/held.lua)
 TURRET = "ARMSTUMP"                     # what stands on the hull that is shot at (net/shot.lua)
 BUILT = "ARMFAV"                        # what the unit that builds on a piece builds (net/yard.lua)
 INCLUDE = "zninclude.lua"
@@ -111,6 +114,7 @@ def _make(types, cases, lua_of, pairs):
     types.make(SHIFT, "ARMSH", types.stock("scripts/ARMSH.cob"), read("shift.lua"), label="net shift", settings=dict(shape, MaxVelocity="2"))
     types.make(SHIFT_SLOW, "ARMFAV", None, label="net shift slow", settings=dict(shape, MaxVelocity="1"))
     types.make(SHIFT_AIR, "ARMATLAS", None, label="net shift air", settings=dict(shape, cruisealt="80", MaxVelocity="4", Acceleration="0.1"))
+    types.make(HELD, "ARMFAV", types.stock("scripts/ARMFAV.cob"), read("held.lua"), label="net held", settings={"MaxVelocity": "2"})
     for name in (SAME, DIFFERS, LOOSE):
         types.make(name, "ARMSTUMP", stump, read("plain.lua"), label="net file")
     (types.scripts / INCLUDE).write_text('return { mark = "the included file" }\n', encoding="latin-1", newline="\n")
@@ -168,7 +172,7 @@ def _half(t, pairs, spots, aim, target, order, hull, tower) -> dict:
             units.append(unit)
     for i in range(TALKERS):
         units.append({"id": f"{order}talk{i}", "type": TALK, "owner": 0, "pos": list(next(at))})
-    for unit_type in (SAME, LOOSE, YARD, HULL, MOTHER, SHIFT):
+    for unit_type in (SAME, LOOSE, YARD, HULL, MOTHER, SHIFT, HELD):
         units.append({"id": f"{order}{unit_type}", "type": unit_type, "owner": 0, "pos": list(next(at))})
     units.append({"id": f"{order}aim", "type": AIM, "owner": 0, "pos": list(aim)})
     units.append({"id": f"{order}target", "type": t.STURDY, "owner": 0, "pos": [target[0] + t.ENEMY[0], target[1] + t.ENEMY[1]]})
@@ -179,7 +183,7 @@ def _half(t, pairs, spots, aim, target, order, hull, tower) -> dict:
 
 
 def unit_count(pairs) -> int:
-    return 2 * len(pairs) + TALKERS + 6
+    return 2 * len(pairs) + TALKERS + 7
 
 
 def _units(path) -> dict:
@@ -379,7 +383,7 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
                 results.append(_twins(pairs, mine, out / f"trace-net-{where}.txt", who, f"on the {where}", where != who))
         for _, _, who in machines:
             loaded = {m.group(1).upper() for line in logs[who] for m in [re.match(r"scripts.(\S+)\.lua loaded", line)] if m}
-            missing = sorted(({on_lua for _, _, on_lua in pairs} | {TALK, AIM, YARD, HULL, HEIR, SHOT, SHOTAT, MOTHER, MOTHERSHIP, SHIFT, SAME, LOOSE}) - loaded)
+            missing = sorted(({on_lua for _, _, on_lua in pairs} | {TALK, AIM, YARD, HULL, HEIR, SHOT, SHOTAT, MOTHER, MOTHERSHIP, SHIFT, HELD, SAME, LOOSE}) - loaded)
             results.append((f"the {who} reads the units' Lua files", not missing, [f"not loaded: {', '.join(missing[:8])}"] if missing else []))
 
         # ---- the talkers
@@ -493,6 +497,35 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
                 if f"{SHIFT}: shift {unit} copy: another machine decides for this unit" not in logs[other]:
                     why.append(f"the {other}'s copy did not refuse Become")
             results.append((f"the {who}'s unit changes its form six times on one patrol, and the {other}'s copy with it, in place", not why, why[:8]))
+        # ---- the unit its script stops on a move
+        for who, other in (("host", "joiner"), ("joiner", "host")):
+            why, seen, marks = [], {}, {}
+            for where in (who, other):
+                for line in logs[where]:
+                    m = re.match(rf"{HELD}: held (\d+) mine (\w+) t(\d+) x(-?\d+) z(-?\d+)$", line)
+                    if m and (m.group(2) == "true") == (where == who):
+                        seen.setdefault(where, []).append((int(m.group(3)), int(m.group(4)), int(m.group(5))))
+                    m = re.match(rf"{HELD}: held (\d+) (stops|goes) t(\d+): (\w+)$", line)
+                    if m and where == who:
+                        marks[m.group(2)] = (int(m.group(3)), m.group(4))
+            stop, go = marks.get("stops"), marks.get("goes")
+            if not stop or not go or stop[1] != "true" or go[1] != "true":
+                why.append(f"the {who}'s script logged {marks}")
+            else:
+                for where in (who, other):
+                    rows = seen.get(where, [])
+                    before = [r for r in rows if stop[0] - 45 <= r[0] <= stop[0]]
+                    held = [r for r in rows if stop[0] + 60 <= r[0] <= go[0] - 15]
+                    if len(before) < 2 or len(held) < 4:
+                        why.append(f"the {where} logged {len(before)} places before the stop and {len(held)} while it is held")
+                        continue
+                    came = math.dist(before[0][1:], before[-1][1:])
+                    went = max(math.dist(held[0][1:], r[1:]) for r in held)
+                    if where == who and came < 40:
+                        why.append(f"on the {who} the unit came {came:.0f} in the second and a half before the stop: it did not move")
+                    if went > 24:
+                        why.append(f"on the {where} the unit went {went:.0f} while its speed limit is 0")
+            results.append((f"the {who}'s unit stopped by SetSpeedLimit(0) on a move stands on the {other} too", not why, why[:8]))
         # ---- the mothership and her drone
         for who, other in (("host", "joiner"), ("joiner", "host")):
             why, at = [], {}

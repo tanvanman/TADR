@@ -141,6 +141,8 @@ struct UgUnit
 	UgMenuValue *menu;                          /* what self:SetMenu set; UG_MENU of them, NULL before the first */
 	int menuCount;
 	int sendFrom, sends;                        /* messages and shared values sent since that tick of its own */
+	double limit[3], limitSent[3];              /* its speed, turn and altitude limits (UG_LIMIT_*; -1 none), and as last sent */
+	int limitSentAt;                            /* the tick of its own they were last sent */
 	Thread threads[UG_THREADS];
 	int threadCount, threadTop;                 /* no slot from threadTop on was ever used */
 	Tween *tweens;
@@ -1220,6 +1222,7 @@ static int Limit(lua_State *L, int what)
 	if (!u->mine) return No(L, NOT_MINE);
 	why[0] = 0;
 	GAME(done = G->limit(u->unit, what, v, why));
+	if (done) u->limit[what] = v;               /* and the copies are told at the unit's tick (SendLimits) */
 	return Done(L, done, why, "the game did not set it");
 }
 static int U_SetSpeedLimit(lua_State *L) { return Limit(L, UG_LIMIT_SPEED); }
@@ -1624,6 +1627,9 @@ static int U_Sleep(lua_State *L)
      a unit in another's place   M_BECAME, the new unit's number (2 bytes), the number of the unit it
                       replaced (2 bytes), its health (2 bytes), the count, the values
      a unit begun on a piece   M_BUILDS, the number of the unit that builds it (2 bytes), its own (2 bytes)
+     a unit's limits  M_LIMIT, its number (2 bytes), and its speed, turn and altitude limits, a double
+                      each (-1: none): the engine moves the copies on every machine (0x48BA46), so they
+                      are told what limits it on its owner's
      a setting of a unit on a piece   M_HARD, the host's number (2 bytes), that unit's (2 bytes), and
                       targetable and the health bar in a byte each: 0 no, 1 yes, 2 left as it is
      a shared value   M_SHARED, the number of the unit that set it (2 bytes), the name, the value
@@ -1631,7 +1637,8 @@ static int U_Sleep(lua_State *L)
      a value          one byte for what it is, and W_INT 4 bytes, W_NUMBER 8, W_TEXT a text,
                       W_UNIT and W_PIECE 2 bytes */
 enum { MSG_VALUES = 8, MSG_TEXT = 32, MSG_NAME = 31, MSG_LIST = 32, SHARED_NAMES = 256, SENDS_A_SECOND = 10, SECOND = 30 };
-enum { M_MESSAGE = 1, M_SHARED = 2, M_BECAME = 3, M_HARD = 4, M_BUILDS = 5 };
+enum { M_MESSAGE = 1, M_SHARED = 2, M_BECAME = 3, M_HARD = 4, M_BUILDS = 5, M_LIMIT = 6 };
+enum { LIMIT_EVERY = 3 };                       /* ticks: a unit's limits go out at most ten times a second */
 enum { TO_UNIT, TO_LIST, TO_FILTER };
 enum { F_NAME = 1, F_CATEGORY = 2, F_NEAR = 4, F_BUILT = 8, F_OWNER = 16 };
 enum { W_NIL, W_FALSE, W_TRUE, W_INT, W_NUMBER, W_TEXT, W_UNIT, W_PIECE };
@@ -2037,6 +2044,29 @@ static void Arrive(lua_State *L, const unsigned char *bytes, int size)
 	{
 		const int begun = TakeWord(&r);
 		if (!r.bad && r.at == r.end && Named(begun)) GAME(G->begun(from, begun));
+		return;
+	}
+	if (what == M_LIMIT)
+	{   /* from the owner's machine: this one moves its copy too, by these */
+		double v[3];
+		char why[UG_WHY];
+		for (i = 0; i < 3; i++)
+		{
+			const unsigned char *b = Take(&r, sizeof v[i]);
+			if (!b) return;
+			memcpy(&v[i], b, sizeof v[i]);
+			if (!(v[i] == -1 || (v[i] >= 0 && v[i] <= (i == UG_LIMIT_ALTITUDE ? 10000 : 1)))) return;     /* NaN too */
+		}
+		u = ById(from);
+		if (r.at != r.end || !u || u->mine) return;
+		for (i = 0; i < 3; i++)
+			if (v[i] != u->limit[i])
+			{
+				int done;
+				why[0] = 0;
+				GAME(done = G->limit(u->unit, i, v[i], why));
+				if (done) u->limit[i] = u->limitSent[i] = v[i];
+			}
 		return;
 	}
 	if (what == M_HARD)
@@ -4050,6 +4080,8 @@ UgUnit *UG UgHostCreate(int kind, void *unit, int id)
 	u->id = id;
 	u->self = LUA_NOREF;
 	for (i = 0; i < UG_THREADS; i++) u->threads[i].ref = u->threads[i].tags = LUA_NOREF;
+	for (i = 0; i < 3; i++) u->limit[i] = u->limitSent[i] = -1;
+	u->limitSentAt = -LIMIT_EVERY;
 	if (!Protected(CreateBody, u, k) || u->self == LUA_NOREF)
 	{
 		free(u);
@@ -5230,6 +5262,23 @@ static void Builds(UgUnit *u)
 }
 
 /* The unit's turn, as far as it stays in the game. */
+/* The limits the owner's script set, to the copies on the other machines: once they changed, at most
+   every LIMIT_EVERY ticks, so a limit eased tick by tick does not fill the network, and the last
+   value always goes. */
+static void SendLimits(UgUnit *u)
+{
+	Wire w;
+	int i;
+	if (!memcmp(u->limit, u->limitSent, sizeof u->limit) || u->ticks - u->limitSentAt < LIMIT_EVERY) return;
+	memset(&w, 0, sizeof w);
+	PutByte(&w, M_LIMIT);
+	PutWord(&w, u->id);
+	for (i = 0; i < 3; i++) PutBytes(&w, &u->limit[i], sizeof u->limit[i]);
+	memcpy(u->limitSent, u->limit, sizeof u->limit);
+	u->limitSentAt = u->ticks;
+	GAME(G->send(u->unit, w.bytes, w.size));
+}
+
 static void TickUnit(UgUnit *u)
 {
 	int i, due;
@@ -5272,6 +5321,7 @@ static void TickUnit(UgUnit *u)
 		Enter(u, TickBody, u);
 		if (u->gone) return;
 	}
+	if (u->mine) SendLimits(u);
 	G->step(u->unit);
 }
 

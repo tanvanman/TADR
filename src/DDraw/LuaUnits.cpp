@@ -949,7 +949,8 @@ namespace
 	}
 	// The map square of a footprint's corner, as the engine counts it from a place (0x48AA0C..0x48AA32).
 	int Corner(int at, int foot) { return (at - (foot << 19) + 0x80000) >> 20; }
-	const DWORD VT_AIR_COURSE = 0x004FD9B0u;
+	const DWORD VT_AIR_COURSE = 0x004FD9B0u;        // an aircraft's course on its owner's machine (0x4907E0)
+	const DWORD VT_AIR_PROXY = 0x004FD9E0u;         // and its copy's on the others (0x490940, 0x43DC82): the same step 0x490690 writes its height
 	const char* const kGetBuilt = reinterpret_cast<const char*>(0x005012ECu);      // "GETBUILT", as the factory pushes it (0x40299B)
 	const char* const kAddBuild = reinterpret_cast<const char*>(0x005026B8u);      // the menu's two sounds (0x419B27, 0x419B2E)
 	const char* const kSubBuild = reinterpret_cast<const char*>(0x005026ACu);
@@ -1655,7 +1656,9 @@ namespace
 	}
 
 	// ---- the mover's code, where a Lua unit's limits and its script's steering come in ----
-	// All of it runs for the units this machine moves; another machine's are moved by what it sends.
+	// All of it runs for every unit's mover here: the engine steps another machine's copies too, at
+	// each of its 0x2C messages (0x48BA46), toward what it sends, so a copy's limits come from its
+	// owner's machine (host.c, M_LIMIT) and are applied here by the same Limit.
 
 	Unit* Moved(const UnitStruct* unit)
 	{
@@ -1773,7 +1776,8 @@ namespace
 		if (!docks && (!u || u->altitude < 0))
 			return 0;
 		AirCourseStruct* course = static_cast<AirCourseStruct*>(reinterpret_cast<UnitMoverStruct*>(regs->Esi)->MoveCourse);
-		if (!course || reinterpret_cast<DWORD>(course->vtable) != VT_AIR_COURSE)
+		const DWORD vtable = course ? reinterpret_cast<DWORD>(course->vtable) : 0;
+		if (vtable != VT_AIR_COURSE && vtable != VT_AIR_PROXY)
 			return 0;
 		if (docks)
 		{	// a drone comes to the height of its piece as it nears it

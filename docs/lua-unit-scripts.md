@@ -1252,7 +1252,7 @@ end
 
 ## Movement
 
-The game moves a unit: it finds the way, turns the unit, and stops it at what is in the way. A script takes part in three ways. It limits the unit, it steers it along the game's path, and it sends it somewhere. All of this is for the owner's machine: on another machine each function gives `false, "another machine decides for this unit"`.
+The game moves a unit: it finds the way, turns the unit, and stops it at what is in the way. A script takes part in three ways. It limits the unit, it steers it along the game's path, and it sends it somewhere. The functions are for the owner's machine: on another machine each gives `false, "another machine decides for this unit"`. The engine moves a unit's copies on the other machines too, toward what the owner's sends, so the owner's limits go to them, at most ten times a second; `Steer` is asked there as well ([Steering](#steering)).
 
 ### Limits
 
@@ -1264,6 +1264,7 @@ The game moves a unit: it finds the way, turns the unit, and stops it at what is
 
 - Each gives `true`, or `false` and why. Called with nothing it lifts the limit: `self:SetSpeedLimit()`.
 - A limit holds until the script changes it, and a [saved game](#saved-games) keeps it.
+- In a network game the copies on the other machines have the owner's limits within a tenth of a second: their engine moves them too, between what the owner's machine sends.
 - **A limit of 1 is no limit**: the unit moves as its unit file says, to the last digit.
 - An aircraft's speed limit holds its acceleration by the same part, so that it comes to the lower speed within a second.
 - An aircraft's height counts from the highest ground around it, as `cruisealt` does. It changes height at 30 map pixels a second.
@@ -1280,7 +1281,7 @@ end
 
 `script:Steer(goal) --> heading, speed`
 
-The game asks at every tick a unit of the ground or the water moves along its path, about 30 times a second, and the script answers at once: it cannot sleep or wait here. An aircraft is not asked.
+The game asks at every tick a unit of the ground or the water moves along its path, about 30 times a second, and the script answers at once: it cannot sleep or wait here. An aircraft is not asked. In a network game it is asked on every machine, for the copies too, since each engine moves them between what the owner's sends: answer from what every machine knows alike (`goal`, `self`, the unit's own values), not from `Game.Random` or from what only the owner's machine keeps, or the copies steer elsewhere until the owner's next correction.
 
 | `goal` | |
 |---|---|
@@ -1303,7 +1304,7 @@ end
 |---|---|
 | `self:GoTo(x, z)` | The unit goes to that point of the map. It is a move order of the script's own, put in front of the unit's orders: the player's orders wait behind it and go on when the unit has arrived. A second `GoTo` takes the place of the first. |
 | `self:Halt()` | Ends what the script itself told the unit: a `GoTo`, a `TakeOff`, an `Attack`, a `Guard` or a `Patrol`. The player's orders are not touched. |
-| `self:Land()` | An aircraft sets down where it is, or as near as it finds room. It takes the place of the unit's orders, as the player's stop does. |
+| `self:Land()` | An aircraft sets down where it is, or as near as it finds room. It takes the place of the unit's orders, as the player's stop does. Where the mod has TADR's fix for a loaded transport's stop (ProTA, TA Zero, Total Mayhem), the player's stop does not land an aircraft that carries any unit, and one with an extension or a docked drone always does: `Land` still lands it. |
 | `self:TakeOff()` | A landed aircraft lifts off and stays over its place. |
 | `self:Attack(unit)`, `self:Attack(x, z)`, `self:Guard(unit)`, `self:Patrol({ {x, z}, ... })` | What the same [orders for a drone](#orders-for-a-drone) do. The player's orders wait behind an attack and a guard, as behind a `GoTo`. A patrol takes their place, and the next thing the script tells the unit ends it. |
 
@@ -1535,11 +1536,13 @@ TA's machines do not compute the same game side by side. Each one decides for th
 | Targets, shots, damage, builds, movement, death | decided | applied from what the owner sent |
 | `Send`, `SetShared`, `SetTargetable`, `Become` | work, and the others follow | do nothing: `false, "another machine decides for this unit"` |
 | `Build`, `Attach`, `Detach`, `Remove`, `SetBuildSpeed`, `weapon:SetTarget`, `weapon:ClearTarget` | work | do nothing, with the same reason |
-| `GoTo`, `Attack`, `Guard`, `Patrol`, `Halt`, `Land`, `TakeOff`, every order for a drone, `SetSpeedLimit`, `SetTurnLimit`, `SetAltitude` | work | do nothing, with the same reason |
+| `GoTo`, `Attack`, `Guard`, `Patrol`, `Halt`, `Land`, `TakeOff`, every order for a drone | work | do nothing, with the same reason |
+| `SetSpeedLimit`, `SetTurnLimit`, `SetAltitude` | work, and the others follow | do nothing, with the same reason; the owner's limits arrive and hold the copy |
 | `self:SetHealthBar` | works | works: it changes the drawing on that machine only |
 | `unit:SetHealthBar` of a unit on this one | works, and tells the others | does nothing, with the same reason |
 | `Became`, `Message`, `SharedChanged` | run | run when the owner's message arrives |
-| `Steer`, `OrderChanged` | asked, called | never |
+| `Steer` | asked | asked, at the copy's steps ([Steering](#steering)) |
+| `OrderChanged` | called | never |
 | `ChooseTarget`, `CanFire`, `ChooseHardpoint`, `CanCallIn` | asked | never asked |
 | `UnitBegun`, `UnitFinished`, `UnitCancelled`, `UnitArrived`, `UnitLeft`, `UnitLost`, `Mounted`, and what `Game.Units{ host = self }`, `UnitOn`, `host`, `role` and `progress` tell | tell what is on the unit | tell the same, from what the owner's machine sent |
 | `UnitIdle`, `UnitRepaired` | called | never |
@@ -1801,7 +1804,7 @@ All unit scripts share one Lua state, but each file has its own globals: a globa
 - What a script is told of players, units and unit types is shared the same way: the tables are made in [`src/lua/facts.c`](../src/lua/facts.c) and filled from the game in `src/DDraw/LuaFacts.cpp`, under one set of names and one set of rules about what a player may see.
 - The host is tested without the game by `python3 src/units/test/host_test.py`.
 - **`src/units/test/ingame/abtest.py` tests it in a running game**: it makes pairs of unit types from stock units, one on a `.cob` and one on the same script in Lua, and compares what the engine saw of each, tick by tick. The scripts are small ones it writes both ways, and the stock units' own, read back from their `.cob` and written in Lua. It also runs Lua check files, the reload steps, a saved game and a network game. Run it after every change to the host. Its [README](../src/units/test/ingame/README.md) says how.
-- **In a network game** a message or a shared value goes between machines in the engine's chat message, as TADR's other additions do (`ChatHijackId::LuaUnitMessage`, up to four packets a message), and is taken only from the machine that owns the sending unit. The Lua files enter the engine's unit check at `0x42A816`, where it stores a type's value. A script the engine starts by its number in the `.cob`, which a type with a Lua script alone has not, gets a number past the `.cob`'s own (`NameToIndex` in `CobInterpreter.cpp`), so the engine's own message starts it on the other machines.
+- **In a network game** a message or a shared value goes between machines in the engine's chat message, as TADR's other additions do (`ChatHijackId::LuaUnitMessage`, up to four packets a message), and is taken only from the machine that owns the sending unit. A unit's movement limits go the same way (`M_LIMIT` in `host.c`), since the engine steps every machine's copies of a unit between its owner's `0x2C` messages (`0x48BA46`, beside the owner's own `0x48AFAA`). The Lua files enter the engine's unit check at `0x42A816`, where it stores a type's value. A script the engine starts by its number in the `.cob`, which a type with a Lua script alone has not, gets a number past the `.cob`'s own (`NameToIndex` in `CobInterpreter.cpp`), so the engine's own message starts it on the other machines.
 - **A message to units with a COB script** starts their function `Msg_NAME` through the engine's start by name (`0x4B0A70`), once its lookup (`0x4B07C0`) has found one. Every machine works the filter out and starts it for its own copies, as `Message` is.
 - **A script's say over its weapons** is two calls out of the engine's aim loop and one at its target setter (`LuaUnits::MayFire`, `LuaUnits::Target`). `CanFire` is asked at `0x49E419`, where a slot has passed every test and is about to be fired, and from `ExtraWeapons.cpp`'s own loop for a unit with more than three weapons. `ChooseTarget` and a target the script set stand at the setter `0x48A060`, which every order and the weapon scan go through: `ExtraWeapons.cpp`'s wrapper asks when that module is installed, and a hook of `LuaUnits.cpp`'s own when it is not. A slot the script leaves empty is given back to the weapon scan, because an order that holds a slot (a tower's standing guard does) waits for its own target and would never fill it again. The engine map has the sites in `weapons.md`.
 - **Building on pieces** is TADR's own queue and the engine's own functions: `LuaUnits.cpp` keeps each unit's builds and queue, and every tick, on the owner's machine, does for each build what the factory's order `0x402640` does for its one: makes the unit, puts it on the piece, gives it `GETBUILT`, and calls the build step `0x41BA60`, which charges, raises and finishes it and sends the other machines what they need. Five calls of the engine are pointed at this module, each checked against the stock bytes first: the finish's detach at `0x41B9A1` (a unit stays on its piece), the build menu's click at `0x41AC3C` and its two counts at `0x419A14` and `0x419A39` (the queue), and the pointer's unit at `0x499278` (a click finds the carrier). With one of the first four not stock, nothing is built on pieces and the log says so. The engine map has the order and the step in [orders.md](engine-map/orders.md).

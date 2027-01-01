@@ -535,6 +535,14 @@ static int UG Limit(void *unit, int what, double value, char *why)
 }
 static int s_bar = -1;
 static int s_barOf;
+static unsigned char s_limitWire[27];       /* the limits a unit sent, M_LIMIT */
+static int LimitsSent(void)
+{
+	int k, n = 0;
+	for (k = 0; k < s_sentCount; k++)
+		if (s_sent[k][0] == 6) { n++; if (s_sentSize[k] == (int)sizeof s_limitWire) memcpy(s_limitWire, s_sent[k], sizeof s_limitWire); }
+	return n;
+}
 static int UG HealthBar(int id, int shown, char *why) { (void)why; s_barOf = id; s_bar = shown; return 1; }
 static int UG Moves(void *unit, int what, const double *xz, char *why)
 {
@@ -2200,6 +2208,20 @@ static void Mover(void)
 	Check(Logged("nowhere false") && Logged("a point of the map is expected"), "mover: GoTo takes a point of the map");
 	Check(Logged("land false the unit is carried") && Logged("takeoff false the unit is carried"), "mover: Land and TakeOff give the game's refusal");
 	s_layer = UG_LAYER_GROUND;
+	{   /* the engine moves the copies on the other machines too: they are told the limits, at the unit's tick */
+		double v[3] = { 0, 0, 0 };
+		s_sentCount = 0;
+		Ticks(1);
+		Check(LimitsSent() == 1 && s_limitWire[1] == 90 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == -1 && v[1] == 0.25 && v[2] == -1),
+			"mover: the copies are told the limits the call left (%g, %g, %g)", v[0], v[1], v[2]);
+		s_sentCount = 0;
+		Ticks(6);
+		Check(LimitsSent() == 0, "mover: and not again while they stay");
+		s_limits[UG_LIMIT_TURN] = 0.9;
+		UgHostReceive(s_limitWire, sizeof s_limitWire);
+		Check(s_limits[UG_LIMIT_TURN] == 0.9, "mover: the owner's machine takes none back");
+		s_limits[UG_LIMIT_TURN] = 0.25;
+	}
 
 	/* Steer: the heading and the speed, either, or neither */
 	Forget();
@@ -2237,6 +2259,26 @@ static void Mover(void)
 	Forget();
 	Ticks(2);
 	Check(!Logged("order "), "mover: another machine's copy is told of no order");
+	{   /* the owner's limits arrive at the copy */
+		double v[3] = { 0.75, 0.5, -1 };
+		unsigned char w[sizeof s_limitWire];
+		memcpy(w, s_limitWire, sizeof w);
+		memcpy(w + 3, v, sizeof v);
+		s_limits[UG_LIMIT_SPEED] = s_limits[UG_LIMIT_TURN] = s_limits[UG_LIMIT_ALTITUDE] = -1;
+		UgHostReceive(w, sizeof w - 1);
+		Check(s_limits[UG_LIMIT_SPEED] == -1, "mover: limits cut short change nothing");
+		UgHostReceive(w, sizeof w);
+		Check(s_limits[UG_LIMIT_SPEED] == 0.75 && s_limits[UG_LIMIT_TURN] == 0.5 && s_limits[UG_LIMIT_ALTITUDE] == -1,
+			"mover: a copy is held by its owner's limits (%g, %g, %g)", s_limits[0], s_limits[1], s_limits[2]);
+		v[0] = 2;
+		memcpy(w + 3, v, sizeof v);
+		s_limits[UG_LIMIT_SPEED] = -1;
+		UgHostReceive(w, sizeof w);
+		Check(s_limits[UG_LIMIT_SPEED] == -1, "mover: and a limit out of its range changes nothing");
+		s_sentCount = 0;
+		Ticks(4);
+		Check(LimitsSent() == 0, "mover: a copy sends none");
+	}
 
 	/* Become */
 	Call(a, "Deactivate", 0, 0, 0, 1);

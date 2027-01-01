@@ -2096,4 +2096,15 @@ the direction it flies in. A ground unit's top speed and sharpest turn of a tick
 file's (`MaxVelocity=1.5`: 45 pixels a second; `TurnRate=600`: 3.296 degrees), and with every hook in
 and no limit set they are the same to 0.01.
 
+**Every machine steps another's units too** [DISASSEMBLED 2027-01-01]. The movement pass `0x43DD20` has two
+callers: the unit tick's `0x48AFAA`, for a unit of this machine, and the `0x2C` receiver's sweep `0x48BA46`,
+for each living unit of the sender ([units](units.md), *The move object*). The ground step `0x43CD20`
+reaches the cap through `0x43CC20` (`0x43D0C0`, or `0x43CD52` with no goal), so a copy's speed is capped
+there as the owner's is, by whatever this machine has for it; a `0x2C` ground entry carries no speed. An
+aircraft's copy has the remote proxy's course (vtable `0x4FD9E0`, `0x27` bytes, made at `0x490940` from
+`0x43DC82`), whose step is the same `0x490690`: it writes the height `+0x10` from `cruisealt` as the
+owner's course does. TADR: `host.c`'s `M_LIMIT` sends a Lua unit's limits to the other machines, and
+`MovePassRouter` takes both vtables. MEASURED 2027-01-01 (`abtest.py --join`, `net/held.lua`): with the
+limit not sent, the copy of a walker its owner holds with a speed limit of 0 drove 180 pixels on, to its goal; with it, it stands.
+
 A unit has no mover when its script's `Create` first runs (MEASURED: its `+0` read as NULL there by `LuaUnits.cpp`'s `Limit`).
