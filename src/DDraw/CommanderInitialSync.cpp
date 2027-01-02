@@ -782,6 +782,23 @@ namespace
 		return 0;
 	}
 
+	uint32_t ResolveDeferredReceiveToDpid(const TAdynmemStruct* ta)
+	{
+		if (!ta)
+			return 0;
+		SeatTargetInfo seats[10]{};
+		for (unsigned i = 0; i < 10; ++i)
+		{
+			seats[i].active = ta->Players[i].PlayerActive != 0;
+			seats[i].playerType = static_cast<uint8_t>(ta->Players[i].My_PlayerType);
+			seats[i].dpid = static_cast<uint32_t>(ta->Players[i].DirectPlayID);
+		}
+		return SelectDeferredReceiveToDpid(
+			static_cast<uint32_t>(ta->LocalHumanPlayer_PlayerID),
+			seats,
+			static_cast<uint32_t>(ta->hapinet.toDpid));
+	}
+
 	// ---- Component 4: Authoritative CHAT_05 (0x43) Initial Commander Sync -----
 
 	void ReceiveCommanderInitialSync(unsigned fromDpid, const void* buf)
@@ -801,10 +818,15 @@ namespace
 			return;
 
 		// If the loader thread is still running, defer through the same ordered FIFO so this
-		// packet replays cleanly after loading completes. 0x43 is always broadcast (toDpid = 0).
+		// packet replays cleanly after loading completes. Packet_Dispatcher resolves toDpid
+		// against active seats (0x453E19) and drops the message at 0x454821 if it does not
+		// match one, so queue the local active seat's DirectPlayID rather than 0 or the
+		// racy shared ta->hapinet.toDpid.
 		if (ta->State_GUI_CallBack == 5 && InterlockedCompareExchange(&g_loadReadyToDispatch, 0, 0) == 0)
 		{
-			PushDeferredPacket(fromDpid, 0u, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+			const uint32_t toDpid = ResolveDeferredReceiveToDpid(ta);
+			if (toDpid != 0)
+				PushDeferredPacket(fromDpid, toDpid, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
 			return;
 		}
 		if (ta->State_GUI_CallBack != 6 && InterlockedCompareExchange(&g_loadReadyToDispatch, 0, 0) == 0)

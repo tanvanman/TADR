@@ -241,6 +241,35 @@ namespace CommanderInitialSyncLogic
 		return nanoCompletedNow && currentHealth <= 0 && pktHealth > 0;
 	}
 
+	struct SeatTargetInfo
+	{
+		bool     active = false;
+		uint8_t  playerType = 0;
+		uint32_t dpid = 0;
+	};
+
+	// Selects a destination DirectPlayID for replaying a deferred 0x05 message through
+	// Packet_Dispatcher: 0x453E1F rejects 0xFFFFFFFF, 0x453E4F requires My_PlayerType != 0,
+	// and 0x454821 requires PlayerActive != 0. Prefers the local human seat so deferral
+	// avoids the racy shared ta->hapinet.toDpid field during concurrent state-5 pumps.
+	inline uint32_t SelectDeferredReceiveToDpid(
+		uint32_t localPlayerIndex,
+		const SeatTargetInfo (&seats)[10],
+		uint32_t fallbackDpid)
+	{
+		const auto isUsable = [](const SeatTargetInfo& s) {
+			return s.active && s.playerType != 0 && s.dpid != 0 && s.dpid != 0xFFFFFFFFu;
+		};
+		if (localPlayerIndex < 10 && isUsable(seats[localPlayerIndex]))
+			return seats[localPlayerIndex].dpid;
+		for (uint32_t i = 0; i < 10; ++i)
+		{
+			if (isUsable(seats[i]))
+				return seats[i].dpid;
+		}
+		return (fallbackDpid != 0xFFFFFFFFu) ? fallbackDpid : 0u;
+	}
+
 	// Exact byte length of legacy GhostComFixAssist's tick-90 synthetic 0x2C packet:
 	//   8 (0x2c) + 16 (size) + 32 (gameTime=90) + 16 (unitIndex=0) + sigBits (unitDefId)
 	//   + 3 (bits=4) + 64 (fromX,fromY,toX,toY) + 16 (0xFFFF) = 155 + sigBits bits.

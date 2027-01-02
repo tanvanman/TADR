@@ -270,6 +270,44 @@ namespace
 			"oversize single packet must be rejected");
 	}
 
+	void TestSelectDeferredReceiveToDpid()
+	{
+		SeatTargetInfo seats[10]{};
+		seats[0] = { true, 1, 0x1001u };
+		seats[1] = { true, 3, 0x1002u };
+
+		// Prefers the local active seat rather than racy fallback or 0.
+		CHECK(SelectDeferredReceiveToDpid(0, seats, 0x9999u) == 0x1001u,
+			"must prefer active local seat DPID");
+
+		// Works when local human seat is turned remote (10-player replay funnel).
+		seats[0] = { true, 3, 0x1001u };
+		CHECK(SelectDeferredReceiveToDpid(0, seats, 0x9999u) == 0x1001u,
+			"must accept active remote-converted seat 0 DPID");
+
+		// Rejects inactive / playerType==0 / invalid DPID local seat and falls back to active seat.
+		seats[0] = { false, 1, 0x1001u };
+		CHECK(SelectDeferredReceiveToDpid(0, seats, 0x9999u) == 0x1002u,
+			"inactive local seat must fall back to another active seat");
+		seats[0] = { true, 0, 0x1001u };
+		CHECK(SelectDeferredReceiveToDpid(0, seats, 0x9999u) == 0x1002u,
+			"playerType==0 local seat must fall back (0x453E4F skips it)");
+		seats[0] = { true, 1, 0xFFFFFFFFu };
+		CHECK(SelectDeferredReceiveToDpid(0, seats, 0x9999u) == 0x1002u,
+			"0xFFFFFFFF DPID must be rejected (0x453E1F skips it)");
+
+		// Out-of-range localPlayerIndex falls back to first active seat.
+		CHECK(SelectDeferredReceiveToDpid(10, seats, 0x9999u) == 0x1002u,
+			"out-of-range localPlayerIndex must fall back to active seat");
+
+		// If no active seat exists, falls back to valid fallbackDpid (rejecting 0xFFFFFFFF).
+		SeatTargetInfo empty[10]{};
+		CHECK(SelectDeferredReceiveToDpid(0, empty, 0x7777u) == 0x7777u,
+			"empty seats must fall back to valid fallbackDpid");
+		CHECK(SelectDeferredReceiveToDpid(0, empty, 0xFFFFFFFFu) == 0u,
+			"0xFFFFFFFF fallbackDpid must return 0");
+	}
+
 	void TestGridPosAndLegacyAssist()
 	{
 		CHECK(ComputeGridPos(3793 << 16, 2) == static_cast<int16_t>(((static_cast<int64_t>(3793 << 16) - 2LL * 0x80000LL + 0x80000LL) >> 20)),
@@ -286,6 +324,7 @@ int main()
 	TestRestoreZeroHealthOnNanoCompletion();
 	TestSyncActionsAndPromotion();
 	TestDeferredPacketQueue();
+	TestSelectDeferredReceiveToDpid();
 	TestGridPosAndLegacyAssist();
 
 	if (g_failures == 0)
