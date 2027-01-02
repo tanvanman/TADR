@@ -149,7 +149,7 @@ def factory_pad_facing_exe(test, a, work):
     ddraw = HERE.parent
     sources = [HERE / test.files[0], ddraw / 'FactoryPadFacing.cpp', ddraw / 'NetTransportGuard.cpp',
                ddraw / 'FunctionPatch.cpp', *(ddraw / 'hook' / n for n in ('etc.cpp', 'Hook.cpp', 'InlineHook.cpp'))]
-    return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_OTA', '/DFACTORY_PAD_FACING_EXE_TEST',
+    return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_PROTA', '/DFACTORY_PAD_FACING_EXE_TEST',
                    *map(str, sources), '/link', '/BASE:0x20000000', '/STACK:0x10000000,0x10000',
                    'user32.lib', 'advapi32.lib'), str(exe)]
 

@@ -27,17 +27,22 @@
 //
 // Fix:
 //   - Hook AttachUnit_Apply at 0x0048ACA7 (6 bytes, `mov [esi+0x110],edx`): whenever an unfinished
-//     unit (Nanoframe != 0.0f) is attached to a visible piece (piece >= 0) of any carrier (both
-//     structure factories and mobile factories), apply 0x43E180(&child->Turn, carrier, piece) and
-//     clear HW pose history for child->Object3do. Finished units (transport cargo, aircraft on air
-//     repair pads, and save-game load attach at 0x4871FF) have Nanoframe == 0.0f and are untouched.
-//   - Hook the subpacket pacer's tick advance at 0x00463A82 (6 bytes, `mov edx,[esp+34h]; mov ecx,ebp`,
-//     in 0x463790's paced loop; disjoint from NetTransportGuard's 0x4638DB..0x463951 and
-//     0x463ABB..0x463BA0): when a 0x09 CreateUnit is immediately followed in the same frame by a
-//     0x0A AttachUnit attaching that same unit slot to a non-zero carrier, skip advancing dueTick
-//     so both messages are delivered together on the same tick before any render frame. The jump
-//     goes to 0x463A8F, where the stock `jb` lands when no advance is due. Later subpackets in that
-//     frame arrive one tick sooner; receive-side only, so mixed DLL versions still interoperate.
+//     unit (Nanoframe != 0.0f) is attached to a visible piece (piece >= 0) of any carrier, apply
+//     0x43E180(&child->Turn, carrier, piece) and clear HW pose history for child->Object3do.
+//     Stock BuildingBuild checks UnitStructure_State at 0x40277B, so non-structure carriers only
+//     reach 0x48ACA7 via scripted or custom attaches; dropping the structure check is harmless and
+//     matches the movement pass (0x43D78E..0x43D7A1), which writes the same turn for any carrier.
+//     Finished units (transport cargo, aircraft on air repair pads, and save-game load attach at
+//     0x4871FF) have Nanoframe == 0.0f and are untouched.
+//   - When FACTORY_PAD_FACING_PACER_ENABLE is 1, hook the subpacket pacer's tick advance at
+//     0x00463A82 (6 bytes, `mov edx,[esp+34h]; mov ecx,ebp`, in 0x463790's paced loop; disjoint
+//     from NetTransportGuard's 0x4638DB..0x463951 and 0x463ABB..0x463BA0): when a 0x09 CreateUnit
+//     is immediately followed in the same frame by a 0x0A AttachUnit attaching that same unit slot
+//     to a non-zero carrier, jump to 0x463A8F (the stock "not due" target) so both messages share
+//     tick T. On that paired 0x0A, compensate dueTick and ebx if stock would have advanced twice
+//     across the pair, so every later subpacket in the frame keeps its exact stock tick. Receive-
+//     side only, so mixed DLL versions interoperate. When FACTORY_PAD_FACING_PACER_ENABLE is 0,
+//     0x463A82 stays stock.
 //   - Redirect CreateFromNetwork's call to AdjustUnitAltitude at 0x00486306 (`call 0x0048A870`,
 //     after 0x486301 writes BuildAngle; disjoint from UnitIdentity/unitrotate 0x4861D0,
 //     CommanderInitialSync 0x4862B8/0x486312, ExtraWeapons/Recorder 0x4862C4): clear HW pose

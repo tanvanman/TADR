@@ -516,7 +516,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #if FACTORY_EXIT_DEPTH_ENABLE
 		FactoryExitDepth::Install();         // display-only Pass-A hooks: 0x469975 / 0x469AFD / 0x4596D8 (disjoint from ModelRenderer 0x469AF6, GUIEnhancements 0x4699EB, DrawPlayer11DT 0x469A7B, Builders.pas 0x45961B, SafeModelAddr 0x4596EB)
 #endif
-		FactoryPadFacing::Install();          // own bytes only: 0x48ACA7 attach-only branch in AttachUnit_Apply (disjoint from VtolPickupContentionFix 0x48AC88, TransportUnloadOrientationFix 0x48ACAF, MultiTransportOrders 0x48AD25), 0x463A82 subpacket pacer tick-advance in 0x463790 (disjoint from NetTransportGuard 0x4638DB..0x463951 and 0x463ABB..0x463BA0), and rel32 of call 0x48A870 at 0x486306 in CreateFromNetwork (disjoint from UnitIdentity/unitrotate 0x4861D0, CommanderInitialSync 0x4862B8/0x486312, ExtraWeapons/Recorder 0x4862C4); calls 0x43E180 and 0x43E060, unpatched
+		FactoryPadFacing::Install();          // own bytes only: 0x48ACA7 attach-only branch in AttachUnit_Apply (disjoint from VtolPickupContentionFix 0x48AC88, TransportUnloadOrientationFix 0x48ACAF, MultiTransportOrders 0x48AD25), 0x463A82 subpacket pacer tick-advance in 0x463790 when FACTORY_PAD_FACING_PACER_ENABLE is 1 (disjoint from NetTransportGuard 0x4638DB..0x463951 and 0x463ABB..0x463BA0), and rel32 of call 0x48A870 at 0x486306 in CreateFromNetwork (disjoint from UnitIdentity/unitrotate 0x4861D0, CommanderInitialSync 0x4862B8/0x486312, ExtraWeapons/Recorder 0x4862C4); calls 0x43E180 and 0x43E060, unpatched
 #if MULTI_TRANSPORT_ORDERS_ENABLE
 		MultiTransportOrders::Install();     // own bytes only: 0x48AD25 (CALL 0x48C9B0), 0x48CF30, 0x48D220, 0x499092 (disjoint from Recorder OrdersOverride at 0x48D126 and Transporters.pas)
 #endif

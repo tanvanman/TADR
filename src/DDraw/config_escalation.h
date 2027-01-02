@@ -349,3 +349,7 @@
 
 // A player who quits does not kill units inside the other players' labs and transports; see LeaverCargoFix.h.
 #define LEAVER_CARGO_FIX_ENABLE 1
+
+// Keep adjacent 0x09 CreateUnit + 0x0A AttachUnit pairs on the same receive tick in 0x463790;
+// see FactoryPadFacing.h.
+#define FACTORY_PAD_FACING_PACER_ENABLE 0

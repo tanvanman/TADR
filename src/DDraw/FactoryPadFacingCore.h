@@ -66,6 +66,18 @@ namespace FactoryPadFacingCore
 		return createdSlot != 0u && attachChild == createdSlot && attachParent != 0u;
 	}
 
+	// When a 0x09 CreateUnit skipped its tick advance so its paired 0x0A AttachUnit could share
+	// tick T, check whether stock 0x463790 would have advanced a second time on the 0x0A itself
+	// (after adding `rate` to `ebx` on the 0x09). Returning true lets the hook add the skipped
+	// tick and rate before stock runs the second advance, so every later subpacket in the frame
+	// stays on its exact stock tick.
+	inline bool ShouldAdvanceTwiceAfterPairedAttach(uint32_t scaledCount, uint32_t ebx, uint32_t rate)
+	{
+		if (rate > 0xFFFFFFFFu - ebx)
+			return false;
+		return scaledCount >= (ebx + rate);
+	}
+
 	inline bool IsCandidatePadBuilder(
 		uint32_t unitSelected,
 		float nanoframe,
@@ -105,7 +117,9 @@ namespace FactoryPadFacingCore
 
 	// Prefer strictly closer matches; on an exact tie (e.g. root piece 0 "base" and child
 	// piece k "pad"/"slip" sharing the origin), prefer a non-zero piece index so a rotating
-	// pad piece wins over the stationary base piece.
+	// pad piece wins over the stationary base piece. Because 0x09 does not name the piece,
+	// if another non-zero fixed piece also shares the pad's exact origin at a lower index,
+	// its turn is used briefly until 0x0A arrives (no worse than facing north).
 	inline bool IsBetterPadPiece(bool hasBest, uint64_t bestScore, int bestPiece, uint64_t score, int piece)
 	{
 		if (!hasBest)

@@ -817,3 +817,13 @@
 #if LEAVER_CARGO_FIX_ENABLE != 0 && LEAVER_CARGO_FIX_ENABLE != 1
 #error "LEAVER_CARGO_FIX_ENABLE must be 0 or 1"
 #endif
+
+// Keep adjacent 0x09 CreateUnit + 0x0A AttachUnit subpackets on the same receive tick in
+// 0x463790 (with later subpackets keeping their stock ticks); see FactoryPadFacing.h.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef FACTORY_PAD_FACING_PACER_ENABLE
+#error "config_*.h must define FACTORY_PAD_FACING_PACER_ENABLE"
+#endif
+#if FACTORY_PAD_FACING_PACER_ENABLE != 0 && FACTORY_PAD_FACING_PACER_ENABLE != 1
+#error "FACTORY_PAD_FACING_PACER_ENABLE must be 0 or 1"
+#endif

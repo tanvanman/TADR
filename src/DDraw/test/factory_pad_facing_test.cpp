@@ -6,7 +6,7 @@
 //   ./factory_pad_facing_test
 //
 // Full 32-bit exe test (MSVC x86):
-//   cl /nologo /EHsc /Gz /MT /Zp8 /D_MBCS /DTDRAW_CONFIG_OTA /DFACTORY_PAD_FACING_EXE_TEST
+//   cl /nologo /EHsc /Gz /MT /Zp8 /D_MBCS /DTDRAW_CONFIG_PROTA /DFACTORY_PAD_FACING_EXE_TEST
 //      factory_pad_facing_test.cpp ..\FactoryPadFacing.cpp ..\NetTransportGuard.cpp
 //      ..\FunctionPatch.cpp ..\hook\etc.cpp ..\hook\Hook.cpp ..\hook\InlineHook.cpp
 //      /link /BASE:0x20000000 /STACK:0x10000000,0x10000
@@ -101,6 +101,16 @@ static void TestCoreLogic()
 		stateFrame.resize(30, 0);
 		CHECK(!ShouldKeepCreateAndAttachSameTick(stateFrame.data(), 23, 2, stateFrame.data(), static_cast<uint32_t>(stateFrame.size())),
 			"0x09 followed by 0x11 must not pair");
+
+		// Compensated tick advance on the paired 0x0A keeps later subpackets on stock ticks
+		CHECK(ShouldAdvanceTwiceAfterPairedAttach(0x20u, 0u, 0x10u),
+			"rate 0x10 (1/tick) must advance twice after paired 0x0A");
+		CHECK(ShouldAdvanceTwiceAfterPairedAttach(0x20u, 0u, 0x20u),
+			"rate 0x20 (2/tick) at edi=2 must advance twice after paired 0x0A");
+		CHECK(!ShouldAdvanceTwiceAfterPairedAttach(0x20u, 0u, 0x30u),
+			"rate 0x30 (3/tick) at edi=2 must only advance once after paired 0x0A");
+		CHECK(!ShouldAdvanceTwiceAfterPairedAttach(0x20u, 0xFFFFFFF0u, 0x20u),
+			"ebx + rate overflow must not advance twice");
 	}
 
 	// 2. Candidate builder filtering
@@ -145,11 +155,25 @@ static void TestCoreLogic()
 #include <map>
 #include <string>
 
+#include "../config.h"
 #include "exe_image.h"
 #include "../FactoryPadFacing.h"
 #include "../NetTransportGuard.h"
 #include "../iddrawsurface.h"
 #include "../tamem.h"
+#if HARDWARE_RENDERER_ENABLE
+#include "../ModelCapture.h"
+static int g_forgetPoseCalls = 0;
+static const void* g_lastForgottenObject = nullptr;
+namespace ModelCapture
+{
+	void ForgetPoseHistory(const void* object)
+	{
+		++g_forgetPoseCalls;
+		g_lastForgottenObject = object;
+	}
+}
+#endif
 
 typedef std::vector<BYTE> Bytes;
 using ExeImage::Replace;
@@ -417,7 +441,8 @@ static void TestAgainstExe(const char* exePath)
 			"unexpected FactoryPadFacing install failure: %s", line.c_str());
 	}
 
-	// --- Test A2: With FactoryPadFacing installed, 0x09 + 0x0A arrive on the SAME tick ---
+#if FACTORY_PAD_FACING_PACER_ENABLE
+	// --- Test A2: With pacer enabled, 0x09 + 0x0A share tick 100 and later messages keep exact stock ticks ---
 	{
 		ResetNet(100);
 		const Bytes frame = MakeFrame({
@@ -435,25 +460,32 @@ static void TestAgainstExe(const char* exePath)
 
 		TA()->GameTime = 101;
 		const std::vector<BYTE> t101 = DrainCurrentTick();
-		CHECK(t101.size() == 1 && t101[0] == 0x11,
-			"patched pacer must still pace 0x11 onto tick 101 (got %u msgs)",
+		CHECK(t101.empty(),
+			"tick 101 must be empty so later messages keep their stock ticks (got %u msgs)",
 			static_cast<unsigned>(t101.size()));
 
 		TA()->GameTime = 102;
 		const std::vector<BYTE> t102 = DrainCurrentTick();
-		CHECK(t102.size() == 1 && t102[0] == 0x2C,
-			"patched pacer must still pace 0x2C onto tick 102 (got %u msgs)",
+		CHECK(t102.size() == 1 && t102[0] == 0x11,
+			"patched pacer must keep 0x11 on its exact stock tick 102 (got %u msgs)",
 			static_cast<unsigned>(t102.size()));
+
+		TA()->GameTime = 103;
+		const std::vector<BYTE> t103 = DrainCurrentTick();
+		CHECK(t103.size() == 1 && t103[0] == 0x2C,
+			"patched pacer must keep 0x2C on its exact stock tick 103 (got %u msgs)",
+			static_cast<unsigned>(t103.size()));
 	}
 
-	// --- Test A3: Two consecutive (0x09, 0x0A) pairs stay paired on ticks 100 and 101 ---
+	// --- Test A3: Two consecutive (0x09, 0x0A) pairs keep stock ticks 100, 102, and trailing 0x11 on 104 ---
 	{
 		ResetNet(100);
 		const Bytes frame = MakeFrame({
 			MakeCreate09(12, 7, 500 << 16, 0, 600 << 16),
 			MakeAttach0A(7, 20, 1),
 			MakeCreate09(12, 8, 700 << 16, 0, 600 << 16),
-			MakeAttach0A(8, 21, 1)
+			MakeAttach0A(8, 21, 1),
+			MakeUnitState11(21, 8, 1)
 		}, 0);
 		g_network.push_back({ 88, frame });
 
@@ -462,9 +494,20 @@ static void TestAgainstExe(const char* exePath)
 			"first (0x09, 0x0A) pair must arrive together on tick 100 (got %u)", static_cast<unsigned>(t100.size()));
 
 		TA()->GameTime = 101;
-		const std::vector<BYTE> t101 = DrainCurrentTick();
-		CHECK(t101.size() == 2 && t101[0] == 0x09 && t101[1] == 0x0A,
-			"second (0x09, 0x0A) pair must arrive together on tick 101 (got %u)", static_cast<unsigned>(t101.size()));
+		CHECK(DrainCurrentTick().empty(), "tick 101 must remain empty between paired builds");
+
+		TA()->GameTime = 102;
+		const std::vector<BYTE> t102 = DrainCurrentTick();
+		CHECK(t102.size() == 2 && t102[0] == 0x09 && t102[1] == 0x0A,
+			"second (0x09, 0x0A) pair must arrive together on stock tick 102 (got %u)", static_cast<unsigned>(t102.size()));
+
+		TA()->GameTime = 103;
+		CHECK(DrainCurrentTick().empty(), "tick 103 must remain empty after second paired build");
+
+		TA()->GameTime = 104;
+		const std::vector<BYTE> t104 = DrainCurrentTick();
+		CHECK(t104.size() == 1 && t104[0] == 0x11,
+			"trailing 0x11 must stay on its exact stock tick 104 (got %u)", static_cast<unsigned>(t104.size()));
 	}
 
 	// --- Test A4: Non-matching 0x09 + 0x0A (different child or detach) keeps normal pacing ---
@@ -480,6 +523,11 @@ static void TestAgainstExe(const char* exePath)
 		CHECK(t100.size() == 1 && t100[0] == 0x09,
 			"non-matching 0x0A must keep stock pacing (got %u on tick 100)", static_cast<unsigned>(t100.size()));
 	}
+#else
+	// --- When FACTORY_PAD_FACING_PACER_ENABLE is 0, 0x00463A82 stays stock ---
+	CHECK(std::memcmp(origPacer, reinterpret_cast<const void*>(0x00463A82u), sizeof(origPacer)) == 0,
+		"0x00463A82 must remain stock when FACTORY_PAD_FACING_PACER_ENABLE is 0");
+#endif
 
 	// --- Test B: Real AttachUnit_Apply (0x48AB70) + 0x43E180 ---
 	{
@@ -513,20 +561,31 @@ static void TestAgainstExe(const char* exePath)
 		units[20].Nanoframe = 0.0f;
 
 		// Slot 7: newly created unfinished skeeter facing north (0x0000)
+		static FakeModel2Parts childModel;
+		InitFakeFactoryModel(childModel, 0, 0, 0, 0);
 		units[7].UnitInGameIndex = 7;
 		units[7].UnitSelected = UnitAlive_State;
 		units[7].UnitType = &childDef;
+		units[7].Object3do = &childModel.hdr;
 		units[7].Owner_PlayerPtr0 = &remotePlayer;
 		units[7].Nanoframe = 1.0f;
 		units[7].Turn.Y = 0x0000;
 		*reinterpret_cast<void**>(&units[7]) = dummyMover;
 
+#if HARDWARE_RENDERER_ENABLE
+		g_forgetPoseCalls = 0;
+		g_lastForgottenObject = nullptr;
+#endif
 		Bytes attachPkt = MakeAttach0A(7, 20, 1, 1);
 		reinterpret_cast<void (__stdcall*)(const BYTE*)>(0x0048AB70u)(attachPkt.data());
 		CHECK(units[7].Turn.Y == 0xC000,
 			"structure factory attach must set child Turn.Y to 0x8000+0x4000=0xC000 (got 0x%04X)", units[7].Turn.Y);
+#if HARDWARE_RENDERER_ENABLE
+		CHECK(g_forgetPoseCalls == 1 && g_lastForgottenObject == &childModel.hdr,
+			"attach hook must clear HW pose history for child Object3do");
+#endif
 
-		// Slot 21: mobile factory (bmcode=1, NO UnitStructure_State), west-facing 0x4000 + pad 0x4000 -> 0x8000
+		// Slot 21: non-structure carrier (e.g. scripted attach), west-facing 0x4000 + pad 0x4000 -> 0x8000
 		units[21].UnitInGameIndex = 21;
 		units[21].UnitSelected = UnitAlive_State;
 		units[21].UnitType = &mobileFactoryDef;
@@ -535,7 +594,7 @@ static void TestAgainstExe(const char* exePath)
 		units[21].Turn.Y = 0x4000;
 		units[21].Nanoframe = 0.0f;
 
-		// Slot 8: unfinished unit attached to mobile factory
+		// Slot 8: unfinished unit attached to non-structure carrier
 		units[8].UnitInGameIndex = 8;
 		units[8].UnitSelected = UnitAlive_State;
 		units[8].UnitType = &childDef;
@@ -547,7 +606,7 @@ static void TestAgainstExe(const char* exePath)
 		Bytes mobileAttachPkt = MakeAttach0A(8, 21, 1, 1);
 		reinterpret_cast<void (__stdcall*)(const BYTE*)>(0x0048AB70u)(mobileAttachPkt.data());
 		CHECK(units[8].Turn.Y == 0x8000,
-			"mobile factory attach must set child Turn.Y to 0x4000+0x4000=0x8000 (got 0x%04X)", units[8].Turn.Y);
+			"non-structure carrier attach must set child Turn.Y to 0x4000+0x4000=0x8000 (got 0x%04X)", units[8].Turn.Y);
 
 		// Slot 9: finished unit (transport cargo / repair pad / save-game load) must keep its heading
 		units[9].UnitInGameIndex = 9;

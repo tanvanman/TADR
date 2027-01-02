@@ -26,6 +26,7 @@ namespace
 		0x89, 0x96, 0x10, 0x01, 0x00, 0x00
 	};
 
+#if FACTORY_PAD_FACING_PACER_ENABLE
 	// 2. Queued subpacket pacer @0x00463790, paced tick-advance branch:
 	//    00463A82: mov edx, dword ptr [esp+34h] ; 8B 54 24 34
 	//    00463A86: mov ecx, ebp                 ; 8B CD
@@ -38,6 +39,7 @@ namespace
 	const BYTE kExpectedPacerBytes[6] = {
 		0x8B, 0x54, 0x24, 0x34, 0x8B, 0xCD
 	};
+#endif
 
 	// 3. CreateFromNetwork @0x004861D0:
 	//    00486306: call 0x0048A870 (AdjustUnitAltitude, right after 0x486301 writes BuildAngle)
@@ -58,9 +60,11 @@ namespace
 		{ kCarrierPieceTurnAddr, 0x60u, 0xE0AE8F82u, "the turn of a carrier's piece" },
 	};
 
+#if FACTORY_PAD_FACING_PACER_ENABLE
 	const StockRange kPacerRelied[] = {
 		{ 0x00463A5Bu, 0x50u, 0x1840C29Cu, "the subpacket pacer's tick advance" },
 	};
+#endif
 
 	const StockRange kCreateRelied[] = {
 		{ kCarrierPieceTurnAddr, 0x60u, 0xE0AE8F82u, "the turn of a carrier's piece" },
@@ -68,7 +72,10 @@ namespace
 	};
 
 	std::unique_ptr<InlineSingleHook> g_attachHook;
+#if FACTORY_PAD_FACING_PACER_ENABLE
 	std::unique_ptr<InlineSingleHook> g_pacerHook;
+	const uint8_t* g_pairedAttachPtr = nullptr;
+#endif
 	std::unique_ptr<SingleHook> g_createAdjustHook;
 	BYTE g_createAdjustRel[4] = {};
 	bool g_installed = false;
@@ -114,14 +121,35 @@ namespace
 		return 0;
 	}
 
+#if FACTORY_PAD_FACING_PACER_ENABLE
 	int __stdcall PacerAdvanceProc(PInlineX86StackBuffer buf)
 	{
 		// At 0x00463A82:
 		//   Esi = current subpacket pointer just queued
 		//   Eax = current subpacket length (masked to u16 at 0x463A53)
+		//   Edi = subpackets queued so far (including current); Ebx = next tick threshold
+		//   Ebp = current dueTick ([Esp+0x2C]); [Esp+0x34] = rate added to Ebx per tick
 		//   [Esp+0x10] = pacer state `this` (+0x04 = buffer capacity, +0x0C = copy buffer base)
 		//   [Esp+0x24] = validated subpackets remaining in this aggregate frame (including current)
 		const uint8_t* const cur = reinterpret_cast<const uint8_t*>(buf->Esi);
+		const bool wasPairedAttach = (g_pairedAttachPtr != nullptr && g_pairedAttachPtr == cur);
+		g_pairedAttachPtr = nullptr;
+
+		if (wasPairedAttach)
+		{
+			// The preceding 0x09 skipped its tick advance so this 0x0A could share tick T.
+			// Compensate if stock would also have advanced on this 0x0A (after 0x09 added rate
+			// to ebx), so every subsequent subpacket in the frame keeps its exact stock tick.
+			const uint32_t rate = *reinterpret_cast<const uint32_t*>(buf->Esp + 0x34u);
+			const uint32_t scaledCount = buf->Edi << 4;
+			if (FactoryPadFacingCore::ShouldAdvanceTwiceAfterPairedAttach(scaledCount, buf->Ebx, rate))
+			{
+				buf->Ebx += rate;
+				buf->Ebp += 1u;
+			}
+			return 0;
+		}
+
 		const uint32_t curLen = buf->Eax & 0xFFFFu;
 		const int remaining = *reinterpret_cast<const int*>(buf->Esp + 0x24u);
 		const uint8_t* const self = *reinterpret_cast<const uint8_t* const*>(buf->Esp + 0x10u);
@@ -130,11 +158,13 @@ namespace
 
 		if (FactoryPadFacingCore::ShouldKeepCreateAndAttachSameTick(cur, curLen, remaining, bufBegin, bufCap))
 		{
+			g_pairedAttachPtr = cur + curLen;
 			buf->rtnAddr_Pvoid = reinterpret_cast<LPVOID>(kPacerSkipAdvanceAddr);
 			return X86STRACKBUFFERCHANGE;
 		}
 		return 0;
 	}
+#endif
 
 	void TryAlignRemoteUnitToFactoryPad(UnitStruct* child)
 	{
@@ -243,6 +273,7 @@ namespace FactoryPadFacing
 				AttachUnitAttachedProc));
 		}
 
+#if FACTORY_PAD_FACING_PACER_ENABLE
 		const StockRange* const pacerChanged = FirstNotStock(kPacerRelied, _countof(kPacerRelied));
 		if (pacerChanged || std::memcmp(reinterpret_cast<const void*>(kPacerAdvanceAddr),
 			kExpectedPacerBytes, sizeof(kExpectedPacerBytes)) != 0)
@@ -252,12 +283,14 @@ namespace FactoryPadFacing
 		}
 		else
 		{
+			g_pairedAttachPtr = nullptr;
 			g_pacerHook.reset(new InlineSingleHook(
 				kPacerAdvanceAddr,
 				static_cast<int>(sizeof(kExpectedPacerBytes)),
 				INLINE_5BYTESLAGGERJMP,
 				PacerAdvanceProc));
 		}
+#endif
 
 		const StockRange* const createChanged = FirstNotStock(kCreateRelied, _countof(kCreateRelied));
 		if (createChanged || !StockCode::CallsTo(kCreateFromNetAdjustCallSite, kAdjustUnitAltitudeAddr))
@@ -278,7 +311,10 @@ namespace FactoryPadFacing
 			return;
 
 		g_createAdjustHook.reset();
+#if FACTORY_PAD_FACING_PACER_ENABLE
 		g_pacerHook.reset();
+		g_pairedAttachPtr = nullptr;
+#endif
 		g_attachHook.reset();
 		g_installed = false;
 	}

@@ -2120,9 +2120,11 @@ after `0x462D90`, clamping `dt` to 30 and pacing at 1 subpacket/tick, and the in
 after subpacket 0), leaving the unit unattached at `0x0` for a tick before `0x48AB70` runs; local AI builds
 (`0x456050` vs `0x48AAC0` -> `0x44FDB0`) and 1066-byte frame splits (`0x4628D0`) can also deliver `0x09`
 before `0x0A` in separate packets. TADR's `FactoryPadFacing` turns the child at `0x48ACA7` (in the attach,
-for both structure and mobile builders, clearing HW pose history), holds `0x463A82` when `0x09` is followed
-by its matching `0x0A` attach so both deliver on the same tick, and redirects `0x486306` in `0x4861D0` to
-pre-align separate-packet remote factory spawns via `0x43E060` + `0x43E180`.
+for any carrier — matching `0x43D78E..0x43D7A1`, though stock `BuildingBuild` checks `UnitStructure_State` at
+`0x40277B` — and clearing HW pose history), holds `0x463A82` when `FACTORY_PAD_FACING_PACER_ENABLE` is 1 so a
+`0x09` + matching `0x0A` attach deliver on the same tick while compensating `dueTick`/`ebx` on the `0x0A` so
+later subpackets keep their stock ticks, and redirects `0x486306` in `0x4861D0` to pre-align separate-packet
+remote factory spawns via `0x43E060` + `0x43E180`.
 
 **Neither id is bounded here.** Both are scaled into the array as they come (`0x48AB8A..0x48AB9F`,
 `0x48ABAF..0x48ABC4`). The two callers that take an id off the wire are bounded before the call,
