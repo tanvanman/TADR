@@ -64,7 +64,14 @@ function looks.players()
 end
 -- a player's number is this machine's own: each machine counts its own player first
 function looks.ids(self) local a = sorted() return a[1].id + a[2].id, (self.owner.id == 1) == self.mine end
-function looks.score(self) return self.owner.kills, self.owner.losses end
+function looks.score(self)               -- once it has stood still: a kill reaches the other machine a moment later
+	local p, kills, losses = self.owner
+	repeat
+		kills, losses = p.kills, p.losses
+		self:Sleep(2)
+	until kills == p.kills and losses == p.losses
+	return kills, losses
+end
 function looks.relation(self) return self.owner.relation, self.owner == Game.Player(self.owner.id) end
 function looks.foes(self)
 	for _, p in ipairs(Game.Players()) do if p ~= self.owner then return p.relation, p.metal end end
@@ -79,10 +86,11 @@ probe.on(script, looks)
 function script:Became()
 	self:Sleep(1)
 	if not self.mine then return end
-	for _, key in ipairs{ "pieces", "time", "map", "paused", "random", "unit", "units", "info", "weaponinfo", "players", "ids", "relation", "foes", "score", "stores", "mine" } do
+	for _, key in ipairs{ "pieces", "time", "map", "paused", "random", "unit", "units", "info", "weaponinfo", "players", "ids", "relation", "foes", "stores", "mine", "score" } do
 		self:Send(self, "look", key)
 		self:Sleep(0.2)
 	end
+	self:Sleep(8)
 	probe.done(self)
 end
 return script

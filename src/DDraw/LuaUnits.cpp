@@ -3158,20 +3158,14 @@ namespace
 		return work && MayOrder() && BuilderSelected(carrier) ? found : (unsigned short)carrier->UnitInGameIndex;
 	}
 
-	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine; and
-	// where another machine decides, the drones among what it built, also when that one's word of a
-	// build (Begun) came before the unit had its script here.
-	void Record(const UnitStruct* unit, const UgUnit* host)
+	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine.
+	void Record(const UnitStruct* unit)
 	{
-		const bool told = !LuaUnits::DecidesHere(unit);
 		int n = 0;
 		for (const UnitStruct* c = NextCarried(unit, NULL); c && n < UG_UNIT_IDS; c = NextCarried(unit, c), n++)
 		{
-			const int id = (uint16_t)c->UnitInGameIndex;
 			if (Unfinished(c))
-				s_builtBy[id] = (uint16_t)unit->UnitInGameIndex;
-			if (told && s_builtBy[id] == (uint16_t)unit->UnitInGameIndex && !LuaDrones::MotherOf(id) && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE)
-				LuaDrones::Begun(unit, c);
+				s_builtBy[(uint16_t)c->UnitInGameIndex] = (uint16_t)unit->UnitInGameIndex;
 		}
 	}
 
@@ -3710,7 +3704,7 @@ void LuaUnits::Tick(Unit* u)
 	{
 		if (unit->FirstTransportedUnit_p)
 		{
-			Record(unit, u->host);
+			Record(unit);
 			u->built = true;
 		}
 	}

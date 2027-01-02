@@ -46,17 +46,18 @@ end
 -- How much a unit changes in one of its steps, and whether it does: the engine moves a copy by a step
 -- for each message that comes, two in one tick and none in the next, and sets it right now and then.
 -- So it is the change a quarter of the changing ticks stay under, in the time that is given. The third
--- value is the one three quarters stay under: two or three times the first at most, unless the copy turns or drives
--- on by itself and is set right again and again.
+-- value is the change a tick on average, which messages that come in a bunch leave as it is, and which a
+-- copy that turns on by itself and is set right again and again makes larger.
 function probe.step(self, of, seconds)
-	local all, count = {}, math.floor(seconds * 30)
+	local all, count, sum = {}, math.floor(seconds * 30), 0
 	for _ = 1, count do
 		local by = of(self)
+		sum = sum + by
 		if by > 0.001 then all[#all + 1] = by end
 		self:Sleep(1 / 30)
 	end
 	table.sort(all)
-	return all[math.ceil(#all / 4)] or 0, #all / count, all[math.ceil(#all * 3 / 4)] or 0
+	return all[math.ceil(#all / 4)] or 0, #all / count, sum / count
 end
 function probe.speed(self) return math.sqrt(self.vx ^ 2 + self.vz ^ 2) end
 

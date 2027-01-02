@@ -3,7 +3,7 @@
 -- reach: 500
 -- beside: other STURDY 160 -96
 -- beside: mine ARMSTUMP -96 64
--- set: canguard=1
+-- set: canguard=1 StandingMoveOrder=2
 -- seconds: 70
 -- refused: self:GoTo self:Attack self:Guard self:Patrol self:Halt
 -- see went: arrived -> self:GoTo self:DistanceTo

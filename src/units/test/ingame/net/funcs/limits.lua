@@ -24,15 +24,15 @@ function orders.speed(self, key)
 end
 function orders.turn(self, key)
 	local last = self.heading
-	local v, turning, most = probe.step(self, function(self)
+	local v, turning, mean = probe.step(self, function(self)
 		local now = self.heading
 		local by = math.abs((now - last + 180) % 360 - 180)
 		last = now
 		return by
 	end, 1.5)
 	local sharpest = 600 * 360 / 65536
-	v, most = v / sharpest, most / sharpest
-	probe.note(self, key, v > 0.9 and v < 1.1 and "sharp" or v > 0.15 and v < 0.35 and most < 0.9 and "wide" or ("%.2f of the time %.2f to %.2f"):format(turning, v, most))
+	v, mean = v / sharpest, mean / sharpest
+	probe.note(self, key, v > 0.9 and v < 1.1 and "sharp" or mean > 0.15 and mean < 0.35 and "wide" or ("%.2f of the time %.2f, %.2f on average"):format(turning, v, mean))
 end
 probe.on(script, {}, {
 	["self:SetSpeedLimit"] = function(self) return self:SetSpeedLimit(1) end,

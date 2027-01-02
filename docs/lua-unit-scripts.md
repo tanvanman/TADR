@@ -1432,7 +1432,7 @@ The new unit has the old one's place and heading, its health in proportion, its 
 - **what the old unit carried**, each on the piece of the same name in the new model, hidden or shown as it was. The new script gets `UnitArrived` for each;
 - **its builds**, which go on, and the player's queue, as far as the new script has a [hardpoint](#hardpoints) for it: what it has none for leaves the queue. The `UnitFinished` of a build under way comes to the new script;
 - **its extensions**, where the new script holds extensions on the piece of the same name. The new script gets `UnitFinished` for each and the extension's own script `Mounted` again, with its new host; the old script gets no `UnitLost`. On a piece that is no such hardpoint, an extension is carried as a passenger is;
-- **its drones**, where the new script has a [dock](#drones) for them;
+- **its drones**, where the new script has a [dock](#drones) for them. One it has no dock for is no drone any more: aboard it is carried on, as a passenger is;
 - the list of what it has built.
 
 It does not take over the old unit's orders, its limits or its script's `self`: hand on what matters as values.

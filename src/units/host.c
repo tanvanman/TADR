@@ -2826,22 +2826,23 @@ static int PushInfoOf(lua_State *L, const char *name)
 
 /* What the unit `id` is on its host: the word of the hardpoint it was built on; else what it is
    carried as. The hardpoint's name with it, or "" for a unit away or out of sight. NULL: it has no
-   host. own: it is of the player that asks, who alone is told of a drone away from its mother. */
+   host. own: it is of the player that asks, who alone is told of a drone away from its mother. A unit
+   on a dock is a drone only as the game has it for one: another's that Become brought there is not. */
 static const char *RoleOf(int id, int own, char hardpoint[32])
 {
 	int host, mother = 0, piece = -1, flies = 0, on, h = -1, made = 0;
 	const UgUnit *e;
 	hardpoint[0] = 0;
 	GAME(host = G->carrier(id));
-	if (own) GAME(mother = G->motherOf(id));
-	if (!host) return mother ? HOLDS[UG_HOLDS_DRONE].name : NULL;
+	GAME(mother = G->motherOf(id));
+	if (!host) return own && mother ? HOLDS[UG_HOLDS_DRONE].name : NULL;
 	GAME(on = G->aboard(host, id, &piece, &flies));
 	e = ById(host);
 	if (on && e && !e->gone && piece >= 0 && piece < e->kind->pieceCount)
 	{
 		h = HardAt(e->kind, piece);
 		Copy(hardpoint, 32, h >= 0 ? e->kind->hard[h].name : e->kind->pieceNames[piece]);
-		made = h >= 0 && BuiltOn(&e->kind->hard[h]) && BuiltHere(e, id);
+		made = h >= 0 && e->kind->hard[h].holds != UG_HOLDS_DRONE && BuiltOn(&e->kind->hard[h]) && BuiltHere(e, id);
 	}
 	if (mother == host) return HOLDS[UG_HOLDS_DRONE].name;
 	return made ? HOLDS[e->kind->hard[h].holds].name : HOLDS[flies ? UG_HOLDS_AIRCRAFT : UG_HOLDS_PASSENGER].name;

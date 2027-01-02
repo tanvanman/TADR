@@ -66,6 +66,16 @@ end
 
 function check.extensions(self) return #Game.Units{ host = self, role = "extension" } end
 
+-- the unit takes an order to move and a limit, and drives
+function check.stance(self, says)
+	local x, z = self.x, self.z
+	local ok, why = self:SetSpeedLimit(0.5)
+	check.ok(says .. ": a limit", ok, why)
+	ok, why = self:GoTo(x + 120, z)
+	check.ok(says .. ": GoTo", ok, why)
+	check.ok(says .. ": it drives there", self:WaitUntil(function() return self:DistanceTo(x + 120, z) < 24 end, 7))
+end
+
 function check.done() Game.Log("CHECKS DONE") end
 
 return check
