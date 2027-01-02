@@ -1,7 +1,9 @@
 #include "../oddraw.h"
 #include "../FactoryExitDepthCore.h"
+#include "../GpuModels.h"
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -834,6 +836,63 @@ int main()
 		assert(state.IsAttachedExitChild(&onPad));
 		state.Restore();
 		std::printf("[PASS] Test 15: Intervening structure blocks grazing attachment while pad exit still attaches\n");
+	}
+
+	// Test 16: GpuModels::ChildMotionDelta aligns a moving exiting child (and its shadow)
+	// inside a stationary factory tile without shifting the factory root.
+	{
+		VisualMotion::History history;
+		const int64_t freq = 1000000;
+		const int64_t step = 33333;
+		const std::array<int32_t, 3> cam = {100 << 16, 0, 200 << 16};
+		const std::array<int32_t, 3> facPos = {321 << 16, 25 << 16, 421 << 16};
+		const std::array<int32_t, 3> childPos0 = {321 << 16, 25 << 16, 420 << 16};
+		const std::array<int32_t, 3> childPos1 = {(321 << 16) + 0x8000, 25 << 16, (418 << 16) + 0x4000};
+
+		UnitPose::Sample sFac1 = {}, sFac2 = {}, sChild1 = {}, sChild2 = {};
+		sFac1.identity = 10; sFac1.model = 1; sFac1.epoch = 1; sFac1.tick = 1; sFac1.tickStart = 1 * step;
+		sFac2.identity = 10; sFac2.model = 1; sFac2.epoch = 1; sFac2.tick = 2; sFac2.tickStart = 2 * step;
+		sChild1.identity = 20; sChild1.model = 2; sChild1.epoch = 1; sChild1.tick = 1; sChild1.tickStart = 1 * step;
+		sChild2.identity = 20; sChild2.model = 2; sChild2.epoch = 1; sChild2.tick = 2; sChild2.tickStart = 2 * step;
+
+		history.Capture(sFac1, facPos, cam, true, 25);
+		history.Capture(sChild1, childPos0, cam, true, 25);
+		auto rootTrack = history.Capture(sFac2, facPos, cam, true, 25);
+		auto childTrack = history.Capture(sChild2, childPos1, cam, true, 25);
+
+		assert(rootTrack.Empty());
+		assert(!childTrack.Empty() && childTrack.interpolate);
+		rootTrack.displayGrid = false;
+
+		GpuModels::Instance rootInst;
+		rootInst.motion = std::make_shared<const VisualMotion::Track>(rootTrack);
+		GpuModels::Instance childInst;
+		childInst.motion = std::make_shared<const VisualMotion::Track>(childTrack);
+		GpuModels::Instance childShadowInst = childInst;
+		childShadowInst.shadow = 3;
+
+		const int64_t mid = 2 * step + step / 2;
+		const auto rootOff = VisualMotion::Offset(rootTrack, mid, freq, false);
+		assert(rootOff.x == 0.f && rootOff.y == 0.f);
+		const auto rootGrid = VisualMotion::OnDisplayGrid(rootTrack, rootOff, 1.5f, 1.5f, false, 0, 0);
+		assert(rootGrid.x == 0.f && rootGrid.y == 0.f);
+
+		const UnitPose::Vec3 bodyOrigin = {0.f, 0.f, 3.f}; // floor((418.25 - 421)) = -3 -> origin.z = +3
+		const auto bodyDelta = GpuModels::ChildMotionDelta(&rootInst, childInst, bodyOrigin, mid, freq, true);
+		const auto childOff = VisualMotion::Offset(childTrack, mid, freq, false);
+		const float placedX = rootTrack.anchorX + bodyOrigin.x + bodyDelta.x;
+		const float placedY = rootTrack.anchorY + (-bodyOrigin.z - 0.5f * bodyOrigin.y) + bodyDelta.y;
+		assert(std::fabs(placedX - (childTrack.anchorX + childOff.x)) < 1e-4f);
+		assert(std::fabs(placedY - (childTrack.anchorY + childOff.y)) < 1e-4f);
+
+		const UnitPose::Vec3 shadowOrigin = {5.f, 0.f, 3.f};
+		const auto shadowDelta = GpuModels::ChildMotionDelta(&rootInst, childShadowInst, shadowOrigin, mid, freq, true);
+		const auto childShadowOff = VisualMotion::Offset(childTrack, mid, freq, true);
+		const float placedShadX = rootTrack.anchorX + shadowOrigin.x + shadowDelta.x;
+		const float placedShadY = rootTrack.anchorY + (-shadowOrigin.z - 0.5f * shadowOrigin.y) + shadowDelta.y;
+		assert(std::fabs(placedShadX - (childTrack.anchorX + 5 + childShadowOff.x)) < 1e-4f);
+		assert(std::fabs(placedShadY - (childTrack.shadowAnchorY + childShadowOff.y)) < 1e-4f);
+		std::printf("[PASS] Test 16: GpuModels::ChildMotionDelta aligns exiting child and shadow inside unshifted factory tile\n");
 	}
 
 	std::printf("ALL FACTORY EXIT DEPTH TESTS PASSED!\n");

@@ -841,7 +841,8 @@ namespace
             // travel again makes tracked bodies slide against the current view.
             const std::array<int32_t,3> cam={{record.camera[0],record.camera[1],record.camera[2]}};
             auto track=worldMotion.Capture(unit.skinned->current,position,cam,hasNativeShadow,ground,aircraft,following);
-            int px=track.Empty()?0:track.PadX(),py=track.Empty()?0:track.PadY();
+            const bool hasRootMotion=!track.Empty();
+            int px=hasRootMotion?track.PadX():0,py=hasRootMotion?track.PadY():0;
             bool hasExitMotion=false;
 #if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
             LiveExitChild exitInfos[16]={};
@@ -876,23 +877,26 @@ namespace
                         copy->skinned=inst;
                         child.unit=copy;
                     }
-                    exitOutlines.push_back({info.position,childSampleId,childMotion});
+                    if(!childTrack.Empty())exitOutlines.push_back({info.position,childSampleId,childMotion});
                     hasExitMotion=true;
                 }
             }
 #endif
-            if(!track.Empty() || hasExitMotion)
+            if(hasRootMotion || hasExitMotion)
             {
                 if(unit.width+2*px>2048 || unit.height+2*py>2048)return false;
-                motion=std::make_shared<const VisualMotion::Track>(track);
-                AttachMotion(unit,motion,false);
-                unit.width+=2*px;unit.height+=2*py;unit.hotX+=px;unit.hotY+=py;
+                if(!hasRootMotion)track.displayGrid=false;
+                auto rootMotion=std::make_shared<const VisualMotion::Track>(track);
+                if(hasRootMotion)motion=rootMotion;
+                AttachMotion(unit,rootMotion,false);
+                if(px>0 || py>0){unit.width+=2*px;unit.height+=2*py;unit.hotX+=px;unit.hotY+=py;}
             }
         }
         if(hasNativeShadow)
         {
             shadow.height=unit.height;shadow.hotY=unit.hotY;shadow.stockSurfaces=false;memcpy(shadow.palette,unit.palette,sizeof(shadow.palette));
             auto pose=std::make_shared<GpuModels::Instance>(*unit.skinned);
+            if(!motion)pose->motion.reset();
             pose->shadow=(shadowPath==NativeShadowPolicy::BodyAndShadow)?1:2;
             pose->lit=false;pose->constructing=false;pose->waterMode=0;pose->waterCut=pose->digCut=-1;pose->water.clear();
             if(shadowPath==NativeShadowPolicy::BodyAndSilhouette && unit.skinned->waterMode!=0 && unit.skinned->waterCut>=0)
@@ -2015,7 +2019,7 @@ namespace
     }
     std::array<float,4> OutlineFractions(const DWORD* args,const std::shared_ptr<const VisualMotion::Track>& motion)
     {
-        if(!outlineFrameCertified || !motion || !motion->displayGrid)return {};
+        if(!outlineFrameCertified || !motion || !motion->displayGrid || !motion->interpolate)return {};
         DWORD caller=0;const BYTE* main=nullptr;const void *position=nullptr,*corners=nullptr;std::array<int32_t,3> relative={};std::array<std::array<int32_t,3>,4> raw={};int xy[4]={};
         if(!Read(args,0,caller) || !Read(args,56,position) || !Read(position,0,relative) || !Read(args,8,xy) ||
             !Read(MainStructSlot(),0,main) || !Read(main,EngineOff::MainModelCorners,corners) || !Read(corners,0,raw))return {};
@@ -2245,7 +2249,7 @@ namespace
                     motion=found!=outlineMotion.end()?found->second.second:std::shared_ptr<const VisualMotion::Track>{};
                     lastOutlineValid=true;lastOutlineRelative=in.relative;lastOutlineMotion=motion;
                 }
-                if(motion && motion->displayGrid)
+                if(motion && motion->displayGrid && motion->interpolate)
                 {
                     bool ok=true;
                     for(unsigned end=0;end<2;++end)

@@ -254,6 +254,8 @@ TESTS = [
          'TABugFix.cpp', windows),
     Test('factory-exit-depth', 'MSVC', 5, 'Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore',
          'factory_exit_depth_test.cpp', 'FactoryExitDepth*.*', factory_exit_depth),
+    Test('visual-motion', 'g++', 5, 'VisualMotion stationary anchor stability, display-grid snapping, and factory-exit child motion',
+         'visual_motion_test.cpp', 'VisualMotion.h ModelRenderer.cpp NativeWorldPlan.inl GpuModels.h', cpp),
 ]
 
 # In the test folder, and not a test: what the tests share, and checks of a DLL you built
