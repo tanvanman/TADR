@@ -10,6 +10,7 @@
 
 #include "ExtraWeapons.h"
 #include "LeaverCargoFix.h"
+#include "LuaUnits.h"
 #include "StockCode.h"
 #include "UnitMessage.h"
 #include "UnitStateGuard.h"
@@ -162,12 +163,17 @@ namespace
 	bool IsStrayCargoMessage(const BYTE* msg)
 	{
 		static bool logged = false;
-		if (!LeaverCargoFix::Ignores(msg))
+		const char* by = LeaverCargoFix::Ignores(msg) ? "LeaverCargoFix" : NULL;
+#if LUA_ENABLE
+		if (!by && LuaUnits::Ignores(msg))
+			by = "Units";
+#endif
+		if (!by)
 			return false;
 		if (!logged)
 		{
 			logged = true;
-			IDDrawSurface::OutptFmtTxt("[LeaverCargoFix] ignored another player's message 0x%02X about a unit and a carrier of ours (logged once)", msg[0]);
+			IDDrawSurface::OutptFmtTxt("[%s] ignored another player's message 0x%02X about a unit and a carrier of ours (logged once)", by, msg[0]);
 		}
 		return true;
 	}

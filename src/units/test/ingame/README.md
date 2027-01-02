@@ -282,6 +282,20 @@ purpose (2027-01-01): each kind of message `host.c` sends was dropped where it a
 | `M_SHARED` | the shared values |
 | `M_BECAME`, `M_MESSAGE` | nearly every probe: they start and report by these |
 
+The faults that reviews found were put back the same way, one at a time. Each has a check in a game of one
+player where it shows there, and a probe between two machines:
+
+| The fault | In skirmish | Between two machines |
+|---|---|---|
+| A unit whose file says hold or roam takes no order to move and no limit | `stance` | `orders` (roams), every other probe (holds) |
+| `SetOn` and `SetArmored` in `Create`, called for the owner's unit alone | | `settings` |
+| After `Become`, the unit aboard a dock that does not take its type is still called a drone | `droneheir` | `heir` |
+| A unit's height limit cannot be lifted while it is in a form that does not fly | `formheight` | `eased` |
+| The owner loses what is on its unit when another machine's engine makes its copy again, and that copy knows the drone no more | | `remade` |
+
+One thing stays: a copy of a mothership that is made again while a *finished* drone is in its dock has it as
+an aircraft it carries (`remade`, `kept`). The owner's machine and its orders are right.
+
 **The recording (`replay`).** The host's recorder keeps the first network game (the step sets
 its `autorec` for that game), and the step plays the recording on the second instance through TA
 Forever's `replayer.exe` (`--replayer FOLDER`; by default where its Linux client keeps it): the

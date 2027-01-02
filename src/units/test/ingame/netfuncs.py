@@ -11,7 +11,8 @@ first comment lines say what the two are to have written:
   -- builds: @BIRD@ ARMFAV      its build list
   -- menus: ARMSY               the stock unit whose build menu it has
   -- part: BIRD ARMBRAWL gun.lua BuildTime=300
-                                another type, with net/funcs/parts/gun.lua (`-`: its stock .cob alone)
+                                another type, with net/funcs/parts/gun.lua (`-`: its stock .cob alone; `none`: no
+                                script file, for a form of the unit)
   -- whole: no                  its unit is made by the scenario and not by self:Become. The other machine
                                 has such a unit as a frame for up to a minute, on which nothing can stand
   -- room: sky                  the room abtest.py's Layout gives it, as a case's stimulus (`attack`)
@@ -25,6 +26,10 @@ first comment lines say what the two are to have written:
                                 once the copy has written KEY, the other machine's screen shows a whole
                                 health bar under that type, or none (`off`): the game draws the bars of the
                                 player it watches, so the test has it watch the unit's for that moment
+  -- remake KEY: @BIRD@         once the copy has written KEY, the other machine's engine destroys its copy of
+                                the unit of that type and makes it again, as it does by itself now and then:
+                                the test gives the copy another type's number, which the owner's next 0x2C
+                                about it puts right that way (0x48B443..0x48B497)
   -- seconds: 20                how long it takes at most
   -- refused: self:GoTo self:Halt
                                 the copy calls these, and is told that another machine decides
@@ -55,6 +60,7 @@ ROOT = HERE.parents[3]              # the repository
 LIBRARY = "znprobe.lua"
 REASON = "another machine decides for this unit"
 KINDS = {"STURDY": netcases.STURDY, "WEAK": netcases.WEAK, "TOWER": netcases.TOWER, "STUNNER": netcases.STUNNER}
+TYPE = 0xA6                         # UnitStruct::UnitID, a short
 UNIT_LIMIT = 300                    # a machine sends one of its units whole each tick, by turns: ten seconds for all of them
 OPTIONS = "*0x511DE8+0x37F06:1"     # GameOptionMask: bit 0 draws the units' health bars
 SIGHT = "*0x511DE8+0x14281:1"       # LosType: 0 shows the units that are out of sight too, and their bars
@@ -92,7 +98,7 @@ class Probe:
         self.seconds = int(head.get("seconds", 20))
         self.settings = dict(word.split("=", 1) for word in lists.get("set", ()))
         self.builds, self.refused, self.menus = lists.get("builds", ()), lists.get("refused", ()), lists.get("menus", [None])[0]
-        self.parts = [(names[word], base, None if file == "-" else file, dict(pair.split("=", 1) for pair in more.split())) for word, base, file, more in parts]
+        self.parts = [(names[word], base, file, dict(pair.split("=", 1) for pair in more.split())) for word, base, file, more in parts]
         self.beside = []
         for whose, kind, x, y, more in re.findall(r"(?m)^-- beside: *(mine|other) +(\w+) +(-?\d+) +(-?\d+)(.*)$", text):
             health, shoots = re.search(r"health=(\d+)", more), re.search(r"shoots +(\w+)", more)
@@ -101,6 +107,7 @@ class Probe:
         then = re.search(r"(?m)^-- then: *(\w+) +(\w+) *$", text)
         self.then = then and then.groups()
         self.bars = [(key, on, kind, proves.split()) for key, on, kind, proves in re.findall(r"(?m)^-- bar (\S+): *(on|off) +(\w+) *(?:-> *(.*?) *)?$", text)]
+        self.remakes = re.findall(r"(?m)^-- remake (\S+): *(\w+) *$", text)
         self.sees = []              # (key, what the owner writes, what the copy writes, the names it proves)
         for key, want, proves in re.findall(r"(?m)^-- see (\S+): *(.*?) *(?:-> *(.*?) *)?$", text):
             both = re.fullmatch(r"own (.*?) *\| *copy (.*)", want)
@@ -136,8 +143,8 @@ def make(t, types, out, only=()):
             if probe.whole:
                 types.make(probe.type + "C", probe.carrier, cob, SEED % probe.type, label=f"seed {probe.name}", settings=own)
             for name, base, file, more in probe.parts:
-                lua = file and probe.named((HERE / "net" / "funcs" / "parts" / file).read_text(encoding="utf-8"))
-                types.make(name, base, types.stock(f"scripts/{base}.cob"), lua, label=f"part {probe.name}", settings=more)
+                lua = probe.named((HERE / "net" / "funcs" / "parts" / file).read_text(encoding="utf-8")) if file not in ("-", "none") else None
+                types.make(name, base, types.stock(f"scripts/{base}.cob") if file != "none" else None, lua, label=f"part {probe.name}", settings=more)
         (types.scripts / LIBRARY).write_text((HERE / "net" / "funcs" / "probe.lua").read_text(encoding="utf-8"), encoding="latin-1", newline="\n")
     return made
 
@@ -200,6 +207,19 @@ def _bar(t, out, names, other, probe, spot, key, on, kind) -> list:
         network.paused(names, False)
 
 
+def _remake(t, name, kind, spot):
+    """Gives a machine's copy of the unit of a type nearest to a spot the type's number of the unit next to it."""
+    from tadrdrive import core
+    first, units = t.peek(name, t.UNITS)[1], t.roster(name)
+    index = netcases.index_of(t, units, kind, spot)
+    if index is None:
+        raise network.Stuck(f"{name} has no {kind} to make again")
+    number = lambda of: first + t.UNIT_SIZE * of + TYPE
+    other = next(u["engine_index"] for u in units if u["type"].upper() != kind)
+    wrong = t.peek(name, f"0x{number(other):X}:2")[1]
+    core.Pipe(core.Inst(name)).ask(f"write_bytes {number(index):08x} {wrong.to_bytes(2, 'little').hex()}")
+
+
 def _told(lines) -> dict:
     """{type: {"own" or "copy": {key: [what was written]}}} of one machine's log."""
     told = {}
@@ -258,6 +278,7 @@ def step(t, a, dll, types, ground, made, out) -> list:
         shots = [(owner, kind, spot, target, at, probe, who) for owner, kind, spot, _, target, at, probe, who in beside if target]
         clicks = {who: [(probe.type, probe.type, probe.then) for probe, _, owner, _ in units if probe.then and owner == who] for who in sides}
         bars = [(probe, spot, who, other, *bar) for probe, spot, who, other in units for bar in probe.bars]
+        remakes = [(probe, spot, who, other, *what) for probe, spot, who, other in units for what in probe.remakes]
         drawn = {}                  # (probe, owner) -> ([what is wrong], {the names proven})
         logs = lambda: {who: t.log_lines(core.Inst(names[who])) for who in sides}
         last = first + 30 * max(probe.seconds for probe in made) + 120
@@ -276,6 +297,11 @@ def step(t, a, dll, types, ground, made, out) -> list:
                     done = t.run_cli("order", names[owner], "--unit", netcases.index_of(t, seen, kind, spot), "--expect", kind, "attack", "unit", found[0]["engine_index"])
                     if done.returncode == 0:
                         shots.remove(shot)
+            for remake in list(remakes):
+                probe, spot, who, other, key, kind = remake
+                if key in said[other].get(probe.type, {}).get("copy", {}):
+                    remakes.remove(remake)
+                    _remake(t, names[other], kind, spot)
             for bar in list(bars):
                 probe, spot, who, other, key, on, kind, proves = bar
                 if key in said[other].get(probe.type, {}).get("copy", {}):

@@ -32,6 +32,7 @@
 #include "CommanderInitialSyncLogic.h"
 #include "hook/hook.h"
 #include "StockCode.h"
+#include "UnitMessage.h"
 #include "UnitMessageGuard.h"
 #include "ExtraWeapons.h"
 #include <math.h>
@@ -1319,7 +1320,7 @@ namespace
 			return Why(why, "the unit is gone"), 0;
 		if (!LuaUnits::Moves(def))       // by its type: a unit has no mover yet when its script is made
 			return Why(why, "%.31s does not move", def->UnitName), 0;
-		if (what == UG_LIMIT_ALTITUDE && !Flies(def))
+		if (what == UG_LIMIT_ALTITUDE && value >= 0 && !Flies(def))      // one it had in a form that flies is lifted in any
 			return Why(why, "%.31s is no aircraft", def->UnitName), 0;
 		if (value >= 0 ? !HookMover() : !s_moves)
 			return Why(why, "the game's code for how units move is not the stock one: no limit is set"), 0;
@@ -3158,14 +3159,21 @@ namespace
 		return work && MayOrder() && BuilderSelected(carrier) ? found : (unsigned short)carrier->UnitInGameIndex;
 	}
 
-	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine.
-	void Record(const UnitStruct* unit)
+	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine; and
+	// where another decides, as its drone. The word of the build (Begun) came once, and the engine may have
+	// destroyed that copy of the frame since and made it again (0x4861D0).
+	void Record(const UnitStruct* unit, const UgUnit* host)
 	{
+		const bool copy = !LuaUnits::DecidesHere(unit);
 		int n = 0;
 		for (const UnitStruct* c = NextCarried(unit, NULL); c && n < UG_UNIT_IDS; c = NextCarried(unit, c), n++)
 		{
-			if (Unfinished(c))
-				s_builtBy[(uint16_t)c->UnitInGameIndex] = (uint16_t)unit->UnitInGameIndex;
+			if (!Unfinished(c) || c->cOwnerID != unit->cOwnerID)
+				continue;
+			const int id = (uint16_t)c->UnitInGameIndex;
+			s_builtBy[id] = (uint16_t)unit->UnitInGameIndex;
+			if (copy && !LuaDrones::MotherOf(id) && c->UnitType && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE && UgHostDroneType(host, c->UnitType->UnitName))
+				LuaDrones::Begun(unit, c);
 		}
 	}
 
@@ -3642,6 +3650,23 @@ bool LuaUnits::DecidesHere(const UnitStruct* unit)
 	const PlayerStruct* owner = OwnerOf(unit);
 	return owner && (owner->My_PlayerType == Player_LocalHuman || owner->My_PlayerType == Player_LocalAI);
 }
+// Who is aboard a Lua unit is its owner's script's to say, and no other machine's. But one that destroys its
+// copy of a unit tells everyone: of a carried one that it is let go (0x4867CB), of a carrier that each unit
+// aboard takes a hit of kind 6 and is let go (0x48680B, 0x48681D). The engine does that to a copy it makes
+// again (0x486244), which it does to frames in play, and the owner would lose what it builds.
+bool LuaUnits::Ignores(const unsigned char* msg)
+{
+	const bool attach = msg[0] == 0x0A;
+	if (!attach && !(msg[0] == 0x0B && msg[8] == 6))
+		return false;
+	const UnitStruct* unit = UnitAt(UnitMessage::Word(msg, 1));
+	const UnitStruct* in = unit ? unit->TransporterUnit_p : NULL;
+	if (!in || !LuaOf(in) || !DecidesHere(unit) || !DecidesHere(in))
+		return false;
+	const int to = attach ? (int)UnitMessage::Word(msg, 3) : 0;      // 0: let go. Another player's transport may take it
+	const UnitStruct* other = to ? UnitAt(to) : NULL;
+	return !to || (other && DecidesHere(other));
+}
 bool LuaUnits::Moves(const UnitDefStruct* def) { return def->bmcode == 1 && (def->UnitTypeMask_1 & UNITINFOMASK_1::canmove); }
 bool LuaUnits::HasPiece(const UnitStruct* unit, int piece)
 {
@@ -3704,7 +3729,7 @@ void LuaUnits::Tick(Unit* u)
 	{
 		if (unit->FirstTransportedUnit_p)
 		{
-			Record(unit);
+			Record(unit, u->host);
 			u->built = true;
 		}
 	}

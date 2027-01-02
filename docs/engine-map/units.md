@@ -2015,6 +2015,9 @@ the map's edge an aircraft can fly was not derived [not established].
   of the same frame would do it [INFERRED]. Of finished units there were
   4: three whose carrier had really died (its owner's messages reached the recorder late) and one not explained. An owner
   with `LeaverCargoFix` ignores these as well.
+  MEASURED 2027-01-01, two machines without the fix: a copy of a frame given another type's number (`+0xA6`) is destroyed
+  and made again at the owner's next status of it (`0x48B443..0x48B497`), and the owner, told `0x0A`, loses a frame that a
+  Lua unit has on a piece. `LuaUnits::Ignores` keeps what is aboard a Lua unit in every mod, by the same rule.
 - **A script's attach and drop go out from every machine that runs it** ([cob.md](cob.md), Transport operands). Escalation's
   submarine pens `ARMASPEN`, `CORASPEN`, `ARMESPEN` and `CORESPEN` attach the frame of an amphibious unit, such as the Triton, to a
   piece and drop it a tick later, from `StartBuilding`, which `0x438590` sends to everyone, so the owner hears the pair

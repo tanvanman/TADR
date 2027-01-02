@@ -108,6 +108,10 @@ namespace LuaUnits
 	int Extension(const UnitStruct* unit);
 	int AimsAt(UnitStruct* unit, const WeaponStruct* weapon);
 
+	// For UnitMessageGuard: another machine's word about a unit aboard a Lua unit, both this machine's. msg: a
+	// message the dispatcher is about to handle, whose unit numbers are inside the unit array.
+	bool Ignores(const unsigned char* msg);
+
 	// For LuaDrones:
 	bool DecidesHere(const UnitStruct* unit);   // this machine does, for the unit's player: a person, or the computer
 	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua

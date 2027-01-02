@@ -5,7 +5,7 @@
 // index outside the engine's arrays, or that the engine would fault on, is dropped and logged once per
 // kind; every other message is handled as before. The rules are UnitMessage.h's.
 //
-// It says nothing about who may send what, but for one case it asks LeaverCargoFix about.
+// It says nothing about who may send what, but for the case it asks LeaverCargoFix and LuaUnits about.
 
 namespace UnitMessageGuard
 {
