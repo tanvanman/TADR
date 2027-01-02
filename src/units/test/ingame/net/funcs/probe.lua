@@ -1,0 +1,66 @@
+-- What every probe of this folder starts from: local probe = Game.Include("scripts/znprobe.lua")
+-- A line "NET <key> own|copy <values>" of the game's log is what one machine has seen; netfuncs.py
+-- holds the owner's machine's against the other one's.
+local probe = {}
+
+local function text(v)
+	if type(v) == "number" then return v == math.floor(v) and math.abs(v) < 1e15 and ("%d"):format(v) or ("%.2f"):format(v) end
+	return (tostring(v):gsub("^unit (%d+)$", "unit%1"))
+end
+
+function probe.note(self, key, ...)
+	local words = { select("#", ...) == 0 and "yes" or nil }
+	for i = 1, select("#", ...) do words[i] = text((select(i, ...))) end
+	Game.Log(("NET %s %s %s"):format(key, self.mine and "own" or "copy", table.concat(words, " ")))
+end
+
+-- looks: key -> a function of the unit that gives what is to be written. refused: a function's name ->
+-- a call of it, made on the copy alone. orders: name -> what both machines do when they are told.
+function probe.on(script, looks, refused, orders)
+	function script:Message(from, name, key, ...)
+		if name == "do" then
+			orders[key](self, ...)
+		elseif name ~= "look" then
+			if self.Told then self:Told(from, name, key, ...) end
+		elseif key == "done" then
+			probe.note(self, "done")
+		elseif key == "refused" then
+			if self.mine then return end
+			for what, call in pairs(refused) do
+				local ok, why = call(self, ...)
+				probe.note(self, "no." .. what, ok, why)
+			end
+		else
+			probe.note(self, key, looks[key](self, ...))
+		end
+	end
+end
+
+-- The owner's: both machines write down what they see, once what was sent before has arrived there.
+function probe.look(self, key, ...)
+	self:Sleep(0.7)
+	self:Send(self, "look", key, ...)
+	self:Sleep(0.7)
+end
+
+-- How much a unit changes in one of its steps, and whether it does: the engine moves a copy by a step
+-- for each message that comes, two in one tick and none in the next, and sets it right now and then.
+-- So it is the change a quarter of the changing ticks stay under, in the time that is given. The third
+-- value is the one three quarters stay under: two or three times the first at most, unless the copy turns or drives
+-- on by itself and is set right again and again.
+function probe.step(self, of, seconds)
+	local all, count = {}, math.floor(seconds * 30)
+	for _ = 1, count do
+		local by = of(self)
+		if by > 0.001 then all[#all + 1] = by end
+		self:Sleep(1 / 30)
+	end
+	table.sort(all)
+	return all[math.ceil(#all / 4)] or 0, #all / count, all[math.ceil(#all * 3 / 4)] or 0
+end
+function probe.speed(self) return math.sqrt(self.vx ^ 2 + self.vz ^ 2) end
+
+function probe.both(self, key, ...) self:Send(self, "do", key, ...) end
+function probe.done(self) probe.look(self, "done") end
+
+return probe

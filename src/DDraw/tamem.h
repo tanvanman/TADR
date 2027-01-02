@@ -2374,8 +2374,7 @@ enum SharedStates
 
 enum UNITINFOMASK_0
 {
-	canmove          = 1,
-	canfire          = 2,
+	standingmoveorder = 3,        // bits 0 and 1, a number and not two switches: 0 hold, 1 maneuver, 2 roam (0x42C419..0x42C43F)
 	downloadable     = 0x20,
 	builder          = 0x40,
 	zbuffer          = 0x80,      // ZBuffer=1: the create sets UnitStruct::ZBufferFlag bit 0 from it (0x485ACB..0x485AE1)
@@ -2392,6 +2391,7 @@ enum UNITINFOMASK_1
 {
 	 onoffable     = 0x4,     // the orders Activate and Deactivate test it (0x403020, 0x403050)
 	 canattack     = 0x10,    // the attack order's test (0x43F154; docs/engine-map/orders.md, the order resolver)
+	 canmove       = 0x80,    // (0x42C9A3..0x42C9C6) also set for a plant, whose units it sends somewhere: what moves itself has bmcode 1 too
 	 canload       = 0x100,
 	 cancloak      = 0x2000,  // tested by Cloak_On 0x403070 and Cloak_Off 0x4030A0
 	 showplayername= 0x20000,

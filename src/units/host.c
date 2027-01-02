@@ -1627,6 +1627,10 @@ static int U_Sleep(lua_State *L)
      a unit in another's place   M_BECAME, the new unit's number (2 bytes), the number of the unit it
                       replaced (2 bytes), its health (2 bytes), the count, the values
      a unit begun on a piece   M_BUILDS, the number of the unit that builds it (2 bytes), its own (2 bytes)
+     a unit set down  M_PLACED, the number of the unit that carried it (2 bytes), its own (2 bytes), and
+                      its place, 4 bytes each: the engine tells of the detach (its 0x0A) and not of where
+     a drone lost     M_LOST, its mothership's number (2 bytes), its own (2 bytes), the piece it was last on
+                      and a text, its type: a copy sees it gone and not why, nor one that is away
      a unit's limits  M_LIMIT, its number (2 bytes), and its speed, turn and altitude limits, a double
                       each (-1: none): the engine moves the copies on every machine (0x48BA46), so they
                       are told what limits it on its owner's
@@ -1637,7 +1641,7 @@ static int U_Sleep(lua_State *L)
      a value          one byte for what it is, and W_INT 4 bytes, W_NUMBER 8, W_TEXT a text,
                       W_UNIT and W_PIECE 2 bytes */
 enum { MSG_VALUES = 8, MSG_TEXT = 32, MSG_NAME = 31, MSG_LIST = 32, SHARED_NAMES = 256, SENDS_A_SECOND = 10, SECOND = 30 };
-enum { M_MESSAGE = 1, M_SHARED = 2, M_BECAME = 3, M_HARD = 4, M_BUILDS = 5, M_LIMIT = 6 };
+enum { M_MESSAGE = 1, M_SHARED = 2, M_BECAME = 3, M_HARD = 4, M_BUILDS = 5, M_LIMIT = 6, M_PLACED = 7, M_LOST = 8 };
 enum { LIMIT_EVERY = 3, LIMIT_AGAIN = 30 };    /* ticks: a unit's limits go out at most ten times a second, and again each second */
 enum { TO_UNIT, TO_LIST, TO_FILTER };
 enum { F_NAME = 1, F_CATEGORY = 2, F_NEAR = 4, F_BUILT = 8, F_OWNER = 16 };
@@ -2008,6 +2012,8 @@ static void SharedArrive(lua_State *L, Wired *r, int from)
 	lua_pop(L, 1);
 }
 
+static void PushPlaceName(lua_State *L, const Kind *k, int piece);
+
 /* What a unit sent, here or on another machine. In a protected call. Bytes that are not whole, a
    sender that is gone and a unit of another player do nothing. */
 static void Arrive(lua_State *L, const unsigned char *bytes, int size)
@@ -2044,6 +2050,28 @@ static void Arrive(lua_State *L, const unsigned char *bytes, int size)
 	{
 		const int begun = TakeWord(&r);
 		if (!r.bad && r.at == r.end && Named(begun)) GAME(G->begun(from, begun));
+		return;
+	}
+	if (what == M_PLACED)
+	{
+		const int down = TakeWord(&r);
+		const unsigned char *b = Take(&r, 3 * sizeof(int));
+		int at[3];
+		if (!b || r.at != r.end || !Named(down)) return;
+		memcpy(at, b, sizeof at);
+		GAME(G->placed(from, down, at));
+		return;
+	}
+	if (what == M_LOST)
+	{
+		const int drone = TakeWord(&r), piece = TakeByte(&r);
+		TakeText(&r, name, sizeof name);
+		u = ById(from);
+		if (r.bad || r.at != r.end || !Named(drone) || !u || u->mine) return;
+		luaL_checkstack(L, 8, "a lost drone");
+		PushGone(L, drone, name, 1);
+		PushPlaceName(L, u->kind, piece == 255 ? -1 : piece);
+		Told(L, u, "UnitLost", 2);
 		return;
 	}
 	if (what == M_LIMIT)
@@ -5078,6 +5106,18 @@ void UG UgHostDrone(UgUnit *u, int what, int drone, int piece, const char *name)
 {
 	static const char *const NAMES[] = { "UnitIdle", "UnitLost", "UnitRepaired" };
 	if (!Runs(u) || what < UG_DRONE_IDLE || what > UG_DRONE_REPAIRED) return;
+	if (what == UG_DRONE_LOST && u->mine)
+	{
+		Wire w;
+		size_t n = name ? strlen(name) : 0;
+		w.size = w.over = 0;
+		PutByte(&w, M_LOST);
+		PutWord(&w, u->id);
+		PutWord(&w, drone);
+		PutByte(&w, piece);                 /* -1, none, goes as 255 */
+		PutText(&w, name, n > MSG_NAME ? MSG_NAME : n);
+		G->send(u->unit, w.bytes, w.size);
+	}
 	UnitEvents(u, NAMES[what], drone, piece, what == UG_DRONE_LOST ? (name ? name : "") : NULL, 1);
 	Left(u);
 }
@@ -5965,6 +6005,18 @@ int UG UgHostBegun(const UgUnit *u, int id, unsigned char out[UG_BEGUN])
 	PutWord(&w, u->id);
 	PutWord(&w, id);
 	memcpy(out, w.bytes, UG_BEGUN);
+	return w.size;
+}
+
+int UG UgHostPlaced(const UgUnit *u, int id, const int at[3], unsigned char out[UG_PLACED])
+{
+	Wire w;
+	w.size = w.over = 0;
+	PutByte(&w, M_PLACED);
+	PutWord(&w, u->id);
+	PutWord(&w, id);
+	PutBytes(&w, at, 3 * sizeof at[0]);
+	memcpy(out, w.bytes, UG_PLACED);
 	return w.size;
 }
 

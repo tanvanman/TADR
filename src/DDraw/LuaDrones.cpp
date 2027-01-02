@@ -150,6 +150,12 @@ namespace
 		return unit && !(unit->UnitSelected & UnitDying_State) && unit->UnitType ? unit : NULL;
 	}
 	bool Unfinished(const UnitStruct* unit) { return unit->Nanoframe != 0.0f; }
+	bool DecidesHere(const UnitStruct* unit)        // this machine does, for the unit's player
+	{
+		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
+		const int type = unit->cOwnerID < 10 ? ta->Players[unit->cOwnerID].My_PlayerType : 0;
+		return type == Player_LocalHuman || type == Player_LocalAI;
+	}
 	using LuaFacts::Paralysed;
 	bool Flies(const UnitStruct* unit) { return (unit->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::canfly) != 0; }
 	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->XPos__); }
@@ -710,7 +716,7 @@ void LuaDrones::Begun(const UnitStruct* mother, const UnitStruct* drone)
 {
 	const int id = (uint16_t)drone->UnitInGameIndex;
 	const Drone* gone = DroneAt(id);            // the engine gives a dead unit's number to the next one
-	if (gone && !gone->ended)
+	if (gone && !gone->ended && DecidesHere(mother))
 		s_lost.push_back({ MotherOf(id), { UG_DRONE_LOST, id, gone->home, gone->type } });
 	Drone d = {};
 	d.type = drone->UnitType->UnitName;
@@ -741,7 +747,7 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 		if (Far(at, PlaceOf(mother)) > area + (task.what == UG_TASK_STRIKE ? ReachOf(unit) : 0))
 			return Why(why, kFar);
 	}
-	if (Travels(task.what) && !(unit->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::canmove))
+	if (Travels(task.what) && !LuaUnits::Moves(unit->UnitType))
 		return Why(why, "%.31s does not move", unit->UnitType->UnitName);
 	switch (task.what)
 	{
@@ -833,6 +839,20 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 {
 	const int id = (uint16_t)mother->UnitInGameIndex;
+	if (!DecidesHere(mother))
+	{   // the script is told by the owner's machine of one that is lost (host.c's M_LOST)
+		std::vector<int> gone;
+		if (const Drones* hers = Of(id))
+			for (const auto& each : *hers)
+				if (!Living(each.first) || LuaUnits::BuiltBy(each.first) != id)
+					gone.push_back(each.first);
+		for (const int drone : gone)
+		{
+			s_mother[(uint16_t)drone] = 0;
+			s_of[id].erase(drone);
+		}
+		return;
+	}
 	std::vector<Event> events;
 	for (size_t i = 0; i < s_lost.size(); )
 		if (s_lost[i].mother == id)
@@ -905,7 +925,7 @@ void LuaDrones::MotherGone(int mother, const UgUnit* host, bool died)
 	{
 		UnitStruct* unit = Living(each.first);
 		const bool stay = UgHostDronesStay(host, each.second.type.c_str()) != 0;
-		if (!unit || LuaUnits::BuiltBy(each.first) != mother)      // it died in this tick too, and its number may be another unit's
+		if (!unit || !DecidesHere(unit) || LuaUnits::BuiltBy(each.first) != mother)      // it died in this tick too, and its number may be another unit's
 			continue;
 		unit->UnitSelected |= UnitValid2_State;
 		// one hit may not do: 30000 less a fifth for a veteran (0x489BF3)

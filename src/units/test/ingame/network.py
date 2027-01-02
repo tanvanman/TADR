@@ -120,14 +120,14 @@ def _make(types, cases, lua_of, pairs):
     (types.scripts / INCLUDE).write_text('return { mark = "the included file" }\n', encoding="latin-1", newline="\n")
 
 
-def _pack(t, types, out) -> dict:
+def _pack(t, types, out, step="network") -> dict:
     """The step's files as the archive has them: {archive path: bytes}. The first game's loose
     types are taken out of the host's folder: with the archive's they are more than the engine holds."""
     for folder in (types.units, types.scripts, types.guis, types.download):
         for old in folder.iterdir():
             if re.fullmatch(t.MADE, old.name.lower()):
                 old.unlink()
-    return {f"{name}\\{made.name}": made.read_bytes() for name in FOLDERS for made in sorted((out / "network" / name).iterdir())}
+    return {f"{name}\\{made.name}": made.read_bytes() for name in FOLDERS for made in sorted((out / step / name).iterdir())}
 
 
 def _archive(t, files: dict) -> bytes:
@@ -239,8 +239,8 @@ def _lend(inst, dll):
     return lambda: before and inst.save_meta(dict(inst.meta(), dll=before))
 
 
-def _start(t, a, out, results) -> bool:
-    started = t.run_cli("mp", "start", a.instance, a.join, "--map", a.map, "--headless", "--speed", "10", timeout=900)
+def _start(t, a, out, results, *options) -> bool:
+    started = t.run_cli("mp", "start", a.instance, a.join, "--map", a.map, "--headless", "--speed", "10", *options, timeout=900)
     why = [] if started.returncode == 0 else (started.stderr or started.stdout).strip().splitlines()[-3:]
     results.append(("a network game starts with unit scripts switched on on both machines", not why, why))
     return not why
@@ -321,7 +321,8 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
     (join.gamedir / ARCHIVE).write_bytes(_archive(t, changed))
     loose = types.scripts / f"{LOOSE}.lua"
     loose.write_text((HERE / "net" / "plain.lua").read_text(encoding="utf-8").replace("the archive's", "a loose"), encoding="latin-1", newline="\n")
-    restore = _lend(join, dll)
+    lent = _lend(host, dll), _lend(join, dll)       # the host's too: with --only network no game before this one gave it the DLL
+    restore = lambda: [back() for back in lent]
     # The host's recorder keeps the game: the recording is what the replay step plays.
     plat.reg_set(host, {RECORDER: {"autorec": 1, "defdir": "Z:" + str(out).replace("/", "\\")}})
     for inst in (host, join):
@@ -628,7 +629,8 @@ def library(t, a, dll, out, live) -> list:
     changed[f"scripts\\{INCLUDE}"] += b"-- a byte more on this machine\n"
     (host.gamedir / ARCHIVE).write_bytes(_archive(t, files))
     (join.gamedir / ARCHIVE).write_bytes(_archive(t, changed))
-    restore = _lend(join, dll)
+    lent = _lend(host, dll), _lend(join, dll)
+    restore = lambda: [back() for back in lent]
     results = []
     try:
         if not _start(t, a, out, results):

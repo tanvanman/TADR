@@ -2179,6 +2179,19 @@ measurements are from two machines on the same build, 43 unit types in an archiv
   only from the DirectPlay id of the player that owns the sending unit. `[MEASURED]`: 86 lines of
   messages and shared values heard were the same on both machines, a 198-byte message in four
   packets among them.
+- **A start that no copy gets, whatever its script.** `[MEASURED]` 2027-01-01 (`abtest.py --join --only
+  netcases`, 116 pairs of a `.cob` and a Lua unit): `TransportPickup`, `TransportDrop`, `EndTransport`
+  and `TargetCleared` ran on the owner's machine in both units of a pair and on the other machine in
+  neither, while `BeginTransport`, `SetSpeed` and `SetDirection` ran on both machines.
+- **An on/off or armoured SET in `Create` is lost on the way.** `Create` runs inside the unit's create
+  (`0x485DE6`), before its `0x09` is sent, so the `0x11` it sends names a unit the other machine does not
+  have yet. A COB copy is right all the same, since it runs its own `Create` and its SET changes that
+  machine alone. `[MEASURED]` 2027-01-01: TADR's Lua host refused the two ids on every copy, and the copy
+  stayed off until the unit's turn in the `0x2C`, up to 50 seconds; it now takes them in the tick the copy
+  is made (`SetValue` in `LuaUnits.cpp`).
+- **A copy's health and build progress** come with its turn in the owner's `0x2C`, one unit a tick, and
+  with hits. `[MEASURED]` 2027-01-01: a unit just built on the other machine had health 0 here until then,
+  and progress 0 while its builder was at a tenth; with a unit limit of 300 the turn came within 10 seconds.
 - **The category map is read, not asked.** A filter on a category looks the name up in
   `[0x51E6B4, 0x51E6B8)` itself, since `0x488C50` inserts a name it does not find (*The
   unit-category map*, [units.md](units.md)). A type is in a category when bit `UnitTypeID` of the
@@ -2261,7 +2274,10 @@ and never give the order.
   carried unit's own grid cell, which is not kept with its piece. `[MEASURED]`: for a unit built
   on a piece and never on the ground it refused everywhere. A unit put down with the
   set-position `0x48A9F0(unit, x, height, z, 1)` after `0x48AAC0(unit, 0, -1, 1)` stands there
-  on both machines of a network game.
+  on both machines of a network game, but on the other one late: neither sends the place. The `0x0A`
+  of `0x48AAC0` has no position in it, and `0x48A9F0` sends nothing [DISASSEMBLED 2027-01-01], so the
+  copy stays under the piece it was on until the unit's turn in the owner's `0x2C`. `[MEASURED]`
+  2027-01-01 (`abtest.py --join --only netfuncs`): 90 pixels off. TADR's `M_PLACED` (`host.c`) sends it.
 - **`0x47DB70` with `how` 1 goes by the unit file's depths**, def `+0x1BE`/`+0x1C0`
   (`maxwaterdepth`, `minwaterdepth`) and the slopes `+0x228`/`+0x229`: `[MEASURED]` it refuses a
   hovercraft (ARMSH) on deep water, where the unit moves freely. The movement class's rectangle

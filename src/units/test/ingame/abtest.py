@@ -30,6 +30,11 @@ Network. With --join NAME, a second instance: a game of two machines after the f
      in a file the scripts include. `replay` plays the first game's recording, where a replayer
      reads it.
 
+     Two more such games: `netcases` plays every case between two machines (netcases.py), and
+     `netfuncs` uses every Lua function, field and callback on one machine and checks it on the
+     other (netfuncs.py, net/funcs/*.lua). With both, a name of the interface that nothing has
+     shown on the other machine fails the run.
+
 Saved. At the end the game is saved from its own menu, ended, and the save loaded in a game started
      afresh: it must reach play with every Lua file loaded again and no error logged,
      checks/saved.lua's unit must start again at Create, and checks/kept.lua's must find its table
@@ -65,6 +70,8 @@ from tadrdrive import archive, core      # noqa: E402
 import cases as cases_module             # noqa: E402
 import cobfile                           # noqa: E402
 import decompile                         # noqa: E402
+import netcases                          # noqa: E402
+import netfuncs                          # noqa: E402
 import network                           # noqa: E402
 import program                           # noqa: E402
 import steps as steps_module             # noqa: E402
@@ -75,8 +82,9 @@ MORE_WEAPONS = "EXTRA_WEAPONS_ENABLE"       # on beside it, but with --three: a 
 GAME_TICK = "*0x511DE8+0x38A47:4"        # TAdynmemStruct::GameTime
 TRACE_FILE = "abtrace.txt"
 SAVE = "abtest"                          # the saved game's name
-MADE = r"armcom\.lua|z[aknr]\d\d+[clp-s]?(\.(fbi|cob|lua|tdf)|\d\.(gui|gaf))|zchecklib\.lua|zninclude\.lua"      # the files this test writes into a game folder
+MADE = r"armcom\.lua|z[aknr]\d\d+[clp-s]?(\.(fbi|cob|lua|tdf)|\d\.(gui|gaf))|zchecklib\.lua|zn(include|probe)\.lua"      # the files this test writes into a game folder
 PAUSED = "*0x511DE8+0x38A51:1"           # IsGamePaused
+EYE = "*0x511DE8+0x1431F:4", "*0x511DE8+0x14323:4"     # the map point at the screen's corner: x, y
 INTERFACE = "*0x511DE8+0x37EFA:1"        # the Interface Type; at 1 the right button gives the order under the pointer
 UNITS = "*0x511DE8+0x14357:4"            # the units, one after the other: BeginUnitsArray_p, and in each its
 UNIT_SIZE, UNIT_CARRIER, UNIT_STATE, UNIT_SELECTED = 0x118, 0x86, 0x110, 0x10     # TransporterUnit_p, and UnitSelected's bit
@@ -89,7 +97,7 @@ LAST_ACT = 600                           # and the last ones, in another
 ORDER_BUTTONS, ATTACK_LIT = "*0x511DE8+0x37EC1:1", 2     # which order buttons the selection lights (docs/engine-map/ui.md)
 VIEW = (128, 32, 1024, 736)              # the map's part of a 1024x768 screen
 LOG_TAG = "[Units] "
-BAR, BAR_DOWN = (83, 223, 79), 10        # a whole unit's health bar: its colour, and how far under the unit's middle it is
+BAR, BAR_DOWN = ((83, 223, 79), (128, 128, 128)), 10     # a whole unit's health bar: its colour, also on ground out of sight, and how far under the unit's middle it is
 
 # Where things stand: on flat ground, so a COB unit and its Lua twin are asked the same things.
 ENEMY = (160, -96)          # a unit's target or attacker, from the unit
@@ -551,18 +559,42 @@ def peek(name, what):
     return words[1][2:], int(words[2])
 
 
-def second_act(name, acts, where) -> list:
+def go_see(name, x, y):
+    """Has the camera over a point of the map. It glides there, so across a large map it takes a while."""
+    cli("eye", name, max(0, x - 500), max(0, y - 400))
+    was, still = None, 0
+    while still < 4:                            # it stands at the map's edge, or has come; it may not have set out yet
+        time.sleep(0.15)
+        now = [peek(name, where)[1] for where in EYE]
+        if now == [max(0, x - 500), max(0, y - 400)]:
+            break
+        still = still + 1 if now == was else 0
+        was = now
+    time.sleep(0.15)                            # and a frame is drawn there
+
+
+def nearest(units, unit_type, x, y):
+    """The unit of the type nearest to a point: each player of a network game may have one."""
+    return min((u for u in units if u["type"].upper() == unit_type), key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2)
+
+
+def second_act(name, acts, where, paused=False) -> list:
     """Gives each unit of `acts` [(unit id, type, then)] its second order while the game is paused,
-    so every one has it at the same tick; `where` is where each was made. What went wrong, if anything."""
+    so every one has it at the same tick; `where` is where each was made. What went wrong, if anything.
+    paused: the caller has paused the game and resumes it (netcases.py: one pause for two machines)."""
     wrong = []
-    cli("keys", name, "pause")
+    if not paused:
+        cli("keys", name, "pause")
     if peek(name, PAUSED)[1] != 1:
         cli("keys", name, "pause")              # it was paused, and this resumes it
         return ["the game did not pause for the second orders"]
     address, was = peek(name, INTERFACE)
     try:
         cli("pipe", name, "write_bytes", address, "01")
-        units = {u["type"].upper(): u for u in roster(name)}
+        here = roster(name)
+        units = {t: nearest(here, t, *where[unit_id]) for unit_id, t in
+                 ((unit_id, then[2] if then[0] == "box" and len(then) > 2 else t) for unit_id, t, then in acts)
+                 if any(u["type"].upper() == t for u in here)}
         for unit_id, unit_type, then in acts:
             x, y = where[unit_id]
             if then[0] == "box" and len(then) > 2:      # the type the unit has become
@@ -570,9 +602,8 @@ def second_act(name, acts, where) -> list:
             if unit_type not in units:
                 wrong.append(f"{unit_type} is not in the game for its second order")
             elif then[0] in ("build", "queue"): # the plant is selected with a click, and its menu's button for the unit clicked
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
-                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                go_see(name, x, y)
+                me = nearest(roster(name), unit_type, x, y)
                 if not (VIEW[0] < me["screen"][0] < VIEW[2] and VIEW[1] < me["screen"][1] < VIEW[3]):
                     wrong.append(f"{unit_type} is not in view at {me['screen']}")
                     continue
@@ -585,9 +616,8 @@ def second_act(name, acts, where) -> list:
                 cli("order", name, "--unit", units[unit_type]["engine_index"], "--expect", unit_type, then[0], "pos",
                     x + then[1], y + then[2])
             elif then[0] == "box":              # a selection box dragged over the unit: it is taken, and so many of the units on it
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
-                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                go_see(name, x, y)
+                me = nearest(roster(name), unit_type, x, y)
                 sx, sy = me["screen"]
                 corners = (sx - 70, sy - 70, sx + 70, sy + 70)
                 if not (VIEW[0] < corners[0] and VIEW[1] < corners[1] and corners[2] < VIEW[2] and corners[3] < VIEW[3]):
@@ -606,9 +636,8 @@ def second_act(name, acts, where) -> list:
                 if len(also) != then[1]:
                     wrong.append(f"{unit_type}: a box over it takes {len(also)} of the {len(aboard)} units on it, not {then[1]}: {also}")
             elif then[0] in ("unarmed", "armed"):   # selected with a click: is Attack lit, and does the unit take the order?
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
-                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                go_see(name, x, y)
+                me = nearest(roster(name), unit_type, x, y)
                 state = f"0x{peek(name, UNITS)[1] + UNIT_SIZE * me['engine_index'] + UNIT_STATE:X}:1"
                 if then[0] == "armed" and peek(name, state)[1] & UNIT_SELECTED and not peek(name, ORDER_BUTTONS)[1] & ATTACK_LIT:
                     wrong.append(f"{unit_type}: selected since before it had a gun, its Attack button is still grey")
@@ -622,11 +651,10 @@ def second_act(name, acts, where) -> list:
                     wrong.append(f"{unit_type}: its Attack button is {'lit' if lit else 'grey'} while it is {then[0]}")
                 cli("order", name, "--unit", me["engine_index"], "--expect", unit_type, "attack", "pos", x + 200, y, check=False)
             elif then[0] == "untouched":        # the mouse takes no unit of the type, on the unit or beside it
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
+                go_see(name, x, y)
                 first = peek(name, UNITS)[1]
                 seen = [u for u in roster(name) if u["type"].upper() == then[1]]
-                me = next(u for u in roster(name) if u["type"].upper() == unit_type)
+                me = nearest(roster(name), unit_type, x, y)
                 taken = lambda u: bool(peek(name, f"0x{first + UNIT_SIZE * u['engine_index'] + UNIT_STATE:X}:1")[1] & UNIT_SELECTED)
                 sx, sy = me["screen"]
                 ways = [(f"a click on it at {u['screen']}", (f"pclick:{u['screen'][0]},{u['screen'][1]}",)) for u in seen]
@@ -651,8 +679,7 @@ def second_act(name, acts, where) -> list:
                     continue
                 cli("order", name, "--unit", foe["engine_index"], "--expect", foe["type"], "attack", "unit", target["engine_index"])
             elif then[0] == "mend":             # the builder beside the unit is selected with a click, and what is on the unit right-clicked
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
+                go_see(name, x, y)
                 seen = roster(name)
                 near = lambda kind: min((u for u in seen if u["type"].upper() == kind and u["owner"] == 0),
                                         key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2, default=None)
@@ -664,14 +691,16 @@ def second_act(name, acts, where) -> list:
                 time.sleep(0.3)
                 cli("keys", name, "prclick:%d,%d" % tuple(target["screen"]))
             elif then[0] == "bar":              # is a health bar drawn under what stands on the unit?
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
-                target = min((u for u in roster(name) if u["type"].upper() == then[2]), key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2)
+                go_see(name, x - 200, y)        # not behind the word PAUSED in the middle of the screen
+                target = nearest(roster(name), then[2], x, y)
                 sx, sy = target["screen"]
                 shot = Path(cli("shot", name, "--output", core.Inst(name).dir / "bar.png").strip().splitlines()[-1])
                 pixels = picture(shot)
-                green = sum(1 for dx in range(-16, 17) if pixels(sx + dx, sy + BAR_DOWN) == BAR)
-                if (green > 24) != (then[1] == "on") or 0 < green <= 24:
+                green = sum(1 for dx in range(-16, 17) if pixels(sx + dx, sy + BAR_DOWN) in BAR)
+                if then[1] == "some":           # what stands on the unit hides a part of its bar
+                    if green < 10:
+                        wrong.append(f"{unit_type}: no health bar is in the picture, not even under {then[2]}")
+                elif not (green > 24 if then[1] == "on" else green < 5):         # some dot of the ground may have its colour
                     wrong.append(f"{unit_type}: {green} of 33 pixels of a health bar are under {then[2]}, which is to have {'one' if then[1] == 'on' else 'none'}")
             elif then[0] == "leave":            # the aircraft on the unit is sent away
                 me = units[unit_type]
@@ -679,10 +708,9 @@ def second_act(name, acts, where) -> list:
                 plane = min(flyers, key=lambda u: (u["world"][0] - me["world"][0]) ** 2 + (u["world"][1] - me["world"][1]) ** 2)
                 cli("order", name, "--unit", plane["engine_index"], "--expect", FLYER, "move", "pos", x + 400, y)
             elif then[0] == "land":             # the aircraft is selected with a click, and the unit right-clicked
-                cli("eye", name, max(0, x - 500), max(0, y - 400))
-                time.sleep(0.3)
+                go_see(name, x, y)
                 seen = roster(name)
-                me = next(u for u in seen if u["type"].upper() == unit_type)
+                me = nearest(seen, unit_type, x, y)
                 flyers = [u for u in seen if u["type"].upper() == FLYER]
                 friend = min(flyers, key=lambda u: (u["world"][0] - x - FRIEND[0]) ** 2 + (u["world"][1] - y - FRIEND[1]) ** 2)
                 points = [friend["screen"], me["screen"]]
@@ -692,8 +720,9 @@ def second_act(name, acts, where) -> list:
                     cli("keys", name, f"pclick:{points[0][0]},{points[0][1]}", f"prclick:{points[1][0]},{points[1][1]}")
     finally:
         cli("pipe", name, "write_bytes", address, f"{was:02x}")
-        cli("eye", name, "release", check=False)
-        cli("keys", name, "pause")
+        cli("eye", name, "--release", check=False)
+        if not paused:
+            cli("keys", name, "pause")
     return wrong
 
 
@@ -1033,7 +1062,9 @@ def main():
     saves = own and chosen("saved")
     sight = own and chosen("sight")
     nets = own and bool(a.join) and any(map(chosen, ("network", "library", "replay")))      # the last two go by the network game's files
-    if wanted and any(step in wanted for step in ("network", "library", "replay")) and not a.join:
+    far = own and bool(a.join) and chosen("netcases")
+    funcs = own and bool(a.join) and chosen("netfuncs")
+    if wanted and any(step in wanted for step in ("network", "library", "replay", "netcases", "netfuncs")) and not a.join:
         die("the network step needs --join <a second instance>")
     if a.list:
         if reloads:
@@ -1044,12 +1075,16 @@ def main():
             print(f"steps  {'sight':18} a short game with true line of sight and a commander that has a script")
         if nets:
             print(f"steps  {'network':18} a game of two machines with {a.join}")
+        if far:
+            print(f"steps  {'netcases':18} the cases in a game of two machines, each pair compared on the other one")
+        if funcs:
+            print(f"steps  {'netfuncs':18} every Lua function, field and callback, used on one machine and seen on the other")
         for c in all_cases:
             print(f"case   {c.name:18} on {c.base}{', ' + c.stimulus if c.stimulus else ''}")
         for c in checks:
             print(f"check  {c['name']:18} on {c['carrier']}{', ' + c['stimulus'] if c['stimulus'] else ''}")
         return 0
-    if not all_cases and not checks and not reloads and not sight and not nets:
+    if not all_cases and not checks and not reloads and not sight and not nets and not far and not funcs:
         die("nothing to run")
     for unit in (STURDY, WEAK, TOWER, FRAME, PASSENGER, FLYER):
         if not types.has(unit):
@@ -1119,6 +1154,13 @@ def main():
     if nets:                                    # its own types, which it packs into an archive for both machines
         every = {c.name: c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has)}
         net_pairs = network.make(sys.modules[__name__], types, every, ported, out)
+    far_pairs = []
+    if far:
+        every = [c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has) if not (a.three and c.more_weapons)]
+        some = [c for c in every if any(w in c.name for w in wanted if w != "netcases")]
+        far_pairs = netcases.make(sys.modules[__name__], types, some or every, ported, out, a.cob_twins)
+    far_lua = {case.name: ported(case)[1] for case, *_ in far_pairs}        # now: the archives are closed below
+    made_probes = netfuncs.make(sys.modules[__name__], types, out, [w for w in wanted if w != "netfuncs"]) if funcs else []
     ground = Ground(types.vfs, a.map)
     types.vfs.close()
     wet = any(1 in row for row in ground.sea_rows)
@@ -1259,6 +1301,18 @@ def main():
                 print("abtest: the recording is not played: no replayer.exe of TA Forever's here (--replayer FOLDER)")
         finally:
             network.clean(sys.modules[__name__], a)
+    if far and not (a.keep and solo):
+        try:
+            stepped += netcases.step(sys.modules[__name__], a, dll, types, ground, far_pairs, out)
+        finally:
+            network.clean(sys.modules[__name__], a)
+    if funcs and not (a.keep and solo):
+        try:
+            stepped += netfuncs.step(sys.modules[__name__], a, dll, types, ground, made_probes, out)
+        finally:
+            network.clean(sys.modules[__name__], a)
+        if far and not wanted or set(wanted) == {"netcases", "netfuncs"}:       # all of both: nothing of the interface may be left out
+            stepped.append(netfuncs.gate(out, far_pairs, far_lua))
 
     failed, report = 0, []
     for case, on_cob, on_lua in pairs:

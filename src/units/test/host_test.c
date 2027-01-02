@@ -584,6 +584,8 @@ static int UG Change(void *unit, const char *name, double seconds, char *why)
 static int s_tookFrom, s_tookTo, s_tookHealth;
 static int s_begunBy, s_begun;
 static void UG Begun(int from, int id) { s_begunBy = from; s_begun = id; }
+static int s_placedBy, s_placed, s_placedAt[3];
+static void UG PlacedAt(int from, int id, const int at[3]) { s_placedBy = from; s_placed = id; memcpy(s_placedAt, at, sizeof s_placedAt); }
 static void UG Became(int id, int old, int health) { s_tookFrom = old; s_tookHealth = health; s_tookTo = id; }
 
 static UgTask s_task;
@@ -616,7 +618,7 @@ static const UgGame GAME = { LogLine, Read, Release, UnitsOwn, GameTime, Random,
                              Carried, Attach, Drop, { InfoOf, InfoCount, InfoAt, NULL, WeaponInfoOf }, Mine, PlayerFacts, Place, Order, Other, GetOf, WaterLevel, Aboard, OnPiece,
                              PlayerOf, Passes, Units, Tell, Send, WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear,
                              Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt,
-                             Layer, Limit, Moves, Become, Form, Change, Became, Begun, HealthBar,
+                             Layer, Limit, Moves, Become, Form, Change, Became, Begun, PlacedAt, HealthBar,
                              Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
 
 /* ---------------------------------------------------------------------------------- the checks */
@@ -2162,6 +2164,18 @@ static void HullSet(void)
 	Check(s_bar == -1, "hullset: a bar the script hid stays hidden when the unit is off");
 	s_player[id] = 0;
 
+	/* where a unit sets another down, told to the other machines */
+	{
+		unsigned char said[UG_PLACED];
+		const int at[3] = { 100 << 16, -5, 0x12345678 };
+		Check(UgHostPlaced(a->script, 0x1234, at, said) == UG_PLACED && UgHostSender(said, sizeof said) == 89, "hullset: a unit tells where it sets another down");
+		s_placedBy = s_placed = 0;
+		UgHostReceive(said, sizeof said - 1);
+		Check(!s_placed, "hullset: not in a message cut short");
+		UgHostReceive(said, sizeof said);
+		Check(s_placedBy == 89 && s_placed == 0x1234 && !memcmp(s_placedAt, at, sizeof at), "hullset: which arrives as it was sent");
+	}
+
 	/* what a unit builds on a piece, told to the other machines */
 	{
 		unsigned char said[UG_BEGUN];
@@ -2373,6 +2387,31 @@ static void Drones(void)
 	UgHostDrone(a->script, 99, id, -1, "tank");
 	UgHostDrone(NULL, UG_DRONE_IDLE, id, -1, "tank");
 	Check(Logged("idle") && Logged("repaired") && Logged("pad2") && Logged("lost") && Logged(" TANK pad1"), "drones: the script is told of each");
+	{   /* and the other machines' copies of a lost one alone */
+		unsigned char said[UG_MESSAGE];
+		int size = 0, lost = 0;
+		for (i = 0; i < s_sentCount; i++)
+			if (s_sent[i][0] == 8) { lost++; size = s_sentSize[i]; memcpy(said, s_sent[i], (size_t)size); }
+		Check(lost == 1 && UgHostSender(said, (size_t)size) == 89, "drones: the other machines are told of the lost one and of no other (%d)", lost);
+		s_mine = 0;
+		Ticks(1);
+		Forget();
+		UgHostReceive(said, (size_t)size - 1);
+		Ticks(2);
+		Check(!Logged("lost"), "drones: not by a message cut short");
+		UgHostReceive(said, (size_t)size);
+		Ticks(2);
+		Check(Logged("lost") && Logged(" TANK pad1"), "drones: whose script hears UnitLost too, with the type and the hardpoint");
+		s_sentCount = 0;
+		UgHostDrone(a->script, UG_DRONE_LOST, id, 1, "tank");
+		Check(!s_sentCount, "drones: a copy sends none");
+		s_mine = 1;
+		Ticks(1);
+		Forget();
+		UgHostReceive(said, (size_t)size);
+		Ticks(2);
+		Check(!Logged("lost"), "drones: and the owner's takes none");
+	}
 
 	/* finished, it leaves its dock and comes back */
 	Forget();

@@ -71,6 +71,7 @@ struct LuaUnits::Unit
 	bool unarmed;               // it had no gun to attack with when it was last seen selected (Unarmed)
 	// How it moves, where this machine decides for it:
 	float speedLimit, turnLimit;    // a part of the unit file's top speed and turn rate, 0 to 1; below 0: none
+	int made;                       // the tick it was made in
 	int altitude;                   // the height an aircraft cruises at, in map pixels; below 0: the unit file's
 	int moving;                     // UG_MOVE_* + 1 the script asked for, done at the end of the unit's tick; 0: nothing
 	int goTo[3];                    // for UG_MOVE_GOTO: the point, 65536 a map pixel
@@ -210,11 +211,14 @@ namespace
 	// entered again then, as it is for anything the engine asks in the middle of a script's call.
 	// What the owner's machine sends of a unit, the others take from it and do not set themselves:
 	// whether it is on, and armoured (1 and 20: the engine's 0x11 message carries their byte). The
-	// rest of COB's settable values no message carries, so each machine's copy sets its own.
+	// rest of COB's settable values no message carries, so each machine's copy sets its own. So it
+	// does those two in the tick it is made: Create runs inside the engine's create (0x4860AA), before
+	// the owner's machine announces the unit (0x486115), so a 0x11 sent from Create finds no unit there
+	// and the copy would wait for the unit's turn in the 0x2C stream, up to the unit limit in ticks.
 	int UG Mine(void* u);
 	void UG SetValue(void* u, int id, int value)
 	{
-		if ((id == 1 || id == 20) && !Mine(u))
+		if ((id == 1 || id == 20) && !Mine(u) && Of(u)->made != (*TAmainStruct_PtrPtr)->GameTime)
 			return;
 		// The engine's refusal of a yard (0x47D970) reads the type's yard map with no test for a type without one (0x47DA47).
 		const UnitStruct* unit = CobInterpreter::UnitOf(Of(u)->cob);
@@ -1297,7 +1301,7 @@ namespace
 		const UnitDefStruct* def = unit ? unit->UnitType : NULL;
 		if (!def)
 			return Why(why, "the unit is gone"), 0;
-		if (!(def->UnitTypeMask_0 & UNITINFOMASK_0::canmove))       // by its type: a unit has no mover yet when its script is made
+		if (!LuaUnits::Moves(def))       // by its type: a unit has no mover yet when its script is made
 			return Why(why, "%.31s does not move", def->UnitName), 0;
 		if (what == UG_LIMIT_ALTITUDE && !Flies(def))
 			return Why(why, "%.31s is no aircraft", def->UnitName), 0;
@@ -1321,7 +1325,7 @@ namespace
 		const UnitDefStruct* def = unit ? unit->UnitType : NULL;
 		if (!def)
 			return Why(why, "the unit is gone"), 0;
-		if (!(def->UnitTypeMask_0 & UNITINFOMASK_0::canmove))       // by its type: a unit has no mover yet when its script is made
+		if (!LuaUnits::Moves(def))       // by its type: a unit has no mover yet when its script is made
 			return Why(why, "%.31s does not move", def->UnitName), 0;
 		if (Unfinished(unit))
 			return Why(why, "the unit is not finished itself"), 0;
@@ -1389,7 +1393,7 @@ namespace
 			return done;
 		if (unit->TransporterUnit_p)
 			return Why(why, "a unit that is carried goes nowhere by itself"), 0;
-		if (!(def->UnitTypeMask_0 & UNITINFOMASK_0::canmove) && t->what != UG_TASK_ATTACK && t->what != UG_TASK_STRIKE)
+		if (!LuaUnits::Moves(def) && t->what != UG_TASK_ATTACK && t->what != UG_TASK_STRIKE)
 			return Why(why, "%.31s does not move", def->UnitName), 0;
 		for (int i = 0; i < t->count; i++)
 			if (!OnMap(t->points[i]))
@@ -2468,8 +2472,16 @@ namespace
 	{
 		const UnitStruct* unit = UnitAt(from);
 		const UnitStruct* built = UnitAt(id);
-		if (unit && (!built || built->cOwnerID == unit->cOwnerID))
-			s_builtBy[id] = (uint16_t)from;
+		if (!unit || (built && built->cOwnerID != unit->cOwnerID))
+			return;
+		s_builtBy[id] = (uint16_t)from;
+		Unit* u = LuaOf(unit);
+		if (!u)
+			return;
+		u->built = true;
+		// The engine's messages of the create and the attach came before this one.
+		if (built && built->UnitType && built->TransporterUnit_p == unit && UgHostHolds(u->host, built->CarrierPiece) == UG_HOLDS_DRONE)
+			LuaDrones::Begun(unit, built);
 	}
 
 	// A unit another has taken the place of leaves the game.
@@ -2576,8 +2588,26 @@ namespace
 		if (cargo->TransporterUnit_p)
 			return Why(why, "the game did not let it go"), 0;
 		if (xz || !flies)
+		{
 			reinterpret_cast<PlaceFn>(VA_PLACE)(cargo, at[0], at[1], at[2], 1);
+			// The engine tells the others that it was let go (0x48AB62) and nothing of where: they would have
+			// it under their copy's piece until its turn in the 0x2C stream, or until it moves.
+			unsigned char said[UG_PLACED];
+			Send(u, said, UgHostPlaced(Of(u)->host, cargo->UnitInGameIndex, at, said));
+		}
 		return 1;
+	}
+
+	// From its owner's machine: where a unit was set down.
+	void UG Placed(int from, int id, const int at[3])
+	{
+		const UnitStruct* carrier = UnitAt(from);
+		UnitStruct* unit = UnitAt(id);
+		const double xz[2] = { at[0] / 65536.0, at[2] / 65536.0 };
+		if (!carrier || !unit || !unit->UnitType || unit->cOwnerID != carrier->cOwnerID || unit->TransporterUnit_p || !unit->UnitType->bmcode
+			|| !OnMap(xz) || at[1] < 0 || at[1] >= 32767 << 16)
+			return;
+		reinterpret_cast<PlaceFn>(VA_PLACE)(unit, at[0], at[1], at[2], 1);
 	}
 
 	int UG SetDown(void* u, int other, const double* xz, char* why) { return SetDownAt(u, other, xz, why, false); }
@@ -3164,7 +3194,7 @@ namespace
 	                Moving, Rest, Step, PiecePosition, Explode, Emit, GetValue, SetValue, Answer, Armed, About, Carrier, Carried, Attach, Drop,
 	                {}, Mine, Player, Place, Order, Other, GetOf, WaterLevel, Aboard, OnPieceOf, PlayerOf, Passes, Units, Tell, Send,
 	                WeaponName, WeaponTarget, WeaponReload, WeaponCanHit, WeaponPrefer, WeaponClear,
-	                Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt, Layer, Limit, Moves, Become, GiveForm, Change, Became, Begun, HealthBar,
+	                Jobs, Built, Build, JobDoes, Queued, SetDown, RemoveBuilt, Layer, Limit, Moves, Become, GiveForm, Change, Became, Begun, Placed, HealthBar,
 	                Task, MotherOf, LayerOfOther, OrderOfUnit, Reserved };
 
 	// The engine asks nothing of a unit before its Create but when a saved game made it; then Create
@@ -3520,6 +3550,7 @@ LuaUnits::Unit* LuaUnits::Create(int kind, unsigned char* cob, uint32_t pieces)
 	}
 	u->speedLimit = u->turnLimit = -1.0f;
 	u->altitude = -1;
+	u->made = (*TAmainStruct_PtrPtr)->GameTime;
 	if (unit)
 		s_lua[(uint16_t)unit->UnitInGameIndex] = 1;
 	return u;
@@ -3591,6 +3622,7 @@ int LuaUnits::SetDown(UnitStruct* unit, int other, const double* xz, char* why)
 	Unit* u = LuaOf(unit);
 	return u ? SetDownAt(u, other, xz, why, true) : 0;
 }
+bool LuaUnits::Moves(const UnitDefStruct* def) { return def->bmcode == 1 && (def->UnitTypeMask_1 & UNITINFOMASK_1::canmove); }
 bool LuaUnits::HasPiece(const UnitStruct* unit, int piece)
 {
 	Unit* u = LuaOf(unit);
@@ -3682,7 +3714,11 @@ void LuaUnits::Tick(Unit* u)
 			}
 		}
 		else
+		{
 			u->jobCount = u->queueCount = 0;     // another machine decides for it now
+			if (LuaDrones::Has((uint16_t)unit->UnitInGameIndex))
+				LuaDrones::Tick(unit, u->host);
+		}
 		if (u->after)
 		{   // The unit it took the place of has left the map. That one, and what it carried, held the
 			// squares when this one was made, and the engine's placement files nothing for a unit that

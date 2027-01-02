@@ -2,8 +2,8 @@
 
 `abtest.py` starts one game with `tadr-cli` ([tadr-drive](../../../../.agents/skills/tadr-drive/SKILL.md)),
 runs every test in it at once at the game's top speed, and prints one line a test. It then saves
-that game and loads it in a second, and with `--join` plays two more on two machines. A full run
-with the network games takes about four minutes: some 200 tests.
+that game and loads it in a second, and with `--join` plays four more on two machines. A full run
+with the network games takes about ten minutes: some 320 tests.
 
 ```
 python3 src/units/test/ingame/abtest.py --game <an OTA game folder>   # the first time: makes the instance unit-ab
@@ -12,6 +12,7 @@ python3 src/units/test/ingame/abtest.py --only gun,sleep --no-build   # some tes
 python3 src/units/test/ingame/abtest.py --only stock-                 # a group: every name that holds the text
 python3 src/units/test/ingame/abtest.py --join <a second instance>    # the network games too
 python3 src/units/test/ingame/abtest.py --join <it> --only network    # the first of them alone
+python3 src/units/test/ingame/abtest.py --join <it> --only netcases,netfuncs   # everything Lua, from one machine to the other
 python3 src/units/test/ingame/abtest.py --three                       # a build with three weapons a unit, as the engine has
 python3 src/units/test/ingame/abtest.py --list                        # names them
 ```
@@ -30,7 +31,7 @@ when it changed, so a second run compiles what you edited and no more.
 leaves out the tests of a unit with more than three weapons. The two builds reach a weapon's
 target by different code: with `EXTRA_WEAPONS_ENABLE` that module stands at the engine's target
 setter and asks the Lua script from there, and without it `LuaUnits.cpp` has a hook of its own.
-Run both when you change either: 154 tests passed in 90 seconds on the second.
+Run both when you change either: 227 tests passed in five minutes on the second.
 
 **Nothing made from the game's files is ever committed.** The unit types (a stock unit's `.fbi`
 under a new name, a `.cob`, copies of its build menus), the Lua text written from a stock unit's
@@ -42,7 +43,7 @@ of the network game among them. Keep them out of the repository.
 
 Run on Linux under Wine. The Windows build line is written and has not been run.
 
-The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 491 checks.
+The host has a second suite that needs no game: `python3 src/units/test/host_test.py`, 529 checks.
 
 ## What it tests
 
@@ -242,6 +243,43 @@ by the clock).
 **The second network game (`library`).** A short one: the file the armed unit's script includes
 has a byte more on the joiner. Both machines must then lack all 24 types with a Lua script, and
 have the 18 with a `.cob` alone.
+
+**Every case between two machines (`netcases`).** All the A/B cases once more, in a game of two
+machines ([`netcases.py`](netcases.py)). A case's two units belong to one machine, by turns the
+host and the joiner, and what stands against them to the other. Both machines trace both units. On
+the owner's the pair must agree tick for tick, as in the first game; on the other, where both units
+are copies, the Lua copy must do what the COB copy does. Two copies get the owner's messages some
+ticks apart, so there the lines are compared in four ways, the strictest first, and the report
+(`netcases.txt`) says which one held: tick for tick; counted from the engine's starts; in the same
+order; through the same places. `--cob-twins` makes both units run the `.cob`: what differs then is
+the test's own noise.
+
+**Every function between two machines (`netfuncs`).** Each file of [`net/funcs/`](net/funcs/) is a
+probe: a unit script that uses some functions where its unit is owned, and has both machines write
+down what they then see. Its first lines say what that is to be. Each machine owns one unit of each
+probe, so everything is tried in both directions, and the copy also calls each function that only
+the owner may, to be told that another machine decides. [`netfuncs.py`](netfuncs.py) says what the
+first lines may hold.
+
+**Nothing of the Lua interface may be left out.** When both steps run in full, the last test takes
+the names of all functions, fields, callbacks, filter fields and hardpoint settings from `host.c` and the guide, 212 of them, and fails for each that
+no probe and no case has shown on the other machine, and for each the owner decides that no copy has
+been seen refused. So a new function needs a probe. `netcoverage.txt` lists what shows each name.
+Four callbacks the engine runs on the owner's machine alone, for a `.cob` too; the test checks that
+this is still so. `Loaded` and `Reloaded` do not happen in a network game.
+
+**What the steps were tried against.** A test that cannot fail shows nothing, so the code was broken on
+purpose (2027-01-01): each kind of message `host.c` sends was dropped where it arrives, one kind a run.
+
+| Dropped | What fails |
+|---|---|
+| `M_LIMIT` (the bug found in review: a unit's limits did not reach the other machine) | `SetSpeedLimit`, `SetTurnLimit` and `SetAltitude`, from the host and from the joiner: the copy drives, turns and climbs as if there were no limit |
+| `M_PLACED` | `self:Detach`: the unit is 90 pixels off |
+| `M_HARD` | `unit:SetHealthBar`, `unit:SetTargetable` |
+| `M_BUILDS` | `filter.builder` for a build of one tick, and a drone that is away: its `host`, its `role`, and `Game.Units{ host = self }` |
+| `M_LOST` | `UnitLost` of a drone that is away |
+| `M_SHARED` | the shared values |
+| `M_BECAME`, `M_MESSAGE` | nearly every probe: they start and report by these |
 
 **The recording (`replay`).** The host's recorder keeps the first network game (the step sets
 its `autorec` for that game), and the step plays the recording on the second instance through TA

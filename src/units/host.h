@@ -18,7 +18,7 @@ enum { UG_THREADS = 64 };                                       /* of one unit *
 enum { UG_WEAPONS = 16 };                                       /* a unit's weapon slots at most: the engine's three, and what the game adds */
 enum { UG_TARGETS = 64 };                                       /* units a script is given to choose from, or told of as enemies */
 enum { UG_JOBS = 32 };                                          /* units one unit builds on its pieces at once, and queued types a script is told of */
-enum { UG_MESSAGE = 200, UG_BEGUN = 5 };                        /* what one unit sends at once, in bytes; what it says of a unit it begins (UgHostBegun) */
+enum { UG_MESSAGE = 200, UG_BEGUN = 5, UG_PLACED = 17 };        /* what one unit sends at once, in bytes; what it says of a unit it begins (UgHostBegun), and of one it sets down (UgHostPlaced) */
 enum { UG_UNIT_IDS = 65536 };                                   /* a unit's number in the game is under it */
 
 typedef LcOrder UgOrder;
@@ -172,6 +172,9 @@ typedef struct UgGame
 	void (UG *became)(int id, int old, int health);
 	/* On the other machines: the unit numbered `id` is one that unit `from` builds on a piece of its. */
 	void (UG *begun)(int from, int id);
+	/* And there too: the unit numbered `id`, which unit `from` carried, has been set down at that place,
+	   65536 a map pixel: x, the height, z. They come from another machine as they were sent. */
+	void (UG *placed)(int from, int id, const int at[3]);
 	/* Whether the game draws the health bar of the unit numbered `id`, on this machine: SHOWN 0
 	   hides it. Drawing only. 1: done; 0 and why. */
 	int (UG *healthBar)(int id, int shown, char *why);
@@ -319,6 +322,8 @@ int UG UgHostSender(const unsigned char *bytes, size_t size);
 /* What tells the other machines that the unit builds the unit numbered `id` on a piece of its, for
    the game to send: its size. */
 int UG UgHostBegun(const UgUnit *u, int id, unsigned char out[UG_BEGUN]);
+/* The same of where the unit has set down the unit numbered `id`. */
+int UG UgHostPlaced(const UgUnit *u, int id, const int at[3], unsigned char out[UG_PLACED]);
 /* Of two messages of one player's units: both set the same shared value, so the later alone counts. */
 int UG UgHostReplaces(const unsigned char *later, size_t laterSize, const unsigned char *earlier, size_t earlierSize);
 /* A saved game. Keep: the unit's table as bytes, the host's until its next call; NULL when there is

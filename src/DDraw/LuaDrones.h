@@ -14,7 +14,7 @@ struct _OFFSCREEN;
 // Drones (docs/lua-unit-scripts.md, Drones): units built on the hardpoints of a unit, the
 // mothership, that hold "drone", and told what to do by it alone. A drone is a unit
 // of its player's like any other, moved and armed by the engine's own orders, which are given here,
-// on the machine that decides for the mothership.
+// on the machine that decides for the mothership. The others know which units are her drones, and no more.
 namespace LuaDrones
 {
 	void Install();
@@ -23,7 +23,7 @@ namespace LuaDrones
 	void Begun(const UnitStruct* mother, const UnitStruct* drone);          // a frame of one of its drones' types was begun on it
 	void Finished(const UnitStruct* mother, UnitStruct* drone);     // and it is finished, and stays on its piece
 	void Reordered(const UnitStruct* drone);        // the engine's orders of the unit were made anew (a change of form); it may be no drone
-	void Tick(UnitStruct* mother, UgUnit* host);    // each game tick of a unit that has drones; its script may run in it
+	void Tick(UnitStruct* mother, UgUnit* host);    // each game tick of a unit that has drones; its script may run in it, where this machine decides for her
 	bool Has(int mother);                           // the unit of that number has drones
 	void MotherGone(int mother, const UgUnit* host, bool died);     // its script is let go
 	void Passed(int from, int to, const UgUnit* heir);              // another unit has taken its place (self:Become)

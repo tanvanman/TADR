@@ -854,7 +854,8 @@ bool PipeDriving::WindowMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM, LRES
 // callback, inside the camera's range (ClampEye). The callback runs at 0x4969CB, after the frame
 // has built its list of visible units (0x48BAE0, called at 0x49697B) and before it draws
 // (0x4969CD): an eye that moves here rebuilds the list, or the frame would draw the units the old
-// view held.
+// view held. The same move makes the screen's sight grid (LosType's Updated bit, which the camera's own
+// step clears at 0x41CB6B while the eye is not at its target) one of another place: it is built again.
 
 typedef void(__cdecl* PFN_LISTVISIBLE)(void);
 static const PFN_LISTVISIBLE ListVisibleUnits = (PFN_LISTVISIBLE)0x0048BAE0;
@@ -889,7 +890,11 @@ void PipeDriving::OnTick()
 	m->MapXScrollingTo = x;
 	m->MapYScrollingTo = y;
 	if (moved)
+	{
+		if (Readable(&m->LosType, sizeof m->LosType))
+			m->LosType &= ~Updated;
 		ListVisibleUnits();
+	}
 }
 
 // --------------------------------------------------------------------------- the roster

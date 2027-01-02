@@ -484,7 +484,7 @@ Game.Units{ owner = { "me", "ally" }, builds = true }          -- every builder 
 
 | Filter field | Passes |
 |---|---|
-| `owner` | `"me"`, `"ally"` or `"enemy"`. **Enemies only while the player sees them.** |
+| `owner` | `"me"`, `"ally"` or `"enemy"`. **Enemies only while the player sees them**, and in a network game only on the machine of the unit's owner, which alone knows that. |
 | `near` with `within` | Units within that many map pixels of a unit: `near = self, within = 300`. The list is then in order, the nearest first. `near` alone gives all of them in that order. |
 | `host` | Units on the pieces of that unit, and its drones, also those that are away. |
 | `role` | What they are there: see [`unit.role`](#a-units-fields). |
@@ -1453,7 +1453,7 @@ It does not take over the old unit's orders, its limits or its script's `self`: 
 | `the values are too long to send: 200 bytes in all` | |
 | `another machine decides for this unit` | On another player's machine. See [Network games](#network-games). |
 
-In a [saved game](#saved-games) the new unit is a unit like any other. In a network game this has been tried only as far as the message that tells the other machines.
+In a [saved game](#saved-games) the new unit is a unit like any other. In a network game the other machines put their copy of it in the old one's place too.
 
 ## Messages and shared values
 
@@ -1548,11 +1548,16 @@ TA's machines do not compute the same game side by side. Each one decides for th
 | `UnitBegun`, `UnitFinished`, `UnitCancelled`, `UnitArrived`, `UnitLeft`, `UnitLost`, `Mounted`, and what `Game.Units{ host = self }`, `UnitOn`, `host`, `role` and `progress` tell | tell what is on the unit | tell the same, from what the owner's machine sent |
 | `UnitIdle`, `UnitRepaired` | called | never |
 | `self.queue`, `self.menu` | the player's queue, the menu's values | empty: they are not sent. A menu has what the copy's own script set |
-| `SetOn`, `SetArmored`, `self:Set` of the same two | work, and the game tells the others | do nothing |
+| `SetOn`, `SetArmored`, `self:Set` of the same two | work, and the game tells the others | do nothing, but in the tick the copy is made, where each copy does it itself: the owner's message about a unit that new comes before the unit |
+| `Pickup`, `Drop`, `StopTransport`, `TargetLost` | called | never: the engine runs them on the owner's machine alone, a COB script's too |
 | `SetBuildStance`, `SetBusy`, `SetYardOpen`, `SetBuggerOff` | work on this machine alone | work on this machine alone |
 
 - `self.mine` tells a script which side it is on.
 - The last row is the engine's: no message of the game carries those four, so every copy's script sets them for itself, as every copy's COB script does.
+- **A copy does not know everything.** On another player's machine `self.order` and `weapon.target` are nothing, `weapon.reloadLeft`, `metalMake`, `metalUse`, `energyMake` and `energyUse` are 0, and an enemy's `health` may be nothing.
+- **`health` and `progress` lag on a copy.** The owner's machine sends them with each of its units in turn, one unit a tick, over as many ticks as a player may have units: at a limit of 1,500 a unit's turn comes every 50 seconds. Hits in between arrive at once. So a unit that has just been built reads a `health` of 0 on a copy until its first turn. COB scripts read the same.
+- **A copy finds no enemies.** What a player sees is known on that player's machine alone: `Game.Units{ owner = "enemy" }` gives an empty list on a copy, and the rest of a filter finds the same units on both.
+- **A player's `id` is this machine's own number for it**: each machine counts its own player first. Send a unit, whose `owner` each machine finds for itself, and never a player's number.
 - A copy's clock is its own. The two machines' copies of a unit do the same things in the same order, a few ticks apart, as long as the script does not take its order from `pairs` ([What Lua has](#what-lua-has)), and `Game.Random` draws other numbers on each. What must be the same everywhere goes through `self:Send(self, ...)`.
 - A unit with no `.cob` works as any other: the copy on another machine is started by the name the owner's machine sends.
 
