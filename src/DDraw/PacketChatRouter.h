@@ -53,4 +53,5 @@ private:
 	std::unique_ptr<InlineSingleHook>      m_hook;
 	std::map<unsigned char, HandlerEntry>  m_handlers;
 	std::vector<ChatHandler>               m_chatHandlers;
+	bool                                   m_useStackFromDpid = false;
 };

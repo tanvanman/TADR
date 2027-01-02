@@ -35,9 +35,10 @@
 //   2. Complete initial commander spawn (0x4862B8, 0x486312, 0x4553E4): promotes the very
 //      first creation into a remote player's slot 0 within GameTime < Skim to fullHp = 1
 //      when UnitID matches a starting commander, activates activatewhenbuilt before reveal,
-//      and ignores duplicate initial 0x09 packets targeting an already-live complete slot-0
-//      commander (tail-jumping normal calls to 0x4861D0 so [esp] == 0x4553E9 is preserved
-//      for UnitIdentity).
+//      normalizes any misattributed initial slot-0 commander 0x09 to the unit slot's true
+//      owner block, and ignores duplicate initial 0x09 packets targeting an already-live
+//      complete slot-0 commander (tail-jumping normal calls to 0x4861D0 so [esp] == 0x4553E9
+//      is preserved for UnitIdentity).
 //   3. Safe empty-slot 0x2C seeding & legacy tick-90 guard (0x4553F4, 0x48B9B6): seeds
 //      (fromX, fromY) only when UnitID == 0 before dirty-create, and intercepts legacy
 //      tick-90 GhostComFixAssist packets from historical recordings / older peers so they
@@ -45,7 +46,8 @@
 //      Commander Warp without clobbering paths or morphing slot 0.
 //   4. Authoritative CHAT_05 (0x43) snapshot: broadcasts one 65-byte snapshot per local
 //      starting commander on the first unpaused simulation tick (or after Commander Warp
-//      completes), validated by DirectPlay sender slot, map bounds, and stale-tick checks.
+//      completes), validated by DirectPlay sender DPID, globally unique slot-0 unitIndex,
+//      map bounds, and stale-tick checks.
 //
 // SIMULATION & MIXED VERSIONS. Remote clients start with Nanoframe = 0.0f, Health = MaxHP,
 // and ActivateWhenBuilt active during ticks 0..Skim-1 instead of waiting for tick Skim,

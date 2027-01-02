@@ -2,6 +2,16 @@
 #include "iddrawsurface.h"
 #include "tamem.h"
 
+#include <cstring>
+
+namespace
+{
+	// Packet_Dispatcher (0x453D40) saves hapinet.fromDpid to [esp+0x1C] at 0x453DB7
+	// (89 74 24 1C = mov dword ptr [esp+1Ch], esi) and keeps the same ESP at 0x45522E.
+	constexpr DWORD kFromDpidSaveSite = 0x00453DB7u;
+	constexpr unsigned char kFromDpidSaveStock[4] = { 0x89, 0x74, 0x24, 0x1C };
+}
+
 PacketChatRouter* PacketChatRouter::m_instance = nullptr;
 
 PacketChatRouter* PacketChatRouter::GetInstance()
@@ -13,6 +23,10 @@ PacketChatRouter* PacketChatRouter::GetInstance()
 
 PacketChatRouter::PacketChatRouter()
 {
+	m_useStackFromDpid =
+		(std::memcmp(reinterpret_cast<const void*>(kFromDpidSaveSite),
+			kFromDpidSaveStock, sizeof(kFromDpidSaveStock)) == 0);
+
 	// Hook at Packet_Chat_0x05 entry @ 0x45522E, 5 bytes:
 	//   83 3B 00 0F 84  =  cmp [ebx+PlayerStruct.PlayerActive], 0; jz near
 	m_hook.reset(new InlineSingleHook(0x45522e, 5, INLINE_5BYTESLAGGERJMP, PacketChatProc));
@@ -51,15 +65,23 @@ int __stdcall PacketChatRouter::PacketChatProc(PInlineX86StackBuffer pBuf)
 	if (!pkt || pkt[0] != 0x05)
 		return 0;
 
+	// Read Packet_Dispatcher's per-frame stack copy of fromDpid ([esp+0x1C]) rather than
+	// shared taPtr->hapinet.fromDpid so concurrent state-5 pumps on the loader and game
+	// threads cannot cross-contaminate chat/hijack sender attribution.
+	PacketChatRouter* self = GetInstance();
+	const unsigned fromDpid = (self->m_useStackFromDpid && pBuf && pBuf->Esp)
+		? *reinterpret_cast<const unsigned*>(pBuf->Esp + 0x1Cu)
+		: taPtr->hapinet.fromDpid;
+
 	if (pkt[1] == 0x00)
 	{
 		// Custom empty-chat packet: route by msgId
 		unsigned char msgId = pkt[2];
-		auto& handlers = GetInstance()->m_handlers;
+		auto& handlers = self->m_handlers;
 		auto it = handlers.find(msgId);
 		if (it != handlers.end() && (!playingDemo || it->second.fireInDemo)
 		    && (!watching || it->second.fireForWatchers))
-			it->second.handler(taPtr->hapinet.fromDpid, pkt);
+			it->second.handler(fromDpid, pkt);
 	}
 	else if (!playingDemo && !watching)
 	{
@@ -67,8 +89,7 @@ int __stdcall PacketChatRouter::PacketChatProc(PInlineX86StackBuffer pBuf)
 		// Chat handlers don't currently distinguish demo vs live; suppress
 		// them in demo to preserve historical behaviour.
 		const char* text = (const char*)(pkt + 1);
-		unsigned fromDpid = taPtr->hapinet.fromDpid;
-		for (auto& h : GetInstance()->m_chatHandlers)
+		for (auto& h : self->m_chatHandlers)
 			h(fromDpid, text);
 	}
 

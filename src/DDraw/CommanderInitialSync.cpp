@@ -76,6 +76,14 @@ namespace
 	constexpr DWORD kDirtyCreateSeedSite = 0x0048B9B6u;
 	constexpr BYTE  kDirtyCreateSeedStock[7] = { 0x66, 0x8B, 0x96, 0xA8, 0x00, 0x00, 0x00 };
 
+	// Verified stack-save instructions inside Packet_Dispatcher (0x453D40) read by State5DispatchStub:
+	//   0x453DB7: 89 74 24 1C       mov dword ptr [esp+1Ch], esi  (fromDpid captured from hapinet)
+	//   0x453E7F: C6 44 24 38 0A    mov byte ptr [esp+38h], 0Ah   (toSlot local; 0..9 or 0x0A)
+	constexpr DWORD kFromDpidSaveSite       = 0x00453DB7u;
+	constexpr BYTE  kFromDpidSaveStock[4]   = { 0x89, 0x74, 0x24, 0x1C };
+	constexpr DWORD kToSlotDefaultSite      = 0x00453E7Fu;
+	constexpr BYTE  kToSlotDefaultStock[5]  = { 0xC6, 0x44, 0x24, 0x38, 0x0A };
+
 	// Engine packet descriptor tables initialized by FUN_00451fd0 (declared in tafunctions.h).
 	// Verified at 0x463931: 66 8B 04 85 D8 2A 51 00 (mov ax, word ptr [0x00512AD8 + eax*4]).
 	// Verified at 0x454758: F6 04 8D C0 2B 51 00 02 (test byte ptr [0x00512BC0 + ecx*4], 2).
@@ -373,6 +381,8 @@ namespace
 		}
 		else if (nanoCompletedNow)
 		{
+			if (ShouldRestoreZeroHealthOnNanoCompletion(nanoCompletedNow, unit->Health, pkt.health))
+				unit->Health = pkt.health;
 			kUpdateUnitSight(unit);
 		}
 	}
@@ -431,8 +441,11 @@ namespace
 	}
 
 	// Called from State5DispatchStub when State_GUI_CallBack == 5 and the packet did not have
-	// the state-5 mask bit (0x02). Returns 1 to dispatch immediately via 0x4547AD, 0 to skip/buffer.
-	int __stdcall State5PacketDecision(const uint8_t* pkt)
+	// the state-5 mask bit (0x02). Uses Packet_Dispatcher's per-frame stack locals (fromDpid at
+	// [esp+0x1C], toSlot at [esp+0x38]) instead of shared ta->hapinet so concurrent state-5
+	// pumps on the loader and game threads cannot cross-contaminate deferred packet senders.
+	// Returns 1 to dispatch immediately via 0x4547AD, 0 to skip/buffer.
+	int __stdcall State5PacketDecision(const uint8_t* pkt, uint32_t fromDpid, uint32_t toSlot)
 	{
 		if (!g_installed || !pkt)
 			return 0;
@@ -472,12 +485,18 @@ namespace
 				return 0;
 		}
 
-		PushDeferredPacket(ta->hapinet.fromDpid, ta->hapinet.toDpid, pkt, len);
+		uint32_t toDpid = 0;
+		const unsigned dstSlot = toSlot & 0xFFu;
+		if (dstSlot < 10 && ta->Players[dstSlot].PlayerActive)
+			toDpid = static_cast<uint32_t>(ta->Players[dstSlot].DirectPlayID);
+
+		PushDeferredPacket(fromDpid, toDpid, pkt, len);
 		return 0;
 	}
 
 	// Replaces 9 bytes at 0x45477F (cmp edx, 5; je 0x455F50).
-	// At entry: EDX = State_GUI_CallBack, AL = pkt[0] (from 0x45474E), [ESP+0x10] = PacketBuffer_p.
+	// At entry: EDX = State_GUI_CallBack, [ESP+0x10] = PacketBuffer_p, [ESP+0x1C] = fromDpid,
+	// [ESP+0x38] = toSlot (low byte). pushad+pushfd shifts ESP by +0x24.
 	__declspec(naked) void State5DispatchStub()
 	{
 		__asm
@@ -486,7 +505,11 @@ namespace
 			jne   not_state5
 			pushad
 			pushfd
+			movzx edx, byte ptr [esp + 0x5C]
+			mov   ecx, dword ptr [esp + 0x40]
 			mov   eax, dword ptr [esp + 0x34]
+			push  edx
+			push  ecx
 			push  eax
 			call  State5PacketDecision
 			test  eax, eax
@@ -552,29 +575,31 @@ namespace
 		kRevealNewUnit(unit);
 	}
 
-	int __stdcall ShouldIgnoreDuplicateCreate09(uint32_t ownerSlot, const void* pkt09)
+	int __stdcall FilterCreateFromNetwork09(uint32_t* ioOwnerSlot, const void* pkt09)
 	{
-		if (!g_installed || !pkt09)
+		if (!g_installed || !ioOwnerSlot || !pkt09)
 			return 0;
 		TAdynmemStruct* ta = GetTA();
-		if (!ta || !ta->UnitDef || ta->UNITINFOCount == 0 ||
+		if (!ta || !ta->BeginUnitsArray_p || !ta->UnitDef || ta->UNITINFOCount == 0 ||
 			ta->PacketBufferSize < sizeof(CreateUnitPacket09))
-			return 0;
-
-		const unsigned slot = ownerSlot & 0xFFu;
-		if (slot >= 10)
-			return 0;
-		const PlayerStruct* owner = &ta->Players[slot];
-		if (!IsRemoteActivePlayer(owner))
 			return 0;
 
 		CreateUnitPacket09 pkt{};
 		std::memcpy(&pkt, pkt09, sizeof(pkt));
-		if (pkt.opcode != kCreateUnitOpcode || pkt.unitIndex == 0)
+		if (pkt.opcode != kCreateUnitOpcode || pkt.unitIndex == 0 ||
+			static_cast<unsigned>(pkt.unitIndex) >= ta->UnitArraySlots)
 			return 0;
 
-		const UnitStruct* unit0 = owner->Units;
-		const bool isSlot0 = (pkt.unitIndex == static_cast<uint16_t>(unit0->UnitInGameIndex));
+		// Inspect the unit slot's actual owner block rather than trusting *ioOwnerSlot:
+		// a recorder/transport buffer-growth re-queue (e.g. tplayx.dll Overflow correction 2)
+		// can deliver a remote player's initial 0x09 under a different sender DPID.
+		const UnitStruct* targetUnit = &ta->BeginUnitsArray_p[pkt.unitIndex];
+		const unsigned targetOwnerSlot = targetUnit->cOwnerID;
+		if (targetOwnerSlot >= 10)
+			return 0;
+		const PlayerStruct* targetOwner = &ta->Players[targetOwnerSlot];
+		const bool isRemoteActive = IsRemoteActivePlayer(targetOwner);
+		const bool isSlot0 = isRemoteActive && (targetUnit == targetOwner->Units);
 		if (!isSlot0)
 			return 0;
 
@@ -583,16 +608,24 @@ namespace
 			static_cast<unsigned>(pkt.unitDefId) < ta->UNITINFOCount &&
 			IsStartingCommanderDef(ta, &ta->UnitDef[pkt.unitDefId]);
 
-		return ShouldIgnoreDuplicateSlot0Create09(
-			/*isRemoteActive=*/true,
+		const Create09Action action = DecideCreate09Action(
+			*ioOwnerSlot,
+			isRemoteActive,
+			static_cast<uint8_t>(targetOwnerSlot),
 			isSlot0,
-			(unit0->UnitSelected & UnitAlive_State) != 0,
-			static_cast<uint16_t>(unit0->UnitID),
-			unit0->Nanoframe,
+			(targetUnit->UnitSelected & UnitAlive_State) != 0,
+			static_cast<uint16_t>(targetUnit->UnitID),
+			targetUnit->Nanoframe,
 			pkt.unitDefId,
 			ta->GameTime,
 			ta->PlayerUnitsNumber_Skim,
-			isCommander) ? 1 : 0;
+			isCommander);
+
+		if (action == Create09Action::SkipDuplicate)
+			return 1;
+		if (action == Create09Action::NormalizeOwnerSlot)
+			*ioOwnerSlot = targetOwnerSlot;
+		return 0;
 	}
 
 	// Tail-jump wrapper for Packet_Dispatcher's call to UNITS_CreateFromNetwork at 0x4553E4.
@@ -605,10 +638,10 @@ namespace
 			pushad
 			pushfd
 			mov   eax, dword ptr [esp + 0x2C]
-			mov   ecx, dword ptr [esp + 0x28]
+			lea   ecx, dword ptr [esp + 0x28]
 			push  eax
 			push  ecx
-			call  ShouldIgnoreDuplicateCreate09
+			call  FilterCreateFromNetwork09
 			test  eax, eax
 			jnz   skip_dup
 			popfd
@@ -749,6 +782,23 @@ namespace
 		return 0;
 	}
 
+	uint32_t ResolveDeferredReceiveToDpid(const TAdynmemStruct* ta)
+	{
+		if (!ta)
+			return 0;
+		SeatTargetInfo seats[10]{};
+		for (unsigned i = 0; i < 10; ++i)
+		{
+			seats[i].active = ta->Players[i].PlayerActive != 0;
+			seats[i].playerType = static_cast<uint8_t>(ta->Players[i].My_PlayerType);
+			seats[i].dpid = static_cast<uint32_t>(ta->Players[i].DirectPlayID);
+		}
+		return SelectDeferredReceiveToDpid(
+			static_cast<uint32_t>(ta->LocalHumanPlayer_PlayerID),
+			seats,
+			static_cast<uint32_t>(ta->hapinet.toDpid));
+	}
+
 	// ---- Component 4: Authoritative CHAT_05 (0x43) Initial Commander Sync -----
 
 	void ReceiveCommanderInitialSync(unsigned fromDpid, const void* buf)
@@ -768,10 +818,15 @@ namespace
 			return;
 
 		// If the loader thread is still running, defer through the same ordered FIFO so this
-		// packet replays cleanly after loading completes.
+		// packet replays cleanly after loading completes. Packet_Dispatcher resolves toDpid
+		// against active seats (0x453E19) and drops the message at 0x454821 if it does not
+		// match one, so queue the local active seat's DirectPlayID rather than 0 or the
+		// racy shared ta->hapinet.toDpid.
 		if (ta->State_GUI_CallBack == 5 && InterlockedCompareExchange(&g_loadReadyToDispatch, 0, 0) == 0)
 		{
-			PushDeferredPacket(fromDpid, ta->hapinet.toDpid, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+			const uint32_t toDpid = ResolveDeferredReceiveToDpid(ta);
+			if (toDpid != 0)
+				PushDeferredPacket(fromDpid, toDpid, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
 			return;
 		}
 		if (ta->State_GUI_CallBack != 6 && InterlockedCompareExchange(&g_loadReadyToDispatch, 0, 0) == 0)
@@ -803,7 +858,6 @@ namespace
 		if (!ValidateCommanderInitialSyncPacket(
 				pkt,
 				ChatHijackId::CommanderInitialSync,
-				static_cast<uint8_t>(ownerSlot),
 				static_cast<uint16_t>(unit0->UnitInGameIndex),
 				ta->UNITINFOCount,
 				ta->MapSizeX,
@@ -976,6 +1030,8 @@ namespace CommanderInitialSync
 
 		if (!VerifyCall(kDequeueCallSite, kDequeueTarget) ||
 			!VerifyBytes(kState5DropSite, kState5DropStock, sizeof(kState5DropStock)) ||
+			!VerifyBytes(kFromDpidSaveSite, kFromDpidSaveStock, sizeof(kFromDpidSaveStock)) ||
+			!VerifyBytes(kToSlotDefaultSite, kToSlotDefaultStock, sizeof(kToSlotDefaultStock)) ||
 			!VerifyBytes(kPacketSizeLookupSite, kPacketSizeLookupStock, sizeof(kPacketSizeLookupStock)) ||
 			!VerifyBytes(kPacketMaskLookupSite, kPacketMaskLookupStock, sizeof(kPacketMaskLookupStock)) ||
 			!VerifyCall(kFirstFrameCallSite, kFirstFrameTarget) ||
