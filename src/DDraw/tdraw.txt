@@ -159,6 +159,10 @@ EN_READY and SRL_GAMESPEED.  No stock or 3.9.02 file has any of the battleroom b
 
 NEW FEATURES IN BRIEF:
 
+*2027.1.2.2
+- Fixed underwater units disappearing while under construction inside enemy or replay shipyards when hardware models are
+  enabled (thanks TAG_Venom)
+
 *2027.1.2
 - When a player quits, the units in the other players' labs and transports, and their building upgrades, no longer die
   with it (escalation; thanks RDKL)
