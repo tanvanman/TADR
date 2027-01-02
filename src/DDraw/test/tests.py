@@ -254,6 +254,8 @@ TESTS = [
          'TABugFix.cpp', windows),
     Test('factory-exit-depth', 'MSVC', 5, 'Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore',
          'factory_exit_depth_test.cpp', 'FactoryExitDepth*.*', factory_exit_depth),
+    Test('economy-view-state', 'g++', 5, 'Separate live-game and replay view preferences for enhanced resource bars',
+         'economy_view_state_test.cpp', 'EconomyViewState.h EconomyPanels.* dialog.*', cpp),
 ]
 
 # In the test folder, and not a test: what the tests share, and checks of a DLL you built

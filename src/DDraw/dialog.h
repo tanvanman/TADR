@@ -3,6 +3,7 @@
 
 #include "config.h"
 #include "DialogBase.h"
+#include "EconomyViewState.h"
 
 #include <memory>
 #include <string>
@@ -86,8 +87,10 @@ public:
 	int GetReplayTotalsLayout();
 	int GetIncomeLayout();
 	bool GetNewResourceBarsEnabled();
-	int GetEconomyView();
-	void SetEconomyView(int view);
+	int GetEconomyView(bool replay);
+	void SetEconomyView(int view, bool replay);
+	void SyncEconomyViewControl(int displayMode = -1);
+	int RestoreEconomyView();
 
   private:
 	enum Page { Controls, Units, Economy, Rendering, MaxPages };
@@ -127,6 +130,7 @@ public:
 	std::shared_ptr <Button>          m_energyTotalsButton;
 	std::shared_ptr <Button>          m_unitTotalsButton;
 	std::shared_ptr <Button>          m_economyViewButton;
+	EconomyView::Preferences          m_economyPrefs;
 	std::shared_ptr <Button>          m_replayTotalsLayoutButton;
 	std::shared_ptr <Button>          m_incomeLayoutButton;
 	std::shared_ptr <Button>          m_resourceBarStyleButton;

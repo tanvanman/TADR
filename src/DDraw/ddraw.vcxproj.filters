@@ -605,6 +605,9 @@
     <ClInclude Include="EconomyPanels.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="EconomyViewState.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="FactoryPrequeue.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="cincome.h">
       <Filter>Header Files</Filter>

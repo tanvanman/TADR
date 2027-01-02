@@ -794,6 +794,7 @@ if NOT "$(LocalDebuggerWorkingDirectory)" == "$(ProjectDir)" if exist "$(LocalDe
     <ClInclude Include="cgraphic.h" />
     <ClInclude Include="changequeue.h" />
     <ClInclude Include="EconomyPanels.h" />
+    <ClInclude Include="EconomyViewState.h" />
     <ClInclude Include="cincome.h" />
     <ClInclude Include="FactoryPrequeue.h" />
     <ClInclude Include="commanderwarp.h" />

@@ -96,6 +96,7 @@ void Button::DoDraw(DialogBase* dialog)
 
 void Button::RegistryRead(HKEY hKey)
 {
+	if (m_registryKey.empty()) return;
 	int value = 0;
 	DWORD size = 1;
 	if (RegQueryValueEx(hKey, m_registryKey.c_str(), NULL, NULL, (unsigned char*)&value, &size) == ERROR_SUCCESS)
@@ -109,5 +110,6 @@ void Button::RegistryRead(HKEY hKey)
 
 void Button::RegistryWrite(HKEY hKey)
 {
+	if (m_registryKey.empty()) return;
 	RegSetValueEx(hKey, m_registryKey.c_str(), NULL, REG_BINARY, (unsigned char*)&m_state, 1);
 }
