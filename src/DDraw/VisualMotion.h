@@ -127,7 +127,7 @@ namespace VisualMotion
                 if(bounded && t.span>0)
                 {
                     t.dx=static_cast<float>(d[0]/65536.0);t.dy=static_cast<float>((d[2]-.5*d[1])/65536.0);
-                    t.interpolate=(t.dx!=0.f || t.dy!=0.f);
+                    t.interpolate=(d[0]!=0 || d[1]!=0 || d[2]!=0);
                     if(t.interpolate)
                     {
                         t.x=fracX;
@@ -137,7 +137,7 @@ namespace VisualMotion
                     if(groundValid && e.previous.groundValid && groundDelta>=-128 && groundDelta<=128)
                     {
                         t.shadowDy=static_cast<float>(d[2]/65536.0-.5*groundDelta);
-                        t.shadowInterpolate=(t.dx!=0.f || t.shadowDy!=0.f);
+                        t.shadowInterpolate=(d[0]!=0 || d[2]!=0 || groundDelta!=0);
                         if(t.shadowInterpolate)
                         {
                             t.shadowY=z-static_cast<float>(ground*.5-(ground>>1));

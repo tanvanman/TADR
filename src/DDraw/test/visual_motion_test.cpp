@@ -307,6 +307,31 @@ int main()
 		std::printf("[PASS] Test 7: Stationary shipyard stays unshifted while exiting Skeeter interpolates smoothly\n");
 	}
 
+	// Test 8: Exact projection cancellation (dx==0 and dZ == 0.5 * dHeight, e.g. moving
+	// due south at 0.5/tick while terrain rises by 1) keeps body and shadow remainders
+	// active instead of dropping to zero for that tick.
+	{
+		VisualMotion::History history;
+		const std::array<int32_t, 3> w0 = {(300 << 16) + 0xC000, 20 << 16, (400 << 16) + 0x4000};
+		const std::array<int32_t, 3> w1 = {(300 << 16) + 0xC000, 21 << 16, (400 << 16) + 0xC000}; // dZ = +0.5, dH = +1 -> dy = 0
+
+		history.Capture(MakeSample(801, 1, 1 * tickStep), w0, cam, true, 20);
+		auto t = history.Capture(MakeSample(801, 2, 2 * tickStep), w1, cam, true, 21);
+		assert(t.dx == 0.f && t.dy == 0.f && t.shadowDy == 0.f);
+		assert(t.interpolate && t.shadowInterpolate);
+		assert(!t.Empty());
+		assert(Near(t.x, 0.75f));
+		assert(Near(t.y, 0.25f));
+		assert(Near(t.shadowY, 0.25f));
+
+		const int64_t mid = 2 * tickStep + tickStep / 2;
+		const auto bodyOff = VisualMotion::Offset(t, mid, freq, false);
+		const auto shadOff = VisualMotion::Offset(t, mid, freq, true);
+		assert(Near(bodyOff.x, 0.75f) && Near(bodyOff.y, 0.25f));
+		assert(Near(shadOff.x, 0.75f) && Near(shadOff.y, 0.25f));
+		std::printf("[PASS] Test 8: Exact projection cancellation keeps remainders active on body and shadow\n");
+	}
+
 	std::printf("ALL VISUAL MOTION TESTS PASSED!\n");
 	return 0;
 }
