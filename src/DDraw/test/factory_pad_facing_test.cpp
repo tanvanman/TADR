@@ -232,7 +232,18 @@ static void __stdcall StubLinkSortBucket(void*) {}
 static void __stdcall StubClearOrders(int) {}
 static void __stdcall StubDeselect(int) {}
 static int g_adjustAltitudeCalls = 0;
-static void __stdcall StubAdjustAltitude(UnitStruct*) { ++g_adjustAltitudeCalls; }
+static uint16_t g_adjustAltitudeSeenTurnY = 0xFFFFu;
+static void __stdcall StubAdjustAltitude(UnitStruct* u)
+{
+	++g_adjustAltitudeCalls;
+	g_adjustAltitudeSeenTurnY = u ? u->Turn.Y : 0xFFFFu;
+	// Simulate 0x48A870 rewriting altitude (+0x6E) to prove matching already ran on the raw 0x09 position.
+	if (u)
+	{
+		const int32_t alteredY = 999 << 16;
+		std::memcpy(&u->ZPos__, &alteredY, 4);
+	}
+}
 
 struct Datagram { DWORD from; Bytes bytes; };
 static std::deque<Datagram> g_network;
@@ -651,14 +662,18 @@ static void TestAgainstExe(const char* exePath)
 		SetUnitPosFx(units[11], 500 << 16, 14 << 16, 600 << 16);
 
 		g_adjustAltitudeCalls = 0;
+		g_adjustAltitudeSeenTurnY = 0xFFFFu;
 		// Invoke the exact patched call target from 0x00486306
 		const LONG rel = *reinterpret_cast<const LONG*>(0x00486307u);
 		typedef void (__stdcall* AdjustFn)(UnitStruct*);
 		AdjustFn patchedTarget = reinterpret_cast<AdjustFn>(0x00486306u + 5u + rel);
 		patchedTarget(&units[11]);
 		CHECK(g_adjustAltitudeCalls == 1, "CreateFromNetwork hook must forward to AdjustUnitAltitude");
+		CHECK(g_adjustAltitudeSeenTurnY == 0x0000,
+			"AdjustUnitAltitude (0x48A870) must see stock BuildAngle 0x0000 so ground altitude stays stock (saw 0x%04X)",
+			g_adjustAltitudeSeenTurnY);
 		CHECK(units[11].Turn.Y == 0xC000,
-			"separate-packet 0x09 on factory pad must pre-align Turn.Y to 0xC000 (got 0x%04X)", units[11].Turn.Y);
+			"separate-packet 0x09 on factory pad must align Turn.Y to 0xC000 after 0x48A870 (got 0x%04X)", units[11].Turn.Y);
 
 		// Unattached unfinished unit spawned away from any factory keeps BuildAngle (0)
 		units[12].UnitInGameIndex = 12;

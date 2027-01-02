@@ -166,31 +166,38 @@ namespace
 	}
 #endif
 
-	void TryAlignRemoteUnitToFactoryPad(UnitStruct* child)
+	struct MatchedPad
 	{
+		UnitStruct* builder = nullptr;
+		int piece = -1;
+	};
+
+	MatchedPad FindRemoteFactoryPad(UnitStruct* child)
+	{
+		MatchedPad none;
 		if (!child || child->Nanoframe == 0.0f)
-			return;
+			return none;
 		if ((child->UnitSelected & UnitStructure_State) != 0u || child->TransporterUnit_p != nullptr)
-			return;
+			return none;
 
 		TAdynmemStruct* const ta = GetTA();
 		if (!ta || !ta->BeginUnitsArray_p || !ta->EndOfUnitsArray_p)
-			return;
+			return none;
 		const unsigned ownerIdx = child->cOwnerID;
 		if (ownerIdx >= 10u)
-			return;
+			return none;
 
 		UnitStruct* begin = ta->Players[ownerIdx].Units;
 		UnitStruct* end = ta->Players[ownerIdx].UnitsAry_End;
 		if (!begin || !end || begin > end)
-			return;
+			return none;
 		if (begin < ta->BeginUnitsArray_p)
 			begin = ta->BeginUnitsArray_p;
 		// Player.UnitsAry_End is inclusive; the global EndOfUnitsArray_p bound is exclusive.
 		if (end >= ta->EndOfUnitsArray_p)
 			end = ta->EndOfUnitsArray_p - 1;
 		if (begin > end)
-			return;
+			return none;
 
 		int32_t childX = 0, childYAlt = 0, childZDepth = 0;
 		ReadUnitPosFx(child, childX, childYAlt, childZDepth);
@@ -237,15 +244,22 @@ namespace
 			}
 		}
 
-		if (bestBuilder && bestPiece >= 0)
-			reinterpret_cast<CarrierPieceTurnFn>(kCarrierPieceTurnAddr)(&child->Turn, bestBuilder, bestPiece);
+		return { bestBuilder, bestPiece };
 	}
 
 	void __stdcall CreateFromNetworkAdjustAltitudeHook(UnitStruct* child)
 	{
 		ForgetHardwarePose(child);
-		TryAlignRemoteUnitToFactoryPad(child);
+		// Match against the raw 0x09 position before 0x48A870 adjusts altitude (+0x6E),
+		// then run 0x48A870 with the stock BuildAngle so ground-plate sampling (0x48A490)
+		// writes the exact stock altitude, and only apply the pad's turn afterwards.
+		const MatchedPad pad = FindRemoteFactoryPad(child);
 		reinterpret_cast<AdjustUnitAltitudeFn>(kAdjustUnitAltitudeAddr)(child);
+		if (child && pad.builder && pad.builder->Object3do &&
+			pad.piece >= 0 && pad.piece < pad.builder->Object3do->NumParts)
+		{
+			reinterpret_cast<CarrierPieceTurnFn>(kCarrierPieceTurnAddr)(&child->Turn, pad.builder, pad.piece);
+		}
 	}
 }
 

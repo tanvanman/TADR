@@ -46,10 +46,11 @@
 //   - Redirect CreateFromNetwork's call to AdjustUnitAltitude at 0x00486306 (`call 0x0048A870`,
 //     after 0x486301 writes BuildAngle; disjoint from UnitIdentity/unitrotate 0x4861D0,
 //     CommanderInitialSync 0x4862B8/0x486312, ExtraWeapons/Recorder 0x4862C4): clear HW pose
-//     history for the freshly created Object3do, and for remote unfinished mobile units whose 0x0A
-//     arrives in a separate packet, match the raw 0x09 pad position against same-owner finished
-//     builders' pieces via 0x43E060 and pre-align Turn via 0x43E180. Only the network create
-//     (0x453D40) and unit resync (0x48B3F0, 0x48B920) reach 0x4861D0; local creation does not.
+//     history for the freshly created Object3do, match the raw 0x09 pad position against same-
+//     owner finished builders' pieces via 0x43E060 before 0x48A870 can alter altitude, invoke
+//     0x48A870 with the stock BuildAngle so ground-plate altitude sampling (0x48A490) stays stock,
+//     and only then write the matched pad's Turn via 0x43E180. Only the network create (0x453D40)
+//     and unit resync (0x48B3F0, 0x48B920) reach 0x4861D0; local creation does not.
 //   - ModelCapture drops a unit's previous pose when its last capture was finished (raw Nanoframe 0)
 //     and it is now a nanoframe: a new unit in a recycled slot and Object3do block, created locally
 //     or remotely, then never interpolates from the dead unit's pose.
