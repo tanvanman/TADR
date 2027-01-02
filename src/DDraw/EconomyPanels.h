@@ -18,6 +18,7 @@ public:
     bool Contains(int x, int y) const;
     void SetBackgroundType(int type) { m_backgroundType = type >= 0 && type <= 2 ? type : 1; }
     void ResetPositions();
+    static bool IsReplaySession();
     static void RecordEconomyPacket(const PlayerStruct* player,
         double metalProduced, double energyProduced,
         double metalConsumed, double energyConsumed,

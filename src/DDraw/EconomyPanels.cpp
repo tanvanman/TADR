@@ -1,6 +1,7 @@
 #include "config.h"
 #include "DisplayBackend/FrontendWinApi.h"
 #include "EconomyPanels.h"
+#include "EconomyViewState.h"
 #include "iddrawsurface.h"
 #include "dialog.h"
 #include "font.h"
@@ -68,9 +69,7 @@ namespace
     // or campaign as a replay, even if shared memory retains an old flag.
     bool ReplaySession()
     {
-        if (!DataShare->PlayingDemo || DataShare->TAProgress != TAInGame) return false;
-        const auto ta = *TAmainStruct_PtrPtr;
-        return ta && ta->GameingState_Ptr && ta->GameingState_Ptr->State == gameingstate::MULTI;
+        return EconomyPanels::IsReplaySession();
     }
 
     bool Observer()
@@ -89,6 +88,14 @@ namespace
 
 std::array<EconomyPanels::RateSample, 10> EconomyPanels::s_packetRates;
 unsigned EconomyPanels::s_packetSeq = 0;
+
+bool EconomyPanels::IsReplaySession()
+{
+    if (!DataShare || !DataShare->PlayingDemo || DataShare->TAProgress != TAInGame) return false;
+    if (!TAmainStruct_PtrPtr) return false;
+    const auto ta = *TAmainStruct_PtrPtr;
+    return ta && ta->GameingState_Ptr && ta->GameingState_Ptr->State == gameingstate::MULTI;
+}
 
 void EconomyPanels::ResetPacketSamples()
 {
@@ -348,11 +355,10 @@ void EconomyPanels::Layout()
     int groups = (m_totalsMask & 1 ? 1 : 0) + (m_totalsMask & 2 ? 1 : 0) + (m_totalsMask & 4 ? 1 : 0);
     int enabled = dialog ? (dialog->GetEconomyEnabledView() & 3) : Both;
     if (!replay) enabled &= Incomes;
-    int requested = dialog ? dialog->GetEconomyView() : Both;
+    int requested = dialog ? dialog->GetEconomyView(replay) : (replay ? Both : Incomes);
     // Totals cannot be displayed in live play or when all categories are off.
-    // Normalise the live selector to the effective view instead of leaving it
-    // claiming Totals/Both while only incomes are on screen.
-    if (!(enabled & Totals) && (requested == Totals || requested == Both)) requested = Incomes;
+    // Clamp the effective view without overwriting the saved replay preference.
+    requested = EconomyView::Effective(requested, (enabled & Totals) != 0);
     if (m_requestedView != requested || m_enabledView != enabled || m_layoutReplay != replay)
     {
         m_displayMode = static_cast<DisplayMode>(requested);
@@ -364,7 +370,7 @@ void EconomyPanels::Layout()
         m_drag = nullptr;
         m_wheelDockActive = false;
     }
-    PublishView();
+    if (dialog) dialog->SyncEconomyViewControl(m_displayMode);
     bool totalsAvailable = UseNewBars() && replay && (enabled & Totals) && groups > 0 && !m_allPlayers.empty();
     DisplayMode mode = static_cast<DisplayMode>(m_displayMode & enabled);
     m_bars.visible = UseNewBars() && (mode & Incomes) && !m_players.empty();
@@ -520,7 +526,7 @@ void EconomyPanels::Layout()
 void EconomyPanels::PublishView()
 {
     auto dialog = static_cast<Dialog*>(LocalShare->Dialog);
-    if (dialog) dialog->SetEconomyView(m_displayMode);
+    if (dialog) dialog->SetEconomyView(m_displayMode, ReplaySession());
     m_requestedView = m_displayMode;
 }
 
@@ -533,10 +539,17 @@ void EconomyPanels::ResetPositions()
     // restores a view hidden through F4, or a panel collapsed with its arrow.
     m_enabledView = -1;
     auto dialog = static_cast<Dialog*>(LocalShare->Dialog);
-    int available = dialog ? dialog->GetEconomyEnabledView() : Both;
-    if (!ReplaySession()) available &= Incomes;
-    m_displayMode = static_cast<DisplayMode>(available);
-    PublishView();
+    if (dialog)
+    {
+        m_displayMode = static_cast<DisplayMode>(dialog->RestoreEconomyView());
+        m_requestedView = m_displayMode;
+    }
+    else
+    {
+        int available = ReplaySession() ? Both : Incomes;
+        m_displayMode = static_cast<DisplayMode>(available);
+        m_requestedView = m_displayMode;
+    }
     for (auto panel : { &m_bars, &m_totals })
     {
         panel->x = panel->y = panel->collapsedX = panel->collapsedY = -1;
@@ -973,27 +986,14 @@ bool EconomyPanels::Message(UINT message, WPARAM wParam, LPARAM lParam)
         if (m_allPlayers.empty()) enabled &= ~Totals;
         if (m_players.empty()) enabled &= ~Incomes;
         if (!enabled) return false;
-        DisplayMode mode = static_cast<DisplayMode>(m_displayMode & enabled);
-        bool scoreboard = (ta->GameOptionMask & 0x80) != 0;
-        bool passToTA = false;
-        if (scoreboard)
-        {
-            if (mode != Hidden) { m_displayMode = Hidden; passToTA = true; }
-            else if (enabled & Incomes) m_displayMode = Incomes;
-            else { m_displayMode = static_cast<DisplayMode>(enabled); passToTA = true; }
-            // Stock TA leaves incomes selected when its scoreboard closes.
-            if (passToTA && (enabled & Incomes)) m_displayMode = Incomes;
-        }
-        else if (mode == Incomes) m_displayMode = enabled & Totals ? Totals : Hidden;
-        else if (mode == Totals) m_displayMode = enabled == Both ? Both : Hidden;
-        else if (mode == Both) m_displayMode = Hidden;
-        else passToTA = true; // let TA turn its scoreboard on
+        EconomyView::F4Step step = EconomyView::NextF4(m_displayMode, enabled);
+        m_displayMode = static_cast<DisplayMode>(step.mode);
         m_bars.hidden = m_totals.hidden = false;
         m_drag = nullptr;
         m_wheelDockActive = false;
         PublishView();
         Layout();
-        return !passToTA;
+        return !step.passToTA;
     }
     // Wheel coordinates are screen-relative; all other mouse messages are client-relative.
     POINT point = { static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };

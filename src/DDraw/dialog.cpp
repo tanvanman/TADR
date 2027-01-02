@@ -8,6 +8,7 @@
 #include "Dialog.h"
 
 #include "cincome.h"
+#include "EconomyPanels.h"
 #include "fullscreenminimap.h"
 #include "gaf.h"
 #include "GUIExpand.h"
@@ -279,19 +280,21 @@ void Dialog::BuildControls()
     AddEnhancedControl(std::make_shared<Label>(132, 112, "ENHANCED SETTINGS"));
     AddEnhancedControl(std::make_shared<Label>(132, 134, "Show"));
     AddEnhancedControl(m_economyViewButton = std::make_shared<Button>(376, 134, lpViewSelector,
-        2, 4, true, std::vector<std::string>({ "Incomes", "Totals", "Both", "Off" }), "EconomyView", [this](int state)
+        2, 4, true, std::vector<std::string>({ "Incomes", "Totals", "Both", "Off" }), "", [this](int state)
         {
-            bool totalsUnavailable = !GetReplayTotalsEnabled() ||
-                (DataShare->TAProgress == TAInGame && !DataShare->PlayingDemo);
-            if ((state == 1 || state == 2) && totalsUnavailable) m_economyViewButton->SetState(3);
+            const bool inGame = DataShare && DataShare->TAProgress == TAInGame;
+            const bool replay = EconomyPanels::IsReplaySession();
+            const int next = m_economyPrefs.OnButtonClick(state, inGame, replay, GetReplayTotalsEnabled());
+            m_economyViewButton->SetState(next);
         }));
     AddEnhancedControl(std::make_shared<Label>(132, 156, "Mouse wheel swaps Incomes/Totals in single view"));
     AddEnhancedControl(std::make_shared<Label>(132, 180, "TOTALS INCLUDED"));
-    AddEnhancedControl(m_metalTotalsButton = std::make_shared<Button>(244, 180, lpCheckBox, 1, 2, false, std::vector<std::string>(), "ReplayTotalsMetal"));
+    auto onTotalsCategoryChange = [this](int) { SyncEconomyViewControl(); };
+    AddEnhancedControl(m_metalTotalsButton = std::make_shared<Button>(244, 180, lpCheckBox, 1, 2, false, std::vector<std::string>(), "ReplayTotalsMetal", onTotalsCategoryChange));
     AddEnhancedControl(std::make_shared<Label>(264, 180, "Metal"));
-    AddEnhancedControl(m_energyTotalsButton = std::make_shared<Button>(316, 180, lpCheckBox, 1, 2, false, std::vector<std::string>(), "ReplayTotalsEnergy"));
+    AddEnhancedControl(m_energyTotalsButton = std::make_shared<Button>(316, 180, lpCheckBox, 1, 2, false, std::vector<std::string>(), "ReplayTotalsEnergy", onTotalsCategoryChange));
     AddEnhancedControl(std::make_shared<Label>(336, 180, "Energy"));
-    AddEnhancedControl(m_unitTotalsButton = std::make_shared<Button>(392, 180, lpCheckBox, 1, 2, false, std::vector<std::string>(), "ReplayTotalsUnits"));
+    AddEnhancedControl(m_unitTotalsButton = std::make_shared<Button>(392, 180, lpCheckBox, 1, 2, false, std::vector<std::string>(), "ReplayTotalsUnits", onTotalsCategoryChange));
     AddEnhancedControl(std::make_shared<Label>(412, 180, "Units"));
     AddEnhancedControl(std::make_shared<Label>(132, 202, "Metal/Energy: total produced. Units: current total."));
     AddEnhancedControl(std::make_shared<Label>(132, 224, "Income layout"));
@@ -300,8 +303,11 @@ void Dialog::BuildControls()
     AddEnhancedControl(std::make_shared<Label>(132, 246, "Totals layout"));
     AddEnhancedControl(m_replayTotalsLayoutButton = std::make_shared<Button>(376, 246, lpStyleSelector,
         0, 2, true, std::vector<std::string>({ "Vertical", "Horizontal" }), "TotalsLayout"));
-    AddEnhancedControl(std::make_shared<TabButton>(128, 272, lpMenuButton, "Restore", []() { return false; }, []()
-    { if (LocalShare->Income) static_cast<CIncome*>(LocalShare->Income)->ResetEconomyPositions(); }));
+    AddEnhancedControl(std::make_shared<TabButton>(128, 272, lpMenuButton, "Restore", []() { return false; }, [this]()
+    {
+        if (LocalShare->Income) static_cast<CIncome*>(LocalShare->Income)->ResetEconomyPositions();
+        else RestoreEconomyView();
+    }));
 #endif
     m_widgets.push_back(m_okButton = std::make_shared<TabButton>(8, 272, lpMenuButton, "OK", []() { return false; }, [this]()
     {
@@ -345,6 +351,9 @@ void Dialog::UpdateEconomyControls()
         widget->m_disabled = widget->m_dimmed = disabled;
         if (disabled) widget->CancelInteraction();
     }
+#if MODERN_ALLY_RESOURCE_UI_ENABLE
+    SyncEconomyViewControl();
+#endif
 }
 
 bool Dialog::EditingField() const
@@ -408,6 +417,9 @@ void Dialog::ShowDialog()
 #if HARDWARE_RENDERER_ENABLE
 	SyncRenderingControls();
 	SyncDisplayControls();
+#endif
+#if MODERN_ALLY_RESOURCE_UI_ENABLE
+	SyncEconomyViewControl();
 #endif
 	RestoreAll ( );
 	RenderDialog();
@@ -659,15 +671,41 @@ int Dialog::GetEconomyEnabledView()
     return 1 | (GetReplayTotalsEnabled() ? 2 : 0);
 }
 
-int Dialog::GetEconomyView()
+int Dialog::GetEconomyView(bool replay)
 {
-    return m_economyViewButton ? (m_economyViewButton->GetState() + 1) % 4 : 3;
+    return m_economyPrefs.ForSession(replay);
 }
 
-void Dialog::SetEconomyView(int view)
+void Dialog::SetEconomyView(int view, bool replay)
 {
+    m_economyPrefs.SetForSession(view, replay);
+    SyncEconomyViewControl(m_economyPrefs.DisplayMode(
+        DataShare && DataShare->TAProgress == TAInGame,
+        replay,
+        GetReplayTotalsEnabled()));
+}
+
+void Dialog::SyncEconomyViewControl(int displayMode)
+{
+    if (!m_economyViewButton) return;
+    int effective = displayMode;
+    if (effective < 0)
+    {
+        const bool inGame = DataShare && DataShare->TAProgress == TAInGame;
+        const bool replay = EconomyPanels::IsReplaySession();
+        effective = m_economyPrefs.DisplayMode(inGame, replay, GetReplayTotalsEnabled());
+    }
     // SetState does not invoke a button callback or write the registry.
-    if (m_economyViewButton) m_economyViewButton->SetState(((view & 3) + 3) % 4);
+    m_economyViewButton->SetState(EconomyView::ToButtonState(effective));
+}
+
+int Dialog::RestoreEconomyView()
+{
+    const bool inGame = DataShare && DataShare->TAProgress == TAInGame;
+    const bool replay = EconomyPanels::IsReplaySession();
+    const EconomyView::Mode restored = m_economyPrefs.OnRestore(inGame, replay, GetReplayTotalsEnabled());
+    SyncEconomyViewControl(restored);
+    return restored;
 }
 
 int Dialog::GetIncomeLayout()
@@ -854,6 +892,12 @@ void Dialog::WriteSettings()
 			w->RegistryWrite(hKey);
 		}
 	}
+#if MODERN_ALLY_RESOURCE_UI_ENABLE
+	const unsigned char replayState = static_cast<unsigned char>(m_economyPrefs.SaveReplayButtonState());
+	const unsigned char liveState = static_cast<unsigned char>(m_economyPrefs.SaveLiveButtonState());
+	RegSetValueExA(hKey, "EconomyView", NULL, REG_BINARY, &replayState, sizeof(replayState));
+	RegSetValueExA(hKey, "EconomyLiveView", NULL, REG_BINARY, &liveState, sizeof(liveState));
+#endif
 
 	RegCloseKey(hKey);
 	RegCloseKey(hKey1);
@@ -885,6 +929,26 @@ void Dialog::ReadSettings()
 			w->RegistryRead(hKey);
 		}
 	}
+#if MODERN_ALLY_RESOURCE_UI_ENABLE
+	auto readByte = [&](const char* name, int& out) -> bool
+	{
+		DWORD type = 0;
+		DWORD value = 0;
+		DWORD size = sizeof(value);
+		if (RegQueryValueExA(hKey, name, NULL, &type, reinterpret_cast<BYTE*>(&value), &size) == ERROR_SUCCESS &&
+			((type == REG_BINARY && size == 1) || (type == REG_DWORD && size == sizeof(DWORD))))
+		{
+			out = static_cast<int>(value);
+			return true;
+		}
+		return false;
+	};
+	int replayState = 0, liveState = 0;
+	const bool hasReplay = readByte("EconomyView", replayState);
+	const bool hasLive = readByte("EconomyLiveView", liveState);
+	m_economyPrefs.Load(hasReplay, replayState, hasLive, liveState);
+	SyncEconomyViewControl();
+#endif
 
 	RegCloseKey(hKey);
 }
