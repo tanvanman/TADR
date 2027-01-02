@@ -214,8 +214,9 @@ namespace
 	// whether it is on, and armoured (1 and 20: the engine's 0x11 message carries their byte). The
 	// rest of COB's settable values no message carries, so each machine's copy sets its own. Before its
 	// first turn, so from Create, a copy sets those two as well: one the engine makes later (0x4861D0) would
-	// wait for the unit's turn in the 0x2C stream, up to the unit limit in ticks. Where its Create chose
-	// otherwise than the owner's did, that one's word follows (SendSwitches).
+	// wait for the unit's turn in the 0x2C stream, up to the unit limit in ticks. It is right then as a COB
+	// unit's copy is, which does the same. A new unit's owner sends its own word after it (SendSwitches),
+	// for a Create that chose otherwise there.
 	int UG Mine(void* u);
 	void UG SetValue(void* u, int id, int value)
 	{
@@ -3163,19 +3164,20 @@ namespace
 	}
 
 	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine; and
-	// where another decides, as its drone. The word of the build (Begun) came once, and the engine may have
-	// destroyed that copy of the frame since and made it again (0x4861D0).
+	// where another decides, as its drone. The word of the build (Begun) came once: it may have come before
+	// the unit did, and the engine may have destroyed that copy of the frame since and made it again (0x4861D0).
 	void Record(const UnitStruct* unit, const UgUnit* host)
 	{
 		const bool copy = !LuaUnits::DecidesHere(unit);
 		int n = 0;
 		for (const UnitStruct* c = NextCarried(unit, NULL); c && n < UG_UNIT_IDS; c = NextCarried(unit, c), n++)
 		{
-			if (!Unfinished(c) || c->cOwnerID != unit->cOwnerID)
+			if (c->cOwnerID != unit->cOwnerID)
 				continue;
 			const int id = (uint16_t)c->UnitInGameIndex;
-			s_builtBy[id] = (uint16_t)unit->UnitInGameIndex;
-			if (copy && !LuaDrones::MotherOf(id) && c->UnitType && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE && UgHostDroneType(host, c->UnitType->UnitName))
+			if (Unfinished(c))
+				s_builtBy[id] = (uint16_t)unit->UnitInGameIndex;
+			if (copy && s_builtBy[id] == (uint16_t)unit->UnitInGameIndex && !LuaDrones::MotherOf(id) && c->UnitType && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE && UgHostDroneType(host, c->UnitType->UnitName))
 				LuaDrones::Begun(unit, c);
 		}
 	}

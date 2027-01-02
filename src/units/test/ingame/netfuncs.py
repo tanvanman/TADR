@@ -30,6 +30,10 @@ first comment lines say what the two are to have written:
                                 the unit of that type and makes it again, as it does by itself now and then:
                                 the test gives the copy another type's number, which the owner's next 0x2C
                                 about it puts right that way (0x48B443..0x48B497)
+  -- lose KEY: KEY2             from when the copy has written KEY until it has written KEY2, the other machine
+                                loses every 0x09, the word that a unit is made: the game takes one only
+                                while bit 2 of its flags is set (0x454775). Of every probe's units: so late,
+                                when no other one makes any
   -- seconds: 20                how long it takes at most
   -- refused: self:GoTo self:Halt
                                 the copy calls these, and is told that another machine decides
@@ -61,6 +65,7 @@ LIBRARY = "znprobe.lua"
 REASON = "another machine decides for this unit"
 KINDS = {"STURDY": netcases.STURDY, "WEAK": netcases.WEAK, "TOWER": netcases.TOWER, "STUNNER": netcases.STUNNER}
 TYPE = 0xA6                         # UnitStruct::UnitID, a short
+MADE = 0x512BC0 + 4 * 0x09          # the flags of message 0x09 in the table of when each is taken; bit 2: in play
 UNIT_LIMIT = 300                    # a machine sends one of its units whole each tick, by turns: ten seconds for all of them
 OPTIONS = "*0x511DE8+0x37F06:1"     # GameOptionMask: bit 0 draws the units' health bars
 SIGHT = "*0x511DE8+0x14281:1"       # LosType: 0 shows the units that are out of sight too, and their bars
@@ -108,6 +113,7 @@ class Probe:
         self.then = then and then.groups()
         self.bars = [(key, on, kind, proves.split()) for key, on, kind, proves in re.findall(r"(?m)^-- bar (\S+): *(on|off) +(\w+) *(?:-> *(.*?) *)?$", text)]
         self.remakes = re.findall(r"(?m)^-- remake (\S+): *(\w+) *$", text)
+        self.losses = re.findall(r"(?m)^-- lose (\S+): *(\S+) *$", text)
         self.sees = []              # (key, what the owner writes, what the copy writes, the names it proves)
         for key, want, proves in re.findall(r"(?m)^-- see (\S+): *(.*?) *(?:-> *(.*?) *)?$", text):
             both = re.fullmatch(r"own (.*?) *\| *copy (.*)", want)
@@ -220,6 +226,13 @@ def _remake(t, name, kind, spot):
     core.Pipe(core.Inst(name)).ask(f"write_bytes {number(index):08x} {wrong.to_bytes(2, 'little').hex()}")
 
 
+def _lose(t, name, on):
+    """A machine loses the word of each unit that is made, or takes it again."""
+    from tadrdrive import core
+    flags = t.peek(name, f"0x{MADE:X}:1")[1]
+    core.Pipe(core.Inst(name)).ask(f"write_bytes {MADE:08x} {flags & ~4 if on else flags | 4:02x}")
+
+
 def _told(lines) -> dict:
     """{type: {"own" or "copy": {key: [what was written]}}} of one machine's log."""
     told = {}
@@ -279,6 +292,7 @@ def step(t, a, dll, types, ground, made, out) -> list:
         clicks = {who: [(probe.type, probe.type, probe.then) for probe, _, owner, _ in units if probe.then and owner == who] for who in sides}
         bars = [(probe, spot, who, other, *bar) for probe, spot, who, other in units for bar in probe.bars]
         remakes = [(probe, spot, who, other, *what) for probe, spot, who, other in units for what in probe.remakes]
+        losses = [(probe, other, key, on) for probe, _, _, other in units for keys in probe.losses for key, on in zip(keys, (True, False))]
         drawn = {}                  # (probe, owner) -> ([what is wrong], {the names proven})
         logs = lambda: {who: t.log_lines(core.Inst(names[who])) for who in sides}
         last = first + 30 * max(probe.seconds for probe in made) + 120
@@ -302,6 +316,11 @@ def step(t, a, dll, types, ground, made, out) -> list:
                 if key in said[other].get(probe.type, {}).get("copy", {}):
                     remakes.remove(remake)
                     _remake(t, names[other], kind, spot)
+            for loss in list(losses):
+                probe, other, key, on = loss
+                if key in said[other].get(probe.type, {}).get("copy", {}):
+                    losses.remove(loss)
+                    _lose(t, names[other], on)
             for bar in list(bars):
                 probe, spot, who, other, key, on, kind, proves = bar
                 if key in said[other].get(probe.type, {}).get("copy", {}):

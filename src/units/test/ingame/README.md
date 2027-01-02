@@ -291,6 +291,7 @@ player where it shows there, and a probe between two machines:
 | `SetOn` and `SetArmored` in `Create`, called for the owner's unit alone | | `settings` |
 | After `Become`, the unit aboard a dock that does not take its type is still called a drone | `droneheir` | `heir` |
 | And it is hit as a drone in its dock is, by itself or for its host, where a passenger is hit by the map's squares | `droneheir` | `heir` |
+| A drone whose create message is lost is no drone on the other machine, once it is there finished | | `unheard` |
 | A copy made again later is without the switches `Create` sets, until its unit's turn in the stream | | `late` |
 | A unit's height limit cannot be lifted while it is in a form that does not fly | `formheight` | `eased` |
 | The owner loses what is on its unit when another machine's engine makes its copy again, and that copy knows the drone no more | | `remade` |

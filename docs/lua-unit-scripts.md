@@ -1548,7 +1548,7 @@ TA's machines do not compute the same game side by side. Each one decides for th
 | `UnitBegun`, `UnitFinished`, `UnitCancelled`, `UnitArrived`, `UnitLeft`, `UnitLost`, `Mounted`, and what `Game.Units{ host = self }`, `UnitOn`, `host`, `role` and `progress` tell | tell what is on the unit | tell the same, from what the owner's machine sent |
 | `UnitIdle`, `UnitRepaired` | called | never |
 | `self.queue`, `self.menu` | the player's queue, the menu's values | empty: they are not sent. A menu has what the copy's own script set |
-| `SetOn`, `SetArmored`, `self:Set` of the same two | work, and the game tells the others, also from `Create` | do nothing, but in `Create`, up to its first wait: then the owner's word follows |
+| `SetOn`, `SetArmored`, `self:Set` of the same two | work, and the game tells the others, also from `Create` | do nothing, but in `Create`, up to its first wait: for a new unit the owner's word follows; a copy the game makes again later keeps what `Create` set until the unit's next turn to be sent, as a COB unit's does |
 | `Pickup`, `Drop`, `StopTransport`, `TargetLost` | called | never: the engine runs them on the owner's machine alone, a COB script's too |
 | `SetBuildStance`, `SetBusy`, `SetYardOpen`, `SetBuggerOff` | work on this machine alone | work on this machine alone |
 
