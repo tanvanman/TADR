@@ -35,6 +35,7 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
 
         if (!TDrawDisplayBindNativeApis()) return FALSE;
 
+        TDrawStartupLog("native APIs bound", NULL);
         delay_imports_init();
 
         if (GetEnvironmentVariable("cnc_ddraw_config_init", NULL, 0))
@@ -48,8 +49,10 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
         g_dbg_exception_filter = real_SetUnhandledExceptionFilter((LPTOP_LEVEL_EXCEPTION_FILTER)dbg_exception_handler);
 #endif
 
+        TDrawStartupLog("loading settings", NULL);
         cfg_load();
 
+        TDrawStartupLog("adding the exception handler", NULL);
         PVOID(WINAPI * add_handler)(ULONG, PVECTORED_EXCEPTION_HANDLER) =
             (void*)real_GetProcAddress(GetModuleHandleA("Kernel32.dll"), "AddVectoredExceptionHandler");
 
@@ -78,6 +81,7 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
             }
         }
 
+        TDrawStartupLog("setting DPI awareness", NULL);
         BOOL set_dpi_aware = FALSE;
 
         HMODULE shcore_dll = GetModuleHandle("shcore.dll");
@@ -121,7 +125,9 @@ BOOL WINAPI DllMain(HANDLE hDll, DWORD dwReason, LPVOID lpReserved)
 
 
         timeBeginPeriod(1);
+        TDrawStartupLog("installing hooks", NULL);
         hook_init();
+        TDrawStartupLog("attached", NULL);
         break;
     }
     case DLL_PROCESS_DETACH:

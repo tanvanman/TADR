@@ -5,6 +5,9 @@
 #include <ddraw.h>
 #include <cstring>
 #include "OwnedSettings.h"
+#include "NativeApiBindings.h"
+#include "../iddrawsurface.h"
+#include <cstdio>
 extern "C" {
 extern HMODULE g_oglu_hmodule;
 BOOL WINAPI TDrawCnc_DllMain(HANDLE,DWORD,LPVOID);
@@ -22,6 +25,14 @@ DWORD WINAPI TDrawCnc_CompleteCreateSysmemSurface(DWORD);
 HRESULT WINAPI TDrawCnc_D3DParseUnknownCommand(LPVOID,LPVOID*);
 DWORD WINAPI TDrawCnc_DDInternalLock(DWORD,DWORD);
 DWORD WINAPI TDrawCnc_DDInternalUnlock(DWORD);
+}
+extern "C" void __cdecl TDrawStartupLog(const char* step,const void* address)
+{
+ char line[400];char path[MAX_PATH]="?";HMODULE module=nullptr;
+ if(!address){sprintf_s(line,"[OwnedBackend] %s",step);IDDrawSurface::OutptTxt(line);return;}
+ if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCSTR>(address),&module))GetModuleFileNameA(module,path,MAX_PATH);
+ const char* base=strrchr(path,'\\');
+ sprintf_s(line,"[OwnedBackend] %s = %p in %s",step,address,base?base+1:path);IDDrawSurface::OutptTxt(line);
 }
 namespace OwnedBackend {
 static HMODULE owner=nullptr,native=nullptr;

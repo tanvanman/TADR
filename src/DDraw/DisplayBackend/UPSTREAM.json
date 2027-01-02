@@ -120,5 +120,5 @@
     "src\\IDirectDraw\\IDirectDrawSurface.c": "a5e4cb2b45481843c47039949a441e9bff9dcc168da4900555b5dcc6014dbf46"
   },
   "integrationFiles": "OwnedBackend.*, OwnedPresent.*, OwnedDisplayApi.h, OwnedSettings.*, FrontendWinApi.h, NativeApiBindings.*, CncCore.vcxproj, CncSymbolAliases.h (outside vendored source)",
-  "startupFix": "Bootstrap GetProcAddress through bounded loaded-system-module exports before hooks, pin real API targets, and refuse self-module IAT patches."
+  "startupFix": "Bootstrap GetProcAddress through LdrGetProcedureAddress before hooks, pin real API targets, and refuse self-module IAT patches."
 }

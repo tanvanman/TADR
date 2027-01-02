@@ -281,6 +281,7 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 			dplayx.dll TA Patch loader - https://github.com/FunkyFr3sh/Total-Annihilation-Patch-Loader 
 			Does alter the registry path of the game so it must be loaded early before tdraw loads its settings
 		*/
+		IDDrawSurface::OutptTxt("Loading dplayx.dll");
 		LoadLibrary("dplayx.dll");
 		
 #if HARDWARE_RENDERER_ENABLE
