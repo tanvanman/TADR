@@ -1457,6 +1457,41 @@ namespace ModelCapture
 #endif
                 HardwareFrameBridge::Unit child;
                 if(!Capture(childObject,1,1,0,0,key,true,child))return false;
+                bool isExitChild=false;
+#if !defined(TADR_MODEL_TEST) && FACTORY_EXIT_DEPTH_ENABLE
+                isExitChild=FactoryExitDepth::IsAttachedExitChild(reinterpret_cast<const UnitStruct*>(cargo));
+#endif
+                // Retail 0x459200 runs one waterline Cut/Tint pass on CompositeBuffer
+                // using only the root parent's altitude, owner, and sonar bit (0x200).
+                // Unfinished attached cargo (e.g. a submarine building in a shipyard)
+                // does not carry its own sonar bit, so computing waterMode from the
+                // child erases enemy/replay underwater builds even with full sonar.
+                // Temporary FactoryExitDepth exit children keep their own waterline
+                // policy to match ChildCompositeDrawProc.
+                if(!isExitChild && child.skinned)
+                {
+                    int desiredMode=0;
+                    float desiredCut=-1.f;
+                    if(instance->waterMode!=0)
+                    {
+                        int childAltitude=static_cast<SHORT>(static_cast<unsigned>(childPosition[1])>>16);
+                        int childCut=(sea-childAltitude)+static_cast<int>(result.heightBias);
+                        if(childCut>=0)
+                        {
+                            desiredMode=instance->waterMode;
+                            desiredCut=static_cast<float>((std::min)(childCut,255));
+                        }
+                    }
+                    if(child.skinned->waterMode!=desiredMode || child.skinned->waterCut!=desiredCut ||
+                        (desiredMode==2 && child.skinned->water!=instance->water))
+                    {
+                        auto adjusted=std::make_shared<GpuModels::Instance>(*child.skinned);
+                        adjusted->waterMode=desiredMode;
+                        adjusted->waterCut=desiredCut;
+                        adjusted->water=(desiredMode==2)?instance->water:std::vector<BYTE>();
+                        child.skinned=adjusted;
+                    }
+                }
                 auto delta=[&](unsigned axis){return static_cast<float>(floor((static_cast<double>(childPosition[axis])-position[axis])/65536.0));};
                 UnitPose::Vec3 offset={delta(0),delta(1),-delta(2)};
                 float radius=(std::max)(static_cast<float>(result.hotX),result.hotY/1.118034f);
@@ -1690,6 +1725,27 @@ namespace ModelCapture
             finished.attached[0].offset.x==3 && finished.attached[0].offset.y==2 && finished.attached[0].offset.z==-5;
         remaining=0;write(childUnit,0x104,&remaining,4);
         ok=ok && Capture(object.data(),16,16,0,0,1,true,finished) && finished.attached.size()==1 && !finished.attached[0].unit->skinned->constructing;
+        // Retail 0x459200 runs one waterline pass using the parent's sonar bit (0x200).
+        // An attached underwater child without its own 0x200 inherits parent waterMode.
+        root[0x1427F]=10;root[0x2A43]=1;
+        DWORD parentSonar=0x20000200u,childNoSonar=0x20000000u;
+        write(unit,0x110,&parentSonar,4);write(childUnit,0x110,&childNoSonar,4);
+        HardwareFrameBridge::Unit subWater;
+        bool attachedWater=Capture(object.data(),16,16,0,0,1,true,subWater) && subWater.skinned->waterMode==2 &&
+            subWater.attached.size()==1 && subWater.attached[0].unit->skinned->waterMode==2 &&
+            subWater.attached[0].unit->skinned->waterCut==58.f && subWater.attached[0].unit->skinned->water.size()==256;
+        DWORD parentNoSonar=0x20000000u;write(unit,0x110,&parentNoSonar,4);
+        attachedWater=Capture(object.data(),16,16,0,0,1,true,subWater) && subWater.skinned->waterMode==1 &&
+            subWater.attached.size()==1 && subWater.attached[0].unit->skinned->waterMode==1 &&
+            subWater.attached[0].unit->skinned->water.empty() && attachedWater;
+        // Digger child under a normal parent still uses the parent's bias (50), not 125.
+        std::vector<BYTE> diggerDef=definition;DWORD diggerFlag=0x40000000u;write(diggerDef,0x241,&diggerFlag,4);
+        pointer=diggerDef.data();write(childUnit,0x92,&pointer,4);write(unit,0x110,&parentSonar,4);
+        attachedWater=Capture(object.data(),16,16,0,0,1,true,subWater) && subWater.attached.size()==1 &&
+            subWater.attached[0].unit->skinned->waterMode==2 && subWater.attached[0].unit->skinned->waterCut==58.f && attachedWater;
+        pointer=definition.data();write(childUnit,0x92,&pointer,4);
+        root[0x1427F]=0;root[0x2A43]=0;write(unit,0x110,&state,4);write(childUnit,0x110,&state,4);
+        printf("Capture attached water: attachedCargoInheritsParentWaterlinePolicy=%u\n",attachedWater);ok=ok && attachedWater;
         pointer=childUnit.data();write(childUnit,0x8E,&pointer,4);
         ok=ok && !Capture(object.data(),16,16,0,0,1,true,finished);
         pointer=nullptr;write(unit,0x8A,&pointer,4);
