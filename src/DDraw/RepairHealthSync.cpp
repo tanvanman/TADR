@@ -139,6 +139,10 @@ namespace
 		int unclampedClampLoss = 0;
 		float displayNanoframe = 0.0f;
 		unsigned int last2cOwnerTick = 0;
+		unsigned int lastReplayOwnerTick = 0;
+		unsigned short lastReplayOwnerHealth = 0;
+		int replayPendingDamage = 0;
+		int replayPendingHeal = 0;
 		unsigned int lastDamageMs = 0;
 		int lastDamageTick = -1;
 		int lastUpdateTick = -1;
@@ -147,6 +151,7 @@ namespace
 		bool hasNanoframeCorrection = false;
 		bool completed = false;
 		bool hasLast2cOwnerTick = false;
+		bool hasLastReplayOwnerHealth = false;
 		bool hasLastDamage = false;
 	};
 
@@ -641,6 +646,12 @@ namespace
 
 		if (isHeal)
 		{
+			if (playingDemo && correction.hasLastReplayOwnerHealth)
+			{
+				correction.replayPendingHeal = (std::min)(
+					kMaxTrackedClampLoss,
+					correction.replayPendingHeal + static_cast<int>(rawAmount));
+			}
 			if (correction.hasHealthCorrection)
 			{
 				// Keep unclamped so out-of-order combat hits still cancel cleanly.
@@ -654,6 +665,12 @@ namespace
 			correction.hasLastDamage = true;
 			correction.lastDamageMs = GetTickCount();
 			correction.lastDamageTick = ta->GameTime;
+			if (playingDemo && correction.hasLastReplayOwnerHealth)
+			{
+				correction.replayPendingDamage = (std::min)(
+					kMaxTrackedClampLoss,
+					correction.replayPendingDamage + damageAmount);
+			}
 
 			if (correction.hasHealthCorrection)
 			{
@@ -743,6 +760,9 @@ namespace
 				maxHp);
 			correction.hasHealthCorrection = true;
 			correction.completed = true;
+			correction.hasLastReplayOwnerHealth = false;
+			correction.replayPendingDamage = 0;
+			correction.replayPendingHeal = 0;
 		}
 		correction.hasNanoframeCorrection = false;
 		correction.displayNanoframe = 0.0f;
@@ -1012,6 +1032,15 @@ namespace
 				continue;
 			}
 
+			// In replays, ignore records strictly older than a packet we already
+			// accepted for this unit so out-of-order unicast copies cannot rewind
+			// lastReplayOwnerHealth.
+			if (playingDemo && correction.hasLastReplayOwnerHealth
+				&& !IsTickAtOrBefore(correction.lastReplayOwnerTick, packet->ownerGameTime))
+			{
+				continue;
+			}
+
 			const bool recordCompleted = (record.flags & kRecordCompleted) != 0;
 			const bool unitCompleted = correction.completed || (unit->Nanoframe <= 0.0f);
 
@@ -1045,6 +1074,14 @@ namespace
 					correction.displayNanoframe = DecodeNanoframe(record.nanoframe);
 					correction.hasNanoframeCorrection = true;
 				}
+				if (playingDemo)
+				{
+					correction.lastReplayOwnerHealth = record.ownerHealth;
+					correction.lastReplayOwnerTick = packet->ownerGameTime;
+					correction.replayPendingDamage = 0;
+					correction.replayPendingHeal = 0;
+					correction.hasLastReplayOwnerHealth = true;
+				}
 			}
 			else if (recordCompleted && !unitCompleted)
 			{
@@ -1061,17 +1098,47 @@ namespace
 				correction.hasNanoframeCorrection = false;
 				correction.displayNanoframe = 0.0f;
 				correction.unclampedClampLoss = 0;
+				if (playingDemo)
+				{
+					correction.lastReplayOwnerHealth = record.ownerHealth;
+					correction.lastReplayOwnerTick = packet->ownerGameTime;
+					correction.replayPendingDamage = 0;
+					correction.replayPendingHeal = 0;
+					correction.hasLastReplayOwnerHealth = true;
+				}
 			}
 			else
 			{
-				// Active combat: ignore ownerHealth and apply only the unclamped
-				// commutative delta so network ping can never bounce the bar.
-				if (record.healthDelta != 0)
+				// Active combat: ignore raw ownerHealth overwrite so network ping
+				// can never bounce the bar. In replays, derive incremental deltas
+				// from ownerHealth changes once seeded so multiple recorded
+				// unicast copies of the same repair are not counted more than once.
+				int appliedDelta = static_cast<int>(record.healthDelta);
+				if (playingDemo)
+				{
+					if (correction.hasLastReplayOwnerHealth)
+					{
+						appliedDelta = ComputeReplayCombatDelta(
+							static_cast<int>(record.ownerHealth),
+							static_cast<int>(correction.lastReplayOwnerHealth),
+							correction.replayPendingDamage,
+							correction.replayPendingHeal);
+					}
+					else
+					{
+						correction.replayPendingDamage = 0;
+						correction.replayPendingHeal = 0;
+						correction.hasLastReplayOwnerHealth = true;
+					}
+					correction.lastReplayOwnerHealth = record.ownerHealth;
+					correction.lastReplayOwnerTick = packet->ownerGameTime;
+				}
+				if (appliedDelta != 0)
 				{
 					const int baseHp = correction.hasHealthCorrection
 						? correction.rawDisplayHealth
 						: ((std::max)(0, static_cast<int>(unit->Health)) - correction.unclampedClampLoss);
-					correction.rawDisplayHealth = baseHp + static_cast<int>(record.healthDelta);
+					correction.rawDisplayHealth = baseHp + appliedDelta;
 					correction.hasHealthCorrection = true;
 					correction.unclampedClampLoss = 0;
 				}

@@ -33,6 +33,32 @@ namespace RepairHealthSyncState
         return localSlot >= 0 && localSlot < 10 && senderSlot != localSlot;
     }
 
+    // In replays, Recorder416 logs every unicast copy of a HealthSyncPacket
+    // sent by the recording player to each recipient, so adding raw healthDelta
+    // during active combat would multiply one repair by the recipient count.
+    // Derive the incremental owner-local delta from ownerHealth changes instead,
+    // offsetting against 0x0B damage/heal already applied on the viewer so
+    // networked combat events are neither double-counted nor bounced.
+    inline int ComputeReplayCombatDelta(int newOwnerHealth, int lastOwnerHealth,
+        int& pendingDamage, int& pendingHeal)
+    {
+        const int ownerDiff = newOwnerHealth - lastOwnerHealth;
+        if (ownerDiff > 0)
+        {
+            const int ackHeal = pendingHeal < ownerDiff ? pendingHeal : ownerDiff;
+            pendingHeal -= ackHeal;
+            return ownerDiff - ackHeal;
+        }
+        if (ownerDiff < 0)
+        {
+            const int drop = -ownerDiff;
+            const int ackDamage = pendingDamage < drop ? pendingDamage : drop;
+            pendingDamage -= ackDamage;
+            return ownerDiff + ackDamage;
+        }
+        return 0;
+    }
+
     // Unsigned subtraction also handles GetTickCount's 49-day wrap.
     struct Cadence
     {
