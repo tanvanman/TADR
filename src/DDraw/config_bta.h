@@ -277,3 +277,7 @@
 
 // A player who quits does not kill units inside the other players' labs and transports; see LeaverCargoFix.h.
 #define LEAVER_CARGO_FIX_ENABLE 0
+
+// In a network game the other players' units stand where their owners have them, and move evenly; works with players who do
+// not have it. See UnitSyncTurns.h, UnitSyncTail.h and UnitSyncPace.h.
+#define UNIT_SYNC_ENABLE 1

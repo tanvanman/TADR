@@ -176,11 +176,17 @@ TESTS = [
          'leaver_cargo_exe_test.cpp exe_image.h', 'LeaverCargoFix.* UnitMessage*.* StockCode.h', leaver_cargo),
     Test('unit-state', 'g++', 15, 'The unit state stream (0x2C)',
          'unit_state_message_test.cpp', 'UnitState*.*', cpp),
+    Test('unit-sync-order', 'g++', 10, "Which moving units go in a tick's message: each in its turn, never longer than a message may be",
+         'unit_sync_order_test.cpp', 'UnitSyncOrder.h', cpp),
+    Test('unit-tail', 'g++', 5, "What TADR adds to the unit state message: what is read of it, also when it is cut off or damaged, and which messages come too late",
+         'unit_tail_test.cpp', 'UnitTail.h UnitStateMessage.h', cpp),
+    Test('unit-sync-playout', 'g++', 10, "When the other players' messages are taken in: each once, in order, one step a tick however they come",
+         'unit_sync_playout_test.cpp', 'UnitSyncPlayout.h LeBytes.h', cpp),
     Test('peer-message', 'g++', 5, "tdraw's own messages: whiteboard, votes, .take, file checks",
          'peer_message_checks_test.cpp', 'PeerMessageChecks.h whiteboard.*', cpp),
-    Test('net-play', '2 and 3 games', 460, 'Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and '
-         'nothing honest is dropped. By name also a TA Forever recording', 'net_play_test.py',
-         GUARDS + ' TakeClaim.* VoteReject.* ChallengeResponse.*', in_game),
+    Test('net-play', '2 and 3 games', 760, 'Real network games: a fight, transports, .take, two big armies on the move, a small one, units that move evenly, a watcher and a vote; '
+         'the peers agree and nothing honest is dropped. By name also a TA Forever recording, whose units must move evenly', 'net_play_test.py',
+         GUARDS + ' UnitSync*.* UnitTail.h TakeClaim.* VoteReject.* ChallengeResponse.*', in_game),
     Test('net-fuzz', '2 games', 90, 'A running game is given altered messages: no crash, no freeze, no damaged heap', NET,
          GUARDS + ' CobVm.* CobInterpreter.cpp WeaponFiredExt.*', in_game),
     Test('extra-weapons', '1 game', 240, 'Units of up to sixteen weapons: aiming, targets, script threads, saved games. '

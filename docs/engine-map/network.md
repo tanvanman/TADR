@@ -804,6 +804,171 @@ at `0x460E7F`, and past 0x22 buffers reuses one still inside that window, `0x461
 burst of four messages a tick meets that under loss is open [INFERRED from the disassembly, not
 run]); more than two peers; aircraft, whose entries are larger.
 
+**What TADR sends** (`UnitSyncTurns.cpp`; `UNIT_SYNC_ENABLE` is the one switch of this and the two modules below). The same list, aircraft first, then ground units held up or
+free again, then new paths, each kind in turn (`UnitSyncOrder.h`), but one message a tick, its flag
+set, filled to 960 bytes at most (the relay, below). So the format is stock's, and it may be played with a peer that does not have
+it. The air payloads' sizes were read from their writers [DISASSEMBLED 2026-12-30]: `0x44DDC0` writes 8 + 32 + 3 × 16 + 96 = 184
+bits at most and `0x44E930` 1 + 6 × 32 + 16 = 209, both called through the movement's `[vt+0x28]` by `0x4908C0` (`0x490909`),
+which adds 2 bits before and 2 after.
+A second message of the same tick would also be wrong in a recording. The recorder's `SmartPak`
+(`src/Recorder416/idplay.pas:1576`) keeps the tick of a packet's first `0x2C` and drops the others', and the reader
+(`unSmartPak.txt`, `src/Server/savefile.pas:184`) counts one up for each, so the round robin's entry would be read for another
+slot.
+MEASURED 2026-12-30, two peers of 1499 units each on Town & Country, 1100 kbots and 399 scout planes on patrol, read paused at 30,
+60, 90 and 120 s; how far a copy stands from its owner's unit, in world units, the worst of the four:
+
+| the sender | planes: mean | planes: farthest | kbots: mean | kbots: farthest | more than 256 off |
+|---|---|---|---|---|---|
+| stock's list | 978 | 2853 | 153 | 1673 | 362 to 582 of 1500 |
+| in turn, one message to 1024 bytes, as it then was | 81 | 239 | 11 | 99 | 0 |
+
+With one peer of each kind, each sender's units stand on the other peer as its own row says.
+
+**What a copy goes by, and what TADR adds** (`UnitSyncTail.cpp`). An entry of the list holds
+waypoints or a goal, not the unit's place (*The payloads*, in [units](units.md)), so between two round-robin turns a copy stands
+where its own steps took it. **What parts a ground copy from its owner's unit is only what it is told late.** Its step takes nothing
+but its place, heading, speed and pitch, up to three waypoints, one bit, its type and the terrain. The bit is `+0x2E` bit 2,
+"refused a taken cell". For its own units (owner type 1 or 2) a machine asks the occupancy test `0x47DB70` and sets it
+(`0x43D8E3..0x43D92C`); a copy skips that test, so other copies never hold it up, and obeys the bit it was told last
+(`0x43D92F`). A change of the bit alone makes a course dirty (`0x44F480..0x44F499`), and it is the first bit of the entry
+(written at `0x44F4C6`, read at `0x44F5F9`) [DISASSEMBLED 2026-12-31]. MEASURED 2026-12-31: a port of the step (`0x43CD20`,
+`0x43CC20`, `0x43D6D0`, `0x48A490`) gave the owner's place, heading and speed of the next tick to the last bit in every one of
+6.5 million recorded steps of three games, and, fed only with what was sent, the real copy's place and heading on the other
+machine to the last bit in every one of 4.0 million looks, two armies fighting included.
+
+An aircraft's step `0x490690` is as exact, given its goal, with three exceptions [DISASSEMBLED 2026-12-31]: a goal set and dropped in one step
+is never sent; the round robin sets place, angles and speed but not the velocity `+0x08..+0x10`; and the point of a moving goal
+(table `0x4FD3F8`, point `+0x0A`, velocity `+0x16`) is moved on by the owner's step (`0x44EA60`) before it is written
+(`0x44E930`), and by the copy's again, in x and z: its height `+0x0E` stays, though the velocity has one. `UnitSyncTurns` writes it as it
+was before the step.
+
+**A lost datagram is not sent again**: the queue numbers its frames, but the request for the missing ones, `0x4568B0`, is a bare
+`ret 0Ch` [DISASSEMBLED 2026-12-31]. A lost `0x2C` costs every copy one step, and the units it listed their course.
+One that comes after a later one is read as if it were new: old courses replace newer ones, and every copy steps once more. `UnitSyncTail`
+counts the ticks of a sender who has it. At the receiver's entry `0x48B920`, before anything of the message is read, it drops one
+that a later one has overtaken and makes up the steps of those that did not come, 30 at most: after the list is read they would be made with the courses of a
+later tick. Two armies of 900 in battle, copies exactly in place [MEASURED 2027-01-01]: 95 to 100% with 3 of 100 datagrams lost, 95 world units off at most, where the release has 16 to 31%, and 1665; 97 to 100% with 3 of 100
+400 ms late, 61 world units off at most, where the release has 13 to 45%, and 1545. Where an aircraft flies to is in the
+engine's list alone, once, when it changes, and so lost with a datagram until it changes again: `UnitSyncTurns` lists it a second time in a later message.
+
+**Behind the engine's end of a `0x2C`** nothing is read: its length is its own size field everywhere (the splitter, recorders), and `0x48B920`
+returns after the round-robin entry (`0x48BAC8`). There `UnitSyncTail` adds, in the layout of `UnitTail.h`, the bits and paths that changed in this
+tick and in the one before, and the exact place of units told late and of two in turn, one of them an aircraft. It is taken in at the entry, before the list and the step,
+and the places at `0x48BAC8`, after it. A message with an empty list gets none if it has no round-robin entry either: the recorder counts
+units by it (`idplay.pas`, `$2c`). Nor may its size's low byte be `0x0B`, which the recorder takes for a unit that is gone.
+**The queue** `0x513000` sends when 1066 bytes wait (`0x462716`; the count is `[channel+0x20]`, added to at `0x462826`, cleared by the send at `0x462604`) or
+every 6 ticks (`0x4624A0`). It doesn't ask how long the message is that joins them, so a datagram could be twice as long. `UnitSyncTurns` has it send what
+waits first if the two together are over 972 bytes. Before and after a message of 512 bytes or more `UnitSyncTail` has it send at once (`0x4618A0`), and the rest goes at the end of the tick, unless someone has an older version (below).
+
+MEASURED 2026-12-31 on Painted Desert, two peers on one machine: one army of 57% kbots, 27% tanks and 17% fighters on patrol, and two armies of
+600 in battle; each copy at every tick against its owner's unit at the same tick, the mean over all units and ticks in world units.
+The first seconds are in it, when all units get their order in one tick and the lists are full at any size:
+
+| units on the move | the list in turn alone: ground, air | kinds in order: ground, air | with the tail: ground, air | the tail, bytes a tick |
+|---|---|---|---|---|
+| 300 | 0.1, 1.5 | | 0.00, 0.02 | 105 |
+| 1000 | 8.4, 11.7 | 2.9, 1.3 | 0.00, 0.26 | 300 |
+| 1500 | 15.6, 61 | 17.3, 2.5 | 0.00, 0.21 | 440 |
+| the battle, one army | 0.5, 6.4 | | 0.00, 0.62 | 210 |
+| the battle, the other | 0.5, 26 | | 0.00, 0.00 | 190 |
+| 1000, 1% of the datagrams lost | | 10.5, 32 | 0.68, 1.1 | 300 |
+| 1000, 5% lost | | 23, 105 | 1.4, 3.8 | 300 |
+
+After the first 12 seconds every ground copy was its owner's unit to the last bit in all games without loss. The losses are the engine's own:
+`main+0x37F35` is the percentage of datagrams that `0x44FCBF` drops. A recording of the game of 1000, played in the replayer, showed the units
+within a world unit of where they had been, as near as the check could read; the release before this plays it too, 14 off on the ground and 5.5 in
+the air. A player on that release sees an army sent with the tail 23 off, and 387 from one of his own release.
+
+**When a message is taken in, and why remote units stood and jumped** [DISASSEMBLED 2026-12-31]. A copy steps when its owner's `0x2C` is
+taken in, so it moves as evenly as the messages do.
+- **Sending.** The step's last call but the tail, `0x495646`, is `0x4618A0(0)`: `0x4624A0` sends only once its deadline `[ch+0x24]`, 6 ticks on, has
+  passed, unless the argument (pushed at `0x49563F`) is not 0. So stock sends a small army's ticks six to a datagram, and more often when 1066 bytes wait.
+- **Receiving.** Each sender has one of ten contexts (`0x51E320`, `0x34` bytes, found by `0x462D90`) with a ring of 512 entries at `+0x28` {count, read,
+  write, then {due tick, pointer, length}}, whose pointers go into the context's **one** copy of a datagram. The splitter `0x463790` gives n messages that
+  come e ticks after the sender's last datagram due ticks from now on, n/e a tick (`0x46396F..0x4639A6`, e from 1 to 30); its last argument, set at `0x463480` unless a datagram was
+  put aside, turns that off (`0x463ABB`: all due now). `0x462F30` hands out an entry once it is due (`0x462F79..0x462F88`; also when more than 30 ticks off, or at GameTime 0). When
+  the next datagram comes before the ring is empty, all that is left becomes due at once (`0x4637C0..0x46385D`), as its bytes are about to be overwritten.
+- DirectPlay's own messages (player 0) are copied out byte for byte (`0x4633E3..0x463401`), with their pointers, which lead into the block `[0x51E300+0x18]`
+  that the next datagram is received into (`0x4630C7`). So one must be dealt with before `0x462F30` is called again. [DISASSEMBLED 2027-01-01]
+- So datagrams that come evenly are played evenly, up to 5 ticks late; any that comes early makes a jump, and what follows it a pause.
+
+**What TADR does about it.** `UnitSyncTail` calls `0x4618A0(1)` in place of the last send `0x495646`, or `(0)` as stock while someone has an older version: every tick goes at its end, in one datagram, or in two or more when its messages are long. `UnitSyncPace`
+turns the splitter's spreading off during a game or a replay, takes all that has come out of `0x462F30`, and hands each sender's messages out in
+order, a `0x2C` in the tick of ours that is its own tick plus a wait. The wait follows the connection: all but 2 of the last 128 come in time, at most 8 ticks beyond the soonest of the last 8 ticks in which any came, as his game may have stood still and be behind from then on
+(`UnitSyncPlayout.h`); in a replay all of them, 30 at most. Far behind, it plays two a tick or a quarter of what waits. While the clock stands (a pause), everything goes through after 200 ms, as the
+message that ends the pause must; and at once while
+`LagSwitchGuard` has the game stand still, where a tick every 500 ms restarts those 200. NetTransportGuard, which owns the call at `0x453520`, asks it in place of the engine.
+
+MEASURED 2026-12-31, one army on patrol, 40 s from the 12th second on: the share of the other peer's ticks in which the copies made no step / two or more, and how
+long after the owner's machine they were at a tick. Two peers on one machine; the connections are made by holding every datagram back, in order, 40 ms and an exponential extra of 5 ms on
+average ("good"), or 15 ms and 1% lost ("poor"):
+
+| units, connection | the release | with both |
+|---|---|---|
+| 100, good | 2.2% / 1.4%, 233 ms | 0.3% / 0.3%, 67 ms |
+| 100, poor | 10.4% / 3.8%, 252 ms | 1.9% / 1.9%, 127 ms |
+| 300, good | 9.1% / 6.8%, 220 ms | 0.8% / 0.8%, 73 ms |
+| 300, poor | 15.4% / 7.5%, 231 ms | 1.8% / 1.7%, 116 ms |
+| 1000, good | 1.8% / 1.8%, 147 ms | 0.7% / 0.8%, 76 ms |
+| 1000, poor | 10.0% / 8.2%, 156 ms | 1.5% / 1.3%, 128 ms |
+
+Without the wait, one datagram a tick: 300 units 1.4% / 1.4% on the good connection, 19.7% / 16.0% on the poor one. With the datagrams of 512 bytes sent
+at once and the others every 6 ticks, as `UnitSyncTail` first did: 23.3% / 11.9% with no delay at all, against the release's 10.5% / 8.2%.
+
+**Ten players** [MEASURED 2027-01-01]: 1499 units each on the move, the poor connection for all, ten games on one machine, all of them at 30 ticks a second. None / two or more steps
+in a tick: 19.1% / 15.1% in the release, 6.0 to 6.5% / 5.9 to 6.3% with both (up to a quarter of the ticks for the owners whose own game ran unevenly here). With the game paused, 11 to 15% of the 134,982 copies
+were exactly where their owner had them, and now 95 to 98% in two games; on average 317 to 322 world units off, and now 1.7 to 2.0. Each game sends 149 kB a second in all, and now 263.
+
+**Half of ten players on each version** [MEASURED 2027-01-01]: two games as above, the halves swapped in the second, each version the host once; no message refused, no crash. None / two or more
+steps in a tick, and how far off:
+
+| who looks, whose units | with these | the release |
+|---|---|---|
+| with these | 2.8% / 2.7%, 3.3 off | 3.2% / 2.5%, 316 off |
+| the release | 29.4% / 24.5%, 25 off | 24.9% / 18.9%, 319 off |
+
+So the places depend on who sends, the evenness on who looks. Since then `UnitSyncTail` keeps the stock six ticks to a datagram while someone in the game sends no tail. (A watcher never does, so one with an older version is not noticed.) The release's
+view of one army on the poor connection, none / two or more steps in a tick [MEASURED 2027-01-01, two players]: 100 units 7.3% / 3.6% if the release sends, 16.7% / 14.3% from this with a datagram a
+tick, 10.9% / 6.9% now; 300 units 11.6% / 7.0%, 18.8% / 15.2%, 16.8% / 12.3%; 1000 units 10.2% / 7.7%, 19.0% / 16.2%, 20.0% / 17.1%, as each message then fills a datagram. This sees the release's
+units stand in 1.6 to 3.9%, and its own in 1.8 to 2.3%. Players of the release see each other less evenly than in a game of their own (19.0 and 19.1% / 15% in two): the cause was not looked for.
+
+**Replays** [MEASURED 2027-01-01]. To the engine a replay is a network game: each player is a sender with a context of his own, also the tenth, whose datagrams `TenPlayerReplay` gives the
+viewer's own id where `0x4C9840` returns. TA Forever's `replayer.exe` sends every 33 ms, each time as much as makes the slowest player's tick grow by the play speed, in the order in which
+the datagrams once reached the recorder, so what came unevenly is played unevenly. Hence `UnitSyncPace` works there too. None / two or more steps in a tick, the mean of the recorded players,
+and how far they were from where they had been in their owners' games:
+
+| recording | seen with the release | with both |
+|---|---|---|
+| 2 players, 1500 units each, by the release | 6.5% / 4.1%, 402 off | 0.0% / 1.1%, 407 off |
+| the same, by this version | 12.7% / 12.0%, 49 off | 0.4% / 1.5%, 0.1 off |
+| 10 players, 1499 units each, by the release | 47.7% / 20.1%, 290 off | 1.1% / 1.8%, 290 off |
+| the same, by this version | 47.0% / 24.6%, 44 off | 2.7% / 3.8%, 1.7 off |
+
+The replayer's clock is 1% faster than the game's, so a step of two in 1% of the ticks stays. A pause, ten times the speed up to 30 minutes into a game of ten players, and the recording's last tick all came out
+as they should. With `UnitSyncPace` the last datagram received is no longer the one whose messages are taken in: whatever asks "whose datagram was this" then must ask by the sender's player.
+
+**The traffic**, all of a peer's datagrams with their UDP and IP headers, to one other peer, kB a second: with an idle side 0.4 before and 1.65 now, 100 units on the
+move 2.5 and 5.5, 300 7.0 and 13.0, 1000 15.6 and 31.8; 1500 16.7 and 29 (32 with messages of up to 1064 bytes, as the 31.8 were). It is sent to each other peer. The
+largest datagram is 987 bytes, in a battle of two armies of 900; it was 1624, and 69 of 100 were over 992 [MEASURED 2027-01-01].
+
+**TA Forever's relay and the size of a datagram.** Under TA Forever the games do not reach each other: each talks to a `gpgnet4ta` on its own machine, and these to each other through
+the ICE adapter (source: github `ta-forever/gpgnet4ta`, `TafnetGameNode.cpp`, `TafnetNode.cpp`, read 2026-12-31). Its client starts it with `--maxpacketsize 992`. A datagram of up to that
+many bytes passes as it came, and once; a longer one, and any with a chat, an alliance or a few other messages in it, or in a game's first 300 ticks, goes in pieces that are confirmed and handed on
+strictly in order, a lost piece sent again after 1.1 pings and 50 ms, looked at every 100 ms. So with one lost, the whole army waits. Where its own test datagram of 992 bytes is not answered when two
+players meet, as 1% of loss makes happen now and then, the limit stays at 703 for that game. A datagram is the queue's bytes, DirectPlay's 8, the frame's 7
+and, in some, 5 that the recorder adds behind the queue: where its player looks (`0xFC`, `idplay.pas:3009`) [MEASURED 2027-01-01].
+MEASURED 2026-12-31 with the client's own `gpgnet4ta` and `faf-ice-adapter`, two games in two network namespaces, the connections as above, each side the same army: none / two or more steps in a tick,
+the time behind the owner, and kB a second to the other, the relay's own included:
+
+| units, connection | the release | messages to 1064 bytes | messages to 960 bytes |
+|---|---|---|---|
+| 300, good | 8.3% / 6.5%, 243 ms, 6.6 | 0.5% / 0.7%, 69 ms, 12 | 0.6% / 0.6%, 70 ms, 12 |
+| 300, poor | 13.7% / 7.1%, 259 ms, 7.1 | 1.1% / 1.3%, 131 ms, 12 | 1.6% / 1.7%, 134 ms, 12 |
+| 1500, good | 3.1% / 3.1%, 133 ms, 19 | 0.5% / 0.5%, 94 ms, 38 | 0.8% / 0.8%, 71 ms, 30 |
+| 1500, poor | 19.2% / 14.5%, 154 ms, 20 | 1.7% / 1.5%, 241 ms, 39 | 1.7% / 1.7%, 129 ms, 30 |
+
+What is not confirmed can be lost. Of 2200 ground copies at most one was then over 64 world units off, and of 800 aircraft up to 10, each until its turn comes, one a tick.
+
 **Where each stub continues and drops** (DISASSEMBLED 2026-09-25). The span is the stock bytes
 compared before any write; the branch sits at its first clean 5-byte boundary.
 

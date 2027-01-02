@@ -19,10 +19,22 @@
 // Every message the engine's own sender writes passes unchanged. Which player may name which slot is
 // not checked here.
 
+#include <cstdint>
+
+#include "UnitStateMessage.h"
+
+struct TAdynmemStruct;
 struct UnitStruct;
 
 namespace UnitStateGuard
 {
+	// What the message's layout depends on of a unit type.
+	struct LookUpType
+	{
+		const TAdynmemStruct* ta;
+		UnitStateMessage::TypeInfo operator()(std::uint32_t type) const;
+	};
+
 	// Whether a unit can be carried at this piece of the carrier's model. A carrier that is not alive is
 	// not attached to (0x48ABFD).
 	bool CarriesAt(const UnitStruct& carrier, int piece);

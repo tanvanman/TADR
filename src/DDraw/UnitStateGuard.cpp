@@ -91,22 +91,6 @@ namespace
 		}
 	}
 
-	struct LookUpType
-	{
-		const TAdynmemStruct* ta;
-		TypeInfo operator()(DWORD type) const
-		{
-			TypeInfo info = { type != 0 && type < ta->UNITINFOCount, false, false };
-			if (info.valid)
-			{
-				const UnitDefStruct& def = ta->UnitDef[type];
-				info.moves = def.bmcode == 1;
-				info.air = (def.UnitTypeMask_0 & canfly) != 0;
-			}
-			return info;
-		}
-	};
-
 	struct SlotHasMover
 	{
 		const UnitStruct* unit;
@@ -167,7 +151,7 @@ namespace
 
 		std::uint32_t type = 0;
 		const Verdict verdict = CheckDirtyEntry(Reader(cursor->data, g_limitBits, position),
-			ta->UNITINFOCount_SignificantBitsCount, LookUpType{ ta }, type, g_payloadBits);
+			ta->UNITINFOCount_SignificantBitsCount, UnitStateGuard::LookUpType{ ta }, type, g_payloadBits);
 		if (UnitIndex(unit, Address(ta->BeginUnitsArray_p), Address(ta->EndOfUnitsArray_p), sizeof(UnitStruct)) == 0)
 			Report(kBadSlot, verdict, unit, type, position);
 		else if (verdict != Good)
@@ -200,8 +184,9 @@ namespace
 			static_cast<DWORD>(gameTime) % static_cast<unsigned short>(ta->PlayerUnitsNumber_Skim);
 		const DWORD lastIndex = (Address(ta->EndOfUnitsArray_p) - Address(ta->BeginUnitsArray_p)) / sizeof(UnitStruct);
 		bool present = false;
-		const Verdict verdict = CheckRoundRobin(Reader(cursor->data, g_limitBits, position),
-			ta->UNITINFOCount_SignificantBitsCount, lastIndex, LookUpType{ ta }, SlotHasMover{ unit }, CarrierHasPiece{ ta }, present);
+		Reader reader(cursor->data, g_limitBits, position);
+		const Verdict verdict = CheckRoundRobin(reader, ta->UNITINFOCount_SignificantBitsCount, lastIndex,
+			UnitStateGuard::LookUpType{ ta }, SlotHasMover{ unit }, CarrierHasPiece{ ta }, present);
 		if (verdict == Good)
 			return !present;
 		Report(kBadRoundRobin, verdict, Address(unit), 0, position);
@@ -446,6 +431,18 @@ namespace
 
 namespace UnitStateGuard
 {
+	UnitStateMessage::TypeInfo LookUpType::operator()(std::uint32_t type) const
+	{
+		UnitStateMessage::TypeInfo info = { type != 0 && type < ta->UNITINFOCount, false, false };
+		if (info.valid)
+		{
+			const UnitDefStruct& def = ta->UnitDef[type];
+			info.moves = def.bmcode == 1;
+			info.air = (def.UnitTypeMask_0 & canfly) != 0;
+		}
+		return info;
+	}
+
 	bool CarriesAt(const UnitStruct& carrier, int piece)
 	{
 		return !(carrier.UnitSelected & UnitAlive_State) ||

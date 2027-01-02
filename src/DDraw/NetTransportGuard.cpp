@@ -8,6 +8,8 @@
 #include "FunctionPatch.h"
 #include "NetFrame.h"
 #include "StockCode.h"
+#include "UnitSyncPace.h"
+#include "config.h"
 #include "hook/hook.h"
 #include "iddrawsurface.h"
 #include "tafunctions.h"
@@ -183,7 +185,11 @@ namespace
 		{
 			if (!NetFuzz::Pending(net, buffer, size))
 			{
+#if UNIT_SYNC_ENABLE
+				const DWORD result = UnitSyncPace::Receive(self, net, buffer, size);
+#else
 				const DWORD result = reinterpret_cast<ReceiveFn>(kReceiveTarget)(self, 0, net, buffer, size);
+#endif
 				if (result != 0) return result;
 				NetFuzz::OnMessage(net, buffer, *size);
 			}

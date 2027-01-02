@@ -37,8 +37,11 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `unit-message` | `UnitMessage*.*` | g++ | 5 s | Which messages about units are refused, and that no honest one is |
 | `leaver-cargo` | `LeaverCargoFix.*`, `UnitMessage*.*`, `StockCode.h` | MSVC, TotalA.exe | 15 s | A player quits, on the exe's own teardown, sender and dispatcher: units in the others' labs and transports live, with the fix on either side, and die with their carrier as before. With `-- stock` it must fail |
 | `unit-state` | `UnitState*.*` | g++ | 15 s | The unit state stream (0x2C) |
+| `unit-sync-order` | `UnitSyncOrder.h` | g++ | 10 s | Which moving units go in a tick's message: each in its turn, never longer than a message may be |
+| `unit-tail` | `UnitTail.h`, `UnitStateMessage.h` | g++ | 5 s | What TADR adds to the unit state message: what is read of it, also when it is cut off or damaged, and which messages come too late |
+| `unit-sync-playout` | `UnitSyncPlayout.h`, `LeBytes.h` | g++ | 10 s | When the other players' messages are taken in: each once, in order, one step a tick however they come |
 | `peer-message` | `PeerMessageChecks.h`, `whiteboard.*` | g++ | 5 s | tdraw's own messages: whiteboard, votes, .take, file checks |
-| `net-play` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `TakeClaim.*`, `VoteReject.*`, `ChallengeResponse.*` | 2 and 3 games | 7 min | Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and nothing honest is dropped. By name also a TA Forever recording |
+| `net-play` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `UnitSync*.*`, `UnitTail.h`, `TakeClaim.*`, `VoteReject.*`, `ChallengeResponse.*` | 2 and 3 games | 12 min | Real network games: a fight, transports, .take, two big armies on the move, a small one, units that move evenly, a watcher and a vote; the peers agree and nothing honest is dropped. By name also a TA Forever recording, whose units must move evenly |
 | `net-fuzz` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `CobVm.*`, `CobInterpreter.cpp`, `WeaponFiredExt.*` | 2 games | 90 s | A running game is given altered messages: no crash, no freeze, no damaged heap |
 | `extra-weapons` | `ExtraWeapons.*`, `WeaponFiredExt.*`, `TargetCandidates.*`, `TerrainFireGate.*`, `VeterancyHack.*`, `CobInterpreter.*` | 1 game | 4 min | Units of up to sixteen weapons: aiming, targets, script threads, saved games. With `-- --join INSTANCE` six network games too |
 | `vote` | `VoteReject.*` | 1 game | 60 s | Who counts in a vote to reject a player, and when it carries |
@@ -108,8 +111,8 @@ They test the DLL you built last, not your sources, and tell you when a source i
 Three layers, cheapest first:
 
 1. The **offline tests** (`net-frame`, `net-transport`, `player-info`, `player-info-exe`, `unit-message`, `unit-state`,
-   `peer-message`) give each check good and damaged messages. Most of them compare it with the engine's own
-   handling, written a second time from the disassembly. `net-transport` and `player-info-exe` run the exe's own code.
+   `unit-sync-order`, `unit-tail`, `unit-sync-playout`, `peer-message`) give each check good and damaged messages. Most of them compare it with the
+   engine's own handling, written a second time from the disassembly. `net-transport` and `player-info-exe` run the exe's own code.
 2. **`net-play`** plays ordinary games. The peers must agree on every unit, and no check may act: one that drops an
    honest message fails here. `--only fight,transport` picks from its games.
 3. **`net-fuzz`** alters the messages a running game receives. By default it alters the messages about units;
@@ -126,7 +129,8 @@ python3 src/DDraw/test/tests.py run net-play -- --only replay --mod prota --tad 
 ```
 
 What they do not cover: the recorder (`src/Recorder`), fuzzing any mod but OTA, a computer player on another
-machine in a live vote, and capturing a unit in a network game.
+machine in a live vote, capturing a unit in a network game, and TA Forever's relay between the players, which treats
+a datagram over 992 bytes differently (*TA Forever's relay*, in [network](engine-map/network.md)).
 
 ## The other suites
 

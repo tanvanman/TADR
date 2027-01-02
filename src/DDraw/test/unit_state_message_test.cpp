@@ -241,7 +241,8 @@ static Outcome StockRead(World w, const Bytes& m, u32 player, u32 bufferSize, bo
 		const World& now = w;
 		const auto hasMover = [&](u32 t, const UnitStateMessage::TypeInfo& i) { return i.moves && (now.types[slot] != t || now.mover[slot]); };
 		const auto hasPiece = [&](u32 c, int piece) { return !now.types[c] || (piece >= -1 && piece < static_cast<int>(Pieces(c))); };
-		if (UnitStateMessage::CheckRoundRobin(UnitStateMessage::Reader(m.data(), limit, pos), w.typeBits, w.Slots() - 1, Lookup{ &w }, hasMover, hasPiece, present) != UnitStateMessage::Good) { r.abandoned = true; return r; }
+		UnitStateMessage::Reader reader(m.data(), limit, pos);
+		if (UnitStateMessage::CheckRoundRobin(reader, w.typeBits, w.Slots() - 1, Lookup{ &w }, hasMover, hasPiece, present) != UnitStateMessage::Good) { r.abandoned = true; return r; }
 		if (!present) return r;
 	}
 	const u32 flag = get(1);
@@ -325,13 +326,19 @@ int main(int argc, char** argv)
 		World w = MakeWorld(rng, n, 2 + rng() % (rng() % 2 ? 40 : 1500));
 		std::vector<u32> marks;
 		const u32 player = rng() % 10;
-		Bytes m = Send(w, rng, player, rng() & 0x7FFFFFFF, rng() % 20 != 0, marks);
+		const bool flag = rng() % 20 != 0;
+		Bytes m = Send(w, rng, player, rng() & 0x7FFFFFFF, flag, marks);
 
 		const Outcome stock = StockRead(w, m, player, 0x2000, false), ours = StockRead(w, m, player, 0x2000, true);
 		CHECK(!stock.fault || !std::strcmp(stock.what, "flag past the end"), "the writer's message, unguarded: %s", stock.what);
 		CHECK(!ours.fault && !ours.dropped && !ours.abandoned && ours.entries == stock.entries && ours.roundRobin == stock.roundRobin,
 			"a good message changed: %s dropped %d abandoned %d entries %u of %u", ours.what, ours.dropped, ours.abandoned, ours.entries, stock.entries);
 		++good; entries += ours.entries;
+		// Where it ends, whatever follows. Without its last flag nobody can tell
+		Bytes more = m;
+		for (u32 k = rng() % 50; k; --k) more.push_back(static_cast<std::uint8_t>(rng()));
+		const u32 end = UnitStateMessage::End(more.data(), static_cast<u32>(more.size()), w.typeBits, Lookup{ &w });
+		CHECK(!flag || (end + 7) / 8 == m.size(), "a message of %zu bytes ends at bit %u", m.size(), end);
 
 		// A slot whose type is right but whose mover is missing: only that entry goes.
 		if (stock.entries)

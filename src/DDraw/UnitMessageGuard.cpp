@@ -440,4 +440,6 @@ namespace UnitMessageGuard
 			create.hook.reset();
 		g_installed = false;
 	}
+
+	void StepUnits(const PlayerStruct& player) { StepBlock(&player); }
 }

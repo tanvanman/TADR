@@ -24,6 +24,7 @@
 
 #include "exe_image.h"
 #include "../NetTransportGuard.h"
+#include "../UnitSyncPace.h"
 #include "../iddrawsurface.h"
 #include "../tamem.h"
 
@@ -44,6 +45,13 @@ void IDDrawSurface::OutptFmtTxt(const char* format, ...)
 	vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
 	g_log.push_back(line);
+}
+
+// As it is without a game: it hands on what the engine has.
+unsigned long UnitSyncPace::Receive(void* self, HAPINETStruct* net, unsigned char* buffer, unsigned long* size)
+{
+	typedef DWORD (__fastcall* ReceiveFn)(void* self, int, HAPINETStruct* net, BYTE* buffer, DWORD* size);      // __thiscall
+	return reinterpret_cast<ReceiveFn>(0x00462F30u)(self, 0, net, buffer, size);
 }
 
 // ---- what stands in for the engine around the receive path ----
