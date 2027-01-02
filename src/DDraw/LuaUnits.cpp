@@ -118,7 +118,7 @@ namespace
 
 	char s_folder[64];              // of the units' scripts, with its backslash: where the last .cob was read
 	uint16_t s_builtBy[UG_UNIT_IDS];    // unit number -> the number of the Lua unit it was built on a piece of; 0: none
-	bool s_heard[UG_UNIT_IDS];          // the word of its build came from another machine before the unit did
+	bool s_heard[UG_UNIT_IDS];          // the word of its build came from another machine before the unit did, or before it was aboard
 	BYTE s_noBar[UG_UNIT_IDS];          // unit number -> no health bar is drawn (SetHealthBar)
 	int s_kinds;                    // made and not dropped
 
@@ -2496,7 +2496,7 @@ namespace
 		if (!unit || (built && built->cOwnerID != unit->cOwnerID))
 			return;
 		s_builtBy[id] = (uint16_t)from;
-		s_heard[id] = !built;
+		s_heard[id] = !built || built->TransporterUnit_p != unit;
 		Unit* u = LuaOf(unit);
 		if (!u)
 			return;

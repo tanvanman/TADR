@@ -2,8 +2,8 @@
 -- set: Builder=1 WorkerTime=30000
 -- builds: @BIRD@
 -- part: BIRD ARMBRAWL - BuildTime=3000 BuildCostEnergy=100
--- lose ready: lost
--- seconds: 145
+-- lose ready: lost 09
+-- seconds: 155
 -- see ready: 0
 -- see lost: own 1 | copy 0
 -- see kept: drone true 1 carried
@@ -28,7 +28,7 @@ function script:Became()
 	self:Sleep(115)
 	if not self.mine then return end
 	probe.look(self, "ready")
-	self:Sleep(4)                           -- the test sees it, and has the other machine lose the word
+	self:Sleep(10)                          -- the test sees it, and has the other machine lose the word
 	self:Build("@BIRD@", "turret1")
 	probe.look(self, "lost")
 	self:Sleep(14)                          -- within ten seconds the owner's machine sends the drone whole

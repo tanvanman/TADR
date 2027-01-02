@@ -8,7 +8,7 @@
 -- see before: drone 1 carried
 -- see after: aircraft true 0 carried
 -- see later: aircraft true 0 carried
--- see hurt: own turret | copy *
+-- see hurt: own true | copy *
 -- see done: yes
 -- A mothership becomes a unit whose dock takes drones of another type: the one aboard stays there as a
 -- passenger, and is no drone on either machine: the other one's tower

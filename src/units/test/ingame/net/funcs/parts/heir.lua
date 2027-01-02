@@ -9,7 +9,14 @@ function looks.after(self)
 	return rider and rider.role, rider and rider.host == self, #Game.Units{ host = self, role = "drone" }, rider and rider.layer
 end
 looks.later = looks.after
-probe.on(script, looks, {}, { hurt = probe.hurt })
+-- Whether it takes hits itself: a shot that goes by it can hit its carrier too.
+local function hurt(self, key)
+	local rider = self:UnitOn("turret1")
+	local had = rider.health
+	self:Sleep(3)
+	probe.note(self, key, rider.health < had)
+end
+probe.on(script, looks, {}, { hurt = hurt })
 
 function script:Became()
 	self:Sleep(1)

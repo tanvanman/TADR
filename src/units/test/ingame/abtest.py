@@ -700,7 +700,7 @@ def second_act(name, acts, where, paused=False) -> list:
                 if then[1] == "some":           # what stands on the unit hides a part of its bar
                     if green < 10:
                         wrong.append(f"{unit_type}: no health bar is in the picture, not even under {then[2]}")
-                elif not (green > 24 if then[1] == "on" else green < 5):         # some dot of the ground may have its colour
+                elif not (green > 24 if then[1] == "on" else green < 17):        # a bar there is all 33 of them; the ground, or an end of the unit's own bar, can be some
                     wrong.append(f"{unit_type}: {green} of 33 pixels of a health bar are under {then[2]}, which is to have {'one' if then[1] == 'on' else 'none'}")
             elif then[0] == "leave":            # the aircraft on the unit is sent away
                 me = units[unit_type]

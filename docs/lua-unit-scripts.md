@@ -872,7 +872,7 @@ The game decides which unit is carried. The script says where on the model, and 
 Puts the unit on that hardpoint or piece. Without one it goes on the first free hardpoint that holds passengers and takes it. With `"hidden"` in its place it is carried out of sight. It takes
 
 - a unit the game has offered this one: the last eight that `Pickup` or `ChooseHardpoint` were about;
-- one it already carries, which moves to the other piece;
+- one it already carries, which moves to the other piece: one still under construction that is moved to a hardpoint for drones is a [drone](#drones) from then on, and a finished one is a passenger there;
 - **a finished unit of the same player within 256 map pixels**, with no order of the player's.
 
 `self:Detach(unit) --> true, or false and why`
@@ -1555,7 +1555,7 @@ TA's machines do not compute the same game side by side. Each one decides for th
 - `self.mine` tells a script which side it is on.
 - The last row is the engine's: no message of the game carries those four, so every copy's script sets them for itself, as every copy's COB script does.
 - **A copy does not know everything.** On another player's machine `self.order` and `weapon.target` are nothing, `weapon.reloadLeft`, `metalMake`, `metalUse`, `energyMake` and `energyUse` are 0, and an enemy's `health` may be nothing.
-- **A docked drone can be a carried aircraft on another machine.** Now and then the game destroys its copy of a unit and makes it again. When it does that to a mothership with a finished drone in its dock, that machine no longer knows the drone as hers: its `role` is `aircraft` there, and a shot at it is taken as one at any unit carried. On the owner's machine nothing changes.
+- **A docked drone can be a carried aircraft on another machine.** Now and then the game destroys its copy of a unit and makes it again. When it does that to a mothership with a finished drone in its dock, or to that drone, that machine no longer knows the drone as hers: its `role` is `aircraft` there, and a shot at it is taken as one at any unit carried. On the owner's machine nothing changes.
 - **`health` and `progress` lag on a copy.** The owner's machine sends them with each of its units in turn, one unit a tick, over as many ticks as a player may have units: at a limit of 1,500 a unit's turn comes every 50 seconds. Hits in between arrive at once. So a unit that has just been built reads a `health` of 0 on a copy until its first turn. COB scripts read the same.
 - **A copy finds no enemies.** What a player sees is known on that player's machine alone: `Game.Units{ owner = "enemy" }` gives an empty list on a copy, and the rest of a filter finds the same units on both.
 - **A player's `id` is this machine's own number for it**: each machine counts its own player first. Send a unit, whose `owner` each machine finds for itself, and never a player's number.
