@@ -47,7 +47,6 @@ struct LuaUnits::Unit
 	UgUnit* host;
 	bool created;           // Create has been asked for
 	bool ticked;            // it has had a turn, so the engine's message that makes it on the other machines is out
-	bool early;             // its script switched or armoured it before that turn: the others are told again at it
 	bool placed;            // `at` is the unit's place a tick ago
 	int at[3], moved[3];    // that place, and how far the unit came from it in the tick: 65536 a map pixel
 	// Its weapons' targets as the script wants them, by slot, each a unit's number or 0:
@@ -119,6 +118,7 @@ namespace
 
 	char s_folder[64];              // of the units' scripts, with its backslash: where the last .cob was read
 	uint16_t s_builtBy[UG_UNIT_IDS];    // unit number -> the number of the Lua unit it was built on a piece of; 0: none
+	bool s_heard[UG_UNIT_IDS];          // the word of its build came from another machine before the unit did
 	BYTE s_noBar[UG_UNIT_IDS];          // unit number -> no health bar is drawn (SetHealthBar)
 	int s_kinds;                    // made and not dropped
 
@@ -216,16 +216,12 @@ namespace
 	// first turn, so from Create, a copy sets those two as well: one the engine makes later (0x4861D0) would
 	// wait for the unit's turn in the 0x2C stream, up to the unit limit in ticks. It is right then as a COB
 	// unit's copy is, which does the same. A new unit's owner sends its own word after it (SendSwitches),
-	// for a Create that chose otherwise there.
+	// for a Create that chose otherwise on either machine.
 	int UG Mine(void* u);
 	void UG SetValue(void* u, int id, int value)
 	{
-		if (id == 1 || id == 20)
-		{
-			if (!Mine(u) && Of(u)->ticked)
-				return;
-			Of(u)->early |= !Of(u)->ticked;
-		}
+		if ((id == 1 || id == 20) && !Mine(u) && Of(u)->ticked)
+			return;
 		// The engine's refusal of a yard (0x47D970) reads the type's yard map with no test for a type without one (0x47DA47).
 		const UnitStruct* unit = CobInterpreter::UnitOf(Of(u)->cob);
 		if (id == 18 && !(unit && unit->UnitType && unit->UnitType->YardMap))
@@ -454,7 +450,7 @@ namespace
 		if (!owner)
 			return;
 		const uint16_t number = (uint16_t)unit->UnitInGameIndex;
-		const uint8_t packet[4] = { 0x11, LOBYTE(number), HIBYTE(number), LOBYTE(unit->cIsCloaked) };       // +0x10E: the switches' byte
+		const uint8_t packet[4] = { UnitMessage::kSwitches, LOBYTE(number), HIBYTE(number), LOBYTE(unit->cIsCloaked) };       // +0x10E: the switches' byte
 		HAPI_BroadcastMessage(owner->DirectPlayID, reinterpret_cast<const char*>(packet), sizeof packet);
 	}
 
@@ -1315,6 +1311,10 @@ namespace
 	const int CANATTACK = UNITINFOMASK_1::canattack;
 	bool Flies(const UnitDefStruct* def) { return (def->UnitTypeMask_0 & UNITINFOMASK_0::canfly) != 0; }
 
+	// What a limit is refused for is for the owner's machine to say, by the form its unit has. A copy takes
+	// what comes: the word of a limit can be there some ticks before the owner's new form is (by 0x2C), and a
+	// limit it has no use for waits for a form that has. So the height is kept as it was given as well, and
+	// held to the type's cruisealt where it is used (MovePassRouter).
 	int UG Limit(void* u, int what, double value, char* why)
 	{
 		Unit* self = Of(u);
@@ -1322,14 +1322,15 @@ namespace
 		const UnitDefStruct* def = unit ? unit->UnitType : NULL;
 		if (!def)
 			return Why(why, "the unit is gone"), 0;
-		if (!LuaUnits::Moves(def))       // by its type: a unit has no mover yet when its script is made
+		const bool judged = value >= 0 && Mine(u);      // one it had in another form is lifted in any
+		if (judged && !LuaUnits::Moves(def))            // by its type: a unit has no mover yet when its script is made
 			return Why(why, "%.31s does not move", def->UnitName), 0;
-		if (what == UG_LIMIT_ALTITUDE && value >= 0 && !Flies(def))      // one it had in a form that flies is lifted in any
+		if (judged && what == UG_LIMIT_ALTITUDE && !Flies(def))
 			return Why(why, "%.31s is no aircraft", def->UnitName), 0;
 		if (value >= 0 ? !HookMover() : !s_moves)
 			return Why(why, "the game's code for how units move is not the stock one: no limit is set"), 0;
 		if (what == UG_LIMIT_ALTITUDE)
-			self->altitude = value < 0 ? -1 : (int)(value < (short)def->cruisealt ? value : (short)def->cruisealt);
+			self->altitude = value < 0 ? -1 : (int)value;
 		else
 			(what == UG_LIMIT_SPEED ? self->speedLimit : self->turnLimit) = value < 0 ? -1.0f : (float)(value > 1 ? 1 : value);
 		return 1;
@@ -2365,15 +2366,14 @@ namespace
 		unit->SizeFootZ = def->FootY;
 		unit->XGridPos = grid[0];
 		unit->YGridPos = grid[1];
-		unit->UnitSelected = (unit->UnitSelected & 0x3FFFFFFFu) | ((def->UnitTypeMask_0 & isairbase) << 21)
-			| ((def->UnitTypeMask_0 & 0x10000) << 15);     // bits 30 and 31, as the create has them from the type's bits 9 and 16
-			                                                // (0x485AE7..0x485B03, 0x485AAD..0x485AC5); what bit 16 means is not known
+		unit->UnitSelected = (unit->UnitSelected & ~((unsigned)UnitAirBase_State | (unsigned)UnitArmed_State)) | ((def->UnitTypeMask_0 & isairbase) << 21)
+			| ((def->UnitTypeMask_0 & hasweapon) << 15);   // as the create has the two (0x485AE7..0x485B03, 0x485AAD..0x485AC5)
 		unit->ZBufferFlag = (unsigned char)((unit->ZBufferFlag & ~1u) | ((def->UnitTypeMask_0 & zbuffer) ? 1u : 0u));   // as the create (0x485ACB)
 		MakeSlots(u, unit, was);
 
 		reinterpret_cast<void* (__thiscall*)(void*, UnitStruct*)>(VA_MOVER_MAKE)(m, unit);
 		m->ClaimStamp = moved.ClaimStamp;
-		memcpy(m->data2A, moved.data2A, sizeof m->data2A);    // not known, and kept: the make (0x43DC00) writes none of them
+		m->MoveStamp = moved.MoveStamp;                       // the make (0x43DC00) does not write it
 		u->blendAt = (*TAmainStruct_PtrPtr)->GameTime;
 		u->blendTicks = ticks;
 		u->blendHeight = PlaceIn(unit)[1];
@@ -2496,6 +2496,7 @@ namespace
 		if (!unit || (built && built->cOwnerID != unit->cOwnerID))
 			return;
 		s_builtBy[id] = (uint16_t)from;
+		s_heard[id] = !built;
 		Unit* u = LuaOf(unit);
 		if (!u)
 			return;
@@ -3165,19 +3166,25 @@ namespace
 
 	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine; and
 	// where another decides, as its drone. The word of the build (Begun) came once: it may have come before
-	// the unit did, and the engine may have destroyed that copy of the frame since and made it again (0x4861D0).
+	// the unit did, which is then finished perhaps, and the engine may have destroyed that copy of the frame
+	// since and made it again (0x4861D0). A frame the script moved to a dock (Attach), or that is on one after a
+	// Become, is a drone from then on, for its owner too. Any other finished one is what its owner has it as: a passenger,
+	// after a Become or an Attach.
 	void Record(const UnitStruct* unit, const UgUnit* host)
 	{
-		const bool copy = !LuaUnits::DecidesHere(unit);
 		int n = 0;
 		for (const UnitStruct* c = NextCarried(unit, NULL); c && n < UG_UNIT_IDS; c = NextCarried(unit, c), n++)
 		{
 			if (c->cOwnerID != unit->cOwnerID)
 				continue;
 			const int id = (uint16_t)c->UnitInGameIndex;
+			const bool heard = s_heard[id] && s_builtBy[id] == (uint16_t)unit->UnitInGameIndex;
+			s_heard[id] = false;
 			if (Unfinished(c))
 				s_builtBy[id] = (uint16_t)unit->UnitInGameIndex;
-			if (copy && s_builtBy[id] == (uint16_t)unit->UnitInGameIndex && !LuaDrones::MotherOf(id) && c->UnitType && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE && UgHostDroneType(host, c->UnitType->UnitName))
+			else if (!heard)
+				continue;
+			if (!LuaDrones::MotherOf(id) && c->UnitType && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE && UgHostDroneType(host, c->UnitType->UnitName))
 				LuaDrones::Begun(unit, c);
 		}
 	}
@@ -3408,6 +3415,7 @@ void LuaUnits::Install()
 		}
 	s_bays = all;
 	memset(s_builtBy, 0, sizeof s_builtBy);
+	memset(s_heard, 0, sizeof s_heard);
 	memset(s_noBar, 0, sizeof s_noBar);
 	memset(s_lua, 0, sizeof s_lua);
 	if (all)
@@ -3605,6 +3613,7 @@ void LuaUnits::Gone(const UnitStruct* unit)
 	if (!id)
 		return;
 	s_builtBy[id] = 0;
+	s_heard[id] = false;
 	s_noBar[id] = 0;
 	LuaExtensions::Host(unit, false);
 	// The engine gives the number to the next unit made (0x486036): no weapon may know that one by it.
@@ -3661,8 +3670,8 @@ bool LuaUnits::DecidesHere(const UnitStruct* unit)
 // again (0x486244), which it does to frames in play, and the owner would lose what it builds.
 bool LuaUnits::Ignores(const unsigned char* msg)
 {
-	const bool attach = msg[0] == 0x0A;
-	if (!attach && !(msg[0] == 0x0B && msg[8] == 6))
+	const bool attach = msg[0] == UnitMessage::kAttach;
+	if (!attach && !(msg[0] == UnitMessage::kDamage && msg[8] == UnitMessage::kCargoHit))
 		return false;
 	const UnitStruct* unit = UnitAt(UnitMessage::Word(msg, 1));
 	const UnitStruct* in = unit ? unit->TransporterUnit_p : NULL;
@@ -3713,9 +3722,8 @@ void LuaUnits::Tick(Unit* u)
 			s_held.erase(s_held.begin() + i);
 			Send(u, bytes.data(), (int)bytes.size());
 		}
-		if (u->early)
-			if (const UnitStruct* unit = UnitOf(u))
-				SendSwitches(unit);
+		if (const UnitStruct* unit = UnitOf(u))
+			SendSwitches(unit);
 	}
 	if (const UnitStruct* unit = UnitOf(u))
 	{   // how far the unit came in the tick: its velocity, for a script that asks

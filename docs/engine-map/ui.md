@@ -520,8 +520,9 @@ when `main+0x37EBE` bit 4 asks. A selection sets that bit (`0x41C110`).
   (no order picked) and `0x43E545` (Attack picked), with the unit at `[esp+0x1C]`; the resolver's mode 3
   `0x43F154` (the unit in `ebp`) and its mode 1 `0x43FA00` and `0x43FE39`, one for each mouse setting
   (`main+0x37EFA`), with the unit at `[esp+0x1C]`. A Lua unit whose guns are all extensions reads as a
-  type without `canattack` while it has none. The sixth reader of the bit, `0x401F98`, is the AI's
-  seek-and-attack order and is left alone [DISASSEMBLED 2026-12-23; MEASURED in Total Mayhem: grey
+  type without `canattack` while it has none. Another reader of the bit, `0x401F98`, is the AI's
+  seek-and-attack order and is left alone, and so are `0x408018`, `0x409527`, `0x40965A`, `0x409919` and
+  `0x409A0F`, the computer player's planners [INFERRED from where they are] [DISASSEMBLED 2026-12-23; MEASURED in Total Mayhem: grey
   without a gun, lit when one is finished].
 - **The flags are read when the selection changes, not each frame.** A unit that stays selected keeps
   its grey button until the router runs over the whole selection again: `main+0x37EBE` bit 4 set and the

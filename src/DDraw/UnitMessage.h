@@ -43,6 +43,10 @@ namespace UnitMessage
 		return value;
 	}
 
+	// The first byte of some of the engine's messages, and a kind of damage (+8 of kDamage).
+	const std::uint8_t kAttach = 0x0A, kDamage = 0x0B, kSwitches = 0x11;
+	const std::uint8_t kCargoHit = 6;      // the carrier died, not by self-destruction (0x4867DA)
+
 	const std::int32_t kNobody = -1;       // the engine's DirectPlay id for "no player"
 	const unsigned     kScriptArguments = 4;
 

@@ -2140,7 +2140,7 @@ last call, `0x48C9B0` (`0x48AD25`), and the unit's own tick (`0x48AE13..0x48AE59
 `+0x110` for one that fails the four tests every way of selecting asks — `+0x110` bit 5, `+0x104`
 0.0, `+0xFB` 0, and carried by nothing or by an **air pad**, `+0x110` bit 30 of the carrier, which
 the spawn copies from its def's `isairbase` (`0x485AE7..0x485B03`); bit 31 it copies from the def's
-`+0x241` bit 16, whose meaning is not known (`and eax,0xFFFF0000; shl eax,0xF`, `0x485AAD..0x485AC5`)
+`+0x241` bit 16, set when one of weapon1 to weapon3 is not the null weapon (`0x42CEF2..0x42CF24`) (`and eax,0xFFFF0000; shl eax,0xF`, `0x485AAD..0x485AC5`)
 [DISASSEMBLED 2026-12-30]. The purge of the cargo's
 orders spares an air pad's too (`0x48AD13..0x48AD1F`). MEASURED 2026-12-11 on
 `scenarios/transport-escalation.json`: 22 passengers selected before they were loaded were all

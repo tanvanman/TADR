@@ -1310,7 +1310,9 @@ enum UnitSelectState
 	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
 	UnitFireMask_State       = 0x00300000,
 	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
-	UnitStructure_State      = 0x20000000  // def bmcode 0 (0x485A9E), a building: one is never carried (0x48AAC0), and a finished one is not detached (0x41B95B)
+	UnitStructure_State      = 0x20000000, // def bmcode 0 (0x485A9E), a building: one is never carried (0x48AAC0), and a finished one is not detached (0x41B95B)
+	UnitAirBase_State        = 0x40000000, // bit 30: the type's isairbase, from the create (0x485AE7..0x485B03)
+	UnitArmed_State          = 0x80000000  // bit 31: the type's hasweapon, from the create (0x485AAD..0x485AC5)
 };
 
 // One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
@@ -1353,7 +1355,7 @@ struct UnitMoverStruct {
   unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
   short TurnStep;              // 0x24: how far the unit turns this tick, the ground step's clamp to the turn rate (0x43CF9D..0x43CFC9)
   unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30; the unit rule's claim test 0x47E137, Pathfinder.cpp)
-  char data2A[0x04];           // 0x2A..0x2D
+  unsigned int MoveStamp;      // 0x2A: GameTime when its place or layer last changed (0x43D865); a hovercraft's wave fades by it (0x48A6DE)
   unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
 };                             // 0x2F
 
@@ -2382,6 +2384,7 @@ enum UNITINFOMASK_0
 	canfly           = 0x800,
 	canhover         = 0x1000,
 	hidedamage		 = 0x4000,
+	hasweapon        = 0x10000,   // [INFERRED name] one of weapon1 to weapon3 is not the null weapon (0x42CEF2..0x42CF24)
 	floater          = 0x80000,   // Floater=1: a landed or standing unit is put at the sea's level less its waterline (0x48A938)
 	activatewhenbuilt = 0x40000,
 	available        = 0x800000,  // [INFERRED name] the create makes no unit of a type without it (0x485FA0..0x485FAA)
@@ -2871,6 +2874,7 @@ static_assert(offsetof(AirCourseStruct, TargetHeight)            == 0x10,    "Ai
 static_assert(offsetof(AirCourseStruct, TargetZ)                 == 0x14,    "AirCourseStruct.TargetZ");
 static_assert(sizeof(AirCourseStruct)                            == 0x18,    "AirCourseStruct: the first 0x18 bytes");
 static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
+static_assert(offsetof(UnitMoverStruct, MoveStamp)               == 0x2A,    "UnitMoverStruct.MoveStamp");
 static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
 static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");
 static_assert(offsetof(HAPINETStruct, toDpid)                    == 0x4B9,   "HAPINETStruct.toDpid");

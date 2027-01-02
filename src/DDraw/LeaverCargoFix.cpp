@@ -15,8 +15,9 @@
 
 namespace
 {
-	const BYTE kAttach = 0x0A, kDamage = 0x0B;
-	const BYTE kCargoHit = 6;                      // damage kind: the carrier died, not by self-destruction (0x4867DA)
+	using UnitMessage::kAttach;
+	using UnitMessage::kDamage;
+	using UnitMessage::kCargoHit;
 
 	typedef void (__stdcall* KillFn)(UnitStruct* unit, int kind);
 	typedef void (__stdcall* DamageFn)(UnitStruct* attacker, UnitStruct* unit, int amount, int kind, int heading);

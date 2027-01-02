@@ -292,6 +292,11 @@ player where it shows there, and a probe between two machines:
 | After `Become`, the unit aboard a dock that does not take its type is still called a drone | `droneheir` | `heir` |
 | And it is hit as a drone in its dock is, by itself or for its host, where a passenger is hit by the map's squares | `droneheir` | `heir` |
 | A drone whose create message is lost is no drone on the other machine, once it is there finished | | `unheard` |
+| A passenger is her drone on the other machine alone, once its carrier has become another unit and then what it was | | `again` |
+| A copy whose `Create` alone switched it on stays on, while its owner's unit is off | | `alone` |
+| A limit on the height is cut to what the form flies at that it was given in, for good | `formlimits` | `reform` |
+| A limit on the speed cannot be lifted while the unit is in a form that can not move | `formlimits` | |
+| A frame moved to a dock with `Attach` is a drone on the other machine alone | `dockmoved` | `moved` |
 | A copy made again later is without the switches `Create` sets, until its unit's turn in the stream | | `late` |
 | A unit's height limit cannot be lifted while it is in a form that does not fly | `formheight` | `eased` |
 | The owner loses what is on its unit when another machine's engine makes its copy again, and that copy knows the drone no more | | `remade` |
