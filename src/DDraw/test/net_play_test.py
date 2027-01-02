@@ -12,10 +12,13 @@ Run by hand; not part of CI. It needs the TADR_DEBUG_PIPE build of ota, and Dire
   fight      two players, land, air and missiles: units die, and the peers agree on the rest
   transport  air transports load, carry and unload units, seen the same by both peers
   take       three players; an ally's game is killed, .take hands all its units but the commander over
+  armies     two players with 1500 units each, all on the move: every copy stays where its owner has the unit
+  pace       two players, 300 units of the one on the move: at the other they make one step in every tick
+  quiet      two players, 12 units on long straight ways: with little to say about them, the copies stay as exact
   watcher    a player, one who drops and a watcher: the vote about the dropped one opens, and
              they are rejected when its 90 seconds are over
-  replay     Linux: join the game TA Forever's replayer.exe makes of a .tad, as a player would. DIR
-             holds replayer.exe and its DLLs; neither they nor recordings are in the repository
+  replay     Linux: join the game TA Forever's replayer.exe makes of a .tad, as a player would; the units
+             move evenly. DIR holds replayer.exe and its DLLs; neither they nor recordings are in the repository
 
 Exit code: 0 passed, 1 failed, 2 could not run.
 """
@@ -37,6 +40,9 @@ from game_instances import GUARD_ACTED, HEADLESS, CannotRun, Games, add_argument
 HERE = pathlib.Path(__file__).resolve().parent
 MAP = 'Two Continents'
 CLEAR = [6328, 7040]                    # level ground on that map, far from every start position
+LANES = {'map': 'Painted Desert', 'host': ([8000, 900], [8000, 3700]), 'join': ([3400, 5600], [3400, 3400])}    # open ground
+TRAIL = 64                              # world units, see armies()
+QUIET = 8                               # world units, see quiet()
 KNOWN = 90                              # seconds, see take()
 
 
@@ -63,30 +69,31 @@ class Match:
     def __init__(self, games, peers):
         self.games, self.peers, self.cli, self.log, self.started = games, peers, games.cli, games.log, False
 
-    def start(self, before_ready=None, watchers=0):
+    def start(self, before_ready=None, watchers=0, options=('--map', MAP)):
         """tadr-cli mp start. `before_ready` is called in the battle room once everyone has joined."""
         if before_ready:
-            start_with(self.peers, ('--map', MAP), before_ready, watchers=watchers)
+            start_with(self.peers, options, before_ready, watchers=watchers)
         else:
-            self.cli('mp', 'start', *self.peers, '--map', MAP, *HEADLESS)
+            self.cli('mp', 'start', *self.peers, *options, *HEADLESS)
         self.started = True
 
     def units(self, name, type=None, owner=None):
         return [u for u in json.loads(self.cli('roster', name, '--json'))['units']
                 if type in (None, u['type']) and owner in (None, u['owner'])]
 
-    def place(self, name, at, spacing=60, **units):
-        """Give a peer units of its own."""
+    def place(self, name, at, spacing=60, cols=5, to=None, **units):
+        """Give a peer units of its own, patrolling to `to`."""
         with tempfile.TemporaryDirectory() as folder:
             file = pathlib.Path(folder) / 'units.json'
             file.write_text(json.dumps({
                 'format': 'ta-scenario/1', 'seed': 3, 'on_error': 'skip', 'setup': {'clear_existing': False},
-                'groups': [{'id': 'g', 'owner': 0, 'at': at, 'pattern': {'kind': 'grid', 'cols': 5, 'spacing': spacing},
-                            'composition': [{'type': t, 'count': n} for t, n in units.items()]}]}))
+                'groups': [{'id': 'g', 'owner': 0, 'at': at, 'pattern': {'kind': 'grid', 'cols': cols, 'spacing': spacing},
+                            'composition': [{'type': t, 'count': n} for t, n in units.items()],
+                            'orders': [{'cmd': 'patrol', 'to': to}] if to else []}]}))
             self.cli('scenario', 'apply', name, file)
 
-    def agree(self, *peers):
-        said = self.cli('mp', 'check', *(peers or self.peers), check=False)
+    def agree(self, *peers, tol=256):
+        said = self.cli('mp', 'check', *(peers or self.peers), '--tol', tol, check=False)
         print('   ', said.replace('\n', '\n    '), flush=True)
         need(said.endswith('AGREE') and 'DISAGREE' not in said, 'the peers do not agree')
 
@@ -176,6 +183,73 @@ def take(m):
     return f'the taker got all {sum(army.values())} units'
 
 
+def armies(m):
+    """Unarmed, so that nobody dies. All get their order in one tick, far more than a message holds, so the first seconds
+    are the hard ones. Then nearly every copy is exactly where its owner has the unit: 13 world units was the farthest of
+    3000 [MEASURED 2026-12-31]. What is left is a tick or two between the paused peers, for the fastest there are, scout
+    planes. By the engine's own list, which starts at the first unit every tick, the planes, made last, are 600 off on
+    average and up to 2800."""
+    host, join = m.peers
+    m.start(options=('--map', LANES['map'], '--unit-limit', 1500))
+    for name, side, kbot, plane in ((host, 'host', 'ARMMARK', 'ARMPEEP'), (join, 'join', 'CORVOYR', 'CORFINK')):
+        at, to = LANES[side]
+        m.place(name, at, 36, 34, to, **{kbot: 1100, plane: 399})
+    for _ in range(3):
+        time.sleep(20)
+        m.agree(tol=TRAIL)
+    count = [len(m.units(n)) for n in m.peers]
+    need(min(count) > 2900, f'only {count} units were placed')
+    m.clean()
+    return f'{count[0]} units on the move, each where its owner has it'
+
+
+def steps_taken(name, seconds):
+    """How many steps the units of each remote player made in each tick of this game: one for each of his messages taken in."""
+    from tadrdrive import core
+    pipe = core.Pipe(core.Inst(name))
+    main = core.read_u32(pipe, core.MAIN_PTR)
+    players = [main + 0x1B63 + i * 0x14B for i in range(10)]
+    remote = [p for p in players if core.read_u32(pipe, p) and core.read_u32(pipe, p + 0x73, 1) == 3]
+    taken, end = {}, time.monotonic() + seconds
+    while time.monotonic() < end:
+        tick = core.read_u32(pipe, main + 0x38A47)
+        his = [core.read_u32(pipe, p + 0x18) for p in remote]       # LastUnitStateTick
+        if core.read_u32(pipe, main + 0x38A47) == tick:
+            taken[tick] = his
+    return [collections.Counter(min(taken[t + 1][i] - taken[t][i], 3) for t in taken if t + 1 in taken) for i in range(len(remote))]
+
+
+def pace(m):
+    """A remote unit makes a step for each of its owner's messages taken in, whenever that is. Of so many units some
+    messages are long and some short, which used to go at different times: the units stood in 10 of 100 ticks, and in
+    another 8 made two steps or more. Without UnitSyncPace.cpp it is 6 and 6 [MEASURED 2026-12-31]."""
+    host, join = m.peers
+    m.start(options=('--map', LANES['map'], '--unit-limit', 1500))
+    m.place(host, LANES['host'][0], 36, 20, LANES['host'][1], ARMMARK=240, ARMPEEP=60)
+    time.sleep(10)
+    steps, = steps_taken(join, 20)
+    seen = sum(steps.values())
+    need(seen > 300, f'only {seen} ticks were seen')
+    said = ', '.join(f'{what} {100 * steps[n] / seen:.1f}%' for n, what in enumerate(('none', 'one', 'two', 'more')))
+    print(f'    steps in a tick, of {seen}: {said}', flush=True)
+    need(steps[1] >= 0.97 * seen, f'the units do not move evenly: {said}')
+    m.clean()
+    return f'one step in {100 * steps[1] / seen:.1f}% of the ticks'
+
+
+def quiet(m):
+    """A few units on long straight ways, with room for 1500: in most ticks their owner has nothing to say, and what TADR adds
+    to a message is then left out. Counted as lost, those messages had the copies up to 93 world units ahead [MEASURED 2027-01-01]."""
+    host, join = m.peers
+    m.start(options=('--map', LANES['map'], '--unit-limit', 1500))
+    m.place(host, LANES['host'][0], 60, 6, LANES['host'][1], ARMFAV=12)
+    for _ in range(4):
+        time.sleep(6)
+        m.agree(tol=QUIET)
+    m.clean()
+    return 'the copies stand where their owner has the units'
+
+
 def watcher(m):
     host, dropped, watching = m.peers
 
@@ -245,11 +319,17 @@ def replay(m, a):
                     return {}
             need(until(120, lambda: len(owners()) > 1), 'the recorded game did not start')
             first = sum(owners().values())
-            time.sleep(a.seconds)
+            time.sleep(5)
+            # the replayer sends by a clock of its own, and some of it out of step: the units stood in 7 to 50 of 100
+            # ticks [MEASURED 2027-01-01]
+            still = [100 * c[0] / sum(c.values()) for c in steps_taken(name, a.seconds) if c]
+            need(still, 'no player took a step')
             last = sum(owners().values())
             need(last, 'the game ended')
+            said = f'the units stand still in {sum(still) / len(still):.1f}% of the ticks, {max(still):.1f}% of one player'
+            need(sum(still) < 5 * len(still), said)
             m.clean()
-            return f'{first} units, {last} after {a.seconds} s'
+            return f'{first} units, {last} after {a.seconds} s; {said}'
         except (netgame.Step, SystemExit) as e:
             raise RuntimeError(str(e)) from None
         finally:
@@ -262,7 +342,7 @@ def replay(m, a):
             setup.close()
 
 
-PLAYERS = {'fight': (fight, 2), 'transport': (transport, 2), 'take': (take, 3), 'watcher': (watcher, 3), 'replay': (replay, 1)}
+PLAYERS = {'fight': (fight, 2), 'transport': (transport, 2), 'take': (take, 3), 'armies': (armies, 2), 'pace': (pace, 2), 'quiet': (quiet, 2), 'watcher': (watcher, 3), 'replay': (replay, 1)}
 
 
 def main():

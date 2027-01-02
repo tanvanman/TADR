@@ -23,7 +23,6 @@
 #include <cstring>
 #include <sstream>
 
-static bool HACK_ON = false;
 static PlayerStruct* LOCAL_HUMAN_PLAYER = NULL;
 static unsigned g_funnelTeamDpid = 0;
 static int g_funnelTeamGameTime = -1;
@@ -250,7 +249,7 @@ static void MakeSlotRemote(PlayerStruct* player)
 // 5-byte E9 detour + trampoline (rather than a framework InlineSingleHook at the
 // entry) so our code runs AFTER the original has filled outBuf / hapi->fromDpid:
 // it drops a RECV breadcrumb into the crash-trace ring and runs the 10-player-
-// replay hack on/off detection + fromDpid rewrite.
+// replay hack detection + fromDpid rewrite.
 //
 // (Historical note: this wrapper used to SEH-guard the call to swallow the TAF
 // demo recorder's 0x0EEDFADE Delphi over-read on funnel packets. That never
@@ -272,7 +271,7 @@ int __stdcall HapiReceive_Detour(HAPINETStruct* hapi, void* outBuf, int* bufSize
 	CrashTrace_RecordPacket(TRACE_CAT_RECV,
 		hapi ? (unsigned)hapi->fromDpid : 0u, actualSize, outBuf, actualSize);
 
-	// 10-player-replay hack on/off detection + fromDpid rewrite -- the reason we wrap
+	// 10-player-replay hack detection + fromDpid rewrite -- the reason we wrap
 	// the receive at all. Runs after the real Receive has filled outBuf / hapi->fromDpid.
 	if (result == 0 && hapi && outBuf && actualSize >= 13 &&
 		DataShare->PlayingDemo && TAInGame == DataShare->TAProgress)
@@ -280,15 +279,9 @@ int __stdcall HapiReceive_Detour(HAPINETStruct* hapi, void* outBuf, int* bufSize
 		std::uint8_t* buffer = (std::uint8_t*)outBuf;
 
 		static const tapacket::bytestring hackon((const std::uint8_t*)"\x03\x04\x05\x06\x02\x08\x24\x0C\x0B\x0D", 10);
-		static const tapacket::bytestring hackoff((const std::uint8_t*)"\x03\x04\x05\x06\x02\x08\x24\x0C\x0B\x0C", 10);
 
 		const tapacket::bytestring hacktest(buffer + 3u, hackon.size());
 		if (hacktest == hackon)
-			HACK_ON = true;
-		else// if (hacktest == hackoff)
-			HACK_ON = false;
-
-		if (HACK_ON)
 		{
 			TAdynmemStruct* taPtr = *(TAdynmemStruct**)0x00511de8;
 			if (!LOCAL_HUMAN_PLAYER && taPtr->Players[taPtr->LocalHumanPlayer_PlayerID].My_PlayerType == Player_LocalHuman)
@@ -577,7 +570,8 @@ static void SampleReplayEconomy(const ResourcePacket28* pkt, PlayerStruct* playe
 	if ((static_cast<unsigned short>(player->field_21) >> 8) != 0)
 		return;
 
-	const bool isFunnel = HACK_ON && (player == LOCAL_HUMAN_PLAYER);
+	// By the player: the datagram received last may be another's by the time its messages are taken in.
+	const bool isFunnel = TenPlayerReplay_IsFunnelPlayer(player);
 	if (!isFunnel)
 	{
 		if (player->My_PlayerType != Player_RemoteHuman &&
@@ -667,8 +661,7 @@ void TenPlayerReplay_EnsureEconomyPacketHook()
 void TenPlayerReplay_OverrideFunnelIncome(PlayerStruct* player)
 {
 	// Backup path (economy-sim tail @0x401bae) for a type-1/2 slot where the sim runs;
-	// the funnel slot is type 3, so this normally never fires. Don't gate on HACK_ON
-	// (a per-packet flag, already reset by the time the sim runs) -- gate on the
+	// the funnel slot is type 3, so this normally never fires. Gate on the
 	// persistent replay state + haveRates; IsActiveReplaySession keeps us off live games.
 	TAdynmemStruct* ta = TAmainStruct_PtrPtr ? *TAmainStruct_PtrPtr : nullptr;
 	if (!IsActiveReplaySession(ta))
@@ -852,7 +845,7 @@ TenPlayerReplay::TenPlayerReplay()
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(0x464e50, 5, INLINE_5BYTESLAGGERJMP, ReplayForcedEndProc));
 	m_hooks.push_back(std::make_unique<InlineSingleHook>(0x4578f0, 6, INLINE_5BYTESLAGGERJMP, ReplayForcedEndProc));
 	// HAPINET_receivepacket is wrapped with a manual detour so the 10-player-replay
-	// hack on/off detection + fromDpid rewrite can run after each packet is received
+	// hack detection + fromDpid rewrite can run after each packet is received
 	// (and drops a RECV breadcrumb into the crash-trace ring).
 	InstallHapiReceiveDetour();
 	// Validate both instruction boundaries and the resume point before installing.

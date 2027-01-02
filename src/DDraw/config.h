@@ -817,3 +817,16 @@
 #if LEAVER_CARGO_FIX_ENABLE != 0 && LEAVER_CARGO_FIX_ENABLE != 1
 #error "LEAVER_CARGO_FIX_ENABLE must be 0 or 1"
 #endif
+
+// In a network game the other players' units stand where their owners have them, and move evenly. Three parts:
+// every moving unit of a big army is told in turn (UnitSyncTurns.h), with what its copies need for the same steps behind the
+// engine's part of the message (UnitSyncTail.h), and the messages are taken in one a tick (UnitSyncPace.h). Sends more: up to
+// 263 kB a second instead of 149 with ten armies of 1500 on the move. Older versions, recorders and recordings read the
+// messages as before; on a poor connection their players see the units of those with it move less evenly.
+// Every config_*.h must define this explicitly as 0 or 1.
+#ifndef UNIT_SYNC_ENABLE
+#error "config_*.h must define UNIT_SYNC_ENABLE"
+#endif
+#if UNIT_SYNC_ENABLE != 0 && UNIT_SYNC_ENABLE != 1
+#error "UNIT_SYNC_ENABLE must be 0 or 1"
+#endif

@@ -1289,6 +1289,40 @@ enum UnitWeaponSlotFlags
 	UWS_MayAcquire = 0x10    // the slot may pick targets by itself
 };
 
+// UnitMoverStruct::MoveCourse of a ground unit that this machine runs (vtable 0x4FD458, constructor 0x44F010).
+struct GroundCourseStruct {
+  void** Table;
+  void* Goal;                  // 0x04
+  struct UnitStruct* Unit;     // 0x08
+  short Points[20][2];         // 0x0C: x and z, whole world units
+  int PointCount;              // 0x5C
+  unsigned int SearchedAt;     // 0x60: GameTime
+  unsigned char Flags;         // 0x64: bit 0 = has a path, 1 = wants a search, 2 = blocked as it was sent last, 3 = changed
+};                             // 0x65
+
+// The same of another player's, read from his 0x2C (vtable 0x4FD488, constructor 0x44F570).
+struct GroundCourseCopyStruct {
+  void** Table;
+  char data04[8];
+  short Points[3][2];          // 0x0C
+  int PointCount;              // 0x18
+};                             // 0x1C
+
+// A point that moves (vtable 0x4FD3F8). Each step adds the velocity to x and z (0x44EA60).
+struct MovingGoalStruct {
+  void** Table;
+  void* data04;
+  unsigned short Flags;        // 0x08
+  int X;                       // 0x0A, 16.16 each
+  int Height;                  // 0x0E
+  int Z;                       // 0x12
+  int VelX;                    // 0x16, a tick
+  int VelHeight;               // 0x1A
+  int VelZ;                    // 0x1E
+  char data22[6];
+  struct UnitStruct* Unit;     // 0x28
+};                             // 0x2C
+
 // Engine mover object pointed to by UnitStruct::Mover (+0x00), allocated as 0x2F bytes at 0x4862D8
 // / 0x4860C4 and constructed by FUN_0043dc00. Serialized speed (+0x20) is read by FUN_0048b200 and
 // written by FUN_0048b3f0; ClaimStamp (+0x26) is written by FUN_0047cc30; Flags (+0x2E) bit 2 (0x04)
@@ -1296,13 +1330,26 @@ enum UnitWeaponSlotFlags
 struct UnitMoverStruct {
   void* MoveCourse;            // 0x00: MoveClass (Land / RemoteLand / Air / RemoteAir)
   void* MovementClass;         // 0x04: UnitDefStruct::movementclass
-  char data08[0x18];           // 0x08..0x1F
+  int Velocity[3];             // 0x08: x, height and z, 65536 a map pixel, a tick
+  char data14[0x0C];           // 0x14..0x1F
   unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
   char data24[0x02];           // 0x24..0x25
   unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30; the unit rule's claim test 0x47E137, Pathfinder.cpp)
   char data2A[0x04];           // 0x2A..0x2D
   unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
 };                             // 0x2F
+
+// The course of a local aircraft's mover (UnitMoverStruct::MoveCourse; the first 0x18 of its 0x28 bytes, vtable 0x4FD9B0,
+// made at 0x4907E0): where the air step 0x43D290 steers to. The course step 0x490690 writes the
+// point each tick the aircraft has a goal.
+struct AirCourseStruct {
+  void* vtable;                // 0x00
+  void* Goal;                  // 0x04: 0 with none
+  UnitStruct* Unit;            // 0x08
+  int TargetX;                 // 0x0C: 65536 a map pixel
+  int TargetHeight;            // 0x10: far from the goal, cruisealt over the highest ground or sea around (0x49074F, 0x49076B)
+  int TargetZ;                 // 0x14
+};
 
 struct UnitStruct {
   union {
@@ -2694,6 +2741,20 @@ static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "Un
 static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
 static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
 static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
+static_assert(offsetof(UnitMoverStruct, Velocity)                == 0x08,     "UnitMoverStruct.Velocity");
+static_assert(offsetof(AirCourseStruct, Goal)                    == 0x04,     "AirCourseStruct.Goal");
+static_assert(sizeof(GroundCourseStruct)                         == 0x65,     "GroundCourseStruct size");
+static_assert(offsetof(GroundCourseStruct, Points)               == 0x0C,     "GroundCourseStruct.Points");
+static_assert(offsetof(GroundCourseStruct, PointCount)           == 0x5C,     "GroundCourseStruct.PointCount");
+static_assert(offsetof(GroundCourseStruct, Flags)                == 0x64,     "GroundCourseStruct.Flags");
+static_assert(sizeof(GroundCourseCopyStruct)                     == 0x1C,     "GroundCourseCopyStruct size");
+static_assert(offsetof(GroundCourseCopyStruct, Points)           == 0x0C,     "GroundCourseCopyStruct.Points");
+static_assert(offsetof(GroundCourseCopyStruct, PointCount)       == 0x18,     "GroundCourseCopyStruct.PointCount");
+static_assert(sizeof(MovingGoalStruct)                           == 0x2C,     "MovingGoalStruct size");
+static_assert(offsetof(MovingGoalStruct, X)                      == 0x0A,     "MovingGoalStruct.X");
+static_assert(offsetof(MovingGoalStruct, Z)                      == 0x12,     "MovingGoalStruct.Z");
+static_assert(offsetof(MovingGoalStruct, VelX)                   == 0x16,     "MovingGoalStruct.VelX");
+static_assert(offsetof(MovingGoalStruct, VelZ)                   == 0x1E,     "MovingGoalStruct.VelZ");
 static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");
 static_assert(offsetof(HAPINETStruct, toDpid)                    == 0x4B9,   "HAPINETStruct.toDpid");
 static_assert(offsetof(TAdynmemStruct, hapinet)                  == 0x14,    "TAdynmemStruct.hapinet");

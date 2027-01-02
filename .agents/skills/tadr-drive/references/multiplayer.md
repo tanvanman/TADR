@@ -134,8 +134,8 @@ which is the same slot on every peer, and the judge holds:
 - each unit is its own on exactly one peer (`owner` is each peer's own numbering, 0 itself), and
   each peer's owner numbers map one to one onto every other's;
 - a unit has the same type on every peer that has it;
-- every copy stands within `--tol` world units (256) of its owner's copy: a remote copy is where
-  its owner's last report put it, so a moving unit trails by its speed times that report's age;
+- every copy stands within `--tol` world units (256) of its owner's copy: a copy makes its owner's
+  steps as the messages come in, so a moving unit trails by a few ticks;
 - a unit alive on its owner is alive on every peer. Gone on its owner and alive elsewhere is a
   death the other peer had not received when the pause landed (the pauses land a few ticks apart):
   counted, and allowed up to `--deaths` (32).
@@ -149,7 +149,7 @@ on their owner's, the farthest and the 99th percentile offset, deaths in flight,
 
 - 30 a side (`mp-host`/`mp-join`), Wine and Windows: AGREE at every check; paused mid-fight, every
   remote copy within a few world units of its owner's, and exactly on it once the fight settles.
-- 1500 a side (`mp-1500-*`), Wine: the peers agree on which units exist (same count, types and
-  owners, no deaths in flight), and the positions drift apart while the armies march: 30 s in,
-  99th percentile 612 world units and farthest 909; 70 s in, 1157 and 2104. TADR's unit-state
-  stream does not keep 3000 moving units current; `mp check` fails it by slot.
+- 1500 a side (`mp-1500-*`), Wine: AGREE, 30 s in: every remote copy exactly on its owner's. While
+  aircraft are in the air a few trail by a tick or two, as the peers do not pause in the same one.
+  In a build with `UNIT_SYNC_ENABLE` 0, as in every release before it, only the units in the low slots are kept current (`src/DDraw/UnitSyncTurns.h`) and
+  `mp check` fails by slot: 99th percentile 687 world units and farthest 1065.

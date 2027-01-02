@@ -71,6 +71,9 @@ using namespace std;
 #include "UnitMessageGuard.h"
 #include "LeaverCargoFix.h"
 #include "UnitStateGuard.h"
+#include "UnitSyncTurns.h"
+#include "UnitSyncPace.h"
+#include "UnitSyncTail.h"
 #include "GuardStandingOrders.h"
 #include "CobStatics.h"
 #include "AiProfileGuard.h"
@@ -465,6 +468,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		if (NetFuzz::GuardsOn())
 			UnitStateGuard::Install();           // own bytes only, in the 0x2C receiver 0x48B920: 0x48B960, 0x48B985, 0x48BA05, 0x48BA5E (disjoint from UnitIdentity 0x48B9AD and CommanderInitialSync 0x48B9B6, which run after the check at 0x48B985); in 0x48B3F0: 0x48B49C (disjoint from UnitIdentity 0x48B426); in 0x44E080: 0x44E0DE. No shipped recorder patches 0x48B3F0..0x48BAD1 or 0x44E080..0x44E17F
+#if UNIT_SYNC_ENABLE
+		UnitSyncTurns::Install();            // own bytes only: 5 at 0x48B76C in the 0x2C sender 0x48B710, 5 at 0x462716 in the send queue, which no other module and no recorder source patches; RepairHealthSync looks on at 0x48B200, WeaponFiredExt at the send 0x451DF0
+#endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Install();    // own bytes only: 8 bytes at 0x49CE4F in UnitScript_FireWeaponBallistic (EngineLimits' cap operand 0x49CDF3 is outside its checked spans; TABugFix's UnitVolumeYequZero for 0x49CE65 is never hooked; the recorder's fire hooks 0x49D702 / 0x49D7AD are in the caller)
 #endif
@@ -528,6 +534,10 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 #endif
 		if (NetFuzz::GuardsOn())
 			UnitMessageGuard::Install();         // own bytes only: 5 bytes at 0x45485F before the dispatcher's switch, 7 at 0x49D270 and 8 at 0x49D3FA in the receiver of shots (disjoint from WeaponFiredExt 0x49D27E, EngineLimits 0x49D2BE/0x49D4B5, UnitIdentity 0x49D42A), 11 at 0x486CCF in ApplyUnitDeath (disjoint from TransportedExplosions 0x486D55 and StaleAttackerGuard 0x486D7A), the rel32 of the calls at 0x48BA00 and 0x48B497 (the target's entry 0x4861D0 stays UnitIdentity's and unitrotate's)
+#if UNIT_SYNC_ENABLE
+		UnitSyncTail::Install();             // own bytes only: the call 0x48B903 of the same sender, the rel32 of the call 0x495646 (ShareSplit has the call before it, and checks this one), 5 at the 0x2C receiver's entry 0x48B920 (CommanderInitialSync has the call of it), and 5 at its end 0x48BAC8 (UnitStateGuard and UnitMessageGuard jump there). After UnitSyncTurns, ShareSplit, UnitStateGuard and UnitMessageGuard, which check the stock bytes there
+		UnitSyncPace::Install();             // own bytes only: 8 at 0x463480, before the call of the splitter 0x463790 (disjoint from NetTransportGuard 0x463939, 0x463B33 and 0x46354F). NetTransportGuard, which has the call 0x453520, asks it for the next message
+#endif
 #ifdef TADR_DEBUG_PIPE
 		DebugPipeServer::Start();            // input hooks: the exe's and tdraw's imports, and 0x4C2610 (call ds:[0x4FC2E4])
 #endif
@@ -556,6 +566,11 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		LeaverCargoFix::Shutdown();
 #endif
 		UnitStateGuard::Shutdown();
+#if UNIT_SYNC_ENABLE
+		UnitSyncPace::Shutdown();
+		UnitSyncTail::Shutdown();
+		UnitSyncTurns::Shutdown();
+#endif
 #if BALLISTIC_DIVZERO_GUARD_ENABLE
 		BallisticDivZeroGuard::Shutdown();
 #endif

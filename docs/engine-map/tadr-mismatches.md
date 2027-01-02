@@ -220,6 +220,7 @@ Fix: turn the recorder's patch off where `tdraw.dll` has its own.
 | Where | TADR says | The exe | Why it doesn't matter |
 |---|---|---|---|
 | `TA_FunctionsU.pas` | `TextCommand_LOS` `0x416D50`, `REPORTER_PlayerInfo` `0x450F90`, `IsPositionInRect` `0x4B6720`, `DrawLine2` `0x4CC7AB`, each with a calling convention or argument count | really `ret 4`; no arguments; `ret 0xC`; `cdecl` | nothing calls them through these declarations. **Correct them before using them** |
+| `tamem.h`, `PacketBuilderStruct` | `initial_buffer` is 0x100 bytes | the writer's own buffer is 0x100 dwords (`0x415B72`), 0x400 bytes [DISASSEMBLED 2026-12-30] | the one message made in it (`TABugFix.cpp:750`) is shorter than 0x100 bytes. **Correct it before making a longer one** |
 | `TerrainFireGate.cpp:68` | `AirOrder_SetCruiseAltitude` is `0x44E6EA` | the function is `0x44E6C0`; `0x44E6EA` is a call inside it | a comment |
 | `tamem.h`, `tafgamestate.h` | flag `0x80` of `PlayerInfo+0x9B` is `HUMANPLAYER` | it is the battle room's `WATCHING` option (`0x445ED0`, `0x4464D0`) | `tdraw.dll` doesn't test it. A program reading `playerPropertyMask` from `tafgamestate.h` would be misled |
 | `TABugFix.cpp:716`, `:746` | `0x4FD474` and `0x4FD4A4` are vtables | they are slot 7 of the vtables `0x4FD458` and `0x4FD488` | the code uses them as slots |

@@ -144,7 +144,7 @@ namespace UnitStateMessage
 	// a sender may end the message there. hasPiece(carrier, piece): the attach point is a signed byte, a
 	// piece of the carrier's model, read every tick (0x43E19E), or the -1 of a unit carried out of sight.
 	template <class LookUp, class HasMover, class HasPiece>
-	Verdict CheckRoundRobin(Reader r, std::uint32_t typeBits, std::uint32_t lastUnitIndex,
+	Verdict CheckRoundRobin(Reader& r, std::uint32_t typeBits, std::uint32_t lastUnitIndex,
 		const LookUp& lookUp, const HasMover& hasMover, const HasPiece& hasPiece, bool& present)
 	{
 		present = r.Read(1) != 0;
@@ -169,6 +169,24 @@ namespace UnitStateMessage
 		else
 			r.Skip(3 * 32 + 3 * 16 + (info.moves ? 32 : 0));
 		return r.Ok() ? Good : Truncated;
+	}
+
+	// The first bit behind a message, or 0 where that can't be told: it is cut off, or has a type that isn't one.
+	template <class LookUp>
+	std::uint32_t End(const std::uint8_t* message, std::uint32_t bytes, std::uint32_t typeBits, const LookUp& lookUp)
+	{
+		Reader r(message, bytes * 8, kHeaderBits);
+		while (r.Read(kDeltaBits) != 0xFFFF)
+		{
+			std::uint32_t type, payloadBits;
+			if (CheckDirtyEntry(r, typeBits, lookUp, type, payloadBits) != Good)
+				return 0;
+			r.Skip(typeBits + payloadBits);
+		}
+		const auto any = [](std::uint32_t, const TypeInfo&) { return true; };
+		const auto anyPiece = [](std::uint32_t, int) { return true; };
+		bool present;
+		return CheckRoundRobin(r, typeBits, ~0u, lookUp, any, anyPiece, present) == Good && r.Ok() ? r.Pos() : 0;
 	}
 
 	// The index of the unit a pointer names, or 0: not the start of a slot, or outside the array. Slot
