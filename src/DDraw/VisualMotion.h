@@ -21,7 +21,7 @@ namespace VisualMotion
     };
     inline UnitPose::Vec3 Offset(const Track& t,int64_t now,int64_t frequency,bool shadow=false)
     {
-        if(shadow && !t.shadowInterpolate)return {0,0,0};
+        if(shadow && !t.shadowInterpolate && t.interpolate)return {0,0,0};
         UnitPose::Vec3 result={t.x,shadow?t.shadowY:t.y,0};
         if(!(shadow?t.shadowInterpolate:t.interpolate) || frequency<=0 || t.span<=0 || now<t.start || now-t.start>=t.span)return result;
         double ms=static_cast<double>(t.span)*1000.0/frequency;if(ms<=.5 || ms>=500)return result;
@@ -106,9 +106,10 @@ namespace VisualMotion
             e.seenTick=next.tick;e.following=cameraFollowing;
             Track t;
             // Stock anchors truncate relative X/Z and floor half of whole Y.
-            // Keep subpixel remainders strictly on actively moving axes so
-            // stationary units, odd-height structures, and unmoving axes match
-            // stock integer anchors with zero shift when Smooth Motion toggles.
+            // Keep subpixel remainders on both axes whenever the unit is
+            // actively moving so slope height steps and selection outlines stay
+            // continuous, and zero them when at rest so stationary units and
+            // odd-height structures match stock integer anchors.
             uint32_t relativeX=static_cast<uint32_t>(world[0])-static_cast<uint32_t>(camera[0]),relativeZ=static_cast<uint32_t>(world[2])-static_cast<uint32_t>(camera[2]);
             float fracX=(relativeX&65535)/65536.f,z=(relativeZ&65535)/65536.f;
             int height=static_cast<int16_t>(static_cast<uint32_t>(world[1])>>16);
@@ -127,14 +128,20 @@ namespace VisualMotion
                 {
                     t.dx=static_cast<float>(d[0]/65536.0);t.dy=static_cast<float>((d[2]-.5*d[1])/65536.0);
                     t.interpolate=(t.dx!=0.f || t.dy!=0.f);
-                    if(t.dx!=0.f)t.x=fracX;
-                    if(t.dy!=0.f)t.y=z-(static_cast<float>(world[1]/131072.0)-(height>>1));
+                    if(t.interpolate)
+                    {
+                        t.x=fracX;
+                        t.y=z-(static_cast<float>(world[1]/131072.0)-(height>>1));
+                    }
                     int64_t groundDelta=static_cast<int64_t>(ground)-e.previous.ground;
                     if(groundValid && e.previous.groundValid && groundDelta>=-128 && groundDelta<=128)
                     {
                         t.shadowDy=static_cast<float>(d[2]/65536.0-.5*groundDelta);
                         t.shadowInterpolate=(t.dx!=0.f || t.shadowDy!=0.f);
-                        if(t.shadowDy!=0.f)t.shadowY=z-static_cast<float>(ground*.5-(ground>>1));
+                        if(t.shadowInterpolate)
+                        {
+                            t.shadowY=z-static_cast<float>(ground*.5-(ground>>1));
+                        }
                     }
                 }
             }

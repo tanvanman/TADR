@@ -2019,7 +2019,7 @@ namespace
     }
     std::array<float,4> OutlineFractions(const DWORD* args,const std::shared_ptr<const VisualMotion::Track>& motion)
     {
-        if(!outlineFrameCertified || !motion || !motion->displayGrid)return {};
+        if(!outlineFrameCertified || !motion || !motion->displayGrid || !motion->interpolate)return {};
         DWORD caller=0;const BYTE* main=nullptr;const void *position=nullptr,*corners=nullptr;std::array<int32_t,3> relative={};std::array<std::array<int32_t,3>,4> raw={};int xy[4]={};
         if(!Read(args,0,caller) || !Read(args,56,position) || !Read(position,0,relative) || !Read(args,8,xy) ||
             !Read(MainStructSlot(),0,main) || !Read(main,EngineOff::MainModelCorners,corners) || !Read(corners,0,raw))return {};
@@ -2249,7 +2249,7 @@ namespace
                     motion=found!=outlineMotion.end()?found->second.second:std::shared_ptr<const VisualMotion::Track>{};
                     lastOutlineValid=true;lastOutlineRelative=in.relative;lastOutlineMotion=motion;
                 }
-                if(motion && motion->displayGrid)
+                if(motion && motion->displayGrid && motion->interpolate)
                 {
                     bool ok=true;
                     for(unsigned end=0;end<2;++end)

@@ -139,46 +139,69 @@ int main()
 		std::printf("[PASS] Test 3: OnDisplayGrid preserves zero-offset axes at all display scales\n");
 	}
 
-	// Test 4: Pure horizontal movement on odd height keeps smooth X interpolation while Y and
-	// shadowY stay at exact 0 (no -0.5 vertical odd-height shift).
+	// Test 4: Unit moving due east on a slope (alternating flat and height-stepping ticks)
+	// with fractional Z=0.9 keeps both remainders across every moving tick so body Y,
+	// shadow Y, and selection outline stay continuous without vertical jumps.
 	{
 		VisualMotion::History history;
-		const std::array<int32_t, 3> w0 = {300 << 16, 25 << 16, 400 << 16};
-		const std::array<int32_t, 3> w1 = {(301 << 16) + 0x8000, 25 << 16, 400 << 16};
+		const int32_t zFrac = static_cast<int32_t>(std::lround(0.9 * 65536.0));
+		const std::array<int32_t, 3> w0 = {300 << 16, 20 << 16, (400 << 16) + zFrac};
+		const std::array<int32_t, 3> w1 = {(301 << 16) + 0x8000, 20 << 16, (400 << 16) + zFrac};
+		const std::array<int32_t, 3> w2 = {303 << 16, 21 << 16, (400 << 16) + zFrac};
+		const std::array<int32_t, 3> w3 = {(304 << 16) + 0x8000, 21 << 16, (400 << 16) + zFrac};
 
-		auto t0 = history.Capture(MakeSample(301, 1, 1 * tickStep), w0, cam, true, 25);
+		auto t0 = history.Capture(MakeSample(301, 1, 1 * tickStep), w0, cam, true, 20);
 		assert(t0.Empty());
 
-		auto t1 = history.Capture(MakeSample(301, 2, 2 * tickStep), w1, cam, true, 25);
-		assert(!t1.Empty());
-		assert(t1.interpolate);
-		assert(t1.shadowInterpolate);
-		assert(Near(t1.dx, 1.5f));
-		assert(t1.dy == 0.f && t1.y == 0.f);
-		assert(t1.shadowDy == 0.f && t1.shadowY == 0.f);
+		// Flat tick at height 20: body Y and shadow Y hold 0.9; outline Y fraction cancels to 0.
+		auto t1 = history.Capture(MakeSample(301, 2, 2 * tickStep), w1, cam, true, 20);
+		assert(!t1.Empty() && t1.interpolate && t1.shadowInterpolate);
+		assert(Near(t1.dx, 1.5f) && t1.dy == 0.f && t1.shadowDy == 0.f);
 		assert(Near(t1.x, 0.5f));
+		assert(Near(t1.y, 0.9f, 1e-3f) && Near(t1.shadowY, 0.9f, 1e-3f));
+		const auto mid1Body = VisualMotion::Offset(t1, 2 * tickStep + tickStep / 2, freq, false);
+		const auto mid1Shad = VisualMotion::Offset(t1, 2 * tickStep + tickStep / 2, freq, true);
+		assert(Near(mid1Body.y, 0.9f, 1e-3f) && Near(mid1Shad.y, 0.9f, 1e-3f));
 
-		const auto startBody = VisualMotion::Offset(t1, 2 * tickStep, freq, false);
-		const auto midBody = VisualMotion::Offset(t1, 2 * tickStep + tickStep / 2, freq, false);
-		const auto endBody = VisualMotion::Offset(t1, 3 * tickStep, freq, false);
-		assert(Near(t1.anchorX + startBody.x, 300 - 100 + 128 + 0.0f));
-		assert(Near(t1.anchorX + midBody.x, 300 - 100 + 128 + 0.75f));
-		assert(Near(t1.anchorX + endBody.x, 300 - 100 + 128 + 1.5f));
-		assert(startBody.y == 0.f && midBody.y == 0.f && endBody.y == 0.f);
+		// Selection outline fraction check (ModelRenderer::OutlineFractions formula with whole corner offset).
+		auto checkOutlineCancels = [&](const std::array<int32_t, 3>& w, const VisualMotion::Track& t) {
+			const int64_t relX = static_cast<int64_t>(static_cast<int32_t>(static_cast<uint32_t>(w[0]) - static_cast<uint32_t>(cam[0]))) + (8ll << 16);
+			const int64_t relZ = static_cast<int64_t>(static_cast<int32_t>(static_cast<uint32_t>(w[2]) - static_cast<uint32_t>(cam[2]))) - (8ll << 16);
+			const int64_t h = static_cast<int64_t>(w[1]);
+			const int expectedX = static_cast<int16_t>(static_cast<uint32_t>(relX) >> 16) + 128;
+			const int expectedY = static_cast<int16_t>(static_cast<uint32_t>(relZ) >> 16) - (static_cast<int16_t>(static_cast<uint32_t>(h) >> 16) >> 1) + 32;
+			const float fracOutX = static_cast<float>(relX / 65536.0 + 128.0 - t.x - expectedX);
+			const float fracOutY = static_cast<float>((relZ - h * 0.5) / 65536.0 + 32.0 - t.y - expectedY);
+			assert(Near(fracOutX, 0.f, 1e-3f));
+			assert(Near(fracOutY, 0.f, 1e-3f));
+		};
+		checkOutlineCancels(w1, t1);
 
-		const auto midShad = VisualMotion::Offset(t1, 2 * tickStep + tickStep / 2, freq, true);
-		assert(Near(t1.anchorX + midShad.x, 300 - 100 + 128 + 0.75f));
-		assert(midShad.y == 0.f);
-		for (float s : scales)
-		{
-			const auto g = VisualMotion::OnDisplayGrid(t1, midBody, s, s, false, 0, 0);
-			assert(g.y == 0.f);
-		}
-		std::printf("[PASS] Test 4: Horizontal movement on odd height interpolates X smoothly with zero Y shift\n");
+		// Slope step 20 -> 21: eases smoothly from 0.9 to 0.4 on both body and shadow.
+		auto t2 = history.Capture(MakeSample(301, 3, 3 * tickStep), w2, cam, true, 21);
+		assert(t2.interpolate && t2.shadowInterpolate);
+		assert(Near(t2.dy, -0.5f) && Near(t2.shadowDy, -0.5f));
+		assert(Near(t2.y, 0.4f, 1e-3f) && Near(t2.shadowY, 0.4f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t2, 3 * tickStep, freq, false).y, 0.9f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t2, 3 * tickStep + tickStep / 2, freq, false).y, 0.65f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t2, 4 * tickStep, freq, false).y, 0.4f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t2, 3 * tickStep, freq, true).y, 0.9f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t2, 4 * tickStep, freq, true).y, 0.4f, 1e-3f));
+		checkOutlineCancels(w2, t2);
+
+		// Next flat tick at height 21: stays continuously at 0.4 on both body and shadow (no jump back to 0).
+		auto t3 = history.Capture(MakeSample(301, 4, 4 * tickStep), w3, cam, true, 21);
+		assert(t3.interpolate && t3.shadowInterpolate);
+		assert(t3.dy == 0.f && t3.shadowDy == 0.f);
+		assert(Near(t3.y, 0.4f, 1e-3f) && Near(t3.shadowY, 0.4f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t3, 4 * tickStep + tickStep / 2, freq, false).y, 0.4f, 1e-3f));
+		assert(Near(VisualMotion::Offset(t3, 4 * tickStep + tickStep / 2, freq, true).y, 0.4f, 1e-3f));
+		checkOutlineCancels(w3, t3);
+		std::printf("[PASS] Test 4: East/west movement across slope steps stays continuous on body, shadow, and outline\n");
 	}
 
-	// Test 5: Moving unit retires cleanly to zero offset after stopping, and vertical-only
-	// motion on fractional X keeps X locked and shadow unmoved.
+	// Test 5: Vertical-only motion keeps both remainders for outline consistency, leaves
+	// unmoved shadow at zero, and stopping retires cleanly to zero offset.
 	{
 		VisualMotion::History history;
 		const std::array<int32_t, 3> w0 = {(300 << 16) + 0xC000, 20 << 16, 400 << 16};
@@ -187,7 +210,7 @@ int main()
 		history.Capture(MakeSample(401, 1, 1 * tickStep), w0, cam, true, 20);
 		auto tMove = history.Capture(MakeSample(401, 2, 2 * tickStep), w1, cam, true, 20);
 		assert(tMove.interpolate);
-		assert(tMove.dx == 0.f && tMove.x == 0.f);
+		assert(tMove.dx == 0.f && Near(tMove.x, 0.75f));
 		assert(Near(tMove.dy, -2.0f));
 		assert(!tMove.shadowInterpolate);
 		const auto shadOff = VisualMotion::Offset(tMove, 2 * tickStep + tickStep / 2, freq, true);
@@ -200,10 +223,11 @@ int main()
 		assert(tStopped.Empty());
 		assert(!tStopped.interpolate);
 		assert(tStopped.x == 0.f && tStopped.y == 0.f && tStopped.shadowY == 0.f);
-		std::printf("[PASS] Test 5: Vertical-only motion locks X/shadow and stopping retires cleanly to zero\n");
+		std::printf("[PASS] Test 5: Vertical-only motion preserves remainders, locks shadow, and stopping retires to zero\n");
 	}
 
-	// Test 6: Shadow cliff jump (|groundDelta| > 128) does not leak body subpixel X onto non-interpolated shadow.
+	// Test 6: Shadow cliff jump (|groundDelta| > 128) does not leak body subpixel X onto live
+	// non-interpolated shadow, while archived frozen shadows (ModelFrameArchive) stay preserved.
 	{
 		VisualMotion::History history;
 		const std::array<int32_t, 3> w0 = {300 << 16, 20 << 16, 400 << 16};
@@ -214,7 +238,17 @@ int main()
 		assert(!t.shadowInterpolate);
 		const auto shadOff = VisualMotion::Offset(t, 2 * tickStep + tickStep / 2, freq, true);
 		assert(shadOff.x == 0.f && shadOff.y == 0.f);
-		std::printf("[PASS] Test 6: Non-interpolated shadow does not leak body subpixel remainder\n");
+
+		// Frozen archive shadow (ModelFrameArchive.inl:188-189 pattern).
+		VisualMotion::Track archived;
+		archived.x = 0.6f;
+		archived.y = -0.25f;
+		archived.shadowY = -0.35f;
+		archived.interpolate = false;
+		archived.shadowInterpolate = false;
+		const auto archShad = VisualMotion::Offset(archived, 0, freq, true);
+		assert(Near(archShad.x, 0.6f) && Near(archShad.y, -0.35f));
+		std::printf("[PASS] Test 6: Live shadow cliff jumps zero out while frozen archived shadows are preserved\n");
 	}
 
 	// Test 7: Stationary shipyard + smoothly exiting Skeeter (FactoryExitDepth):
