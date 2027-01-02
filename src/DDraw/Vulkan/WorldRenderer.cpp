@@ -35,7 +35,8 @@ bool WorldRenderer::Record(VkCommandBuffer cmd, const IndexedFrameView& base, Vk
             }
         }
     }
-    const uint32_t fogFlags = (filterMode == 4u) ? 1u : 0u;
+    // Match ScaleBase.comp: bits 0..7 = filterMode, bit 8 = scaled (ScaleBase ran).
+    const uint32_t fogFlags = (filterMode & 255u) | (runScale ? 256u : 0u);
     BaseImage color{};
     if (!indexedBase.Record(cmd, base, output, color, filterMode, hasDitherFog))
         return false;

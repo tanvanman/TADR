@@ -55,6 +55,81 @@ bool maskReject(Overlay item, uvec2 p)
     return byteAt(item.options.y + p.y * uint(item.rect.z) + p.x) < 128u;
 }
 
+float ditherBilinear(vec2 p, int parity)
+{
+    vec2 b = floor(p - 0.5);
+    vec2 f = p - (b + 0.5);
+    vec2 g = 1.0 - 2.0 * f;
+    ivec2 cell = ivec2(b);
+    float s = (((cell.x + cell.y + parity) & 1) == 0) ? 1.0 : -1.0;
+    return 0.5 + 0.5 * s * g.x * g.y;
+}
+
+float jincWeight(float x, float wa, float wb)
+{
+    return x < 1e-5 ? wa * wb : sin(x * wa) * sin(x * wb) / (x * x);
+}
+
+float ditherLanczos2(vec2 p, int parity)
+{
+    const float pi = 3.14159265358979323846;
+    const float wa = 0.5 * pi;
+    const float wb = pi;
+    ivec2 base = ivec2(floor(p - 0.5));
+    vec2 tc = vec2(base) + 0.5;
+    float sum = 0.0;
+    float wsum = 0.0;
+    for (int iy = -1; iy <= 2; ++iy)
+    {
+        for (int ix = -1; ix <= 2; ++ix)
+        {
+            vec2 pos = tc + vec2(float(ix), float(iy));
+            float w = jincWeight(length(p - pos), wa, wb);
+            ivec2 cell = base + ivec2(ix, iy);
+            float c = (((cell.x + cell.y + parity) & 1) == 0) ? 1.0 : 0.0;
+            sum += c * w;
+            wsum += w;
+        }
+    }
+    float result = sum / wsum;
+    // Inner 2x2 of a checkerboard always spans [0.0, 1.0], matching ScaleBase anti-ringing.
+    return clamp(mix(result, clamp(result, 0.0, 1.0), 0.8), 0.0, 1.0);
+}
+
+// Evaluate the exact dither mask weight matching ScaleBase.comp's active filter
+// (0=Catmull-Rom, 1=Nearest, 2=Sharp Linear, 3=Lanczos2, 4=Dedither, 5=Bilinear;
+// bit 8 indicates ScaleBase ran, otherwise 1:1 exact parity matches IndexedBase).
+float evalDitherWeight(vec2 p, vec2 scale, int parity, uint fogFlags)
+{
+    uint mode = fogFlags & 255u;
+    if (mode == 4u)
+        return 0.5;
+    if ((fogFlags & 256u) == 0u || mode == 1u)
+    {
+        ivec2 srcPix = ivec2(floor(p));
+        return (((srcPix.x + srcPix.y + parity) & 1) == 0) ? 1.0 : 0.0;
+    }
+    if (mode == 2u)
+    {
+        vec2 sc = max(scale, vec2(1.0));
+        vec2 rr = 0.5 - 0.5 / sc;
+        vec2 cd = fract(p) - 0.5;
+        vec2 f = (cd - clamp(cd, -rr, rr)) * sc + 0.5;
+        return ditherBilinear(floor(p) + f, parity);
+    }
+    if (mode == 3u)
+        return ditherLanczos2(p, parity);
+    if (mode == 5u)
+        return ditherBilinear(p, parity);
+    // Catmull-Rom separable alternating-sign sum: w1 - w0 - w2 + w3 = 1 - 6f^2 + 4f^3.
+    vec2 b = floor(p - 0.5);
+    vec2 f = p - (b + 0.5);
+    vec2 g = 1.0 - f * f * (6.0 - 4.0 * f);
+    ivec2 cell = ivec2(b);
+    float s = (((cell.x + cell.y + parity) & 1) == 0) ? 1.0 : -1.0;
+    return 0.5 + 0.5 * s * g.x * g.y;
+}
+
 void main()
 {
     ivec2 outSize = imageSize(target);
@@ -74,14 +149,15 @@ void main()
         return;
 
     Overlay item = overlays[idx];
-    vec2 scale = vec2(outSize) / vec2(sourceWidth, sourceHeight);
+    vec2 srcSize = vec2(sourceWidth, sourceHeight);
+    vec2 scale = vec2(outSize) / srcSize;
     ivec2 pxMin = max(ivec2(floor(item.rect.xy * scale)), ivec2(0));
     ivec2 pxMax = min(ivec2(ceil((item.rect.xy + item.rect.zw) * scale)), outSize);
     ivec2 px = pxMin + ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= pxMax.x || px.y >= pxMax.y)
         return;
 
-    vec2 srcPos = (vec2(px) + 0.5) / scale;
+    vec2 srcPos = (vec2(px) + 0.5) * srcSize / vec2(outSize);
     if (srcPos.x < item.rect.x || srcPos.y < item.rect.y ||
         srcPos.x >= item.rect.x + item.rect.z || srcPos.y >= item.rect.y + item.rect.w)
         return;
@@ -108,17 +184,8 @@ void main()
         if (c.a <= 0.001)
             return;
         vec3 pal0 = unpackUnorm4x8(data[0]).rgb;
-        vec3 outRgb;
-        if ((flags & 1u) != 0u)
-        {
-            outRgb = mix(c.rgb, pal0, 0.5 * c.a);
-        }
-        else
-        {
-            uvec2 srcPix = uvec2(floor(srcPos));
-            uint parity = dither - 1u;
-            outRgb = (((srcPix.x + srcPix.y + parity) & 1u) == 0u) ? mix(c.rgb, pal0, c.a) : c.rgb;
-        }
+        float weight = evalDitherWeight(srcPos, scale, int(dither - 1u), flags);
+        vec3 outRgb = mix(c.rgb, pal0, weight * c.a);
         imageStore(target, px, vec4(outRgb, 0.0));
         return;
     }
