@@ -221,6 +221,11 @@ namespace
 	}
 }
 
+// The engine turns a file's offsets into pointers in place (ModelFile.h), so the loaded pieces are
+// the file's objects, and the offsets this guard checks are Model3DONode's.
+static_assert(ModelFile::kOffName == offsetof(Model3DONode, pNameStr) && ModelFile::kOffSibling == offsetof(Model3DONode, pSibling)
+	&& ModelFile::kOffChild == offsetof(Model3DONode, pChild), "the loaded model's pieces are its file's, made in place");
+
 namespace ModelGuard
 {
 	void Install()

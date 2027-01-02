@@ -1,0 +1,5 @@
+-- An edit that carries on: Reloaded gets each unit with what it kept.
+local script = Game.UnitScript{}
+function script:Create() self.second = "created again" end
+function script:Reloaded() self.kept = "kept"; self.reloads = (self.reloads or 0) + 1 end
+function script:Activate() print("report4", self.id, self.second, self.kept, self.reloads) end

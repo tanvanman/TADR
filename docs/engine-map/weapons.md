@@ -111,6 +111,15 @@ skirmish replay bound. The recorder reuses its query/handler/point credit
 invariant; an uncredited multiplayer spray fails contributions incomplete.
 No new emitter patch or engine state write is installed.
 
+**The layer decides whether a unit in the air covers the spray.** Every stock call passes layer 6,
+and `DrawGameScreen` draws that layer at `0x469B18`, before the units whose `+0x110` bits 0 and 1 are
+not 1, aircraft among them (`0x469B6D..0x469BA3`); layer 8 is the first after them (`0x469BD7`), then
+layer 9 at `0x469D2C`, over the health bars. A stock aircraft's spray leaves its hull at once, so
+little of it is hidden. A Lua unit that flies and builds or repairs on its own pieces hides all of
+it: TADR's `LuaUnits.cpp` gives those sprays layer 8, its own build steps' and SelfRepair's call
+`0x4025AE` when the pad's unit is a Lua one (the order is at `[esp+0x3C]` behind the call)
+[DISASSEMBLED + MEASURED 2026-12-23, Total Mayhem].
+
 **The handlers.** Each is referenced once, at its `.rdata` record's `+4`, and runs only from the
 heap copy (*`0x512344` — the order-descriptor array*). The action is the record's rank there
 [INFERRED from the comparator and the registrations; not read live]. The spray starts at
@@ -1407,6 +1416,13 @@ callers: acquisition `0x40B914`, retaliation `0x4070D0`/`0x407125`/`0x40714F`, t
 at once (`0x49AB26`); other weapons test a submerged firer and the ballistic reach. It has no air
 test, and re-validation `0x4089A0` never re-asks `0x49ABB0`.
 
+**In Total Mayhem's exe the weapon types are not in the main block** [MEASURED 2026-12-27, a running
+game]: the empty weapon a type's free slot points at has ID 0, as in the other exes, and is not the
+record at main `+0x2CF3`. So "is this slot empty" is a test of the ID, never of the place:
+`LuaFacts.cpp`, `LuaUnits.cpp` and `LuaDrones.cpp` test `->ID`. Other files of TADR go by the main
+block's array (`ExtraWeapons.cpp` `NullWeapon`, `WeaponIdOverflow.cpp`, `WeaponFiredExt.cpp`,
+`WeaponTags.cpp`, `ChallengeResponse.cpp`); what that means for them in Total Mayhem was not looked into.
+
 ### The ballistic reach `0x49A890(dx, dy, dz, v, minbarrel)` [DISASSEMBLED 2026-11-09]
 
 `stdcall`, `ret 0x14`; `dx`, `dy`, `dz` and `v` are integers (`fild`), `minbarrel` a float. Four
@@ -1465,6 +1481,11 @@ routine `0x49D580` (`0x49D614`, handed `w+0x68` at `0x49D608`), and AutoAim's sl
   which aims from its turret 15.4 above its base, ordered onto the ground 56 and 64 wu away, caused no
   hit in 27 ticks; a float model of the step (below) lands its shell 330 to 690 wu past the point
   [the landing modelled, not measured].
+  MEASURED 2026-12-23 from a height (Total Mayhem, Red River, gravity word 8155; a `COR_BATS` turret,
+  velocity 350, carried by an aircraft, the pitch read in its Lua script's `Aim`): a CORFUS 324 wu away
+  and 128 below was aimed at with pitch +14.8 degrees 82 times and kept its 3000 health; one 513 away
+  and 109 below got +2.7 degrees and lost health with every salvo. The bound `d = v * sqrt(2 * dy / g)`
+  gives 529 and 488 for the two, so the first is inside it and the second outside.
 
 The range itself is not tested here: can-aim and can-engage compare `dx² + dz²` with `range²` on
 their own, so the reach of a ballistic weapon is the set both tests pass.
@@ -1520,6 +1541,22 @@ fire state, `+0x110` bits 20–21: at reload 0 its gates are `0x49AA80` and, for
   energy (the player `[edi+0xEC]`: `+0x8C` against weapon `+0xC0`, `+0x98` against `+0xC4`),
   `0x48A190`, and calls the fire function `[ebx+0x60]` at `0x49E43C`, its only call site. The next
   slot is `0x49E541`.
+- **One store says the slot may fire: `0x49E419`, `mov edx,1`** [DISASSEMBLED 2026-12-22]. After the
+  reload test (`0x49E3AE`, the word at slot − 7) and reach (`0x49E3C8`; a miss goes to `0x49E53A`,
+  which raises the unit's event `0x1000`), `0x49E3DB` zeroes `edx` and the weapon's bit 28
+  (`stockpile`, `0x49E3DD..0x49E3E2`) picks the test: with it the slot's stock byte (`esi − 1`),
+  which jumps to `0x49E419` when it holds a shot and to `0x49E41E` when not (`0x49E3E4..0x49E3EB`);
+  without it the owner's energy and metal, either of which jumps past the store to `0x49E41E` when
+  short (`0x49E404`, `0x49E417`). `0x49E41E` tests `edx` and leaves for the next slot on 0. So every
+  shot of the first three slots passes `0x49E419` with `ebx` the weapon, `edi` the unit and `esi` the
+  slot's state byte, and nothing else does; the only jump into those five bytes lands on their
+  first. TADR's `LuaUnits.cpp` stands there for a Lua unit script's `CanFire` (it goes on to
+  `0x49E541` when the script holds the shot; `ExtraWeapons.cpp`'s own loop asks before its fire
+  call). Skipping from there leaves the slot as it is: the aiming bit and the aimed dword stay, so
+  the aim script is not started again and the same test comes at the next tick. **MEASURED
+  2026-12-22**: a light laser tower whose script answered `false` for two seconds fired nothing in
+  them, was asked more than 20 times (once a tick while loaded), read as reloaded throughout and
+  kept its target; it fired again within a second of the first `true`.
 - **The reload countdown** [DISASSEMBLED 2026-11-13] is the word at slot − 7. The slot loop decrements it once
   a tick while it is above 0 (`0x49E1C8..0x49E1D2`), before the target read, so an idle weapon reloads too;
   the slot is zeroed at the unit's creation (`0x49E099`), so its first shot needs no reload. After a shot it
@@ -1630,6 +1667,28 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   fire scripts and the smoke thread held the eight records, the next aim scripts were refused and
   every slot stayed "aiming, not aimed". `ExtraWeapons` therefore runs every slot of a unit with
   more than three in C and leaves the bit clear on a refused start, so the next tick asks again.
+- **The target setter `0x48A060` is a leaf every order and the scan go through** [DISASSEMBLED
+  2026-12-22]: `mov eax,[esp+0xC]; mov edx,[esp+8]` (eight bytes, no relative address), the target's
+  number from `+0xA8` into the slot's word, `0x8000` into the next, the unit's events `+0xBA` and
+  `0x83FF`, and `ret 0xC` at `0x48A090`. It has 13 callers (`0x4021BA`, `0x4022A3`, `0x4023C9`,
+  `0x403606`, `0x4037F8`, `0x40649F`, `0x40718D`, `0x408980`, `0x408B82`, `0x40FE45`, `0x412A5D`,
+  `0x412FC9`, `0x4138AE`). `ExtraWeapons.cpp` replaces it when installed; without that module
+  TADR's `LuaUnits.cpp` hooks its first eight bytes, changes the target on the stack for a Lua
+  unit script's choice or goes straight to the `ret` for "none". **MEASURED 2026-12-22** in both
+  builds: a tower's weapon took the unit its script chose in place of the one offered, and shot
+  no other.
+- **A unit's slots hold no weapon yet when its `Create` script starts** [MEASURED 2026-12-22]: read
+  from the slots in a Lua unit's `Create`, before its first wait, a light laser tower had no first
+  weapon; a tick later it had. The type's own pointers (`+0x1EE`, `+0x1F2`, `+0x1F6`, and
+  `ExtraWeapons.cpp`'s record past the third) say the same before the slot init `0x49E070` has
+  run, and are what `LuaUnits.cpp` reads for a weapon's name and for whether a slot is armed.
+- **Eight aims that wait leave a COB unit no thread** [MEASURED 2026-12-22, with `ExtraWeapons`
+  and TADR's COB interpreter]: an eight-weapon tower whose eight aim scripts each wait for a
+  turret, and whose fire scripts sleep, was refused its first weapon's next aim for three ticks
+  after that weapon's shot (the query `AimFromPrimary` answered nothing and the start gave 0 at
+  each), and got it at the fourth. Its twin on a Lua script, which has 64 threads, started it at
+  the first. With the first three aims waiting and the other five answering in the call the two
+  units' traces are the same.
 - **The weapon scan `0x4089A0` has two forms.** Stock: the unit must fire at will (`+0x110` bits
   20–21 equal to 2) and each slot keeps a target that is an enemy and outside its bad-target
   category, unless the weapon is a `paralyzer` (flag bit 7, `0x408AFF`) and the target has bit 4
@@ -1646,6 +1705,11 @@ about the code that counts to three [DISASSEMBLED + MEASURED 2026-12-22, the 3.1
   pick again. **MEASURED**: after an attack-ground order on a tower that holds its fire, slots 0
   and 1 held the point and slot 2 did not; after an attack order on a unit, slot 0 alone held the
   target, and the other slots took it from the scan when the unit fired at will.
+- **A slot whose point is set each tick it differs, and which stays with the scan, holds it.**
+  `[MEASURED 2026-12-23]`: `0x48A0A0(unit, point, slot)` once on a tower at fire-at-will with three
+  enemy buildings in reach, bit `0x10` of the slot's flags left set, and the scan's own calls of
+  `0x48A060` refused: the weapon fired at the point for 4.5 s and at no building. `weapon:SetTarget(x, z)`
+  in `LuaUnits.cpp` works so.
 - **The finder leaves harmless buildings alone.** `0x40B8D1..0x40B8F5` skips a candidate whose type
   lacks bit 15 of `+0x241` unless the searching unit's player is of kind 2 (`0x40B7BD..0x40B7D5`:
   the record at unit `+0x96`, its first dword non-zero and its byte `+0x73` equal to 2) or

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "config.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -73,6 +75,10 @@
 // Settle() before the engine's own readers (the saved game's save).
 namespace CobVm
 {
+	// Opcodes, `word & 0x100FF000` (the runner's dispatch, 0x4B0E69), that a script TADR makes uses too
+	// (CobInterpreter.cpp), and the kinds of operand of PUSH and POP, `word & 7`: the rest are CobVm.cpp's.
+	const uint32_t OP_PUSH = 0x10021000u, OP_LOCAL = 0x10022000u, OP_POP = 0x10023000u, OP_RETURN = 0x10065000u;
+	const uint32_t OPERAND_CONSTANT = 1u, OPERAND_LOCAL = 2u, OPERAND_STATIC = 4u;
 	const unsigned kThreads     = 8u;       // the engine's records: its loop count, 0x4B0D7F, 0x4B08E3
 	const unsigned kSpareThreads = 2u;      // more than those, for a script of up to three weapons
 	const unsigned kWeaponThreads = 2u;     // and for each weapon past the third: one aims, or waits to
@@ -200,7 +206,7 @@ namespace CobVm
 		// what the engine's does.
 		virtual void Stopped(uint32_t pc) = 0;
 	};
-	const unsigned VT_EMIT_SFX = 0x30u, VT_EXPLODE = 0x34u, VT_ATTACH = 0x38u, VT_DROP = 0x3Cu, VT_SET = 0x40u;
+	const unsigned VT_EMIT_SFX = 0x30u, VT_EXPLODE = 0x34u, VT_ATTACH = 0x38u, VT_DROP = 0x3Cu, VT_SET = 0x40u, VT_GET = 0x44u;
 
 	// One object's turn schedule, beside the object (CobInterpreter.cpp keeps it after the object's 0x544 bytes).
 	// `exact`: the object runs EXACT; `quiet`: every busy record sleeps, waits on a CALL or waits on an
@@ -275,4 +281,29 @@ namespace CobVm
 	// instruction's bounds, its wait on a piece of the script, its child a slot or -1, and the count
 	// equals the busy records.
 	const char* Uncovered(const Vm& vm);
+
+#if LUA_ENABLE
+	// THE PIECES, for a script host that is not this interpreter (LuaUnits.cpp): what MOVE .. DONT_SHADE
+	// write and what the stepper does, on the object's animation block and model as the engine has them,
+	// so the engine's readers and a saved game find a piece where a COB script would leave it. `pieces`
+	// is the count the animation block was made for, the script file's. A piece at or past it, an axis
+	// past 2 and a piece the model lacks are written nowhere and read as 0, as Posed() has it. Speeds
+	// are a second, in the engine's numbers, and divided by the object's rate as the opcodes divide them.
+	namespace Pieces
+	{
+		const unsigned SHOWN = PrimitiveShown, CACHED = PrimitiveCached, SHADED = PrimitiveShaded;
+		bool Has(unsigned char* object, uint32_t pieces, int piece);
+		void Move(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t target, int32_t speed, bool now);
+		void Turn(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t target, int32_t speed, bool now);
+		void Spin(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t speed, int32_t accel);
+		void StopSpin(unsigned char* object, uint32_t pieces, int piece, int axis, int32_t decel);
+		void SetFlag(unsigned char* object, uint32_t pieces, int piece, unsigned flag, bool on);
+		int32_t Offset(unsigned char* object, uint32_t pieces, int piece, int axis);
+		int32_t Angle(unsigned char* object, uint32_t pieces, int piece, int axis);
+		bool Moving(unsigned char* object, uint32_t pieces, int piece, int axis);
+		bool Turning(unsigned char* object, uint32_t pieces, int piece, int axis);
+		void Step(unsigned char* object, uint32_t pieces, int32_t dt);     // the piece stepper 0x4B1C00
+		void Rest(unsigned char* object, uint32_t pieces);                 // as the model's build leaves them
+	}
+#endif
 }

@@ -907,8 +907,9 @@ DISASSEMBLED 2026-10-05 against `pristine/TotalA.exe.pristine`: the pickup argum
 push `argc=1`/`now=1` before the `0x406834` call. Drop likewise zero-extends
 `[edx+0xA8]` at `0x4069AC` and pushes it at `0x4069B3`, followed by `argc=1`
 and `now=1` at `0x4069B4`/`0x4069B6` before `0x4069BF`. Its caller also pushes
-a value formed at `0x406995..0x4069A3` into the unused second argument slot;
-that value's meaning is not established here. The existing named-event payload
+a value formed at `0x406995..0x4069A3` into the second argument slot, which
+`argc` does not count: the unload order's place, packed as `UNIT_XZ` packs one
+(the unit scripts page, *What a Lua port of the stock scripts showed*). The existing named-event payload
 retains all four argument words, including unused ones. The named transport's
 first argument is a global unit slot, not a heap address.
 
@@ -1452,7 +1453,7 @@ the bit before every store** (`0x481A56`, `0x481B64`, `0x481CD1`) and so only ev
 share dialog's `0x485420(from, to)` (an OR), and the saved game's `Mapping` loader `0x484FA0`. **It
 only grows in play**; it is cleared only by `0x4816A0` with bit 0 set. With bit 0 set the map starts
 unexplored and each unit's sight sets bits; with bit 0 clear it is 0xFF from the load and never
-written. The simulation reads it: the transport unload `0x47E2D0` tests the unit owner's bit
+written. The simulation reads it: an aircraft's landing test `0x47E2D0` tests the unit owner's bit
 (`0x47E37B`), the AI's map `0x40D7B0` its own player's, and `UnitInPlayerLOS 0x465AC0` (outside true
 LOS) and the order resolver `0x43F0E0` the **locally viewed** player's.
 

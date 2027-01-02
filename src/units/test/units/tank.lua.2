@@ -1,0 +1,8 @@
+-- The tank after an edit: no Reloaded, so every unit starts again.
+local script = Game.UnitScript{}
+local base, turret = Game.Pieces("base", "turret")
+function script:Create()
+	self.second = true
+	self:Turn(turret, "y", 45)
+end
+function script:Activate() print("report2", self.id, self.second, self.shots, self.created) end

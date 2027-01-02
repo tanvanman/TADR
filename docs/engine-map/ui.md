@@ -514,6 +514,19 @@ when `main+0x37EBE` bit 4 asks. A selection sets that bit (`0x41C110`).
   bit 1 at `0x41A31B`, …), which the router packs from the selection's `def+0x245` bits
   (`0x41B44E..0x41B524`) [INFERRED: one FBI ability key a bit, as bit 3 is `canstop`]. Bit 9 is
   set by no key of its own: the FBI reader copies bit 10 into it (`0x42CA3B..0x42CA4F`).
+- **ATTACK can say otherwise for one unit.** The flags are the type's. TADR's `LuaUnits.cpp` stands at
+  the load of `def+0x245` in the router (`0x41B3F6`, `edi` the flags, `ecx` the unit, `esi` its def), and
+  at the five other places that read `canattack` (bit 4) for a player's unit: the pointer's `0x43E512`
+  (no order picked) and `0x43E545` (Attack picked), with the unit at `[esp+0x1C]`; the resolver's mode 3
+  `0x43F154` (the unit in `ebp`) and its mode 1 `0x43FA00` and `0x43FE39`, one for each mouse setting
+  (`main+0x37EFA`), with the unit at `[esp+0x1C]`. A Lua unit whose guns are all extensions reads as a
+  type without `canattack` while it has none. Another reader of the bit, `0x401F98`, is the AI's
+  seek-and-attack order and is left alone, and so are `0x408018`, `0x409527`, `0x40965A`, `0x409919` and
+  `0x409A0F`, the computer player's planners [INFERRED from where they are] [DISASSEMBLED 2026-12-23; MEASURED in Total Mayhem: grey
+  without a gun, lit when one is finished].
+- **The flags are read when the selection changes, not each frame.** A unit that stays selected keeps
+  its grey button until the router runs over the whole selection again: `main+0x37EBE` bit 4 set and the
+  shown unit `main+0x37E9C` 0 (`UpdateSelectUnitEffect`) [MEASURED 2026-12-23].
 - **The tabs.** BUILD and ORDERS take their state from bit 22 (`0x4A11C0`) when a unit with pages is shown,
   and are greyed otherwise.
 - **Nothing here un-greys.** `0x41A120` never clears the greyed bit. That a re-route un-greys STOP
@@ -2520,6 +2533,7 @@ call order, with each gate (`ebx` is the function's `drawUnits` argument):
 | `0x469FB8` `0x468380` | `[main+0x391C3] != 0` — the **`+bps`** cheat's flag (handler `0x419540`: `xor [main+0x391C3],1`) | `"Receive - %1.1f K/s"` / `"Send - %1.1f K/s"` (`0x5076A4`, `0x5076B8`), two `DrawTextCustomFont` lines at x `0x81`, y `[main+0x37E23] − 0x5F` and `+8` (the prologue). **Not `+netstats`**: its handler `0x417570` only zeroes the counters `0x511A60..0x511C64` |
 | `0x469FCB` `DrawChatText 0x464060` | `ebx` | the chat lines |
 | `0x469FD5..0x46A102` | `[main+0x3923B] & 2` and `ebx` | the debug line: `"FRATE: %d"`, `"%.1f"`, `"MODE %s INFO %s"` with `NORMAL`/`DEBUG` and `[Release]` (`0x507828..0x50781C`, `0x5077FC`, `0x50780C..0x507814`, `0x502558/0x50255C`) at x `0x83`, `0xBC`, `0x1EE`, plus a fourth string from `0x415FA0` under `[main+0x2A44] & 1`. **Negative result**: bit 1 of `main+0x3923B` is flipped only at `0x49631B`, behind `main+0x37F2F` bit 1 (`0x4962F8..0x496303`), the engine's debug mode (set at `0x417009`, `0x430E68`); it is cleared at game entry (`0x49128E`) and no cheat in the NORMAL table sets it — not reachable in play, not exercised |
+| `0x46B113..0x46B128` (the bottom bar `0x46A860`) | the unit's owner `+0xFF` against the viewer `main+0x2A43`, then `[main+0x3923B] & 2` at `0x46B121` | the details of another player's unit than the viewer's: shown only with the debug bit (`je 0x46B445` otherwise). tamem.h's `GameState_Debug` [DISASSEMBLED 2026-12-30] |
 | `0x46A107..0x46A1CB` | `0x46A102` loads `eax` = main; `test byte [eax+0x38A51],1` at `0x46A107`, `je 0x46A140` at `0x46A10E`. Set: `0x46A110..0x46A13E` draws the GAF `main+0x1481B` (`igpaused`) frame 0 at (`[esp+0xAC]`, `[esp+0xB0]`) through `GAF_SequenceIndex2Frame 0x4B7F30` and `CopyGafToContext 0x4B7F90`, reloads `eax` and jumps to `0x46A14E`; clear: `0x46A140` loads the same `esi`/`edi` and falls into `0x46A14E`. **From `0x46A14E`, paused or not**, unless the local player's PlayerInfo (`[main + 0x14B·[main+0x2A42] + 0x1B8A]`) has `+0x9B & 0x40` (a watcher), `main+0x3923B` bit 5 → `main+0x14813`, bit 6 → `main+0x14817` | the pause icon `PAUSED`, in the middle of the world (MEASURED 2026-10-09 on the Vulkan lane: a paused replay drew it there, over the replay HUD's stats window); then the won and lost status icons [INFERRED from bits 5, 6 being the game end's won and lost]. DISASSEMBLED. The replay HUD's stub sits on the test at `0x46A107` (*The replay HUD's stats window and the pause icon*) |
 | **`0x46A1D0..0x46A2A3`** | **`main+0x37F2F` bit 6 — the `+clock` cheat** (handler `0x417300`: the bit flipped, then `0x430F00`) | the sim tick `main+0x38A47` split into h:m:s (÷108 000, ÷1 800, ÷30 — 30 ticks a second), `"%s : %02d:%02d:%02d"` (`0x507794`) with `"Game Time"` (`0x504910`, through `0x4C5740` [INFERRED: the string table]); `DrawTextCustomFont 0x4C14F0` at x `0x82`, y `[gfx+0xD8]` (`0x4B6710` [INFERRED: the primary's height]) `− 0x22 −` the font height (`0x4C1450`): the viewport's bottom-left, just above the bottom bar. **The seconds tick between two shots** — the walk measures it with the in-game menu open, which pauses the sim and the clock with it **in single player** (the pause is a separate flagged action, not a property of the push -- see *The screen lifecycle* below; a network game cannot be paused unilaterally) |
 | `0x46A2A8` | `[main+0x38A51] & 2` | the GAF `main+0x148CF` frame 0 at (`screenW − 0x10`, `screenH − 0x50`); not exercised |

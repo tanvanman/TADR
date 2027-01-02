@@ -90,14 +90,11 @@ namespace
             && !(ta->Players[player].PlayerInfo->PropertyMask & WATCH)
             && ta->Players[player].My_PlayerType == Player_LocalHuman;
     }
-    // FBI canmove is UnitDef+0x245 bit 7. tamem.h's UNITINFOMASK_0::canmove is
-    // really standingmoveorder, which would leave out commanders and Roam units.
-    const unsigned long UnitDefCanMove = 1ul << 7;
     bool SelectedMobile(UnitStruct* u, PlayerStruct* owner) {
         return u->UnitID && u->Owner_PlayerPtr0 == owner && u->UnitType
             && (u->UnitSelected & UnitSelected_State) && (u->UnitSelected & 0x10000000)
             && !(u->UnitSelected & 0x4000) && u->Nanoframe == 0.0f
-            && (u->UnitType->UnitTypeMask_1 & UnitDefCanMove) && u->UnitType->bmcode != 0;
+            && (u->UnitType->UnitTypeMask_1 & UNITINFOMASK_1::canmove) && u->UnitType->bmcode != 0;
     }
     bool ValidGesture(TAdynmemStruct* ta) {
         if (!Playable(ta) || ta != g.world || ta->LocalHumanPlayer_PlayerID != g.player

@@ -78,6 +78,14 @@ template <class T> struct EngineVector
 	T* cap;
 };
 
+// A unit category, an entry of the sorted map at 0x51E6B0 (docs/engine-map/units.md, the
+// unit-category map): 8 bytes, the stride of its lookup 0x488C50 (0x488C67..0x488C69).
+struct UnitCategoryEntry
+{
+	const char* Name;                    // 0x00: the text of a refcounted string (_stricmp at 0x488C7E)
+	unsigned* Mask;                      // 0x04: one bit a unit type by its row (0x488CB5)
+};
+
 struct Point3{
 	int x;
 	int y;
@@ -508,8 +516,11 @@ struct TAdynmemStruct{
 	char LOS_Sight_PlayerID;
 	char WorkStatusMask ;// 02A44 
 	char data7[0x231];  
-	POINT CurtMousePostion;//0x2C76
-	char data7_[0x10];  //
+	POINT CurtMousePostion;//0x2C76: the mouse record the game acts on, a MOUSEEVENT, which IdleTick copies here (0x4999C4)
+	unsigned int MouseKeys;		//0x2C7E: its fwKeys
+	unsigned int MousePressTime;	//0x2C82: its PressTime_sec
+	unsigned int MouseMessage;	//0x2C86: its Msg, the WM_
+	unsigned int MouseDblClick;	//0x2C8A: its DblClick
 	short BuildPosX; //0x2C8E
 	short BuildPosY;
 	unsigned int CircleSelect_Pos1TAx;
@@ -790,6 +801,7 @@ struct TAdynmemStruct{
 	short GameStateMask;	// 0x3923B: & 0x0020 victory, & 0x0040 defeat (set after victoryCountdown<0)
 							// Display logic at 0x46A174 reads these to draw VICTORY / DEFEAT sprites.
 							// Bits 0x04, 0x10 are intermediate flags during victory evaluation.
+							// Bit 0x02 is the debug mode (GameState_Debug).
 
 };
 
@@ -807,11 +819,12 @@ struct WreckageInfoStruct{
 };
 
 // Engine spatial-hash bucket (Ghidra: SortGridBucket): one per 128x128 world units of
-// SortGridBuckets_p, plus OffMapBucket_p. Only the list head at +0x06 is confirmed; the
-// first six bytes are unidentified (the IDA names for them matched no observed use).
+// SortGridBuckets_p, plus OffMapBucket_p. The list head at +0x06 is confirmed, and the byte at +0x01
+// by one reader; the rest of the first six bytes are unidentified (the IDA names for them matched no
+// observed use).
 struct SortGridBucket {
 	unsigned char unk_00;			// 0x00
-	unsigned char unk_01;			// 0x01
+	unsigned char CruiseBase;		// 0x01: what an aircraft's cruisealt counts from over land, far from its goal (0x490763) [INFERRED: the cell's height]
 	unsigned int  unk_02_dw;		// 0x02
 	UnitStruct*   pUnitListHead;	// 0x06: chained through UnitStruct::pNextUnitInSortBucket
 };									// 0x0A
@@ -893,12 +906,17 @@ struct FeatureDefStruct {
 
 struct ProjectileStruct {
 	WeaponStruct *Weapon;       // 0x00
-	short int data0_1;
-	short int XPos;
-	short int data0_2;
-	short int ZPos;
-	short int data0_3;
-	short int YPos;
+	union {
+		Position_Dword Pos;     // 0x04: where it is, three 16.16 dwords, moved as dwords by the shot's tick 0x49B720 (0x49BD12..0x49BD2D)
+		struct {
+			short int data0_1;  // their low words
+			short int XPos;     // and high words, whole map pixels
+			short int data0_2;
+			short int ZPos;
+			short int data0_3;
+			short int YPos;
+		};
+	};
 	int XPosStart;
 	int ZPosStart;
 	int YPosStart;
@@ -913,7 +931,8 @@ struct ProjectileStruct {
 	char data2a_pre[6];         // 0x3C
 	int SpawnTick;              // 0x42
 	int DeathTick;              // 0x46
-	char data2a_post[8];        // 0x4A
+	char data2a_post[4];        // 0x4A
+	UnitStruct *TargetUnitPtr;  // 0x4E: the unit it was fired at, or 0
 	UnitStruct *AttackerUnitPtr;// 0x52  set by engine in WEAPONS_ProjectileDamage
 	char data2b_pre[8];         // 0x56
 	unsigned short GroundHeight;// 0x5E
@@ -1065,10 +1084,16 @@ struct CobHeader {
 	unsigned char* ByteCodeStart;
 	unsigned *Sounds;				// 0x28: SoundCount 8-byte entries, each one's second word relocated (0x4B2512)
 };
+static_assert(offsetof(CobHeader, Version) == 0x00, "CobHeader::Version moved");
 static_assert(offsetof(CobHeader, MethodCount) == 0x04, "CobHeader::MethodCount moved");
+static_assert(offsetof(CobHeader, PieceCount) == 0x08, "CobHeader::PieceCount moved");
+static_assert(offsetof(CobHeader, BytecodeLength) == 0x0C, "CobHeader::BytecodeLength moved");
 static_assert(offsetof(CobHeader, StaticVariablesCount) == 0x10, "CobHeader::StaticVariablesCount moved");
 static_assert(offsetof(CobHeader, SoundCount) == 0x14, "CobHeader::SoundCount moved");
 static_assert(offsetof(CobHeader, MethodEntryPoints) == 0x18, "CobHeader::MethodEntryPoints moved");
+static_assert(offsetof(CobHeader, MethodNameOffsets) == 0x1C, "CobHeader::MethodNameOffsets moved");
+static_assert(offsetof(CobHeader, PieceNameOffsets) == 0x20, "CobHeader::PieceNameOffsets moved");
+static_assert(offsetof(CobHeader, ByteCodeStart) == 0x24, "CobHeader::ByteCodeStart moved");
 static_assert(offsetof(CobHeader, Sounds) == 0x28, "CobHeader::Sounds moved");
 static_assert(sizeof(CobHeader) == 0x2C, "a COB header is 44 bytes");
 
@@ -1104,7 +1129,7 @@ struct SavedGameReader {
 // recorder's MaxScriptSlots resizes the thread records after it, and keeps these offsets. The unit
 // points to it from UnitStruct::UnkPTR2 (+0x9A, stored at 0x485D9F).
 struct CobScriptObject {
-	char data0[4];
+	void* const* Vtable;			// 0x00: its class's functions, which COB's runner calls (CobVm.h's VT_*): a unit's is 0x4FD698, stored at 0x485D8D over the base's 0x4FDB00 that the make 0x4B0610 sets (0x4B061A)
 	int Rate;						// 0x04: what 0x4B6330 returns at the constructor (0x4B0641); script speeds are divided by it (0x4B0EDE)
 	CobHeader* File;				// 0x08: the unit's loaded script, stored by the attach (0x4B072A)
 	char data0C[4];
@@ -1112,6 +1137,7 @@ struct CobScriptObject {
 	int* Animation;					// 0x14: 19 words a piece, from the heap at 0x4B074E (stored at 0x4B0756)
 	int Animating;					// 0x18: set by a move or turn (0x4B0F1A, 0x4B1074), cleared by the piece stepper (0x4B1C21)
 };
+static_assert(offsetof(CobScriptObject, Vtable) == 0x00, "CobScriptObject::Vtable moved");
 static_assert(offsetof(CobScriptObject, Rate) == 0x04, "CobScriptObject::Rate moved");
 static_assert(offsetof(CobScriptObject, File) == 0x08, "CobScriptObject::File moved");
 static_assert(offsetof(CobScriptObject, StaticVariables) == 0x10, "CobScriptObject::StaticVariables moved");
@@ -1164,7 +1190,7 @@ struct UnitDefStruct {
 	/* 0x18E */ CobHeader* cobDataPtr;
 	/* 0x192 */ unsigned long lRawSpeed_maxvelocity;
 	/* 0x196 */ unsigned long data_15;
-	/* 0x19A */ unsigned long data_16;
+	/* 0x19A */ unsigned long brakerate;               // the ground step's -delta (0x43D02F, 0x43CD46)
 	/* 0x19E */ unsigned long cceleration;
 	/* 0x1A2 */ unsigned long bankscale;
 	/* 0x1A6 */ unsigned long pitchscale;
@@ -1193,8 +1219,13 @@ struct UnitDefStruct {
 	/* 0x1EE */ WeaponStruct* weapon1;
 	/* 0x1F2 */ WeaponStruct* weapon2;
 	/* 0x1F6 */ WeaponStruct* weapon3;
-	/* 0x1FA */ unsigned short nMaxHP;   // the engine reads it as a dword with data8 (high word)
-	/* 0x1FC */ unsigned short data8;
+	union {
+		/* 0x1FA */ unsigned int MaxHealth;   // the dword the engine compares a unit's health with (0x4024B6, 0x4043B0)
+		struct {
+			/* 0x1FA */ unsigned short nMaxHP;   // its low word: the health the create gives a unit (0x485B17)
+			/* 0x1FC */ unsigned short data8;    // its high word
+		};
+	};
 	/* 0x1FE */ unsigned short nWorkerTime;
 	/* 0x200 */ unsigned short nHealTime;
 	/* 0x202 */ unsigned short nSightDistance;
@@ -1241,10 +1272,25 @@ static_assert(offsetof(UnitDefStruct, FootX)       == 0x14A, "UnitDefStruct::Foo
 static_assert(sizeof(UnitDefStruct)                == 0x249, "UnitDefStruct size changed");
 // The engine treats nMaxHP + data8 as one dword (HealthBarColors, RepairRateFix read it that way).
 static_assert(offsetof(UnitDefStruct, nMaxHP)      == 0x1FA, "UnitDefStruct::nMaxHP moved");
+static_assert(offsetof(UnitDefStruct, MaxHealth)   == 0x1FA, "UnitDefStruct::MaxHealth moved");
 static_assert(offsetof(UnitDefStruct, data8)       == 0x1FC, "UnitDefStruct::data8 moved");
 // CobInterpreter finds a refused script's type by name and tests its script (0x485F50's definition).
 static_assert(offsetof(UnitDefStruct, UnitName)    == 0x20,  "UnitDefStruct::UnitName moved");
 static_assert(offsetof(UnitDefStruct, cobDataPtr)  == 0x18E, "UnitDefStruct::cobDataPtr moved");
+
+// UnitStruct::cIsCloaked, the engine's second word of flags.
+enum UnitState2
+{
+	UnitActivated_State2     = 0x01,        // set: Activate, cleared: Deactivate (0x48B090: 0x48B106, 0x48B12B)
+	UnitBuilding_State2      = 0x08,        // set: StartBuilding, cleared: StopBuilding (0x48B14E, 0x48B169)
+	UnitParalyzed_State2     = 0x10         // set by the Paralyze order 0x402D10
+};
+
+// TAdynmemStruct::GameStateMask's bits that have a name.
+enum GameStateBits
+{
+	GameState_Debug          = 0x0002  // the frame's MODE DEBUG line (0x469FD5); another player's unit's details shown (0x46B121)
+};
 
 enum UnitSelectState
 {
@@ -1252,13 +1298,21 @@ enum UnitSelectState
 	UnitSelected_State       = 0x10,
 	UnitValid2_State         = 0x20,
 	UnitInSight_State        = 0x40,
+	UnitCloakOn_State        = 0x00000800, // bit 11: cloak on, as asked (Cloak_On 0x403091, Cloak_Off 0x4030C1)
 	UnitNanoDirty_State      = 0x00002000, // FUN_0048b3f0 (0x48B4E9): nanoframe changed
-	UnitDying_State          = 0x00004000,
+	UnitLayer_Mask           = 0x00000003, // bits 0 and 1: where the unit is
+	UnitLayer_Ground         = 0x00000001, //   1: on the ground, the mover's from its constructor (the placement 0x43D6D0 copies it here, 0x43DA3B)
+	UnitLayer_Air            = 0x00000002, //   2: in the air (docs/engine-map/units.md, the +0x110 bits)
+	UnitDying_State          = 0x00004000, // bit 14: its death is pending (the damage receiver's write, 0x489EE2)
 	UnitTerrainConform_State = 0x00010000, // FUN_0048b3f0 (0x48B6CF) / FUN_0048a870
+	UnitInside_State         = 0x00020000, // carried with no piece to be on (attach point 0xFF), and not drawn: set and cleared by the attach 0x48AAC0
+	UnitStanding_State       = 0x003C0000, // the move and fire states, bits 18 to 21: a plant gives them to what it builds (0x40294D..0x40298C)
 	UnitFireAtWill_State     = 0x00200000, // the fire state, bits 20-21 (0x403123): 0 hold fire, 1 return fire, 2 fire at will
 	UnitFireMask_State       = 0x00300000,
 	UnitAlive_State          = 0x10000000, // FUN_00485a40 (0x485A70): live unit slot
-	UnitStructure_State      = 0x20000000  // FUN_00485a40 (0x485A9E): def bmcode 0, a structure
+	UnitStructure_State      = 0x20000000, // def bmcode 0 (0x485A9E), a building: one is never carried (0x48AAC0), and a finished one is not detached (0x41B95B)
+	UnitAirBase_State        = 0x40000000, // bit 30: the type's isairbase, from the create (0x485AE7..0x485B03)
+	UnitArmed_State          = 0x80000000  // bit 31: the type's hasweapon, from the create (0x485AAD..0x485AC5)
 };
 
 // One of a unit's three weapon slots, at UnitStruct+0x04, stride 0x1C. The slot init 0x49E070
@@ -1296,13 +1350,26 @@ enum UnitWeaponSlotFlags
 struct UnitMoverStruct {
   void* MoveCourse;            // 0x00: MoveClass (Land / RemoteLand / Air / RemoteAir)
   void* MovementClass;         // 0x04: UnitDefStruct::movementclass
-  char data08[0x18];           // 0x08..0x1F
+  int Velocity[3];             // 0x08: x, height and z, 65536 a map pixel, a tick
+  char data14[0x0C];           // 0x14..0x1F
   unsigned int Speed;          // 0x20: current speed (synced by 0x48b200 / 0x48b3f0)
-  char data24[0x02];           // 0x24..0x25
+  short TurnStep;              // 0x24: how far the unit turns this tick, the ground step's clamp to the turn rate (0x43CF9D..0x43CFC9)
   unsigned int ClaimStamp;     // 0x26: spatial claim stamp (FUN_0047cc30; the unit rule's claim test 0x47E137, Pathfinder.cpp)
-  char data2A[0x04];           // 0x2A..0x2D
+  unsigned int MoveStamp;      // 0x2A: GameTime when its place or layer last changed (0x43D865); a hovercraft's wave fades by it (0x48A6DE)
   unsigned char Flags;         // 0x2E: bit 0 = init, bit 2 (0x04) = blocked
 };                             // 0x2F
+
+// The course of a local aircraft's mover (UnitMoverStruct::MoveCourse; the first 0x18 of its 0x28 bytes, vtable 0x4FD9B0,
+// made at 0x4907E0): where the air step 0x43D290 steers to. The course step 0x490690 writes the
+// point each tick the aircraft has a goal.
+struct AirCourseStruct {
+  void* vtable;                // 0x00
+  void* Goal;                  // 0x04: 0 with none
+  UnitStruct* Unit;            // 0x08
+  int TargetX;                 // 0x0C: 65536 a map pixel
+  int TargetHeight;            // 0x10: far from the goal, cruisealt over the highest ground or sea around (0x49074F, 0x49076B)
+  int TargetZ;                 // 0x14
+};
 
 struct UnitStruct {
   union {
@@ -1388,7 +1455,10 @@ struct UnitStruct {
   UnitStruct *pNextUnitInSortBucket;
   UnitDefStruct *UnitType; //0x92
   PlayerStruct  * Owner_PlayerPtr0; //?
-  LPVOID UnkPTR2;
+  union {
+    LPVOID UnkPTR2;
+    CobScriptObject* Script;   // 0x9A: what it is (CobScriptObject's comment)
+  };
   Object3doStruct *Object3do;
   void *TargetObserverList_p;           // 0xA2: head of TargetObserverNode list watching this unit
   short int UnitID;             // 0xA6: index into the UnitDef array, i.e. the unit TYPE
@@ -1410,7 +1480,19 @@ struct UnitStruct {
   // 0xBC..0xEB: the unit's resource object (0x4010B0 makes it: two 0x18-byte blocks). It is `this`
   // of 0x4012A0, which pays a cost from the owner's stored energy and metal at once; its +0x30 is
   // Owner_PlayerPtr1.
-  char ResourceObject[48];
+  union {
+    char ResourceObject[48];
+    struct {
+      char data17_2[16];               // 0xBC..0xCB
+      // What the unit information bar shows of the unit (0x46AC1E..0x46AC3C reads, 0x46B19B.. draws).
+      float EnergyMake;                // 0xCC
+      float EnergyUse;                 // 0xD0
+      float MetalRefund;               // 0xD4: metal back to the owner: a cancelled build's (0x4026DD..0x4026E3), an unbuilt frame's (0x41BBA1..)
+      char data17_3[12];               // 0xD8..0xE3
+      float MetalMake;                 // 0xE4
+      float MetalUse;                  // 0xE8
+    };
+  };
   PlayerStruct * Owner_PlayerPtr1; //?
   UnitStruct *Attacker_p;       // 0xF0: last attacker (set by UnitTakeDamage_packet)
   unsigned char ThisPlayer_ID;  // 0xF4: cOwnerID mirror of Attacker_p->cOwnerID
@@ -1509,6 +1591,13 @@ static_assert(offsetof(PrimitiveStruct, XTurn) == 0x10, "PrimitiveStruct::XTurn 
 static_assert(offsetof(PrimitiveStruct, YTurn) == 0x14, "PrimitiveStruct::YTurn moved");
 static_assert(offsetof(PrimitiveStruct, DrawState) == 0x26, "PrimitiveStruct::DrawState moved");
 static_assert(offsetof(PrimitiveStruct, Flags) == 0x28, "PrimitiveStruct::Flags moved");
+// PrimitiveStruct::Flags, as the COB object's setters write them (docs/engine-map/cob.md).
+enum PrimitiveFlags
+{
+	PrimitiveShown  = 1,                // SHOW and HIDE (0x480D50)
+	PrimitiveCached = 2,                // CACHE and DONT_CACHE (0x480DB0)
+	PrimitiveShaded = 4                 // SHADE and DONT_SHADE (0x480DF0)
+};
 static_assert(sizeof(PrimitiveStruct) == 0x36, "a piece is 0x36 bytes (0x480C40)");
 
 
@@ -1526,8 +1615,8 @@ struct UnitOrdersStruct {
   Position_Dword Pos;                // 0x22
   short LeashOriginX;                // 0x2E: Maneuver leash origin X (whole world units, set by 0x43B1F0 / 0x43B400)
   short LeashOriginZ;                // 0x30: Maneuver leash origin Z (whole world units, set by 0x43B1F0 / 0x43B400)
-  short RemeberX;                    // 0x32
-  short RemeberY;                    // 0x34
+  short RemeberX;                    // 0x32: the order maker 0x43A0C0 zeroes 0x2E..0x35 (0x43A108, 0x43A10F); 0x43A970
+  short RemeberY;                    // 0x34: copies them with the rest of an order (0x43AA4B, 0x43AA5F)
   unsigned int BuildUnitID;          // 0x36
   int BuildCount;                    // 0x3A
   int OrderParam3;                   // 0x3E
@@ -1609,10 +1698,35 @@ struct HPIArchive
 {
 	TAStdioFile* Stream;                 // 0x00 (0x4BDDBC); null while it is shut (0x4BB3A7, 0x4BB607)
 	DWORD Position;                      // 0x04: where in it the stream is, -1 unknown (0x4BDDC7, 0x4BB487)
-	unsigned char* Directory;            // 0x08: the header and the directory, read whole (0x4BDF06)
+	union {
+		unsigned char* Directory;        // 0x08: the header and the directory, read whole (0x4BDF06)
+		const struct HPIDirectoryBlock* DirectoryBlock;    // the same, as the open leaves it
+	};
 	int OpenFiles;                       // 0x0C: the files open in it (0x4BB3EE, 0x4BB5E3)
 	int KeepOpen;                        // 0x10: its stream stays open with no file open (0x4BDDD5, 0x4BB5F0)
 	char Path[0x104];                    // 0x14 (0x4BDDB9)
+};
+
+// An open archive's directory as the open leaves it in HPIArchive::Directory: the file's header and directory
+// read whole, every offset in it made a pointer (0x4BDF85..0x4BDFDB and 0x4BE010; docs/engine-map/process.md,
+// "The directory in memory"). HpiFile.h has the same layout as the file holds it, offsets for the pointers.
+struct HPIDirectoryEntry
+{
+	const char* Name;                    // 0x00
+	const void* Child;                   // 0x04: a folder's HPIDirectory, a file's HPIStoredFile
+	unsigned char Flag;                  // 0x08: HPIEntry_Folder
+};
+enum HPIEntryFlags { HPIEntry_Folder = 1 };     // the folder search tests it (0x4BC87B)
+
+struct HPIDirectory
+{
+	int Count;                           // 0x00: taken afresh at each lookup (0x4BB4E0)
+	const HPIDirectoryEntry* First;      // 0x04
+};
+struct HPIDirectoryBlock
+{
+	char Header[0x10];                   // 0x00: "HAPI", the version, the directory's size, the key
+	const HPIDirectory* Root;            // 0x10: made a pointer at 0x4BDF85..0x4BDF8D
 };
 
 // An open file, in an archive or on the disk, 0x118 bytes (0x4BB2E9).
@@ -2133,8 +2247,8 @@ typedef struct _TAProgramStruct
 	int field_284;
 	char field_288[908];
 	int field_614;
-	int HAPIFILE_array;
-	int HAPIFILECount;
+	HPIArchive** HAPIFILE_array;         // 0x618: the open archives
+	int HAPIFILECount;                   // 0x61C
 	int dwTotalPhys;
 	int field_624;
 	char TAPath[256];
@@ -2262,22 +2376,29 @@ enum SharedStates
 
 enum UNITINFOMASK_0
 {
-	canmove          = 1,
-	canfire          = 2,
+	standingmoveorder = 3,        // bits 0 and 1, a number and not two switches: 0 hold, 1 maneuver, 2 roam (0x42C419..0x42C43F)
 	downloadable     = 0x20,
 	builder          = 0x40,
+	zbuffer          = 0x80,      // ZBuffer=1: the create sets UnitStruct::ZBufferFlag bit 0 from it (0x485ACB..0x485AE1)
 	isairbase        = 0x200,
 	canfly           = 0x800,
 	canhover         = 0x1000,
 	hidedamage		 = 0x4000,
+	hasweapon        = 0x10000,   // [INFERRED name] one of weapon1 to weapon3 is not the null weapon (0x42CEF2..0x42CF24)
+	floater          = 0x80000,   // Floater=1: a landed or standing unit is put at the sea's level less its waterline (0x48A938)
 	activatewhenbuilt = 0x40000,
+	available        = 0x800000,  // [INFERRED name] the create makes no unit of a type without it (0x485FA0..0x485FAA)
 	antiweapons      = 0x20000000
 };
 enum UNITINFOMASK_1
 {
+	 onoffable     = 0x4,     // the orders Activate and Deactivate test it (0x403020, 0x403050)
+	 canattack     = 0x10,    // the attack order's test (0x43F154; docs/engine-map/orders.md, the order resolver)
+	 canmove       = 0x80,    // (0x42C9A3..0x42C9C6) also set for a plant, whose units it sends somewhere: what moves itself has bmcode 1 too
 	 canload       = 0x100,
 	 cancloak      = 0x2000,  // tested by Cloak_On 0x403070 and Cloak_Off 0x4030A0
 	 showplayername= 0x20000,
+	 cantbetransported = 0x80000,  // the FBI tag, read at 0x42CBA6..0x42CBCF; Escalation's hurt aircraft with it seek no pad (0x41052B)
 	 // 0x40000 was labelled "commander" in IDA but the engine identifies commanders
 	 // by name comparison (see UnitIsCommander in tafstatusexporter.cpp). The bit
 	 // false-positives on unrelated units like ProTA's ARMTHOVR — do not use.
@@ -2300,6 +2421,17 @@ namespace ordertype
 		RECLAIM          = 0xC,
 		CAPTURE          = 0xD,
 		BUILD         = 0xE
+	};
+}
+
+// Bits of UnitOrdersStruct::Order_State.
+namespace orderstate
+{
+	enum ORDERSTATE
+	{
+		DEFAULT_MISSION  = 0x4000,    // the order the unit controller makes for a unit with none (0x43BA08)
+		OWN_POINTS       = 0x8000,    // a patrol has added the point where its unit began (0x43A020, 0x43A0A9..0x43A0B0)
+		NOT_HEAD         = 0x10000    // ended while not first: its end leaves the unit's weapon slots alone (0x43B068; tested at 0x43A2AB)
 	};
 }
 
@@ -2405,6 +2537,7 @@ static_assert(offsetof(GUI6IDControl, picture)                == 0xC2,   "GUI6ID
 // Layout guards for the fields OffMapAircraft.cpp depends on: a shift here is a build error
 // rather than a silently wrong hook.
 static_assert(sizeof(SortGridBucket)                          == 0x0A,   "SortGridBucket stride");
+static_assert(offsetof(SortGridBucket, CruiseBase)            == 0x01,   "SortGridBucket.CruiseBase");
 static_assert(offsetof(SortGridBucket, pUnitListHead)         == 0x06,   "SortGridBucket list head");
 static_assert(sizeof(FeatureStruct)                           == 0x0D,   "map tile stride");
 static_assert(offsetof(FeatureStruct, airborneUnitNumber)     == 0x02,   "tile airborne slot");
@@ -2439,7 +2572,10 @@ static_assert(offsetof(Object3doStruct, ShadowImage)          == 0x14,   "Object
 static_assert(offsetof(Object3doStruct, ModelTurn)            == 0x18,   "Object3doStruct.ModelTurn");
 static_assert(sizeof(Model3DONode)                            == 0x40,   "Model3DONode size");
 static_assert(offsetof(Model3DONode, VertexCount)             == 0x04,   "Model3DONode.VertexCount");
+static_assert(offsetof(Model3DONode, pNameStr)                == 0x1C,   "Model3DONode.pNameStr");
 static_assert(offsetof(Model3DONode, pVertexArray)            == 0x24,   "Model3DONode.pVertexArray");
+static_assert(offsetof(Model3DONode, pSibling)                == 0x2C,   "Model3DONode.pSibling");
+static_assert(offsetof(Model3DONode, pChild)                  == 0x30,   "Model3DONode.pChild");
 static_assert(sizeof(PrimitiveStruct)                         == 0x36,   "PrimitiveStruct size");
 static_assert(offsetof(PrimitiveStruct, DrawCenter)           == 0x16,   "PrimitiveStruct.DrawCenter");
 static_assert(offsetof(PrimitiveStruct, DrawVertices)         == 0x22,   "PrimitiveStruct.DrawVertices");
@@ -2473,12 +2609,20 @@ static_assert(offsetof(UnitDefStruct, UnitTypeMask_1)         == 0x245,  "UnitDe
 static_assert(offsetof(UnitDefStruct, weapon1)                == 0x1EE,  "UnitDefStruct.weapon1");
 static_assert(offsetof(UnitOrdersStruct, Order_State)         == 0x42,   "UnitOrdersStruct.Order_State");
 static_assert(offsetof(UnitOrdersStruct, StartTime)           == 0x46,   "UnitOrdersStruct.StartTime");
+static_assert(offsetof(TAdynmemStruct, MouseMessage)          == 0x2C86, "TAdynmemStruct.MouseMessage");
+static_assert(offsetof(TAdynmemStruct, MouseKeys) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, fwKeys)
+	&& offsetof(TAdynmemStruct, MousePressTime) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, PressTime_sec)
+	&& offsetof(TAdynmemStruct, MouseMessage) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, Msg)
+	&& offsetof(TAdynmemStruct, MouseDblClick) - offsetof(TAdynmemStruct, CurtMousePostion) == offsetof(MOUSEEVENT, DblClick)
+	&& sizeof(MOUSEEVENT) == 0x18, "the mouse record at 0x2C76 is a MOUSEEVENT");
 static_assert(offsetof(TAdynmemStruct, MouseOverUnit)         == 0x2CBA, "TAdynmemStruct.MouseOverUnit");
 static_assert(offsetof(TAdynmemStruct, PrepareOrder_Type)     == 0x2CC3, "TAdynmemStruct.PrepareOrder_Type");
 static_assert(offsetof(TAdynmemStruct, BuildSpotState)        == 0x2CC6, "TAdynmemStruct.BuildSpotState");
 static_assert(offsetof(MOUSEEVENT, fwKeys)                    == 0x08,   "MOUSEEVENT.fwKeys");
 static_assert(offsetof(UnitStruct, UnitType)                  == 0x92,   "UnitStruct.UNITINFO_p");
 static_assert(offsetof(UnitStruct, Owner_PlayerPtr0)          == 0x96,   "UnitStruct.Owner_PlayerPtr0");
+static_assert(offsetof(UnitStruct, EnergyMake) == 0xCC && offsetof(UnitStruct, EnergyUse) == 0xD0 && offsetof(UnitStruct, MetalRefund) == 0xD4
+	&& offsetof(UnitStruct, MetalMake) == 0xE4 && offsetof(UnitStruct, MetalUse) == 0xE8, "UnitStruct economy (data17_2 split)");
 static_assert(offsetof(UnitStruct, TargetObserverList_p)      == 0xA2,   "UnitStruct.TargetObserverList_p");
 static_assert(sizeof(UnitOrdersStruct)                        == 0x56,   "UnitOrdersStruct stride");
 static_assert(offsetof(UnitOrdersStruct, WakeMask)            == 0x06,   "UnitOrdersStruct.WakeMask");
@@ -2549,7 +2693,15 @@ static_assert(offsetof(PlayerStruct, AiConfig)                == 0x74,   "Player
 static_assert(offsetof(PlayerStruct, AllyFlagAry)             == 0x108,  "PlayerStruct.AllyFlagAry");
 static_assert(offsetof(ProjectileStruct, MuzzlePiece)         == 0x62,   "ProjectileStruct.MuzzlePiece");
 static_assert(offsetof(ProjectileStruct, Inactive)            == 0x69,   "ProjectileStruct.Inactive");
+static_assert(offsetof(ProjectileStruct, TargetUnitPtr)       == 0x4E,   "ProjectileStruct.TargetUnitPtr");
+static_assert(offsetof(UnitDefStruct, brakerate)              == 0x19A,  "UnitDefStruct.brakerate");
 static_assert(offsetof(ProjectileStruct, data0_1)             == 0x04,   "ProjectileStruct position (three 16.16 dwords)");
+static_assert(offsetof(ProjectileStruct, XSpeed)              == 0x1C,   "ProjectileStruct.XSpeed");
+static_assert(offsetof(ProjectileStruct, ZSpeed)              == 0x20,   "ProjectileStruct.ZSpeed");
+static_assert(offsetof(ProjectileStruct, YSpeed)              == 0x24,   "ProjectileStruct.YSpeed");
+static_assert(sizeof(Position_Dword)                          == 12,     "Position_Dword: three 16.16 dwords");
+static_assert(offsetof(Position_Dword, z_)                    == 4,      "Position_Dword.z_");
+static_assert(offsetof(Position_Dword, y_)                    == 8,      "Position_Dword.y_");
 static_assert(offsetof(TAdynmemStruct, EndOfUnitsArray_p)     == 0x1435B,"TAdynmemStruct.EndOfUnitsArray_p");
 static_assert(offsetof(TAdynmemStruct, Weapons)               == 0x2CF3, "TAdynmemStruct.Weapons");
 static_assert(offsetof(TAdynmemStruct, UnitArraySlots)        == 0x14351,"TAdynmemStruct.UnitArraySlots");
@@ -2586,6 +2738,22 @@ static_assert(offsetof(HPIArchive, Directory)                 == 0x08,   "HPIArc
 static_assert(offsetof(HPIArchive, OpenFiles)                 == 0x0C,   "HPIArchive.OpenFiles");
 static_assert(offsetof(HPIArchive, KeepOpen)                  == 0x10,   "HPIArchive.KeepOpen");
 static_assert(offsetof(HPIArchive, Path)                      == 0x14,   "HPIArchive.Path");
+static_assert(sizeof(HPIDirectoryEntry)                       == 9,      "HPIDirectoryEntry size");
+static_assert(offsetof(HPIDirectoryEntry, Child)              == 0x04,   "HPIDirectoryEntry.Child");
+static_assert(offsetof(HPIDirectoryEntry, Flag)               == 0x08,   "HPIDirectoryEntry.Flag");
+static_assert(sizeof(HPIDirectory)                            == 8,      "HPIDirectory size");
+static_assert(sizeof(UnitCategoryEntry)                       == 8,      "UnitCategoryEntry size (0x488C67)");
+static_assert(offsetof(UnitCategoryEntry, Name)               == 0x00,   "UnitCategoryEntry.Name (0x488C7E)");
+static_assert(offsetof(HPIDirectoryEntry, Name)               == 0x00,   "HPIDirectoryEntry.Name");
+static_assert(offsetof(HPIDirectory, Count)                   == 0x00,   "HPIDirectory.Count");
+static_assert(offsetof(HPIArchive, DirectoryBlock)            == 0x08,   "HPIArchive.DirectoryBlock");
+static_assert(offsetof(ProjectileStruct, Pos)                 == 0x04,   "ProjectileStruct.Pos");
+static_assert(offsetof(UnitStruct, Script)                    == 0x9A,   "UnitStruct.Script");
+static_assert(offsetof(UnitCategoryEntry, Mask)               == 0x04,   "UnitCategoryEntry.Mask (0x488CB5)");
+static_assert(offsetof(EngineVector<UnitCategoryEntry>, first) == 0x04,  "the category map's begin (0x51E6B4)");
+static_assert(offsetof(EngineVector<UnitCategoryEntry>, end)  == 0x08,   "the category map's end (0x51E6B8)");
+static_assert(offsetof(HPIDirectory, First)                   == 0x04,   "HPIDirectory.First");
+static_assert(offsetof(HPIDirectoryBlock, Root)               == 0x10,   "HPIDirectoryBlock.Root");
 static_assert(sizeof(OPENTAFILE)                              == 0x118,  "OPENTAFILE size");
 static_assert(offsetof(OPENTAFILE, Archive)                   == 0x04,   "OPENTAFILE.Archive");
 static_assert(offsetof(OPENTAFILE, Stored)                    == 0x08,   "OPENTAFILE.Stored");
@@ -2634,6 +2802,8 @@ static_assert(offsetof(GUI3_4IDControl, scrollbarDisabled)    == 0x157,  "GUI3_4
 static_assert(offsetof(GUI5IDControl, text)                   == 0xB6,   "GUI5IDControl.text");
 static_assert(offsetof(GUI5IDControl, link)                   == 0x136,  "GUI5IDControl.link");
 static_assert(offsetof(TAProgramStruct, TAClass_Hwnd)         == 0x40,   "TAProgramStruct.TAClass_Hwnd");
+static_assert(offsetof(TAProgramStruct, HAPIFILE_array)       == 0x618,  "TAProgramStruct.HAPIFILE_array");
+static_assert(offsetof(TAProgramStruct, HAPIFILECount)        == 0x61C,  "TAProgramStruct.HAPIFILECount");
 static_assert(offsetof(TAProgramStruct, Max_InputBuffer)      == 0xF2,   "TAProgramStruct.Max_InputBuffer");
 static_assert(offsetof(TAProgramStruct, Total_InputBuffer)    == 0x16E,  "TAProgramStruct.Total_InputBuffer");
 static_assert(offsetof(TAProgramStruct, ReadCount_InputBuffer) == 0x172, "TAProgramStruct.ReadCount_InputBuffer");
@@ -2672,6 +2842,8 @@ static_assert(offsetof(UnitStruct, Mover)                     == 0x00,    "UnitS
 static_assert(offsetof(UnitStruct, BuildWorkFlags)            == 0xBB,    "UnitStruct.BuildWorkFlags");
 static_assert(offsetof(UnitOrdersStruct, LeashOriginX)        == 0x2E,    "UnitOrdersStruct.LeashOriginX");
 static_assert(offsetof(UnitOrdersStruct, LeashOriginZ)        == 0x30,    "UnitOrdersStruct.LeashOriginZ");
+static_assert(offsetof(UnitOrdersStruct, RemeberX)            == 0x32,    "UnitOrdersStruct.RemeberX (0x43A10F)");
+static_assert(offsetof(UnitOrdersStruct, RemeberY)            == 0x34,    "UnitOrdersStruct.RemeberY (0x43A10F)");
 static_assert(offsetof(UnitOrdersStruct, BuildCount)          == 0x3A,    "UnitOrdersStruct.BuildCount");
 static_assert(offsetof(UnitOrdersStruct, OrderParam3)         == 0x3E,    "UnitOrdersStruct.OrderParam3");
 static_assert(sizeof(GUI1IDControl)                           == 0x15B,   "GUI1IDControl stride");
@@ -2692,7 +2864,17 @@ static_assert(sizeof(UnitMoverStruct)                            == 0x2F,    "Un
 static_assert(offsetof(UnitMoverStruct, MoveCourse)              == 0x00,    "UnitMoverStruct.MoveCourse");
 static_assert(offsetof(UnitMoverStruct, MovementClass)           == 0x04,    "UnitMoverStruct.MovementClass");
 static_assert(offsetof(UnitMoverStruct, Speed)                   == 0x20,    "UnitMoverStruct.Speed");
+static_assert(offsetof(UnitMoverStruct, TurnStep)                == 0x24,    "UnitMoverStruct.TurnStep");
+static_assert(offsetof(UnitMoverStruct, Velocity)                == 0x08,    "UnitMoverStruct.Velocity");
+static_assert(offsetof(AirCourseStruct, vtable)                  == 0x00,    "AirCourseStruct.vtable");
+static_assert(offsetof(AirCourseStruct, Goal)                    == 0x04,    "AirCourseStruct.Goal");
+static_assert(offsetof(AirCourseStruct, Unit)                    == 0x08,    "AirCourseStruct.Unit");
+static_assert(offsetof(AirCourseStruct, TargetX)                 == 0x0C,    "AirCourseStruct.TargetX");
+static_assert(offsetof(AirCourseStruct, TargetHeight)            == 0x10,    "AirCourseStruct.TargetHeight");
+static_assert(offsetof(AirCourseStruct, TargetZ)                 == 0x14,    "AirCourseStruct.TargetZ");
+static_assert(sizeof(AirCourseStruct)                            == 0x18,    "AirCourseStruct: the first 0x18 bytes");
 static_assert(offsetof(UnitMoverStruct, ClaimStamp)              == 0x26,    "UnitMoverStruct.ClaimStamp");
+static_assert(offsetof(UnitMoverStruct, MoveStamp)               == 0x2A,    "UnitMoverStruct.MoveStamp");
 static_assert(offsetof(UnitMoverStruct, Flags)                   == 0x2E,    "UnitMoverStruct.Flags");
 static_assert(offsetof(HAPINETStruct, fromDpid)                  == 0x4B5,   "HAPINETStruct.fromDpid");
 static_assert(offsetof(HAPINETStruct, toDpid)                    == 0x4B9,   "HAPINETStruct.toDpid");

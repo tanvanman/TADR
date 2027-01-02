@@ -10,6 +10,7 @@
 #endif
 
 #include "iddrawsurface.h"
+#include "LuaCommands.h"
 
 #include <vector>
 using namespace std;
@@ -319,6 +320,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		FixTABug= new TABugFixing;
 		InstallCrashTrace();
 		EngineLimits::Install();
+#if LUA_ENABLE
+		LuaCommands::Install();              // +units: 0x4195DD, before AutoTeam's hook at the same site
+#endif
 
 		StartPositions::GetInstance();
 		AutoTeam::Install();
@@ -444,6 +448,9 @@ bool APIENTRY DllMain(HINSTANCE hinst, unsigned long reason, void*)
 		ExtraWeapons::Install();
 #endif
 #if COB_INTERPRETER_ENABLE
+		// With LUA_ENABLE it installs LuaUnits, LuaExtensions and LuaDrones too. Function entries: 0x4B0A70, 0x4B0BC0, 0x4B07C0 whole, 0x48A060 where ExtraWeapons does not have it.
+		// Calls: 0x4B2470, 0x42D926, 0x41B9A1, 0x41AC3C, 0x419A14, 0x419A39, 0x499278, 0x40F417, 0x40F57C, 0x43D912, 0x48AFB0 (0x48AFB4 in some mods), 0x48BA4C, 0x48CD51, 0x4025AE, 0x45958C, 0x469CB9, 0x49BD88 (after OffMapAircraft), 0x48CE15, 0x402518, 0x41055F, 0x4109B9, 0x410F95, 0x412613, 0x412B91, 0x413ADC (Escalation: 0x412620, 0x412B9E, 0x413AE9), 0x4153E3.
+		// Splices: 0x42A816, 0x49E419, 0x40F490, 0x40654B, 0x40FEDC, 0x41B3F6, 0x43E512, 0x43E545, 0x43F154, 0x43FA00, 0x43FE39, 0x49A664, 0x47CD31; and with the first script that limits or steers 0x43CCD3, 0x43CFCD, 0x43D014, 0x43D2FB, 0x43D542, 0x43DD2B, 0x43CF12, 0x43D0BA.
 		CobInterpreter::Install();          // the entries 0x4B0940 / 0x4B0B00 / 0x4B0A10 / 0x4B0C40 / 0x4B0D60 whole, the calls 0x4B245C / 0x4B26D5 / 0x485D88 / 0x485E33 / 0x48773D / 0x487600, the size at 0x485D74, the create's availability test 0x485FA0; nothing when another module or IncScriptSlotsLimit changed the code it fingerprints
 #endif
 		BuildWeaponSlotGuard::Install();

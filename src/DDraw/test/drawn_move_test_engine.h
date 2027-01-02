@@ -31,13 +31,14 @@ constexpr unsigned VK_ESCAPE=27;
 constexpr unsigned MK_LBUTTON=1, MK_RBUTTON=2, MK_SHIFT=4, MK_CONTROL=8, VK_SHIFT=16, VK_CONTROL=17, VK_MENU=18, VK_SPACE=32;
 constexpr unsigned VK_LSHIFT=0xA0, VK_RSHIFT=0xA1, VK_LCONTROL=0xA2, VK_RCONTROL=0xA3, VK_LMENU=0xA4, VK_RMENU=0xA5;
 constexpr int TAInGame=6, Player_LocalHuman=1, WATCH=0x40, UnitSelected_State=0x10,
-    canmove=1, cursormove=14, cursornormal=19;
+    cursormove=14, cursornormal=19;
 namespace ordertype { enum { STOP=1, MOVE=2, ATTACK=3 }; }
 struct RECT { int left,top,right,bottom; };
 struct POINT { int x,y; };
 struct Position_Dword { unsigned short X=0,Y=0,Z=0; };
 // Real layout: UnitTypeMask_0 bits 0-1 are standingmoveorder (0 Hold, 1 Maneuver,
 // 2 Roam); canmove is bit 7 of UnitTypeMask_1.
+enum UNITINFOMASK_1 { canmove = 0x80 };
 struct UnitDef { unsigned UnitTypeMask_0=1; unsigned UnitTypeMask_1=0x80; int bmcode=1; };
 using UnitDefStruct=UnitDef;
 struct PlayerStruct;
@@ -102,6 +103,7 @@ short GetAsyncKeyState(int key) {
     const bool generic=(key == VK_MENU && (heldKeyCode == VK_LMENU || heldKeyCode == VK_RMENU));
     return (key == heldKeyCode || generic) && altHeld ? static_cast<short>(0x8000) : 0;
 }
+namespace DisplayFrontend { using ::GetAsyncKeyState; }
 HWND capture=0;
 HWND GetCapture() { return capture; }
 void ReleaseCapture() { capture=0; }
