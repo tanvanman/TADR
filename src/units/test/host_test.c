@@ -2229,8 +2229,10 @@ static void Mover(void)
 		Check(LimitsSent() == 1 && s_limitWire[1] == 90 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == -1 && v[1] == 0.25 && v[2] == -1),
 			"mover: the copies are told the limits the call left (%g, %g, %g)", v[0], v[1], v[2]);
 		s_sentCount = 0;
-		Ticks(6);
-		Check(LimitsSent() == 0, "mover: and not again while they stay");
+		Ticks(30);
+		Check(LimitsSent() == 1, "mover: and once more in the next second while they stay (%d)", LimitsSent());
+		Ticks(3);                               /* clear of that one: a change waits three ticks after any */
+		s_sentCount = 0;
 		Call(a, "StopMoving", 0, 0, 0, 1);      /* 0.5 */
 		Ticks(1);
 		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.5), "mover: a change goes at the next tick (%g)", v[0]);
@@ -2241,15 +2243,21 @@ static void Mover(void)
 		Ticks(1);
 		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.6), "mover: and the last value follows at the third (%g)", v[0]);
 		s_sentCount = 0;
-		Ticks(29);
-		Check(LimitsSent() == 0, "mover: nothing within a second after");
-		Ticks(1);
-		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.6 && v[1] == 0.25),
-			"mover: then the same limits again, for a copy that missed them (%g, %g)", v[0], v[1]);
+		Ticks(300);
+		Check(LimitsSent() == 10 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == 0.6 && v[1] == 0.25),
+			"mover: then the same limits again each second, for a copy that missed them (%d: %g, %g)", LimitsSent(), v[0], v[1]);
 		Call(a, "StopMoving", 0, 0, 0, 1);      /* none */
 		s_sentCount = 0;
 		Ticks(3);
 		Check(LimitsSent() == 1 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == -1), "mover: a limit lifted goes too (%g)", v[0]);
+		s_sentCount = 0;
+		Ticks(300);
+		Check(LimitsSent() == 10, "mover: and again each second while another limit holds the unit (%d)", LimitsSent());
+		Call(a, "StopMoving", 0, 0, 0, 1);      /* none, and a turn limit of 1 */
+		s_sentCount = 0;
+		Ticks(300);
+		Check(LimitsSent() == 4 && (memcpy(v, s_limitWire + 3, sizeof v), v[0] == -1 && v[1] == 1),
+			"mover: once none holds it they go four times, and no more (%d: %g, %g)", LimitsSent(), v[0], v[1]);
 		s_limits[UG_LIMIT_TURN] = 0.9;
 		UgHostReceive(s_limitWire, sizeof s_limitWire);
 		Check(s_limits[UG_LIMIT_TURN] == 0.9, "mover: the owner's machine takes none back");

@@ -286,3 +286,6 @@
 
 // Display-only Pass-A factory-exit depth fix (software + hardware renderer); see FactoryExitDepth.h.
 #define FACTORY_EXIT_DEPTH_ENABLE 0
+
+// A player who quits does not kill units inside the other players' labs and transports; see LeaverCargoFix.h.
+#define LEAVER_CARGO_FIX_ENABLE 0

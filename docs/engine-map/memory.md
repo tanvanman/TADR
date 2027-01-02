@@ -733,6 +733,8 @@ caller on both paths and code can run after it.
   0x4864B0(unit, 8)` for **every unit whose model index `[unit+0xA6]` is non-zero**, so every live
   unit's object is freed through the destructor (`0x4866D0` → `0x486D9E`) — hundreds of
   `FreeObjectState` calls — then three `MEM_Free`s of the unit arrays (the per-map table, above).
+  The copies of other players' units are among them, and the destructor's messages still reach the others
+  ([units.md](units.md#what-a-death-sends-and-who-removes-a-player)): a player who quits hits what the others carry.
 - `0x471DE0` (`0x491B9A`), every particle layer destroyed; `0x420960` (`0x491B9F`; it frees the
   projectile drawer's two-plane frame at `0x420A09`, [render.md](render.md)); `0x44F6E0`
   (`0x491BA4`); `0x464A00` (`0x491BA9`), the players' LOS counters, AI objects and `+0xEC`

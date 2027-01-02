@@ -35,6 +35,7 @@ The table is written from the list in `tests.py`. Paths are under `src/DDraw`. *
 | `player-info` | `PlayerInfo*.*` | g++ | 5 s | Names, colours, sides, limits and unit lists other players send |
 | `player-info-exe` | `PlayerInfo*.*`, `StockCode.h` | MSVC, TotalA.exe | 15 s | The unit types of a battle room, against the exe's own receive code |
 | `unit-message` | `UnitMessage*.*` | g++ | 5 s | Which messages about units are refused, and that no honest one is |
+| `leaver-cargo` | `LeaverCargoFix.*`, `UnitMessage*.*`, `StockCode.h` | MSVC, TotalA.exe | 15 s | A player quits, on the exe's own teardown, sender and dispatcher: units in the others' labs and transports live, with the fix on either side, and die with their carrier as before. With `-- stock` it must fail |
 | `unit-state` | `UnitState*.*` | g++ | 15 s | The unit state stream (0x2C) |
 | `peer-message` | `PeerMessageChecks.h`, `whiteboard.*` | g++ | 5 s | tdraw's own messages: whiteboard, votes, .take, file checks |
 | `net-play` | `StockCode.h`, `Net*.cpp`, `Net*.h`, `PlayerInfo*.*`, `UnitMessage*.*`, `UnitState*.*`, `PeerMessageChecks.h`, `TakeClaim.*`, `VoteReject.*`, `ChallengeResponse.*` | 2 and 3 games | 7 min | Real network games: a fight, transports, .take, a watcher and a vote; the peers agree and nothing honest is dropped. By name also a TA Forever recording |

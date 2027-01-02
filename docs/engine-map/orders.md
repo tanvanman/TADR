@@ -1102,6 +1102,13 @@ mover" is a unit whose first dword is 0.
 | 13 capture | `0x43F6D1` | 12 `cancapture`, a target of another record | `CAPTURE` |
 | 14 build | `0x43F7A0` | def `+0x156` (a CANBUILD list) and a mover | `VTOL_MOBILEBUILD`/`MOBILEBUILD` |
 
+**What `0x489A90` accepts as a passenger** (thiscall, `ecx` the carrier, `0x489A90..0x489BA0`, DISASSEMBLED 2026-12-31): a def without
+`cantbetransported` (`+0x245` bit 19), a mover, a footprint x (`+0x14A`) of at most the carrier's `transportsize` (`+0x22A`), not
+airborne (`+0x110 & 3` not 2), its top above the sea level, finished (`+0x104` 0.0); for a carrier that doesn't fly also a negative def
+word `+0x1C0`. The carrier needs `canload` (`+0x245` bit 8) and fewer units of cargo than `transportcapacity` (`+0x22B`). **Nobody's owner
+is read**: a player's transport can take another player's unit. MEASURED: an ally's MARMATLAS lifted a Peewee. Escalation's own
+transports refuse it in their scripts (getter 72).
+
 **What a caller ordering an army must know** (DISASSEMBLED 2026-11-12, scout N-b3). Mode 2 with an
 **enemy** target is not a move: it answers `RECLAIMUNIT` (or its VTOL form) for a builder and `CAPTURE`
 for a commander (`0x43F893..0x43F8BC`), so a move toward an enemy unit passes no target and the unit's

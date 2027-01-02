@@ -245,7 +245,7 @@ enum { UG_LIMIT_SPEED, UG_LIMIT_TURN, UG_LIMIT_ALTITUDE };
 enum { UG_MOVE_GOTO, UG_MOVE_HALT, UG_MOVE_LAND, UG_MOVE_TAKEOFF };
 
 /* What the game asks a script that steers (UG_ASKS_STEER: it has Steer), each tick its unit moves
-   along a path, on the machine that decides for it. goal: the next point of the path in map
+   along a path, on every machine: each moves its copy. goal: the next point of the path in map
    pixels, whether it is the path's last, and the heading (degrees, 0 towards +z) and the
    speed (map pixels a second) the game would take. Gives UG_STEERS_HEADING and UG_STEERS_SPEED for
    what the script answered, into heading and speed; 0: the game's own. */

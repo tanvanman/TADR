@@ -1264,7 +1264,7 @@ The game moves a unit: it finds the way, turns the unit, and stops it at what is
 
 - Each gives `true`, or `false` and why. Called with nothing it lifts the limit: `self:SetSpeedLimit()`.
 - A limit holds until the script changes it, and a [saved game](#saved-games) keeps it.
-- In a network game the owner's limits go to the copies on the other machines, whose engine moves them too between what the owner's machine sends: within a tenth of a second of a change, and again each second while the unit has ever had one, and they arrive as the owner's other messages do. They do not count in the unit's ten sends a second.
+- In a network game the owner's limits go to the copies on the other machines, whose engine moves them too between what the owner's machine sends: within a tenth of a second of a change, and again each second while a limit holds the unit, and they arrive as the owner's other messages do. They do not count in the unit's ten sends a second.
 - **A limit of 1 is no limit**: the unit moves as its unit file says, to the last digit.
 - An aircraft's speed limit holds its acceleration by the same part, so that it comes to the lower speed within a second.
 - An aircraft's height counts from the highest ground around it, as `cruisealt` does. It changes height at 30 map pixels a second.

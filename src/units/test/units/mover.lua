@@ -49,6 +49,7 @@ local eased = { 0.5, 0.6 }
 function script:StopMoving()
 	self.eased = (self.eased or 0) + 1
 	self:SetSpeedLimit(eased[self.eased])
+	if self.eased == 4 then self:SetTurnLimit(1) end      -- the whole of the unit file's: no limit
 end
 
 function script:StartMoving()
