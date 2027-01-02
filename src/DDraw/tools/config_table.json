@@ -57,7 +57,8 @@
     {"label": "built-in display backend and Vulkan hardware renderer", "macros": ["HARDWARE_RENDERER_ENABLE"], "kind": "bool"},
     {"label": "faster ground pathfinder, on helper threads", "macros": ["FAST_PATHFINDER_ENABLE"], "kind": "bool"},
     {"label": "units exiting factories draw above build pads", "macros": ["FACTORY_EXIT_DEPTH_ENABLE"], "kind": "bool"},
-    {"label": "A quitting player no longer kills others' carried units", "macros": ["LEAVER_CARGO_FIX_ENABLE"], "kind": "bool"}
+    {"label": "A quitting player no longer kills others' carried units", "macros": ["LEAVER_CARGO_FIX_ENABLE"], "kind": "bool"},
+    {"label": "Keep factory CreateUnit + AttachUnit pairs on one tick", "macros": ["FACTORY_PAD_FACING_PACER_ENABLE"], "kind": "bool"}
   ],
   "ignore": {
     "MAX_MEX_SNAP_RADIUS": "follows the default radius",

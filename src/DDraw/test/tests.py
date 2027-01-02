@@ -144,6 +144,16 @@ def player_info_exe(test, a, work):
     return against_exe(test, a, work, 'PlayerInfoGuard.cpp')
 
 
+def factory_pad_facing_exe(test, a, work):
+    exe = stock_exe(a)
+    ddraw = HERE.parent
+    sources = [HERE / test.files[0], ddraw / 'FactoryPadFacing.cpp', ddraw / 'NetTransportGuard.cpp',
+               ddraw / 'FunctionPatch.cpp', *(ddraw / 'hook' / n for n in ('etc.cpp', 'Hook.cpp', 'InlineHook.cpp'))]
+    return [*win32(work, '/EHsc', '/Gz', '/MT', '/Zp8', '/D_MBCS', '/DTDRAW_CONFIG_PROTA', '/DFACTORY_PAD_FACING_EXE_TEST',
+                   *map(str, sources), '/link', '/BASE:0x20000000', '/STACK:0x10000000,0x10000',
+                   'user32.lib', 'advapi32.lib'), str(exe)]
+
+
 def in_game(test, a, work):
     return [*script(test, a, work), '--cli', a.cli, *(['--game', a.game] if a.game else [])]
 
@@ -254,6 +264,10 @@ TESTS = [
          'TABugFix.cpp', windows),
     Test('factory-exit-depth', 'MSVC', 5, 'Pass-A factory-exit depth grouping, shadows, submarine compositing, and restore',
          'factory_exit_depth_test.cpp', 'FactoryExitDepth*.*', factory_exit_depth),
+    Test('factory-pad-facing', 'g++', 5, 'Factory pad facing: pacer 0x09+0x0A pairing and remote pad matching predicates',
+         'factory_pad_facing_test.cpp', 'FactoryPadFacing*.*', cpp),
+    Test('factory-pad-facing-exe', 'MSVC, TotalA.exe', 15, "Factory pad facing against the exe's own pacer (0x462F30/0x463790), attach (0x48AB70), and create fallback (0x486306)",
+         'factory_pad_facing_test.cpp exe_image.h', 'FactoryPadFacing*.* StockCode.h FunctionPatch.*', factory_pad_facing_exe),
 ]
 
 # In the test folder, and not a test: what the tests share, and checks of a DLL you built

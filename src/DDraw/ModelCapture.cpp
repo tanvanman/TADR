@@ -68,7 +68,10 @@ namespace
     // A cached asset contains values, never source pointers to probe later.
     // Its stamp is rebuilt by following ONLY the current unit's live graph.
     struct Asset {std::shared_ptr<const GpuModels::Mesh> mesh;std::vector<BYTE> stamp;uintptr_t root=0;BYTE color=0;bool effect=false;uint64_t poseIdentity=0,seen=0;};
-    struct History {UnitPose::Sample current;std::shared_ptr<const UnitPose::Sample> previous;};
+    // finished: the last capture's raw UnitStruct::Nanoframe was 0. A built unit never becomes a
+    // nanoframe again, so finished followed by Nanoframe>0 is a new unit in a recycled slot and
+    // Object3do block, and must not interpolate from the dead unit's pose.
+    struct History {UnitPose::Sample current;std::shared_ptr<const UnitPose::Sample> previous;bool finished=false;};
     std::unordered_map<const void*,History> history;
     uint64_t epoch=1,assetClock=0;bool inGame=false;DWORD gameThread=0;
     uint32_t seenTick=0;int64_t tickStart=0;
@@ -1007,6 +1010,12 @@ namespace ModelCapture
         }
         inGame=active;
     }
+    void ForgetPoseHistory(const void* object)
+    {
+        if(!object)return;
+        std::lock_guard<std::recursive_mutex> lock(captureMutex);
+        history.erase(object);
+    }
 #ifdef TADR_MODEL_TEST
     uint64_t testTableRequests=0;
     uint64_t TableRequestsForTest(){return testTableRequests;}
@@ -1136,7 +1145,7 @@ namespace ModelCapture
         CapturePath path(object);
         refusal="unit header, owner, construction state or definition";
         const BYTE *unit=nullptr,*definition=nullptr,*main=nullptr,*player=nullptr,*cargo=nullptr,*featureUnit=nullptr;
-        WORD count=0,id=0,cloak=0,renderFlags=0;BYTE owner=0,color=0,sea=0,local=0;DWORD defFlags=0,flags=0,tick=0;float remaining=0;
+        WORD count=0,id=0,cloak=0,renderFlags=0;BYTE owner=0,color=0,sea=0,local=0;DWORD defFlags=0,flags=0,tick=0;float remaining=0,rawRemaining=0;
         std::array<WORD,3> body={};std::array<int,3> position={};
 #ifndef TADR_MODEL_TEST
         LiveUnitHeader hdr={};
@@ -1144,7 +1153,7 @@ namespace ModelCapture
         unit=hdr.unit;definition=hdr.definition;main=hdr.main;player=hdr.player;cargo=hdr.cargo;featureUnit=hdr.featureUnit;
         count=hdr.count;id=hdr.id;cloak=hdr.cloak;renderFlags=hdr.renderFlags;
         owner=hdr.owner;color=hdr.color;sea=hdr.sea;local=hdr.local;
-        defFlags=hdr.defFlags;flags=hdr.flags;tick=hdr.tick;remaining=hdr.remaining;
+        defFlags=hdr.defFlags;flags=hdr.flags;tick=hdr.tick;remaining=hdr.remaining;rawRemaining=hdr.remaining;
         const BYTE* canonicalObject=object;
         const BYTE* canonicalUnit=unit;
 #if TRANSPORT_ANIMATIONS_ENABLE
@@ -1172,6 +1181,7 @@ namespace ModelCapture
         body=hdr.body;position=hdr.position;
 #else
         if(!Read(object,0,count) || !count || count>256 || !Read(object,0xC,unit) || !Read(unit,0x92,definition) || !Read(unit,0xFF,owner) || owner>=10 || !Read(unit,0xA8,id) || !Read(unit,0x104,remaining) || !std::isfinite(remaining) || remaining<0 || remaining>1 || !Read(definition,0x241,defFlags))return false;
+        rawRemaining=remaining;
         refusal="cargo or cloak state";
         if(!Read(unit,0x8A,cargo) || !Read(unit,0x10E,cloak))return false;
         main=testRoot;
@@ -1318,7 +1328,7 @@ namespace ModelCapture
             else{const BYTE* source=workspace.pieces.data()+p*kPieceStride;memcpy(&fields.move,source+kPieceMoveOff,sizeof(fields.move));memcpy(&fields.turn,source+kPieceTurnOff,sizeof(fields.turn));fields.flags=source[kPieceFlagsOff];}
         }
         if(capturePath.size()==1 && history.size()>=4096)history.clear();History& prior=history[canonicalObject];
-        if(prior.current.identity!=sample.identity || prior.current.model!=sample.model || prior.current.epoch!=sample.epoch)prior.previous.reset();
+        if(prior.current.identity!=sample.identity || prior.current.model!=sample.model || prior.current.epoch!=sample.epoch || (prior.finished && rawRemaining>0.f))prior.previous.reset();
         else if(prior.current.tick!=sample.tick)prior.previous=std::make_shared<const UnitPose::Sample>(prior.current);
         instance->previous=prior.previous;
         refusal="lighting or palette data";
@@ -1580,6 +1590,7 @@ namespace ModelCapture
         prior.current.identity=sample.identity;prior.current.model=sample.model;prior.current.epoch=sample.epoch;
         prior.current.tick=sample.tick;prior.current.tickStart=sample.tickStart;prior.current.body=sample.body;
         prior.current.pieces.assign(sample.pieces.begin(),sample.pieces.end());
+        prior.finished=rawRemaining==0.f;
         output=std::move(result);refusal="none";return true;
     }
 #ifdef TADR_MODEL_TEST
@@ -1804,6 +1815,26 @@ namespace ModelCapture
         HardwareFrameBridge::Unit ghost;
         ok=ok && ghostMesh && Preview(ghostMesh,4,-2,165,128,250,ghost) && ghost.skinned->constructing && ghost.skinned->nanoThreshold==-128 && ghost.skinned->nanoColors[0]==-2 && ghost.skinned->nanoColors[1]==250 && ghost.skinned->wireIndex==165;
         ok=ok && Preview(ghostMesh,4,170,165,0,250,ghost) && ghost.skinned->nanoColors[0]==170 && ghost.skinned->nanoColors[1]==170;
+        // ForgetPoseHistory clears smooth-motion pose history so a factory-pad snap does not whip-spin,
+        // and a finished unit's history is not carried into a new nanoframe in the same recycled Object3do.
+        {
+            HardwareFrameBridge::Unit sampleA,sampleB;
+            float built=0;write(unit,0x104,&built,4);
+            DWORD poseTick=10;write(root,0x38A47,&poseTick,4);
+            bool poseReset=Capture(object.data(),16,16,0,0,1,true,sampleA);
+            poseTick=11;write(root,0x38A47,&poseTick,4);
+            poseReset=poseReset && Capture(object.data(),16,16,0,0,1,true,sampleB) && sampleB.skinned->previous; // control: history kept
+            ForgetPoseHistory(object.data());
+            poseTick=12;write(root,0x38A47,&poseTick,4);
+            poseReset=poseReset && Capture(object.data(),16,16,0,0,1,true,sampleA) && !sampleA.skinned->previous;
+            float rebuilt=.65f;write(unit,0x104,&rebuilt,4);
+            poseTick=13;write(root,0x38A47,&poseTick,4);
+            poseReset=poseReset && Capture(object.data(),16,16,0,0,1,true,sampleB) && !sampleB.skinned->previous; // finished -> nanoframe
+            poseTick=14;write(root,0x38A47,&poseTick,4);
+            poseReset=poseReset && Capture(object.data(),16,16,0,0,1,true,sampleA) && sampleA.skinned->previous; // nanoframe keeps history
+            write(unit,0x104,&built,4);write(root,0x38A47,&tick,4);
+            printf("Capture pose history: forgetAndRecycledNanoframeDropPreviousPose=%u\n",poseReset);ok=ok && poseReset;
+        }
         pointer=object.data()+0x23;write(object,0x1E,&pointer,4);faces[1].color=5;
         HardwareFrameBridge::Unit refused;ok=ok && !Capture(object.data(),16,16,0,0,1,false,refused);
         HardwareFrameBridge::Unit effect,effectAgain;std::array<WORD,3> effectAngles={{123,456,789}};
