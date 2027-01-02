@@ -11,6 +11,9 @@ function script:Became()
 	check.eq("the new unit carries it", rider and rider.host, self)
 	check.eq("and has no drone", #Game.Units{ host = self, role = "drone" }, 0)
 	check.fails("nor does it take a drone's order", "not a drone", function() return assert(rider:GoTo(self.x + 100, self.z)) end)
+	local hull, full = self.health, rider and rider.health
+	check.ok("its carrier takes the shots at it", self:WaitUntil(function() return self.health < hull end, 18), self.health)
+	check.eq("and it takes none", rider and rider.health, full)
 	check.done()
 end
 return script

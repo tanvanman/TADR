@@ -212,13 +212,16 @@ namespace
 	// entered again then, as it is for anything the engine asks in the middle of a script's call.
 	// What the owner's machine sends of a unit, the others take from it and do not set themselves:
 	// whether it is on, and armoured (1 and 20: the engine's 0x11 message carries their byte). The
-	// rest of COB's settable values no message carries, so each machine's copy sets its own.
+	// rest of COB's settable values no message carries, so each machine's copy sets its own. Before its
+	// first turn, so from Create, a copy sets those two as well: one the engine makes later (0x4861D0) would
+	// wait for the unit's turn in the 0x2C stream, up to the unit limit in ticks. Where its Create chose
+	// otherwise than the owner's did, that one's word follows (SendSwitches).
 	int UG Mine(void* u);
 	void UG SetValue(void* u, int id, int value)
 	{
 		if (id == 1 || id == 20)
 		{
-			if (!Mine(u))
+			if (!Mine(u) && Of(u)->ticked)
 				return;
 			Of(u)->early |= !Of(u)->ticked;
 		}
@@ -3797,7 +3800,8 @@ int LuaUnits::Extension(const UnitStruct* unit)
 	const UnitStruct* host = unit->TransporterUnit_p;
 	const Unit* u = host && s_builtBy[(uint16_t)unit->UnitInGameIndex] == (uint16_t)host->UnitInGameIndex ? LuaOf(host) : NULL;
 	const int holds = u ? UgHostHolds(u->host, unit->CarrierPiece) : UG_HOLDS_NOTHING;
-	if (holds != UG_HOLDS_EXTENSION && holds != UG_HOLDS_DRONE)
+	// One that Become left on a dock without a place for its type is a passenger.
+	if (holds != UG_HOLDS_EXTENSION && !(holds == UG_HOLDS_DRONE && LuaDrones::MotherOf((uint16_t)unit->UnitInGameIndex) == (uint16_t)host->UnitInGameIndex))
 		return 0;
 	return UgHostTargetable(u->host, unit->CarrierPiece, unit->UnitInGameIndex) ? EXTENSION_TARGETABLE : EXTENSION_PART;
 }
