@@ -204,7 +204,7 @@ TESTS = [
     Test('lua-units', 'MSVC', 20, 'Lua unit scripts without the game: every function and every deliberate fault of a script',
          'src/units/test/host_test.py src/units/test/host_test.c src/units/test/units/*', LUA + ' src/3rdparty/luajit/*', script),
     Test('lua-units-game', '1 game', 330, 'Lua unit scripts in the game: beside the same COB scripts, turrets, drones, forms, reloads, saved '
-         'games. With `-- --join INSTANCE` network games too',
+         'games. With `-- --join INSTANCE` network games too, 10 min: every COB and Lua pair, and every Lua function, used on one machine and checked on the other',
          'src/units/test/ingame/abtest.py src/units/test/ingame/*', LUA + ' LuaUnits.* LuaDrones.* LuaExtensions.* LuaFacts.* LuaCommands.* CobInterpreter.* ExtraWeapons.* UnitMessageGuard.cpp', unit_scripts),
     Test('cobvm', 'MSVC', 15, 'The unit script interpreter, with a faulting page after every block',
          'run_cobvm_tests.py cobvm_test.cpp', 'CobVm.* CobInterpreter.cpp', cobvm),

@@ -126,12 +126,8 @@ return script
 
 def make(t, types, out, only=()):
     """Writes the step's types into out/netfuncs. Returns the probes. only: words of their names, for some of them."""
-    folders = types.units, types.scripts, types.guis, types.download
-    types.units, types.scripts, types.guis, types.download = (out / "netfuncs" / name for name in network.FOLDERS)
-    for folder in (types.units, types.scripts, types.guis, types.download):
-        folder.mkdir(parents=True)
     made = probes(only)
-    try:
+    with network.into(types, out, "netfuncs"):
         netcases.beside_types(t, types)
         for probe in made:
             own = {"StandingFireOrder": "0", "StandingMoveOrder": "0", "BuildAngle": "0", **probe.settings}
@@ -143,8 +139,6 @@ def make(t, types, out, only=()):
                 lua = file and probe.named((HERE / "net" / "funcs" / "parts" / file).read_text(encoding="utf-8"))
                 types.make(name, base, types.stock(f"scripts/{base}.cob"), lua, label=f"part {probe.name}", settings=more)
         (types.scripts / LIBRARY).write_text((HERE / "net" / "funcs" / "probe.lua").read_text(encoding="utf-8"), encoding="latin-1", newline="\n")
-    finally:
-        types.units, types.scripts, types.guis, types.download = folders
     return made
 
 
@@ -189,7 +183,7 @@ def _bar(t, out, names, other, probe, spot, key, on, kind) -> list:
     """Whether the screen of a machine shows a bar under the type on the other one's unit. What is wrong, if anything.
     The unit's own bar is to be there each time: without it the picture shows nothing of the other."""
     from tadrdrive import core
-    netcases._paused(t, names, True)
+    network.paused(names, True)
     address, was = t.peek(names[other], WATCHED)
     options, drawn = t.peek(names[other], OPTIONS)
     sight, limited = t.peek(names[other], SIGHT)
@@ -203,15 +197,7 @@ def _bar(t, out, names, other, probe, spot, key, on, kind) -> list:
     finally:
         t.cli("pipe", names[other], "write_bytes", address, f"{was:02x}")
         t.cli("pipe", names[other], "write_bytes", sight, f"{limited & ~0x08:02x}")
-        netcases._paused(t, names, False)
-
-
-def _keep_options(inst):
-    """What puts the instance's options file back, where a start with --unit-limit leaves that limit for every game after it."""
-    from tadrdrive import instance
-    path = inst.gamedir / instance.ini_name(inst.gamedir, inst.mod)
-    before = path.read_bytes() if path.is_file() else None
-    return lambda: path.write_bytes(before) if before is not None else path.unlink(missing_ok=True)
+        network.paused(names, False)
 
 
 def _told(lines) -> dict:
@@ -227,19 +213,10 @@ def _told(lines) -> dict:
 def step(t, a, dll, types, ground, made, out) -> list:
     """[(name, passed, [why])]. Writes netfuncs.json: what each probe proves."""
     from tadrdrive import core
-    host, join = core.Inst(a.instance), core.Inst(a.join)
-    theirs = t.Types(join.gamedir, join.mod["archive"])
-    theirs.vfs.close()
-    files = network._pack(t, types, out, "netfuncs")
-    for inst in (host, join):
-        (inst.gamedir / network.ARCHIVE).write_bytes(network._archive(t, files))
-        (inst.dir / "catalogue.json").unlink(missing_ok=True)
-    restore = network._lend(host, dll), network._lend(join, dll), _keep_options(host), _keep_options(join)
     results = []
-    try:
-        if not network._start(t, a, out, results, "--unit-limit", UNIT_LIMIT):
+    with network.two_machines(t, a, dll, types, out, "netfuncs", results, "--unit-limit", UNIT_LIMIT) as started:
+        if not started:
             return results
-        results.clear()
         names = {"host": a.instance, "joiner": a.join}
         sides = ("host", "joiner")
         commanders = [tuple(u["world"]) for u in t.roster(a.instance)]
@@ -266,7 +243,7 @@ def step(t, a, dll, types, ground, made, out) -> list:
                 break
             time.sleep(0.5)
         for who in sides:
-            netcases._wound(t, names[who], [(netcases._index(seen[who], kind, spot), health) for owner, kind, spot, health, *_ in beside if owner == who and health])
+            netcases._wound(t, names[who], [(netcases.index_of(t, seen[who], kind, spot), health) for owner, kind, spot, health, *_ in beside if owner == who and health])
 
         # ---- the probes, and what is to shoot at them or click on them
         first = t.game_tick(a.instance)
@@ -296,7 +273,7 @@ def step(t, a, dll, types, ground, made, out) -> list:
                 seen = t.roster(names[owner])
                 found = [u for u in seen if u["type"].upper() == target and not u["nano"] and (u["world"][0] - at[0]) ** 2 + (u["world"][1] - at[1]) ** 2 < 200 ** 2]
                 if found:
-                    done = t.run_cli("order", names[owner], "--unit", netcases._index(seen, kind, spot), "--expect", kind, "attack", "unit", found[0]["engine_index"])
+                    done = t.run_cli("order", names[owner], "--unit", netcases.index_of(t, seen, kind, spot), "--expect", kind, "attack", "unit", found[0]["engine_index"])
                     if done.returncode == 0:
                         shots.remove(shot)
             for bar in list(bars):
@@ -312,9 +289,9 @@ def step(t, a, dll, types, ground, made, out) -> list:
                 if ready:
                     clicks[who] = [act for act in clicks[who] if act not in ready]
                     where = {probe.type: spot for probe, spot, owner, _ in units if owner == who}
-                    netcases._paused(t, names, True)
+                    network.paused(names, True)
                     wrong = t.second_act(names[who], ready, where, paused=True)
-                    netcases._paused(t, names, False)
+                    network.paused(names, False)
                     if wrong:
                         results.append((f"the {who}'s clicks are taken", False, wrong[:4]))
             time.sleep(0.5)
@@ -338,16 +315,26 @@ def step(t, a, dll, types, ground, made, out) -> list:
                 report += [f"FAIL {probe.name} of the {who}: {why}" for why in wrong]
                 results.append((f"what {probe.name}.lua does on the {who} shows on the {other}: {len(probe.sees) + len(probe.bars)} things seen, {len(probe.refused)} refused there", not wrong, wrong[:12]))
             proven[probe.name] = sorted(halves[0] & halves[1])
-        faults = [f"the {who}: {line}" for who in sides for line in lines[who] if ": NET " not in line and re.search(r"\.lua failed|\.lua:\d+:|stopped|error", line)]
+        faults = [f"the {who}: {line}" for who in sides for line in lines[who] if ": NET " not in line and re.search(network.FAULT, line)]
         results.append(("no probe's script fails on either machine", not faults, faults[:8]))
         (out / "netfuncs.txt").write_text("\n".join(report) + "\n")
         (out / "netfuncs.json").write_text(json.dumps(proven, indent=1))
-    finally:
-        for name in (a.instance, a.join):
-            t.cli("stop", name, check=False, timeout=120)
-        for back in restore:
-            back()
     return results
+
+
+def refusing() -> set:
+    """The functions that host.c refuses where another machine decides: those that say NOT_MINE, or return what one that does gives."""
+    text = (ROOT / "src" / "units" / "host.c").read_text(encoding="utf-8")
+    bodies = {name: body for name, body in re.findall(r"(?ms)^static int (\w+)\(lua_State \*L(.*?)(?=^static |\Z)", text)}
+    found = {name for name, body in bodies.items() if "NOT_MINE" in body}
+    while True:
+        more = {name for name, body in bodies.items() if set(re.findall(r"(\w+)\(L\b", body)) & found} - found
+        if not more:
+            break
+        found |= more
+    tables = (("METHODS", "self:"), ("UNIT", "unit:"), ("WEAPON", "weapon:"))
+    return {prefix + word for table, prefix in tables
+            for word, function in re.findall(r'\{ "(\w+)", (\w+) \}', re.search(rf"luaL_Reg {table}\[\] = \{{(.*?)\}};", text, re.S).group(1)) if function in found}
 
 
 def interface() -> set:
@@ -427,6 +414,8 @@ def gate(out, pairs, lua) -> tuple:
     unknown = sorted({what.removesuffix(" refused") for good in proven.values() for what in good} - names)
     missing += [f"{name}: nothing shows it on the other machine" for name in sorted(names - set(shown) - set(ELSEWHERE))]
     missing += [f"{name}: no probe has seen a copy refused it" for name in sorted(DECIDED) if name + " refused" not in shown]
+    missing += [f"{name}: host.c refuses it on a copy, and netfuncs.py's DECIDED does not list it" for name in sorted(refusing() - DECIDED)]
+    missing += [f"{name}: netfuncs.py's DECIDED lists it, and host.c does not refuse it on a copy" for name in sorted(DECIDED - refusing())]
     missing += [f"{name}: a probe names it, and the interface has no such thing" for name in unknown]
     missing += [f"{name}: netfuncs.py lists it, and the interface has no such thing" for name in sorted((DECIDED | HOME | set(ELSEWHERE)) - names)]
     rows = [f"{name:24} {shown.get(name) or 'not tested: ' + ELSEWHERE.get(name, '')}{'; refused on a copy: ' + shown[name + ' refused'] if name + ' refused' in shown else ''}" for name in sorted(names)]

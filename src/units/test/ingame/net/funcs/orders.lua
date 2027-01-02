@@ -23,7 +23,7 @@ local probe = Game.Include("scripts/znprobe.lua")
 local script = Game.UnitScript{}
 local looks, orders = {}, {}
 
-function script:OrderChanged() if not self.noted then self.noted = true probe.note(self, "told") end end
+function script:OrderChanged() probe.once(self, "told") end
 function script:Aim(weapon, heading) self.aimed = true return true end
 function looks.aims(self) return self.aimed == true end
 

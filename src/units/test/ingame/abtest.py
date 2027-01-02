@@ -574,8 +574,8 @@ def go_see(name, x, y):
 
 
 def nearest(units, unit_type, x, y):
-    """The unit of the type nearest to a point: each player of a network game may have one."""
-    return min((u for u in units if u["type"].upper() == unit_type), key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2)
+    """The unit of the type nearest to a point: each player of a network game may have one. None: there is none."""
+    return min((u for u in units if u["type"].upper() == unit_type), key=lambda u: (u["world"][0] - x) ** 2 + (u["world"][1] - y) ** 2, default=None)
 
 
 def second_act(name, acts, where, paused=False) -> list:
@@ -1154,12 +1154,11 @@ def main():
     if nets:                                    # its own types, which it packs into an archive for both machines
         every = {c.name: c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has)}
         net_pairs = network.make(sys.modules[__name__], types, every, ported, out)
-    far_pairs = []
+    far_pairs, far_lua = [], {}
     if far:
         every = [c for c in cases_module.cases(types.pieces) + cases_module.stock(types.has) + cases_module.bays(types.has) if not (a.three and c.more_weapons)]
         some = [c for c in every if any(w in c.name for w in wanted if w != "netcases")]
-        far_pairs = netcases.make(sys.modules[__name__], types, some or every, ported, out, a.cob_twins)
-    far_lua = {case.name: ported(case)[1] for case, *_ in far_pairs}        # now: the archives are closed below
+        far_pairs, far_lua = netcases.make(sys.modules[__name__], types, some or every, ported, out, a.cob_twins)
     made_probes = netfuncs.make(sys.modules[__name__], types, out, [w for w in wanted if w != "netfuncs"]) if funcs else []
     ground = Ground(types.vfs, a.map)
     types.vfs.close()

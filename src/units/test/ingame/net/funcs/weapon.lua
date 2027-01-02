@@ -25,10 +25,10 @@
 -- A weapon steered by its script: the copy on the other machine aims where the unit does.
 local probe = Game.Include("scripts/znprobe.lua")
 local script = Game.UnitScript{}
-local base, flare, turret, sleeve, barrel = Game.Pieces("base", "flare", "turret", "sleeve", "barrel")
+local flare, turret = Game.Pieces("flare", "turret")
 local looks = {}
 
-local function once(self, key, ...) if not self["_" .. key] then self["_" .. key] = true probe.note(self, key, ...) end end
+local once = probe.once
 function script:Aim(weapon, heading, pitch)
 	self:Restart(weapon)
 	once(self, "aimed", weapon.index, type(heading) == "number")

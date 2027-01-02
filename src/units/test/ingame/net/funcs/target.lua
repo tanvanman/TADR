@@ -19,13 +19,7 @@ script.hardpoints = { turret1 = { holds = "extension", takes = { "@GUN@" } } }
 local looks, orders = {}, {}
 
 -- what is hurt in the seconds that follow
-function orders.watch(self, key)
-	local gun = self:UnitOn("turret1")
-	local hull, turret = self.health, gun.health
-	self:Sleep(3)
-	local a, b = hull - self.health, turret - gun.health
-	probe.note(self, key, a > 0 and b > 0 and "both" or a > 0 and "hull" or b > 0 and "turret" or "none")
-end
+orders.watch = probe.hurt
 function looks.who(self) return self.health, self:UnitOn("turret1").health end
 probe.on(script, looks, {}, orders)
 

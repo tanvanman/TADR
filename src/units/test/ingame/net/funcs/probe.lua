@@ -60,6 +60,22 @@ function probe.step(self, of, seconds)
 end
 function probe.speed(self) return math.sqrt(self.vx ^ 2 + self.vz ^ 2) end
 
+-- Written down the first time alone.
+function probe.once(self, key, ...)
+	if self["_" .. key] then return end
+	self["_" .. key] = true
+	probe.note(self, key, ...)
+end
+
+-- Which of a unit and the one on its hardpoint is hurt in the seconds that follow.
+function probe.hurt(self, key)
+	local on = self:UnitOn("turret1")
+	local hull, turret = self.health, on.health
+	self:Sleep(3)
+	local a, b = hull - self.health, turret - on.health
+	probe.note(self, key, a > 0 and b > 0 and "both" or a > 0 and "hull" or b > 0 and "turret" or "none")
+end
+
 function probe.both(self, key, ...) self:Send(self, "do", key, ...) end
 function probe.done(self) probe.look(self, "done") end
 

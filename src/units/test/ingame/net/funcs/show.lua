@@ -9,7 +9,7 @@
 -- The owner says when, and both machines' copies move their pieces.
 local probe = Game.Include("scripts/znprobe.lua")
 local script = Game.UnitScript{}
-local base, flare, turret, barrel = Game.Pieces("base", "flare", "turret", "barrel")
+local flare, turret, barrel = Game.Pieces("flare", "turret", "barrel")
 local orders = {}
 local function two(v) return ("%.2f"):format(v) end
 

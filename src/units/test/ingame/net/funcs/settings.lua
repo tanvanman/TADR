@@ -9,7 +9,7 @@
 -- see kept: true true
 -- see done: yes
 -- The settings. Whether a unit is on and armoured goes from its owner's machine to the others, also
--- from Create; the other four each machine sets for itself.
+-- from Create, where the one is set on both and the other on the owner's alone; the other four each machine sets for itself.
 local probe = Game.Include("scripts/znprobe.lua")
 local script = Game.UnitScript{}
 local looks, orders = {}, {}
@@ -27,7 +27,7 @@ probe.on(script, looks, {}, orders)
 
 function script:Create()
 	self:SetOn(true)
-	self:SetArmored(true)
+	if self.mine then self:SetArmored(true) end
 	self:Sleep(1)
 	if not self.mine then return end
 	probe.look(self, "create")

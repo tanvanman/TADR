@@ -23,7 +23,8 @@ namespace LuaDrones
 	void Begun(const UnitStruct* mother, const UnitStruct* drone);          // a frame of one of its drones' types was begun on it
 	void Finished(const UnitStruct* mother, UnitStruct* drone);     // and it is finished, and stays on its piece
 	void Reordered(const UnitStruct* drone);        // the engine's orders of the unit were made anew (a change of form); it may be no drone
-	void Tick(UnitStruct* mother, UgUnit* host);    // each game tick of a unit that has drones; its script may run in it, where this machine decides for her
+	void Tick(UnitStruct* mother, UgUnit* host);    // each game tick of a unit that has drones; its script may run in it. Where this machine decides for her
+	void Prune(const UnitStruct* mother);           // and where another does: those that left the game are forgotten
 	bool Has(int mother);                           // the unit of that number has drones
 	void MotherGone(int mother, const UgUnit* host, bool died);     // its script is let go
 	void Passed(int from, int to, const UgUnit* heir);              // another unit has taken its place (self:Become)

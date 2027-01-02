@@ -30,7 +30,7 @@ script.hardpoints = {
 }
 local looks = {}
 
-function script:UnitBegun(unit, hardpoint) self.unit = unit if unit.name == "ARMFAV" then probe.note(self, "begun", hardpoint, "ZNSELF", unit.name) end end
+function script:UnitBegun(unit, hardpoint) if unit.name == "ARMFAV" then probe.note(self, "begun", hardpoint, "ZNSELF", unit.name) end end
 function script:UnitFinished(unit, hardpoint)
 	if unit.name == "ARMFAV" then probe.note(self, "finished", unit.name, hardpoint) elseif hardpoint == "link" then self.gun = unit end
 end

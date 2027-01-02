@@ -16,7 +16,7 @@ local script = Game.UnitScript{}
 script.hardpoints = { arm1 = { holds = "build", takes = { "ARMPT" } } }
 local looks = {}
 
-function script:ChooseHardpoint() if not self.chose then self.chose = true probe.note(self, "chose", "arm1") end return self.open and "arm1" or nil end
+function script:ChooseHardpoint() probe.once(self, "chose", "arm1") return self.open and "arm1" or nil end
 function looks.waits(self) local q = self.queue[1] return q and q.name, q and q.count end
 function looks.works(self) return self.building end
 function looks.progress(self) local p = self.buildProgress return type(p) == "number" and p > 0 and p < 1 end

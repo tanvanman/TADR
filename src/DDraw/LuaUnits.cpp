@@ -46,6 +46,7 @@ struct LuaUnits::Unit
 	UgUnit* host;
 	bool created;           // Create has been asked for
 	bool ticked;            // it has had a turn, so the engine's message that makes it on the other machines is out
+	bool early;             // its script switched or armoured it before that turn: the others are told again at it
 	bool placed;            // `at` is the unit's place a tick ago
 	int at[3], moved[3];    // that place, and how far the unit came from it in the tick: 65536 a map pixel
 	// Its weapons' targets as the script wants them, by slot, each a unit's number or 0:
@@ -71,7 +72,6 @@ struct LuaUnits::Unit
 	bool unarmed;               // it had no gun to attack with when it was last seen selected (Unarmed)
 	// How it moves, where this machine decides for it:
 	float speedLimit, turnLimit;    // a part of the unit file's top speed and turn rate, 0 to 1; below 0: none
-	int made;                       // the tick it was made in
 	int altitude;                   // the height an aircraft cruises at, in map pixels; below 0: the unit file's
 	int moving;                     // UG_MOVE_* + 1 the script asked for, done at the end of the unit's tick; 0: nothing
 	int goTo[3];                    // for UG_MOVE_GOTO: the point, 65536 a map pixel
@@ -211,15 +211,16 @@ namespace
 	// entered again then, as it is for anything the engine asks in the middle of a script's call.
 	// What the owner's machine sends of a unit, the others take from it and do not set themselves:
 	// whether it is on, and armoured (1 and 20: the engine's 0x11 message carries their byte). The
-	// rest of COB's settable values no message carries, so each machine's copy sets its own. So it
-	// does those two in the tick it is made: Create runs inside the engine's create (0x4860AA), before
-	// the owner's machine announces the unit (0x486115), so a 0x11 sent from Create finds no unit there
-	// and the copy would wait for the unit's turn in the 0x2C stream, up to the unit limit in ticks.
+	// rest of COB's settable values no message carries, so each machine's copy sets its own.
 	int UG Mine(void* u);
 	void UG SetValue(void* u, int id, int value)
 	{
-		if ((id == 1 || id == 20) && !Mine(u) && Of(u)->made != (*TAmainStruct_PtrPtr)->GameTime)
-			return;
+		if (id == 1 || id == 20)
+		{
+			if (!Mine(u))
+				return;
+			Of(u)->early |= !Of(u)->ticked;
+		}
 		// The engine's refusal of a yard (0x47D970) reads the type's yard map with no test for a type without one (0x47DA47).
 		const UnitStruct* unit = CobInterpreter::UnitOf(Of(u)->cob);
 		if (id == 18 && !(unit && unit->UnitType && unit->UnitType->YardMap))
@@ -282,8 +283,7 @@ namespace
 	// The scripts of a player of this machine, a person or the computer, decide for the unit.
 	int UG Mine(void* u)
 	{
-		const PlayerStruct* owner = OwnerOf(UnitOf(u));
-		return owner && (owner->My_PlayerType == Player_LocalHuman || owner->My_PlayerType == Player_LocalAI);
+		return LuaUnits::DecidesHere(UnitOf(u));
 	}
 
 	int UG Player(void* u, int id, LcPlayer* out)
@@ -434,15 +434,31 @@ namespace
 		s_held.erase(std::remove_if(s_held.begin(), s_held.end(), [u](const Held& h) { return h.unit == u; }), s_held.end());
 	}
 
+	// The player of this machine who sends the others what the unit does; null: no one does.
+	const PlayerStruct* Sender(const UnitStruct* unit)
+	{
+		const PlayerStruct* owner = OwnerOf(unit);
+		return LuaUnits::Networked() && owner && Decides(*owner) && owner->DirectPlayID && !(DataShare && DataShare->PlayingDemo) ? owner : NULL;
+	}
+
+	// The engine's message of a unit's switches, as 0x48B090 sends it when one changes. From Create it
+	// went out before the message that makes the unit, as above, and found no unit there.
+	void SendSwitches(const UnitStruct* unit)
+	{
+		const PlayerStruct* owner = Sender(unit);
+		if (!owner)
+			return;
+		const uint16_t number = (uint16_t)unit->UnitInGameIndex;
+		const uint8_t packet[4] = { 0x11, LOBYTE(number), HIBYTE(number), LOBYTE(unit->cIsCloaked) };       // +0x10E: the switches' byte
+		HAPI_BroadcastMessage(owner->DirectPlayID, reinterpret_cast<const char*>(packet), sizeof packet);
+	}
+
 	void UG Send(void* u, const unsigned char* bytes, int size)
 	{
 		static uint8_t sequence;
 		const UnitStruct* unit = UnitOf(u);
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		if (!LuaUnits::Networked() || !unit || unit->cOwnerID >= 10 || size <= 0 || size > UG_MESSAGE || (DataShare && DataShare->PlayingDemo))
-			return;
-		const PlayerStruct& owner = ta->Players[unit->cOwnerID];
-		if (!Decides(owner) || !owner.DirectPlayID)
+		const PlayerStruct* owner = Sender(unit);
+		if (!owner || size <= 0 || size > UG_MESSAGE)
 			return;
 		const int player = unit->cOwnerID;
 		if (!s_held.empty())
@@ -464,7 +480,7 @@ namespace
 			packet.size = (uint8_t)(size - at < kPart ? size - at : kPart);
 			memset(packet.bytes, 0, sizeof packet.bytes);
 			memcpy(packet.bytes, bytes + at, packet.size);
-			HAPI_BroadcastMessage(owner.DirectPlayID, reinterpret_cast<const char*>(&packet), sizeof packet);
+			HAPI_BroadcastMessage(owner->DirectPlayID, reinterpret_cast<const char*>(&packet), sizeof packet);
 		}
 	}
 
@@ -3142,14 +3158,20 @@ namespace
 		return work && MayOrder() && BuilderSelected(carrier) ? found : (unsigned short)carrier->UnitInGameIndex;
 	}
 
-	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine.
-	void Record(const UnitStruct* unit)
+	// Every unit under construction on a Lua unit's piece is known as built by it, on every machine; and
+	// where another machine decides, the drones among what it built, also when that one's word of a
+	// build (Begun) came before the unit had its script here.
+	void Record(const UnitStruct* unit, const UgUnit* host)
 	{
+		const bool told = !LuaUnits::DecidesHere(unit);
 		int n = 0;
 		for (const UnitStruct* c = NextCarried(unit, NULL); c && n < UG_UNIT_IDS; c = NextCarried(unit, c), n++)
 		{
+			const int id = (uint16_t)c->UnitInGameIndex;
 			if (Unfinished(c))
-				s_builtBy[(uint16_t)c->UnitInGameIndex] = (uint16_t)unit->UnitInGameIndex;
+				s_builtBy[id] = (uint16_t)unit->UnitInGameIndex;
+			if (told && s_builtBy[id] == (uint16_t)unit->UnitInGameIndex && !LuaDrones::MotherOf(id) && UgHostHolds(host, c->CarrierPiece) == UG_HOLDS_DRONE)
+				LuaDrones::Begun(unit, c);
 		}
 	}
 
@@ -3550,7 +3572,6 @@ LuaUnits::Unit* LuaUnits::Create(int kind, unsigned char* cob, uint32_t pieces)
 	}
 	u->speedLimit = u->turnLimit = -1.0f;
 	u->altitude = -1;
-	u->made = (*TAmainStruct_PtrPtr)->GameTime;
 	if (unit)
 		s_lua[(uint16_t)unit->UnitInGameIndex] = 1;
 	return u;
@@ -3622,6 +3643,11 @@ int LuaUnits::SetDown(UnitStruct* unit, int other, const double* xz, char* why)
 	Unit* u = LuaOf(unit);
 	return u ? SetDownAt(u, other, xz, why, true) : 0;
 }
+bool LuaUnits::DecidesHere(const UnitStruct* unit)
+{
+	const PlayerStruct* owner = OwnerOf(unit);
+	return owner && (owner->My_PlayerType == Player_LocalHuman || owner->My_PlayerType == Player_LocalAI);
+}
 bool LuaUnits::Moves(const UnitDefStruct* def) { return def->bmcode == 1 && (def->UnitTypeMask_1 & UNITINFOMASK_1::canmove); }
 bool LuaUnits::HasPiece(const UnitStruct* unit, int piece)
 {
@@ -3663,6 +3689,9 @@ void LuaUnits::Tick(Unit* u)
 			s_held.erase(s_held.begin() + i);
 			Send(u, bytes.data(), (int)bytes.size());
 		}
+		if (u->early)
+			if (const UnitStruct* unit = UnitOf(u))
+				SendSwitches(unit);
 	}
 	if (const UnitStruct* unit = UnitOf(u))
 	{   // how far the unit came in the tick: its velocity, for a script that asks
@@ -3681,7 +3710,7 @@ void LuaUnits::Tick(Unit* u)
 	{
 		if (unit->FirstTransportedUnit_p)
 		{
-			Record(unit);
+			Record(unit, u->host);
 			u->built = true;
 		}
 	}
@@ -3716,8 +3745,7 @@ void LuaUnits::Tick(Unit* u)
 		else
 		{
 			u->jobCount = u->queueCount = 0;     // another machine decides for it now
-			if (LuaDrones::Has((uint16_t)unit->UnitInGameIndex))
-				LuaDrones::Tick(unit, u->host);
+			LuaDrones::Prune(unit);
 		}
 		if (u->after)
 		{   // The unit it took the place of has left the map. That one, and what it carried, held the

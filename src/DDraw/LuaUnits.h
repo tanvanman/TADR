@@ -109,6 +109,7 @@ namespace LuaUnits
 	int AimsAt(UnitStruct* unit, const WeaponStruct* weapon);
 
 	// For LuaDrones:
+	bool DecidesHere(const UnitStruct* unit);   // this machine does, for the unit's player: a person, or the computer
 	UgUnit* HostOf(const UnitStruct* unit);     // the unit's script; null: it runs no Lua
 	int BuiltBy(int unit);                      // the number of the Lua unit it was built on a piece of, 0 for none
 	int SetDown(UnitStruct* unit, int other, const double* xz, char* why);  // as self:Detach does, at any distance

@@ -34,6 +34,7 @@ replayer reads the plain one alone.
 
 abtest.py passes itself as `t`, for its helpers.
 """
+import contextlib
 import json
 import math
 import re
@@ -67,6 +68,21 @@ SHARED = ("heard ", "shared ", "reads ")        # the lines both machines must l
 
 
 FOLDERS = "units", "scripts", "guis", "download"     # of the game, where the step's files go
+FAULT = r"\.lua failed|\.lua:\d+:|stopped|error"       # in a log line: a script failed
+
+
+@contextlib.contextmanager
+def into(types, out, step):
+    """Unit types made meanwhile go to a folder of the results, out/<step>, and not into the game's."""
+    game = [getattr(types, name) for name in FOLDERS]
+    for name in FOLDERS:
+        (out / step / name).mkdir(parents=True)
+        setattr(types, name, out / step / name)
+    try:
+        yield
+    finally:
+        for name, folder in zip(FOLDERS, game):
+            setattr(types, name, folder)
 
 
 def make(t, types, cases, lua_of, out):
@@ -75,14 +91,8 @@ def make(t, types, cases, lua_of, out):
     cases: the suite's, by name; lua_of(case) --> (cob bytes, lua text).
     Returns the pairs: [(case, COB type, Lua type)]."""
     pairs = []
-    game = types.units, types.scripts, types.guis, types.download
-    types.units, types.scripts, types.guis, types.download = (out / "network" / name for name in FOLDERS)
-    for folder in (types.units, types.scripts, types.guis, types.download):
-        folder.mkdir(parents=True)
-    try:
+    with into(types, out, "network"):
         _make(types, cases, lua_of, pairs)
-    finally:
-        types.units, types.scripts, types.guis, types.download = game
     return pairs
 
 
@@ -239,6 +249,66 @@ def _lend(inst, dll):
     return lambda: before and inst.save_meta(dict(inst.meta(), dll=before))
 
 
+def _lend_both(host, join, dll):
+    """The host too: with --only no game before this one may have given it the DLL."""
+    lent = _lend(host, dll), _lend(join, dll)
+    return lambda: [back() for back in lent]
+
+
+def _keep_options(inst):
+    """What puts the instance's options file back, where a start with --unit-limit leaves that limit for every game after it."""
+    from tadrdrive import instance
+    path = inst.gamedir / instance.ini_name(inst.gamedir, inst.mod)
+    before = path.read_bytes() if path.is_file() else None
+    return lambda: path.write_bytes(before) if before is not None else path.unlink(missing_ok=True)
+
+
+class Stuck(Exception):
+    """The game of two machines cannot go on: the test ends there."""
+
+
+@contextlib.contextmanager
+def two_machines(t, a, dll, types, out, step, results, *options):
+    """A game of the two machines with the step's types (into), ended after: whether it started. What is
+    wrong with it goes into results, a Stuck raised in it as well."""
+    from tadrdrive import core
+    host, join = core.Inst(a.instance), core.Inst(a.join)
+    theirs = t.Types(join.gamedir, join.mod["archive"])     # takes an earlier run's types away there
+    theirs.vfs.close()
+    files = _pack(t, types, out, step)
+    for inst in (host, join):
+        (inst.gamedir / ARCHIVE).write_bytes(_archive(t, files))
+        (inst.dir / "catalogue.json").unlink(missing_ok=True)
+    restore = _lend_both(host, join, dll), _keep_options(host), _keep_options(join)
+    try:
+        started = _start(t, a, out, results, *options)
+        if started:
+            results.clear()
+        yield started
+    except Stuck as why:
+        results.append(("the network game goes on", False, [str(why)]))
+    finally:
+        for name in (a.instance, a.join):
+            t.cli("stop", name, check=False, timeout=120)
+        for back in restore:
+            back()
+
+
+def paused(names, on):
+    """The host pauses or resumes the game, and each machine has it so. names: {"host": its instance, ...}."""
+    from tadrdrive import core, netgame
+    try:
+        netgame.set_paused({name: core.Pipe(core.Inst(name)) for name in names.values()}, names["host"], int(on))
+    except SystemExit as why:
+        raise Stuck(why) from None
+
+
+def agree(t, a, what) -> tuple:
+    """(name, passed, [why]) of `tadr-cli mp check`."""
+    done = t.run_cli("mp", "check", a.instance, timeout=300)
+    return f"the two machines agree on every unit{what}", done.returncode == 0, [] if done.returncode == 0 else (done.stdout + done.stderr).strip().splitlines()[-3:]
+
+
 def _start(t, a, out, results, *options) -> bool:
     started = t.run_cli("mp", "start", a.instance, a.join, "--map", a.map, "--headless", "--speed", "10", *options, timeout=900)
     why = [] if started.returncode == 0 else (started.stderr or started.stdout).strip().splitlines()[-3:]
@@ -321,8 +391,7 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
     (join.gamedir / ARCHIVE).write_bytes(_archive(t, changed))
     loose = types.scripts / f"{LOOSE}.lua"
     loose.write_text((HERE / "net" / "plain.lua").read_text(encoding="utf-8").replace("the archive's", "a loose"), encoding="latin-1", newline="\n")
-    lent = _lend(host, dll), _lend(join, dll)       # the host's too: with --only network no game before this one gave it the DLL
-    restore = lambda: [back() for back in lent]
+    restore = _lend_both(host, join, dll)
     # The host's recorder keeps the game: the recording is what the replay step plays.
     plat.reg_set(host, {RECORDER: {"autorec": 1, "defdir": "Z:" + str(out).replace("/", "\\")}})
     for inst in (host, join):
@@ -603,11 +672,9 @@ def step(t, a, dll, types, ground, pairs, out, live) -> list:
         refused = any(line == "no reload in a network game" for line in logs["host"])
         results.append(("`+units reload` is refused in a network game", refused, [] if refused else ["the host's log does not say so"]))
         errors = [f"the {who}: {line}" for _, _, who in machines for line in logs[who]
-                  if re.search(r"\.lua failed|\.lua:\d+:|stopped|error", line) and "TALK" not in line]
+                  if re.search(FAULT, line) and "TALK" not in line]
         results.append(("no script fails on either machine", not errors, errors[:6]))
-        agree = t.run_cli("mp", "check", a.instance, timeout=300)
-        results.append(("the two machines agree on every unit", agree.returncode == 0,
-                        [] if agree.returncode == 0 else (agree.stdout + agree.stderr).strip().splitlines()[-3:]))
+        results.append(agree(t, a, ""))
     finally:
         t.cli("quit", a.instance, check=False, timeout=120)     # the host first and cleanly: its recorder closes the recording
         for name in (a.instance, a.join):
@@ -629,8 +696,7 @@ def library(t, a, dll, out, live) -> list:
     changed[f"scripts\\{INCLUDE}"] += b"-- a byte more on this machine\n"
     (host.gamedir / ARCHIVE).write_bytes(_archive(t, files))
     (join.gamedir / ARCHIVE).write_bytes(_archive(t, changed))
-    lent = _lend(host, dll), _lend(join, dll)
-    restore = lambda: [back() for back in lent]
+    restore = _lend_both(host, join, dll)
     results = []
     try:
         if not _start(t, a, out, results):
@@ -747,7 +813,7 @@ def replay(t, a, dll, pairs, out, live) -> list:
         why = [f"the {who}'s never aimed" for who, unit in live["aims"]
                if not any(re.match(rf"{AIM}: aims at {unit}, weapon 1, mine false, with the included file", line) for line in logged)]
         results.append(("in the recording both armed units with no .cob aim", not why, why))
-        errors = [line for line in logged if re.search(r"\.lua failed|\.lua:\d+:|stopped|error", line) and "TALK" not in line]
+        errors = [line for line in logged if re.search(FAULT, line) and "TALK" not in line]
         results.append(("no script fails in the recording", not errors, errors[:6]))
     finally:
         t.cli("stop", a.join, check=False, timeout=120)

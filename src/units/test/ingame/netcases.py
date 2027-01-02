@@ -28,6 +28,7 @@ HEALTH = 0x108                      # UnitStruct::Health, a short
 # What stands beside the units, as types of their own: they hold their fire until they are told.
 STURDY, WEAK, TOWER, STUNNER, BANK = "ZN901", "ZN902", "ZN903", "ZN904", "ZN905"
 NEAR = (56, 0)                      # what is repaired stands in reach: a builder that drives up to it stops where it happens to
+ALONE = (None, "move", "hurt", "room", "sky", "build")      # nothing stands beside the unit
 LATE = ("hit", "die", "stun")       # the enemy is told to shoot once it sees the unit
 
 
@@ -43,13 +44,9 @@ def beside_types(t, types):
 
 
 def make(t, types, cases, ported, out, cob_twins=False):
-    """Writes the step's types into out/netcases. Returns [(case, COB type, Lua type)]."""
-    folders = types.units, types.scripts, types.guis, types.download
-    types.units, types.scripts, types.guis, types.download = (out / "netcases" / name for name in network.FOLDERS)
-    for folder in (types.units, types.scripts, types.guis, types.download):
-        folder.mkdir(parents=True)
-    pairs = []
-    try:
+    """Writes the step's types into out/netcases. Returns [(case, COB type, Lua type)] and {case's name: its Lua file}."""
+    pairs, luas = [], {}
+    with network.into(types, out, "netcases"):
         for i, case in enumerate(cases):
             cob, lua = ported(case)
             on_cob, on_lua = f"ZN{100 + i}C", f"ZN{100 + i}L"
@@ -58,10 +55,9 @@ def make(t, types, cases, ported, out, cob_twins=False):
             types.make(on_cob, case.base, cob, label=f"{case.name} COB", settings=settings)
             types.make(on_lua, case.base, cob, None if cob_twins else lua, label=f"{case.name} Lua", settings=settings)
             pairs.append((case, on_cob, on_lua))
+            luas[case.name] = lua
         beside_types(t, types)
-    finally:
-        types.units, types.scripts, types.guis, types.download = folders
-    return pairs
+    return pairs, luas
 
 
 class Wire:
@@ -85,10 +81,10 @@ class Wire:
         return [str(e) for e in got.get("errors") or []]
 
 
-def _index(roster, unit_type, spot):
-    """The engine's number of the unit of a type nearest to a spot: the same on both machines."""
-    found = [u for u in roster if u["type"].upper() == unit_type]
-    return min(found, key=lambda u: (u["world"][0] - spot[0]) ** 2 + (u["world"][1] - spot[1]) ** 2)["engine_index"] if found else None
+def index_of(t, roster, unit_type, spot):
+    """The engine's number of the unit of a type nearest to a spot, the same on both machines; None: there is none."""
+    unit = t.nearest(roster, unit_type, *spot)
+    return unit and unit["engine_index"]
 
 
 def _wound(t, name, wounds):
@@ -101,64 +97,23 @@ def _wound(t, name, wounds):
         pipe.ask(f"write_bytes {at:08x} {max(1, full * part // 100).to_bytes(2, 'little').hex()}")
 
 
-def _paused(t, names, on):
-    """The host pauses or resumes the game, and each machine has it so."""
-    t.cli("keys", names["host"], "pause")
-    for _ in range(50):
-        if all(t.peek(name, t.PAUSED)[1] == int(on) for name in names.values()):
-            return True
-        time.sleep(0.1)
-    return False
-
-
-def _in_order(cob, lua, ticks, homes):
-    """Two copies, each line by what it says and not by when: the script's own lines and the engine's
-    starts must come as often and in the same order, each kind by itself, and each piece must go
-    through the same positions in the same order. The engine brings two copies their owner's news
-    at ticks of their own, so what one does in a tick the other may do over two.
-    homes: the two units' lines on their owner's machine. What the engine tells of the one unit alone,
-    such as the health it died with, need only be what each one's owner was told."""
-    def sorts(events):
-        kinds = {}
-        for _, text in trace.relative(events, ticks):
-            if text[0] in "QR":             # asked as often as the copy's own clock has it
-                continue
-            key = " ".join(text.split()[:2])
-            kinds.setdefault(key, []).append(text)
-        return kinds
-
-    a, b = sorts(cob), sorts(lua)
-    told = [{text for _, text in home} for home in homes]
-    questions = [{text.split()[1] for _, text in trace.relative(events, ticks) if text[0] == "Q"} for events in (cob, lua)]
-    if questions[0] ^ questions[1]:
-        return f"asked of one copy alone: {', '.join(sorted(questions[0] ^ questions[1]))}"
-    for key in sorted(set(a) | set(b)):
-        x, y = a.get(key, []), b.get(key, [])
-        n = min(len(x), len(y))
-        slack = 2 if key[0] == "C" else 4                       # the compared time ends a little apart for each
-        if key[0] == "C" and x[:n] != y[:n] and all(line in told[0] for line in x) and all(line in told[1] for line in y):
-            x, y = [key] * len(x), [key] * len(y)
-        if x[:n] != y[:n] or abs(len(x) - len(y)) > slack or not n:
-            i = next((i for i in range(n) if x[i] != y[i]), n)
-            return f"{key}: {len(x)} and {len(y)} lines; line {i + 1}: COB {x[i] if i < len(x) else 'nothing more'}, Lua {y[i] if i < len(y) else 'nothing more'}"
-    return None
-
-
 REST = 3            # ticks: a piece that stays for as long is where the script left it, not passing by
+STOPS = 4           # ticks: what the engine stops as it turns may stop as much sooner on one copy, and so a few steps short
 ENDS = 30           # ticks: the compared time ends as much as this apart for two copies
 
 
 def _places(events, ticks):
-    """({(piece, axis): the values it had, in order}, the same of those it came to rest at). An angle the
+    """({(piece, axis): the values it had, in order}, {the same: of each rest, where it was and what it had passed
+    in the STOPS ticks before}). An angle the
     engine gave with a start (the heading to build at, another for a builder that stopped a step
     further) is "given". What is not over ENDS before the compared time is no rest yet."""
-    given, had, rested, since = set(), {}, {}, {}
+    given, had, rested, since, recent = set(), {}, {}, {}, {}
     lines = trace.relative(events, ticks)
     end = (lines[-1][0] if ticks is None else min(ticks, lines[-1][0])) - ENDS
 
     def left(axis, at):
         if min(at, end) - since[axis] >= REST:
-            rested.setdefault(axis, []).append(had[axis][-1])
+            rested.setdefault(axis, []).append([value for when, value in recent[axis] if when >= since[axis] - STOPS])
 
     for at, text in lines:
         words = text.split()
@@ -172,6 +127,7 @@ def _places(events, ticks):
                         left(axis, at)
                     had.setdefault(axis, []).append(value)
                     since[axis] = at
+                    recent[axis] = [*recent.get(axis, [])[-STOPS:], (at, value)]
     for axis in since:
         left(axis, end)
     return had, rested
@@ -180,11 +136,12 @@ def _places(events, ticks):
 def _missed(rests, places) -> list:
     """The places one copy rested at that the other did not come through, taken in order."""
     at, out = 0, []
-    for value in rests:
-        if value in places[at:]:
-            at = places.index(value, at)
+    for passed in rests:
+        there = [places.index(value, at) for value in passed if value in places[at:]]
+        if there:
+            at = max(there)
         else:
-            out.append(value)
+            out.append(passed[-1])
     return out
 
 
@@ -217,7 +174,7 @@ def _same_rests(cob, lua, ticks):
 MOVES = ("StartMoving", "StopMoving", "MoveRate1", "MoveRate2", "MoveRate3", "setSFXoccupy")
 
 
-def from_afar(case, cob, lua, homes):
+def from_afar(case, cob, lua):
     """(how the two copies agree, None) or (None, why not)."""
     options = dict(without=case.without, any_order=case.any_order)
     got = trace.compare(cob, lua, case.ticks, case.by_start, case.loose, scanned=case.fire == "at_will", **options)
@@ -225,30 +182,19 @@ def from_afar(case, cob, lua, homes):
         return "tick for tick", None
     if not case.loose and trace.compare(cob, lua, case.ticks, by_start=True, **options)["same"] or network._copies_agree(cob, lua, case.ticks):
         return "counted from the engine's starts", None
-    why = _in_order(cob, lua, case.ticks, homes)
-    if not why:
-        return "in the same order", None
-    rests = _same_rests(cob, lua, case.ticks)
-    return (None, f"{why}; {rests}") if rests else ("through the same places", None)
+    why = _same_rests(cob, lua, case.ticks)
+    return (None, why) if why else ("through the same places", None)
 
 
 def step(t, a, dll, types, ground, pairs, out) -> list:
     """[(name, passed, [why])]."""
     from tadrdrive import core
-    host, join = core.Inst(a.instance), core.Inst(a.join)
-    theirs = t.Types(join.gamedir, join.mod["archive"])     # takes an earlier run's types away there
-    theirs.vfs.close()
-    files = network._pack(t, types, out, "netcases")
-    for inst in (host, join):
-        (inst.gamedir / ARCHIVE).write_bytes(network._archive(t, files))
-        (inst.gamedir / TRACE).unlink(missing_ok=True)
-        (inst.dir / "catalogue.json").unlink(missing_ok=True)
-    restore = network._lend(host, dll), network._lend(join, dll)
     results = []
-    try:
-        if not network._start(t, a, out, results):
+    with network.two_machines(t, a, dll, types, out, "netcases", results) as started:
+        if not started:
             return results
-        results.clear()
+        for name in (a.instance, a.join):
+            (core.Inst(name).gamedir / TRACE).unlink(missing_ok=True)
         names = {"host": a.instance, "joiner": a.join}
         sides = ("host", "joiner")
         commanders = [tuple(u["world"]) for u in t.roster(a.instance)]
@@ -273,8 +219,10 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
                 kind, spot, whose = friends[case.stimulus], (x + away[0], y + away[1]), owner
             elif case.stimulus in foes:
                 kind, spot, whose = foes[case.stimulus], (x + t.ENEMY[0], y + t.ENEMY[1]), other
-            else:
+            elif case.stimulus in ALONE:
                 continue
+            else:
+                raise network.Stuck(f"{case.name}: netcases.py does not know the stimulus {case.stimulus!r}, and both twins would stand idle")
             beside[whose].unit(unit_type, kind, *spot)
             next_to[unit_type] = kind, spot
         errors = [f"{who}: {e}" for who in sides for e in beside[who].apply(names[who])]
@@ -286,7 +234,7 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
             if all(sum(u["type"].upper() in kinds for u in seen[who]) >= expected for who in sides):
                 break
             time.sleep(0.5)
-        number = {unit_type: _index(seen["host"], kind, spot) for unit_type, (kind, spot) in next_to.items()}
+        number = {unit_type: index_of(t, seen["host"], kind, spot) for unit_type, (kind, spot) in next_to.items()}
         for who in sides:
             _wound(t, names[who], [(number[unit_type], 50 if case.stimulus == "repair" else 20) for case, unit_type, _, owner, _ in units
                                    if owner == who and case.stimulus in ("repair", "pad") and number[unit_type] is not None])
@@ -319,9 +267,7 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
             time.sleep(0.5)
         short = [f"the {who} has {len(seen[who])} of the {len(mine)} units: not {', '.join(sorted(mine - set(seen[who]))[:6])}" for who in sides if len(seen[who]) < len(mine)]
         results.append((f"both machines have the {len(mine)} units of the {len(pairs)} cases, and every order is taken", not short and not errors, short + errors[:8]))
-        # Hurt, and shot at, each pair in one tick.
-        if not _paused(t, names, True):
-            results.append(("the network game pauses on both machines", False, []))
+        network.paused(names, True)             # hurt, and shot at, each pair in one tick
         for who in sides:
             _wound(t, names[who], [(seen[who][unit_type], 5 if case.stimulus == "die" else 60) for case, unit_type, _, owner, _ in units
                                    if owner == who and case.stimulus in ("die", "hurt") and unit_type in seen[who]])
@@ -332,7 +278,7 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
             if wire.orders:
                 why = wire.apply(names[who])
                 results += [(f"the {who}'s towers take their orders", False, why[:4])] if why else []
-        _paused(t, names, False)
+        network.paused(names, False)
         where = {unit_type: spot for _, unit_type, spot, _, _ in units}
         acts = {who: [(unit_type, unit_type, case.then) for case, unit_type, _, owner, _ in units if case.then and owner == who] for who in sides}
         last = first + max([case.ticks for case, _, _ in pairs] + [60]) + 240
@@ -344,10 +290,11 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
                 break
             if not acted and t.game_tick(a.instance) >= first + t.SECOND_ACT:
                 acted = True
-                wrong = [] if _paused(t, names, True) else ["the game did not pause for the second orders"]
+                network.paused(names, True)
+                wrong = []
                 for who in sides:
                     wrong += [f"{who}: {e}" for e in (t.second_act(names[who], acts[who], where, paused=True) if acts[who] else [])]
-                _paused(t, names, False)
+                network.paused(names, False)
                 results.append(("the second orders are given, each on its unit's machine", not wrong, wrong[:8]))
             time.sleep(0.5)
         traced, logs = {}, {}
@@ -360,7 +307,7 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
             traced[who] = trace.read(out / f"trace-netcases-{who}.txt")
 
         # ---- each pair where it is owned, and from the other machine
-        report, covered = [], {"ab": set()}
+        report, passed = [], set()
         bad = {"own": [], "afar": []}
         hows = {}
         for i, (case, on_cob, on_lua) in enumerate(pairs):
@@ -374,11 +321,10 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
                 continue
             got = trace.compare(unit[owner, on_cob], unit[owner, on_lua], case.ticks, case.by_start, case.loose, scanned=case.fire == "at_will",
                                 without=case.without, any_order=case.any_order)
-            homes = unit[owner, on_cob], unit[owner, on_lua]
-            at_home = None if got["same"] or case.differs else from_afar(case, *homes, homes)[1]
+            at_home = None if got["same"] or case.differs else from_afar(case, unit[owner, on_cob], unit[owner, on_lua])[1]
             if at_home:
                 bad["own"].append(f"{case.name}: {at_home}")
-            how, why = from_afar(case, unit[other, on_cob], unit[other, on_lua], homes)
+            how, why = from_afar(case, unit[other, on_cob], unit[other, on_lua])
             if case.differs:
                 how, why = "differs, as on record", None
             never = [n for n in case.expect if any(n in trace.asked(unit[owner, kind]) and n not in trace.asked(unit[other, kind]) for kind in (on_cob, on_lua))]
@@ -389,7 +335,7 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
                 bad["afar"].append(f"{case.name}, a unit of the {owner}'s: {why}")
             else:
                 hows[how] = hows.get(how, 0) + 1
-                covered["ab"].add(case.name)
+                passed.add(case.name)
             report.append(f"{'FAIL' if why or at_home or unseen else 'ok':4} {line}: {how or why}"
                           + (f"; at home: {at_home}" if at_home else "") + (f"; never at home: {', '.join(unseen)}" if unseen else "")
                           + (f"; never on the copies: {', '.join(never)}" if never else ""))
@@ -397,15 +343,8 @@ def step(t, a, dll, types, ground, pairs, out) -> list:
         results.append((f"on the machine that owns them {len(pairs)} Lua units do as their COB twins, with the other player's units against them", not bad["own"], bad["own"][:12]))
         results.append((f"on the other machine the {len(pairs)} Lua copies do as the COB copies: " + ", ".join(f"{n} {how}" for how, n in sorted(hows.items(), key=lambda kv: -kv[1])),
                         not bad["afar"], bad["afar"][:40]))
-        faults = [f"the {who}: {line}" for who in sides for line in logs[who] if re.search(r"\.lua failed|\.lua:\d+:|stopped|error", line)]
+        faults = [f"the {who}: {line}" for who in sides for line in logs[who] if re.search(network.FAULT, line)]
         results.append(("no case's script fails on either machine", not faults, faults[:6]))
-        agree = t.run_cli("mp", "check", a.instance, timeout=300)
-        results.append(("the two machines agree on every unit of the cases", agree.returncode == 0,
-                        [] if agree.returncode == 0 else (agree.stdout + agree.stderr).strip().splitlines()[-3:]))
-        (out / "netcases.json").write_text(json.dumps({"passed": sorted(covered["ab"])}))
-    finally:
-        for name in (a.instance, a.join):
-            t.cli("stop", name, check=False, timeout=120)
-        for back in restore:
-            back()
+        results.append(network.agree(t, a, " of the cases"))
+        (out / "netcases.json").write_text(json.dumps({"passed": sorted(passed)}))
     return results

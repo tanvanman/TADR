@@ -14,7 +14,7 @@ local script = Game.UnitScript{}
 local nano1 = Game.Pieces("nano1")
 script.hardpoints = { landpad = { holds = "aircraft" } }
 local looks = {}
-local function once(self, key, ...) if not self["_" .. key] then self["_" .. key] = true probe.note(self, key, ...) end end
+local once = probe.once
 
 function script:NanoFrom() once(self, "nano") return nano1 end
 function script:CanCallIn(aircraft)

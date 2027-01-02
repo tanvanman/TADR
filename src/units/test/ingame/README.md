@@ -249,9 +249,9 @@ machines ([`netcases.py`](netcases.py)). A case's two units belong to one machin
 host and the joiner, and what stands against them to the other. Both machines trace both units. On
 the owner's the pair must agree tick for tick, as in the first game; on the other, where both units
 are copies, the Lua copy must do what the COB copy does. Two copies get the owner's messages some
-ticks apart, so there the lines are compared in four ways, the strictest first, and the report
-(`netcases.txt`) says which one held: tick for tick; counted from the engine's starts; in the same
-order; through the same places. `--cob-twins` makes both units run the `.cob`: what differs then is
+ticks apart, so there the lines are compared in three ways, the strictest first, and the report
+(`netcases.txt`) says which one held: tick for tick; counted from the engine's starts; or each
+piece coming to rest at the same places in the same order. `--cob-twins` makes both units run the `.cob`: what differs then is
 the test's own noise.
 
 **Every function between two machines (`netfuncs`).** Each file of [`net/funcs/`](net/funcs/) is a
@@ -264,7 +264,8 @@ first lines may hold.
 **Nothing of the Lua interface may be left out.** When both steps run in full, the last test takes
 the names of all functions, fields, callbacks, filter fields and hardpoint settings from `host.c` and the guide, 212 of them, and fails for each that
 no probe and no case has shown on the other machine, and for each the owner decides that no copy has
-been seen refused. So a new function needs a probe. `netcoverage.txt` lists what shows each name.
+been seen refused. So a new function needs a probe. Which functions
+the owner decides is listed in `netfuncs.py` and read from `host.c`, and the two must agree. `netcoverage.txt` lists what shows each name.
 Four callbacks the engine runs on the owner's machine alone, for a `.cob` too; the test checks that
 this is still so. `Loaded` and `Reloaded` do not happen in a network game.
 

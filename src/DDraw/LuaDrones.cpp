@@ -132,6 +132,11 @@ namespace
 		s_mother[(uint16_t)id] = (uint16_t)mother;
 		s_of[mother][id] = d;
 	}
+	void Forget(int mother, int id)
+	{
+		s_mother[(uint16_t)id] = 0;
+		s_of[mother].erase(id);
+	}
 	// They are no one's from now on.
 	Drones LetGo(int mother)
 	{
@@ -150,13 +155,8 @@ namespace
 		return unit && !(unit->UnitSelected & UnitDying_State) && unit->UnitType ? unit : NULL;
 	}
 	bool Unfinished(const UnitStruct* unit) { return unit->Nanoframe != 0.0f; }
-	bool DecidesHere(const UnitStruct* unit)        // this machine does, for the unit's player
-	{
-		const TAdynmemStruct* ta = *TAmainStruct_PtrPtr;
-		const int type = unit->cOwnerID < 10 ? ta->Players[unit->cOwnerID].My_PlayerType : 0;
-		return type == Player_LocalHuman || type == Player_LocalAI;
-	}
 	using LuaFacts::Paralysed;
+	using LuaUnits::DecidesHere;
 	bool Flies(const UnitStruct* unit) { return (unit->UnitType->UnitTypeMask_0 & UNITINFOMASK_0::canfly) != 0; }
 	const int* PlaceOf(const UnitStruct* unit) { return reinterpret_cast<const int*>(&unit->XPos__); }
 
@@ -836,23 +836,22 @@ int LuaDrones::Task(UnitStruct* mother, UgUnit* host, int drone, const UgTask& t
 	return 1;
 }
 
+// The script is told of a lost one by the owner's machine (host.c's M_LOST).
+void LuaDrones::Prune(const UnitStruct* mother)
+{
+	const int id = (uint16_t)mother->UnitInGameIndex;
+	if (const Drones* hers = Of(id))
+		for (auto it = hers->begin(); it != hers->end(); )
+		{
+			const int drone = (it++)->first;
+			if (!Living(drone) || LuaUnits::BuiltBy(drone) != id)
+				Forget(id, drone);
+		}
+}
+
 void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 {
 	const int id = (uint16_t)mother->UnitInGameIndex;
-	if (!DecidesHere(mother))
-	{   // the script is told by the owner's machine of one that is lost (host.c's M_LOST)
-		std::vector<int> gone;
-		if (const Drones* hers = Of(id))
-			for (const auto& each : *hers)
-				if (!Living(each.first) || LuaUnits::BuiltBy(each.first) != id)
-					gone.push_back(each.first);
-		for (const int drone : gone)
-		{
-			s_mother[(uint16_t)drone] = 0;
-			s_of[id].erase(drone);
-		}
-		return;
-	}
 	std::vector<Event> events;
 	for (size_t i = 0; i < s_lost.size(); )
 		if (s_lost[i].mother == id)
@@ -878,8 +877,7 @@ void LuaDrones::Tick(UnitStruct* mother, UgUnit* host)
 		{
 			if (!d.ended)
 				events.push_back({ UG_DRONE_LOST, drone, d.home, d.type });
-			s_mother[(uint16_t)drone] = 0;
-			s_of[id].erase(drone);
+			Forget(id, drone);
 			continue;
 		}
 		// No box, group or key of the player's selects it, and the computer player's planners leave it out:

@@ -13,13 +13,7 @@ local probe = Game.Include("scripts/znprobe.lua")
 local script = Game.UnitScript{}
 script.hardpoints = { turret1 = { holds = "extension", takes = { "@GUN@" }, targetable = true, healthBar = false } }
 local orders = {}
-function orders.hurt(self)
-	local gun = self:UnitOn("turret1")
-	local hull, turret = self.health, gun.health
-	self:Sleep(3)
-	local a, b = hull - self.health, turret - gun.health
-	probe.note(self, "hurt", a > 0 and b > 0 and "both" or a > 0 and "hull" or b > 0 and "turret" or "none")
-end
+orders.hurt = probe.hurt
 probe.on(script, { hidden = function() return true end }, {}, orders)
 
 function script:UnitFinished(unit) self.gun = unit end
@@ -29,7 +23,7 @@ function script:Became()
 	self:Build("@GUN@", "turret1")
 	self:WaitUntil(function() return self.gun and self.gun.health < self.gun.maxHealth end, 15)
 	self:Sleep(1)
-	probe.both(self, "hurt")
+	probe.both(self, "hurt", "hurt")
 	self:Sleep(16)
 	probe.look(self, "hidden")
 	self:Sleep(14)

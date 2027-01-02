@@ -29,7 +29,7 @@ script.hardpoints = {
 	turret2 = { holds = "drone", takes = { "@BIRD@" }, range = 420, repairs = true },
 }
 local looks, orders = {}, {}
-local function once(self, key) if not self["_" .. key] then self["_" .. key] = true probe.note(self, key) end end
+local once = probe.once
 
 function script:UnitFinished(drone) self.drone = drone end
 function script:UnitIdle(drone) self.idle = (self.idle or 0) + 1 once(self, "idle") end
